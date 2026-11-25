@@ -1,0 +1,78 @@
+design: planned
+types:
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository from the REST API of its host
+    owns:
+      - the last commits of a branch come newest first, at most the number asked for
+      - an empty repository has no commits, and that is no error
+      - each job that the client reads has the ID that GitHub gives it
+    fields: []
+    methods: [Commit, DefaultBranch, Runs, PushedWith, Commits]
+  - name: App
+    package: internal/github
+    change: changed
+    does: the GitHub App of one board, with the credentials that GitHub sends back for its manifest
+    owns:
+      - the client of a repository of an installation sends an installation token of that installation with each read
+      - the App gets the installation token with a token that its private key signs, and gets a new one before it expires
+      - the installation token and the signed token go only to api.github.com
+      - a private key that does not parse is an error that does not hold the key
+    fields: [ID, Slug, Name, Owner, ClientID, ClientSecret, WebhookSecret, PrivateKey]
+    methods: [InstallAddress, SignInAddress, SignIn, Client]
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of the last attempt of a run
+    owns:
+      - a job has the ID that GitHub gives it
+    fields: [ID, Name, Status, Conclusion, StartedAt, EndedAt]
+    methods: [RunTime, Skipped]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of one board, in its data folder
+    owns:
+      - a commit is kept by its repository and SHA, a run by its ID and attempt, and a job by its ID
+      - the runs of a commit come back with their jobs, as the values of pipeline
+      - a second write of a run with the same ID and attempt replaces the first, with its jobs
+      - a repository that leaves the store takes its commits, runs and jobs with it
+      - the backfill of a repository counts as finished only when the worker says so
+      - deleting a run deletes its jobs, and commits stay
+    fields: []
+    methods: [Close, KeepDelivery, DeliveriesToWork, KeepInstallation, RemoveInstallation, AddRepositories, RemoveRepositories, Repositories, KeepCommits, KeepRuns, Commits, Runs, FinishBackfill, DeleteRunsCreatedBefore, DeleteDeliveriesReceivedBefore]
+  - name: worker
+    package: internal/server
+    change: changed
+    does: works the deliveries that the store keeps, one at a time, in the order received
+    owns:
+      - each repository with no finished backfill gets its backfill at start, when it joins the store, and every hour
+      - a backfill reads the default branch, its last 50 commits, and the runs of each commit with their jobs
+      - a backfill keeps no run that GitHub created before the days to keep runs
+      - a rate limit or another refusal stops the backfill of that repository, and what it kept stays
+      - the worker reads one repository at a time, with one request at a time
+      - at start and every hour, the worker deletes the runs older than the days to keep runs and the deliveries older than 14 days
+    fields: []
+  - name: Config
+    package: internal/server
+    change: changed
+    does: what gh-pipeline serve gives the server of the board
+    owns:
+      - the days to keep runs is a whole number of 1 or more, 90 by default
+    fields: [DataFolder, PublicAddress, Listen, GitHub, KeepRunsDays]
+functions: []
+words:
+  - concept: the read of the last 50 commits of the default branch of a repository and their runs, when it joins the store
+    word: backfill
+    not: [initial sync, import, crawl, first read, seed]
+  - concept: the number of days that the server keeps a run, from the time when GitHub created it
+    word: days to keep runs
+    not: [retention, TTL, max age, expiry]
+  - concept: the token that the App gets for one installation, which reads the repositories of that installation
+    word: installation token
+    not: [app token, bot token, access token]
+dependencies:
+  - internal/store -> internal/pipeline
+  - internal/server -> internal/store
+  - internal/server -> internal/github

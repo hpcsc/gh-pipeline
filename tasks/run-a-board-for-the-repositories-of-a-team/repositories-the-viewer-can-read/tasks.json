@@ -1,0 +1,116 @@
+{
+  "story": "The board lists the installed repositories that the signed-in viewer can read on GitHub",
+  "story_id": "gh-pipeline/US-007",
+  "tasks_file": "tasks/run-a-board-for-the-repositories-of-a-team/repositories-the-viewer-can-read/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Send a viewer who has not signed in to sign in with GitHub through the App",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "docs/design.md:271-274",
+        "internal/github/client_test.go:785-840"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/server_test.go",
+        "internal/server/signin.go",
+        "internal/server/signin_test.go",
+        "internal/github/app.go",
+        "internal/github/app_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Sign the viewer in when GitHub sends them back",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/github/client.go:56-63",
+        "internal/github/client.go:289-315",
+        "internal/github/client_test.go:785-840",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/app.go",
+        "internal/github/app_test.go",
+        "internal/github/viewer.go",
+        "internal/github/viewer_test.go",
+        "internal/github/testdata/",
+        "internal/server/signin.go",
+        "internal/server/signin_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "List the installed repositories that the viewer can read",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/github/client.go:65-73",
+        "internal/github/client.go:289-315",
+        "internal/github/client_test.go:201-230",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/github/viewer.go",
+        "internal/github/viewer_test.go",
+        "internal/github/testdata/",
+        "internal/server/board.go",
+        "internal/server/board_test.go",
+        "internal/server/templates/repositories.html",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "End a sign-in, and read the list of a viewer again after 10 minutes",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "task:2",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/server/signin.go",
+        "internal/server/signin_test.go",
+        "internal/server/board.go",
+        "internal/server/board_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the sign-in and who can see a repository",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-a-board-for-the-repositories-of-a-team/repositories-the-viewer-can-read/design.yaml"
+}

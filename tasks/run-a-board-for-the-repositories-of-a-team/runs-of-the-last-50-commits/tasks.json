@@ -1,0 +1,137 @@
+{
+  "story": "The server keeps the runs of the last 50 commits of each installed repository for a set number of days",
+  "story_id": "gh-pipeline/US-007",
+  "tasks_file": "tasks/run-a-board-for-the-repositories-of-a-team/runs-of-the-last-50-commits/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the last commits of a branch",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:56-63",
+        "internal/github/client.go:171-186",
+        "internal/github/client.go:284-287",
+        "internal/github/client_test.go:177-199"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Read a repository of an installation with an installation token of the App",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/cli/session.go:12-24",
+        "internal/github/client.go:27-40",
+        "internal/cli/root_test.go:518-567"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/app.go",
+        "internal/github/app_test.go",
+        "go.mod",
+        "go.sum"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep the commits, runs and jobs of a repository in the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/run.go:15-31",
+        "internal/pipeline/job.go:5-11",
+        "internal/github/client.go:130-147",
+        "docs/design.md:253-266"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/pipeline/job.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Read the last 50 commits of the default branch and their runs for each repository in the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:66-112",
+        "task:1",
+        "task:2",
+        "task:3"
+      ],
+      "depends_on": [1, 2, 3],
+      "affected_files": [
+        "internal/server/worker.go",
+        "internal/server/worker_test.go",
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Delete the runs older than the days that --keep-runs-days sets",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/cli/root.go:29-63",
+        "internal/cli/root_test.go:569-628",
+        "task:3",
+        "task:4"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/worker.go",
+        "internal/server/worker_test.go",
+        "internal/server/server.go",
+        "internal/cli/root.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Document the backfill and the deletion of old runs",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md"
+      ],
+      "depends_on": [5],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-a-board-for-the-repositories-of-a-team/runs-of-the-last-50-commits/design.yaml"
+}

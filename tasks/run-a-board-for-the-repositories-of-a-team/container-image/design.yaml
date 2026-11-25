@@ -1,0 +1,2 @@
+design: none
+reason: the change adds a Dockerfile, the image config of GoReleaser, a step and a permission of the release job, and docs; it adds no Go type, exported name, field, method or dependency between packages

@@ -1,0 +1,80 @@
+design: planned
+types:
+  - name: Manifest
+    package: internal/github
+    change: new
+    does: the manifest of the GitHub App of one board, which the setup page sends to GitHub
+    owns:
+      - every permission of the App is read, for actions, contents, deployments, pull requests and metadata
+      - the App gets the webhooks workflow_run, workflow_job, push, deployment_status and pull_request, at the path /webhooks of the public address
+      - the returns after GitHub creates the App, after a sign-in and after an install are addresses under the public address
+      - the App is private
+      - the name of the App holds the host of the public address and has at most 34 characters
+    fields: []
+  - name: App
+    package: internal/github
+    change: new
+    does: the GitHub App of one board, with the credentials that GitHub sends back for its manifest
+    owns:
+      - the credentials of an App are its ID, client ID, client secret, webhook secret and private key
+      - the owner of an App is the account that GitHub created it for
+      - the install address of an App is the page of GitHub that installs it on repositories, by its slug
+      - a code that GitHub refuses gives the status code and the message of GitHub, and not the error of a repository
+    fields: [ID, Slug, Name, Owner, ClientID, ClientSecret, WebhookSecret, PrivateKey]
+    methods: [InstallAddress]
+  - name: Config
+    package: internal/server
+    change: new
+    does: what gh-pipeline serve gives the server of the board
+    owns:
+      - the public address is https, with a host, and with no path, query or fragment
+    fields: [DataFolder, PublicAddress, Listen, GitHub]
+  - name: Server
+    package: internal/server
+    change: new
+    does: the board of one data folder at one public address
+    owns:
+      - a data folder that does not exist is created with mode 0700
+      - each address that the server sends to a browser or to GitHub starts with the public address
+      - the server stops when its context ends, after the requests in progress
+      - a server whose data folder holds a credentials file starts with its setup ended
+    fields: []
+    methods: [Run]
+  - name: setup
+    package: internal/server
+    change: new
+    does: the setup page of the board, its setup link, and the credentials file in the data folder
+    owns:
+      - before the setup ends, the setup page shows its button only with the value of the setup link of this start
+      - a return from GitHub counts only with the state that the server gave that browser in the last hour
+      - the setup ends when the credentials file exists, and a return after that changes no file
+      - the credentials file is app.json in the data folder, with mode 0600, written in one step
+      - a credentials file that the group or other users can read stops the start of the server
+      - no page and no log line holds the client secret, the webhook secret or the private key
+    fields: []
+functions:
+  - github.NewManifest(publicAddress) Manifest
+  - github.CompleteManifest(ctx, httpClient, code) (App, error)
+  - server.New(config) (*Server, error)
+words:
+  - concept: the GitHub App that one board creates from its setup page, and uses for webhooks, sign-in and reads
+    word: App
+    not: [application, integration, bot]
+  - concept: the ID, client ID, client secret, webhook secret and private key that GitHub sends back for the manifest
+    word: credentials
+    not: [secrets, keys, app config]
+  - concept: the https address at which GitHub and the browsers of the team reach the board
+    word: public address
+    not: [base URL, external URL, hostname, domain]
+  - concept: the folder that holds the credentials file and the database of the board
+    word: data folder
+    not: [data dir, state dir, home, volume]
+  - concept: the address of the setup page with a random value, which the server writes to its log before the setup
+    word: setup link
+    not: [setup code, setup token, setup key, invite]
+  - concept: the random value that ties a return from GitHub to the request that the server sent there
+    word: state
+    not: [nonce, csrf token]
+dependencies:
+  - internal/cli -> internal/server
+  - internal/server -> internal/github

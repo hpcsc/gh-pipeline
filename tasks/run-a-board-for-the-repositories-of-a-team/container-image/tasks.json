@@ -1,0 +1,61 @@
+{
+  "story": "Each release publishes a container image that starts the board",
+  "story_id": "gh-pipeline/US-007",
+  "tasks_file": "tasks/run-a-board-for-the-repositories-of-a-team/container-image/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Build a container image that starts gh-pipeline serve",
+      "language": "Dockerfile",
+      "testable": false,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        ".goreleaser.yaml:1-40",
+        "Taskfile.cli.yml:15-17"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "Dockerfile",
+        ".goreleaser.yaml"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Publish the container image with each release",
+      "language": "YAML",
+      "testable": false,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        ".github/workflows/ci.yml:33-56",
+        ".goreleaser.yaml:35-40"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        ".github/workflows/ci.yml",
+        ".goreleaser.yaml"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Document the container image",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:1-15"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md",
+        "README.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-a-board-for-the-repositories-of-a-team/container-image/design.yaml"
+}

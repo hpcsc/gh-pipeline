@@ -1,0 +1,70 @@
+design: planned
+types:
+  - name: App
+    package: internal/github
+    change: changed
+    does: the GitHub App of one board, with the credentials that GitHub sends back for its manifest
+    owns:
+      - the authorize address of a sign-in carries the client ID of the App, the return address and the state
+      - a code of a sign-in, with the client ID and the client secret, gives a user token and the viewer it belongs to
+      - a code that GitHub refuses gives no viewer
+    fields: [ID, Slug, Name, Owner, ClientID, ClientSecret, WebhookSecret, PrivateKey]
+    methods: [InstallAddress, SignInAddress, SignIn]
+  - name: Viewer
+    package: internal/github
+    change: new
+    does: one person signed in to the board, as the user token of the App reads GitHub for them
+    owns:
+      - the repositories of a viewer are the repositories that GitHub lists for the user token in each installation of the App that it lists for that token, over every page
+      - an installation that GitHub refuses to list for the viewer gives no repository and no error
+      - a user token that GitHub refuses is an error that the server can tell apart from any other refusal
+    fields: [Login, ExpiresAt]
+    methods: [Repositories]
+  - name: Repository
+    package: internal/github
+    change: new
+    does: one repository in an installation of the App
+    owns:
+      - the full name of a repository is its owner and its name, with a slash between them
+    fields: [ID, InstallationID, Owner, Name]
+    methods: [FullName]
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board of one data folder at one public address
+    owns:
+      - after the setup, every page needs a sign-in, except /signin and /signin/done
+      - before the setup ends, the setup pages need no sign-in
+      - a GET with no sign-in goes to /signin, and any other method with no sign-in gets 401
+    fields: []
+    methods: [Run]
+  - name: signIn
+    package: internal/server
+    change: new
+    does: the record in the server that one viewer signed in, behind one random value in a cookie
+    owns:
+      - each sign-in gets a new random value of at least 32 bytes, in a cookie that is HttpOnly, Secure and SameSite=Lax
+      - a sign-in ends at sign-out, when its user token expires, when GitHub refuses its user token, and when the server stops
+      - the list of repositories of a sign-in is kept for 10 minutes
+      - the user token stays in memory, and no page, log line or file holds it
+      - after a sign-in, the browser goes only to a path of the board
+    fields: []
+functions: []
+words:
+  - concept: a person signed in to the board
+    word: viewer
+    not: [user, member, visitor, account]
+  - concept: the record in the server that one viewer signed in, behind one random value in a cookie
+    word: sign-in
+    not: [session, login, auth]
+  - concept: the name of an account on GitHub
+    word: login
+    not: [username, handle, user name]
+  - concept: the token that GitHub gives the App for one viewer, after the viewer signs in
+    word: user token
+    not: [access token, oauth token, bearer]
+  - concept: one install of the App on an account, with its repositories
+    word: installation
+    not: [install, tenant, organization]
+dependencies:
+  - internal/server -> internal/github

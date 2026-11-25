@@ -1,0 +1,72 @@
+design: planned
+types:
+  - name: Delivery
+    package: internal/github
+    change: new
+    does: one webhook that GitHub sent, whose signature the webhook secret of the App checked
+    owns:
+      - a request is a delivery only when its X-Hub-Signature-256 is the signature of its body with the webhook secret
+      - a request with only the SHA-1 signature is no delivery
+      - the ID of a delivery is the value of X-GitHub-Delivery, and its event is the value of X-GitHub-Event
+    fields: [ID, Event, Payload]
+  - name: Installation
+    package: internal/github
+    change: new
+    does: what one installation or installation_repositories delivery says about an installation of the App
+    owns:
+      - created adds the installation and its repositories, and deleted removes them
+      - added and removed change only the repositories that the delivery names
+      - a delivery of another event or action is no installation
+    fields: [ID, Account, Added, Removed, Deleted]
+  - name: Store
+    package: internal/store
+    change: new
+    does: the SQLite database of one board, in its data folder
+    owns:
+      - the first open creates the tables, and a later open keeps their rows
+      - the database is in WAL mode, and its files can be read only by the server's user
+      - a delivery is kept once by its ID, and comes back in the order received
+      - a delivery counts as worked together with the changes that its work made, in one transaction
+      - a repository is kept by its ID, with its installation and its full name
+      - removing an installation removes its repositories
+    fields: []
+    methods: [Close, KeepDelivery, DeliveriesToWork, KeepInstallation, RemoveInstallation, AddRepositories, RemoveRepositories, Repositories]
+  - name: worker
+    package: internal/server
+    change: new
+    does: works the deliveries that the store keeps, one at a time, in the order received
+    owns:
+      - at start, the worker works each delivery that is not worked, before the ones that come in after
+      - a delivery of an event that the worker does not work counts as worked, with no change
+      - a delivery that the worker cannot read is logged with its ID, counts as worked, and does not stop the next one
+    fields: []
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board of one data folder at one public address
+    owns:
+      - POST /webhooks needs no sign-in, and before the setup ends it refuses every request
+      - a body above 25 MB at /webhooks gets 413
+      - the server opens the store at start and closes it when it stops
+    fields: []
+    methods: [Run]
+functions:
+  - github.ReadDelivery(request, webhookSecret) (Delivery, error)
+  - github.ReadInstallation(delivery) (Installation, bool, error)
+  - store.Open(ctx, path) (*Store, error)
+words:
+  - concept: one webhook that GitHub sent, by the ID of X-GitHub-Delivery
+    word: delivery
+    not: [event, hook, message, notification]
+  - concept: the database of the board, in its data folder
+    word: store
+    not: [db, repository, persistence]
+  - concept: a delivery that the worker took, with all of its changes
+    word: worked
+    not: [processed, handled, consumed, done]
+  - concept: the part of the server that works the deliveries in the background
+    word: worker
+    not: [processor, consumer, handler, job]
+dependencies:
+  - internal/server -> internal/store
+  - internal/store -> internal/github
