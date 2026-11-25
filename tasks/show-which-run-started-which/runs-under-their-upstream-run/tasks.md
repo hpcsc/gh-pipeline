@@ -222,12 +222,12 @@ run: indented one level more, with `└` before its status icon, and with its ow
 has the mark "derived".
 
 **Acceptance Criteria:**
-- [ ] Each downstream run prints after the run line and the jobs of its upstream run, indented one level more, with
+- [x] Each downstream run prints after the run line and the jobs of its upstream run, indented one level more, with
   `└` before its status icon, as in `docs/proposal.md:55-62`.
-- [ ] The jobs of a downstream run are indented under its run line, and their run times are in one column.
-- [ ] The run line of each run under another run has the mark "derived".
-- [ ] A run at the top level has no `└` and no mark.
-- [ ] `gh pipeline <ref>` prints a chain of CI, then Deploy, then Notify as a tree three levels deep, from the
+- [x] The jobs of a downstream run are indented under its run line, and their run times are in one column.
+- [x] The run line of each run under another run has the mark "derived".
+- [x] A run at the top level has no `└` and no mark.
+- [x] `gh pipeline <ref>` prints a chain of CI, then Deploy, then Notify as a tree three levels deep, from the
   workflow files of Deploy and Notify at the commit.
 
 **Affected Files/Modules:**

@@ -5,6 +5,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
@@ -89,7 +90,7 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("runs", func(t *testing.T) {
-		t.Run("prints a line for each run of the commit under the commit line, in the order in which GitHub created them, and the jobs of each run under it", func(t *testing.T) {
+		t.Run("prints a line for each run of the commit under the commit line, in the order in which GitHub created them, each workflow_run run under its upstream run, and the jobs of each run under it", func(t *testing.T) {
 			newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
 				answerRuns("api.github.com", "/repos/octo-org/payments")
@@ -103,16 +104,39 @@ func TestRun(t *testing.T) {
 				"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"+
 				"    ✓ build  2m 49s\n"+
 				"    ✓ test   1m 43s\n"+
+				"  └ ✗ Deploy  [workflow_run]  1h 07m  attempt 2  derived  https://github.com/octo-org/payments/actions/runs/30433650\n"+
+				"        ✓ gate            5s\n"+
+				"        ✓ staging     5m 22s\n"+
+				"        ✗ production  1h 01m\n"+
 				"⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644\n"+
 				"    ⊘ analyze (go)  40s\n"+
-				"✗ Deploy  [workflow_run]  1h 07m  attempt 2  https://github.com/octo-org/payments/actions/runs/30433650\n"+
-				"    ✓ gate            5s\n"+
-				"    ✓ staging     5m 22s\n"+
-				"    ✗ production  1h 01m\n"+
 				"– Notify  [workflow_run]  skipped  https://github.com/octo-org/payments/actions/runs/30433677\n"+
 				"    – notify  skipped\n"+
 				"○ Release  [workflow_dispatch]  queued  https://github.com/octo-org/payments/actions/runs/30433681\n"+
 				"    ○ release  queued\n", stdout)
+		})
+
+		t.Run("prints a chain of CI, then Deploy, then Notify as a tree three levels deep, from the workflow files of Deploy and Notify at the commit", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, readBody(t, "runs_of_a_chain.json"), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"+
+				"    ✓ build  2m 49s\n"+
+				"    ✓ test   1m 43s\n"+
+				"  └ ✗ Deploy  [workflow_run]  1h 07m  derived  https://github.com/octo-org/payments/actions/runs/30433650\n"+
+				"        ✓ gate            5s\n"+
+				"        ✓ staging     5m 22s\n"+
+				"        ✗ production  1h 01m\n"+
+				"      └ – Notify  [workflow_run]  skipped  derived  https://github.com/octo-org/payments/actions/runs/30433677\n"+
+				"            – notify  skipped\n", stdout)
 		})
 
 		t.Run("a run and a job in progress show their run times up to the time of the read", func(t *testing.T) {
@@ -689,6 +713,13 @@ func (f *fakeGitHub) answerRuns(host, repositoryPath string) *fakeGitHub {
 	for _, file := range jobsFiles {
 		runID := strings.TrimSuffix(filepath.Base(file), ".json")
 		f.answer(host, repositoryPath+"/actions/runs/"+runID+"/jobs", http.StatusOK, readBody(f.t, filepath.Join("jobs", filepath.Base(file))), nil)
+	}
+
+	workflowFiles, err := filepath.Glob(filepath.Join(testdata, "workflows", "*.yml"))
+	require.NoError(f.t, err)
+	for _, file := range workflowFiles {
+		content := base64.StdEncoding.EncodeToString([]byte(readBody(f.t, filepath.Join("workflows", filepath.Base(file)))))
+		f.answer(host, repositoryPath+"/contents/.github/workflows/"+filepath.Base(file)+"?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, fmt.Sprintf(`{"type":"file","encoding":"base64","content":%q}`, content), nil)
 	}
 	return f
 }

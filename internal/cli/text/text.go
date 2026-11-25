@@ -18,8 +18,7 @@ func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 	switch {
 	case len(p.Runs) > 0:
 		for _, run := range p.Runs {
-			out.WriteString(runLine(run, now))
-			out.WriteString(jobLines(run.Jobs, now))
+			out.WriteString(runLines(run, 0, now))
 		}
 	case p.PushedWith != nil:
 		out.WriteString("This commit came in one push with a newer commit. GitHub ran the workflows of the push for the newer commit:\n")
@@ -36,7 +35,17 @@ func commitLine(commit pipeline.Commit) string {
 	return commit.ShortSHA() + "  " + withoutControlCharacters(commit.Subject) + "\n"
 }
 
-func runLine(run pipeline.Run, now time.Time) string {
+func runLines(run pipeline.Run, depth int, now time.Time) string {
+	var lines strings.Builder
+	lines.WriteString(runLine(run, depth, now))
+	lines.WriteString(jobLines(run.Jobs, depth, now))
+	for _, downstream := range run.Downstream {
+		lines.WriteString(runLines(downstream, depth+1, now))
+	}
+	return lines.String()
+}
+
+func runLine(run pipeline.Run, depth int, now time.Time) string {
 	runTime, started := run.RunTime(now)
 	fields := []string{
 		statusIcon(run.Conclusion, started) + " " + withoutControlCharacters(run.WorkflowName),
@@ -46,12 +55,19 @@ func runLine(run pipeline.Run, now time.Time) string {
 	if run.Attempt > 1 {
 		fields = append(fields, fmt.Sprintf("attempt %d", run.Attempt))
 	}
+	if run.Rule != "" {
+		fields = append(fields, "derived")
+	}
 	fields = append(fields, run.URL)
 
-	return strings.Join(fields, "  ") + "\n"
+	indent := ""
+	if depth > 0 {
+		indent = strings.Repeat(" ", 4*depth-2) + "└ "
+	}
+	return indent + strings.Join(fields, "  ") + "\n"
 }
 
-func jobLines(jobs []pipeline.Job, now time.Time) string {
+func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	icons := make([]string, len(jobs))
 	names := make([]string, len(jobs))
 	runTimes := make([]string, len(jobs))
@@ -65,10 +81,11 @@ func jobLines(jobs []pipeline.Job, now time.Time) string {
 		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTimes[i]))
 	}
 
+	indent := strings.Repeat(" ", 4*(depth+1))
 	var lines strings.Builder
 	for i := range jobs {
 		padding := strings.Repeat(" ", nameWidth-uniseg.StringWidth(names[i]))
-		fmt.Fprintf(&lines, "    %s %s%s  %*s\n", icons[i], names[i], padding, runTimeWidth, runTimes[i])
+		fmt.Fprintf(&lines, "%s%s %s%s  %*s\n", indent, icons[i], names[i], padding, runTimeWidth, runTimes[i])
 	}
 	return lines.String()
 }

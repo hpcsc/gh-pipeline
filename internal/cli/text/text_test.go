@@ -133,6 +133,53 @@ func TestWrite(t *testing.T) {
 		})
 	})
 
+	t.Run("downstream runs", func(t *testing.T) {
+		t.Run("a chain of three runs prints as a tree three levels deep: each downstream run after the jobs of its upstream run, one level further in, with └ before its status icon, the mark derived, and its jobs under it", func(t *testing.T) {
+			var out bytes.Buffer
+			notify := pipeline.Run{WorkflowName: "Notify", Event: "workflow_run", Status: "completed", Conclusion: "skipped", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(time.Second), Rule: pipeline.Derived, Jobs: []pipeline.Job{
+				{Name: "notify", Status: "completed", Conclusion: "skipped", StartedAt: started, EndedAt: started.Add(time.Second)},
+			}}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Rule: pipeline.Derived, Downstream: []pipeline.Run{notify}, Jobs: []pipeline.Job{
+				{Name: "gate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second)},
+				{Name: "production", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 50*time.Second)},
+			}}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy}, Jobs: []pipeline.Job{
+				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    ✓ build  2m 49s",
+				"  └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"        ✓ gate            5s",
+				"        ✓ production  5m 50s",
+				"      └ – Notify  [workflow_run]  skipped  derived  https://github.com/hpcsc/gh-pipeline/actions/runs/30433677",
+				"            – notify  skipped",
+			}, linesUnderCommitLine(out.String()))
+		})
+
+		t.Run("the downstream runs of one run print in the order of the pipeline, before the next run at the top level", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", Rule: pipeline.Derived}
+			docs := pipeline.Run{WorkflowName: "Docs", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433690", Rule: pipeline.Derived}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy, docs}}
+			lint := pipeline.Run{WorkflowName: "Lint", Event: "push", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433644", StartedAt: started, EndedAt: started.Add(45 * time.Second)}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"  └ ○ Deploy  [workflow_run]  queued  derived  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"  └ ○ Docs  [workflow_run]  queued  derived  https://github.com/hpcsc/gh-pipeline/actions/runs/30433690",
+				"✗ Lint  [push]  45s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433644",
+			}, linesUnderCommitLine(out.String()))
+		})
+	})
+
 	t.Run("no runs", func(t *testing.T) {
 		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
 
