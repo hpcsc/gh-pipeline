@@ -17,6 +17,20 @@
   h2 { margin-top: 0; font-size: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .message { padding: 8px 12px; border-left: 3px solid var(--alert); background: #fff5f5; }
   .back { margin: 0 0 16px; font-size: 13px; }
+  h3 { margin: 24px 0 8px; font-size: 15px; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  .top, .bottom { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+  .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .subject { margin: 2px 0 4px; }
+  .runs { display: flex; gap: 4px; }
+  .run { font-size: 15px; line-height: 1; }
+  .run.success { color: #1a7f37; }
+  .run.failure { color: var(--alert); }
+  .run.in-progress, .run.queued { color: #9a6700; }
+  .run.skipped, .run.cancelled { color: var(--muted); }
+  .chip { padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
   a { color: var(--accent); }
   button { padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
 </style>
@@ -33,7 +47,15 @@
 <p class="back"><a href="/">All repositories</a></p>
 {{if .FullName}}<h2>{{.FullName}}</h2>
 {{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
-{{else if .NoCommit}}<p>The board holds no commit of this repository yet.</p>
+{{else if .Pushes}}<h3>Pushes to the default branch</h3>
+<ol>
+{{range .Pushes}}  <li>
+    <div class="top"><span class="sha">{{.ShortSHA}}</span><span>{{.CommittedAt}}</span></div>
+    <div class="subject">{{.Subject}}</div>
+    <div class="bottom">{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State}}" role="img" aria-label="{{.Text}}" title="{{.Text}}">{{.Icon}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{if .OlderCount}}<span class="chip">+{{.OlderCount}} in push</span>{{end}}</div>
+  </li>
+{{end}}</ol>
+{{else if .FullName}}<p>The board holds no commit of this repository yet.</p>
 {{end}}</main>
 </body>
 </html>

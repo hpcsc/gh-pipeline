@@ -7,12 +7,16 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/stretchr/testify/require"
 )
 
@@ -115,7 +119,7 @@ func TestCommitsView(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, renamed.Code)
 			require.Contains(t, renamed.Body.String(), "octo-org/payments")
-			require.NotContains(t, renamed.Body.String(), "The board holds no commit of this repository yet")
+			require.Contains(t, renamed.Body.String(), "Add a retry to the payment client")
 			require.Equal(t, http.StatusNotFound, oldName.Code)
 		})
 
@@ -237,4 +241,220 @@ func TestCommitsView(t *testing.T) {
 			requireLogged(t, log, `level=ERROR msg="the board cannot read the commits of a repository" repository=octo-org/payments`)
 		})
 	})
+
+	t.Run("pushes", func(t *testing.T) {
+		t.Run("lists the pushes to the default branch newest first, each with the short SHA, the subject and the time in UTC of its newest commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", CommittedAt: time.Date(2026, 11, 20, 20, 16, 40, 0, time.FixedZone("AEDT", 11*60*60)), Parents: []string{addRetry.SHA}}
+			merge := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry", CommittedAt: time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC), Parents: []string{logRetry.SHA}}
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, merge, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433703, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			requireInOrder(t, page.Body.String(),
+				"7a8b9c0", "2026-11-20 12:00 UTC", "Merge pull request #54 from octo-org/retry",
+				"2c3d4e5", "2026-11-20 09:16 UTC", "Log the retry of the payment client",
+				"3f2a1c9", "2026-11-20 09:14 UTC", "Add a retry to the payment client",
+			)
+		})
+
+		t.Run("a row shows +N in push when N older commits came in the push, and lists no row for them, and a push with no older commit shows no such mark", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			now := time.Now().UTC()
+			first := pipeline.Commit{SHA: "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c", Subject: "Start the payment client", CommittedAt: now.Add(-4 * time.Hour)}
+			logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", CommittedAt: now.Add(-3 * time.Hour), Parents: []string{first.SHA}}
+			fixTypo := pipeline.Commit{SHA: "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c", Subject: "Fix a typo in the README", CommittedAt: now.Add(-2 * time.Hour), Parents: []string{logRetry.SHA}}
+			bumpGo := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Bump the Go version", CommittedAt: now.Add(-time.Hour), Parents: []string{fixTypo.SHA}}
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, bumpGo, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, fixTypo, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, first, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "Bump the Go version", "+2 in push", "Start the payment client")
+			require.Equal(t, 1, strings.Count(page.Body.String(), "in push"))
+			require.NotContains(t, page.Body.String(), "Fix a typo in the README")
+			require.NotContains(t, page.Body.String(), "Log the retry of the payment client")
+		})
+
+		t.Run("a commit with no run from before the days to keep runs is a row of its own, because the server can have deleted its runs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			now := time.Now().UTC()
+			beforeTheDays := pipeline.Commit{SHA: "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c", Subject: "Start the payment client", CommittedAt: now.Add(-91 * 24 * time.Hour)}
+			inTheDays := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", CommittedAt: now.Add(-89 * 24 * time.Hour), Parents: []string{beforeTheDays.SHA}}
+			bumpGo := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Bump the Go version", CommittedAt: now.Add(-time.Hour), Parents: []string{inTheDays.SHA}}
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, bumpGo, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, inTheDays, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, beforeTheDays, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "Bump the Go version", "+1 in push", "Start the payment client")
+			require.Equal(t, 1, strings.Count(page.Body.String(), "in push"))
+		})
+
+		t.Run("a row has one icon for each run of the pipeline of its newest commit, with the name of the workflow and the state as its text, and the other runs on the SHA and the runs of its older commits get no icon", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433704, "Review", "pull_request", "completed", "failure")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{
+				runOf(30433701, "CI", "push", "completed", "success"),
+				runOf(30433702, "Deploy", "workflow_run", "queued", ""),
+				runOf(30433703, "Nightly", "schedule", "completed", "failure"),
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "Add a retry to the payment client", "+1 in push")
+			require.Equal(t, []string{"CI: success", "Deploy: queued"}, iconTexts(page.Body.String()))
+			require.NotContains(t, page.Body.String(), "Nightly")
+		})
+
+		t.Run("the icons tell success, failure, cancelled, skipped, in progress and queued apart with the icons of gh pipeline, and a run that has not completed is in progress when it or one of its jobs started", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			approval := runOf(30433707, "Approve", "push", "waiting", "")
+			approval.Jobs = []pipeline.Job{{ID: 86201101, Name: "gate", Status: "in_progress", StartedAt: addRetry.CommittedAt}}
+			notify := runOf(30433708, "Notify", "push", "queued", "")
+			notify.Jobs = []pipeline.Job{{ID: 86201102, Name: "notify", Status: "queued"}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{
+				runOf(30433701, "Build", "push", "completed", "success"),
+				runOf(30433702, "Lint", "push", "completed", "failure"),
+				runOf(30433703, "Scan", "push", "completed", "timed_out"),
+				runOf(30433704, "Docs", "push", "completed", "cancelled"),
+				runOf(30433705, "Release", "push", "completed", "skipped"),
+				runOf(30433706, "Audit", "push", "completed", "neutral"),
+				runOf(30433709, "Deploy", "push", "in_progress", ""),
+				approval,
+				notify,
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, map[string]string{
+				"Build: success":       "✓",
+				"Lint: failure":        "✗",
+				"Scan: failure":        "✗",
+				"Docs: cancelled":      "⊘",
+				"Release: skipped":     "–",
+				"Audit: skipped":       "–",
+				"Deploy: in progress":  "●",
+				"Approve: in progress": "●",
+				"Notify: queued":       "○",
+			}, iconsByText(page.Body.String()))
+		})
+
+		t.Run("a row with no run shows that the commit has no runs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "Add a retry to the payment client", "No runs")
+		})
+
+		t.Run("a row whose commit has only other runs, such as a schedule run, shows that it has only other runs, and no icon", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433703, "Nightly", "schedule", "completed", "failure")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "Add a retry to the payment client", "Only other runs on this SHA")
+			require.NotContains(t, page.Body.String(), "No runs")
+			require.Empty(t, iconTexts(page.Body.String()))
+		})
+
+		t.Run("each subject and workflow name shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			markup := addRetry
+			markup.Subject = "Show <script>alert(1)</script> as text"
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, markup, []pipeline.Run{runOf(30433701, "<b>CI</b>", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Contains(t, page.Body.String(), "Show &lt;script&gt;alert(1)&lt;/script&gt; as text")
+			require.NotContains(t, page.Body.String(), "<script>")
+			require.Contains(t, page.Body.String(), "&lt;b&gt;CI&lt;/b&gt;: success")
+			require.NotContains(t, page.Body.String(), "<b>CI</b>")
+		})
+
+		t.Run("the page makes no call to GitHub other than the read of the viewer's list", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			viewer := signIn(t, board, "a1b2c3")
+			before := len(gitHub.requests())
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Contains(t, page.Body.String(), "Add a retry to the payment client")
+			require.Equal(t, []string{
+				"GET https://api.github.com/user/installations?per_page=100",
+				"GET https://api.github.com/user/installations/51234567/repositories?per_page=100",
+			}, gitHub.requests()[before:])
+		})
+
+		t.Run("a store that cannot read the runs of a commit shows a message and writes the error to the log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			execute(t, asOperator(t, dataFolder), `ALTER TABLE jobs RENAME TO jobs_aside`)
+
+			page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read the commits of this repository")
+			require.NotContains(t, page.Body.String(), "Add a retry to the payment client")
+			requireLogged(t, log, `level=ERROR msg="the board cannot read the commits of a repository" repository=octo-org/payments`)
+		})
+	})
+}
+
+func boardWithPayments(t *testing.T, dataFolder string) (*server.Server, *http.Cookie) {
+	gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+	board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+	installRepositories(t, storeIn(t, dataFolder), github.Repository{ID: 5123456700, InstallationID: 51234567, Owner: "octo-org", Name: "payments"})
+	return board, signIn(t, board, "a1b2c3")
+}
+
+func iconTexts(page string) []string {
+	var texts []string
+	for _, shown := range regexp.MustCompile(`aria-label="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		texts = append(texts, shown[1])
+	}
+	return texts
+}
+
+func iconsByText(page string) map[string]string {
+	icons := map[string]string{}
+	for _, shown := range regexp.MustCompile(`aria-label="([^"]*)"[^>]*>([^<]*)<`).FindAllStringSubmatch(page, -1) {
+		icons[shown[1]] = shown[2]
+	}
+	return icons
+}
+
+func runOf(id int64, workflowName, event, status, conclusion string) pipeline.Run {
+	return pipeline.Run{ID: id, WorkflowName: workflowName, Event: event, Status: status, Conclusion: conclusion, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/" + strconv.FormatInt(id, 10)}
 }

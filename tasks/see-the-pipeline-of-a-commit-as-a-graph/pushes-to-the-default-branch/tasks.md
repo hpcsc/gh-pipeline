@@ -296,17 +296,17 @@ SHA and the subject of the newest commit of the push, its time in UTC, one statu
 and "+N in push" when N older commits came with it.
 
 **Acceptance Criteria:**
-- [ ] The rows are the pushes of the commits that the store holds for the repository, newest first, from the rule of
+- [x] The rows are the pushes of the commits that the store holds for the repository, newest first, from the rule of
   a push with the oldest run that the server keeps for its days to keep runs.
-- [ ] A row shows the short SHA, the subject and the time in UTC of the newest commit of the push.
-- [ ] A row has one status icon for each run of the pipeline of its newest commit, with the name of the workflow and
+- [x] A row shows the short SHA, the subject and the time in UTC of the newest commit of the push.
+- [x] A row has one status icon for each run of the pipeline of its newest commit, with the name of the workflow and
   the state as the text of the icon. The other runs on the SHA get no icon.
-- [ ] The icons tell success, failure, cancelled, skipped, in progress and queued apart. A run that has not completed
+- [x] The icons tell success, failure, cancelled, skipped, in progress and queued apart. A run that has not completed
   is in progress when it or one of its jobs started, and queued otherwise.
-- [ ] A row shows "+N in push" when N older commits came in the push, and no such mark when none did.
-- [ ] A row with no run shows that the commit has no runs.
-- [ ] Each subject and workflow name shows as text, never as markup.
-- [ ] The page makes no call to GitHub other than the read of the viewer's list.
+- [x] A row shows "+N in push" when N older commits came in the push, and no such mark when none did.
+- [x] A row with no run shows that the commit has no runs.
+- [x] Each subject and workflow name shows as text, never as markup.
+- [x] The page makes no call to GitHub other than the read of the viewer's list.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go`

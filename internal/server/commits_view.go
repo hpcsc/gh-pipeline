@@ -1,34 +1,38 @@
 package server
 
 import (
+	"context"
 	_ "embed"
 	"html/template"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
+	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
+
+const committedAtLayout = "2006-01-02 15:04 UTC"
 
 //go:embed templates/commits.html
 var commitsHTML string
 
 type commitsView struct {
+	config        Config
 	publicAddress *url.URL
 	signIns       *signIns
 	store         *store.Store
-	log           *slog.Logger
 	pages         *template.Template
 }
 
-func newCommitsView(publicAddress *url.URL, signIns *signIns, store *store.Store, log *slog.Logger) *commitsView {
+func newCommitsView(config Config, publicAddress *url.URL, signIns *signIns, store *store.Store) *commitsView {
 	return &commitsView{
+		config:        config,
 		publicAddress: publicAddress,
 		signIns:       signIns,
 		store:         store,
-		log:           log,
 		pages:         template.Must(template.New("commits").Parse(commitsHTML)),
 	}
 }
@@ -39,7 +43,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		Viewer   viewerHeader
 		FullName string
 		Message  string
-		NoCommit bool
+		Pushes   []pushRow
 	}{
 		Viewer: in.header(),
 	}
@@ -65,15 +69,44 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	repository := repositories[found]
 	data.FullName = repository.FullName()
 
-	commits, err := v.store.Commits(r.Context(), repository.ID)
+	pushes, err := v.pushesOf(r.Context(), repository)
 	if err != nil {
-		v.log.Error("the board cannot read the commits of a repository", "repository", repository.FullName(), "error", err)
+		v.config.Log.Error("the board cannot read the commits of a repository", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the commits of this repository from its store."
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
-	data.NoCommit = len(commits) == 0
+	data.Pushes = pushes
 	v.render(w, http.StatusOK, data)
+}
+
+func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository) ([]pushRow, error) {
+	commits, err := v.store.Commits(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	runs := map[string][]pipeline.Run{}
+	for _, commit := range commits {
+		runs[commit.SHA], err = v.store.Runs(ctx, repository.ID, commit.SHA)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	now := time.Now()
+	var rows []pushRow
+	for _, push := range pipeline.Pushes(commits, runs, v.config.oldestRunToKeep(now)) {
+		newestPipeline := pipeline.New(push.Newest, runs[push.Newest.SHA], nil)
+		rows = append(rows, pushRow{
+			ShortSHA:     push.Newest.ShortSHA(),
+			Subject:      push.Newest.Subject,
+			CommittedAt:  push.Newest.CommittedAt.UTC().Format(committedAtLayout),
+			Runs:         newShownRuns(newestPipeline.Runs, now),
+			HasOtherRuns: len(newestPipeline.OtherRuns) > 0,
+			OlderCount:   len(push.Older),
+		})
+	}
+	return rows, nil
 }
 
 func (v *commitsView) addressOf(repository github.Repository) string {
@@ -83,4 +116,49 @@ func (v *commitsView) addressOf(repository github.Repository) string {
 func (v *commitsView) render(w http.ResponseWriter, status int, data any) {
 	w.WriteHeader(status)
 	_ = v.pages.ExecuteTemplate(w, "commits", data)
+}
+
+type pushRow struct {
+	ShortSHA     string
+	Subject      string
+	CommittedAt  string
+	Runs         []shownRun
+	HasOtherRuns bool
+	OlderCount   int
+}
+
+type shownRun struct {
+	State string
+	Icon  string
+	Text  string
+}
+
+func newShownRun(run pipeline.Run, now time.Time) shownRun {
+	_, started := run.RunTime(now)
+	var shown shownRun
+	switch {
+	case run.Conclusion == "" && started:
+		shown = shownRun{State: "in-progress", Icon: "●", Text: "in progress"}
+	case run.Conclusion == "":
+		shown = shownRun{State: "queued", Icon: "○", Text: "queued"}
+	case run.Conclusion == "success":
+		shown = shownRun{State: "success", Icon: "✓", Text: "success"}
+	case run.Conclusion == "skipped" || run.Conclusion == "neutral":
+		shown = shownRun{State: "skipped", Icon: "–", Text: "skipped"}
+	case run.Conclusion == "cancelled":
+		shown = shownRun{State: "cancelled", Icon: "⊘", Text: "cancelled"}
+	default:
+		shown = shownRun{State: "failure", Icon: "✗", Text: "failure"}
+	}
+	shown.Text = run.WorkflowName + ": " + shown.Text
+	return shown
+}
+
+func newShownRuns(runs []pipeline.Run, now time.Time) []shownRun {
+	var shown []shownRun
+	for _, run := range runs {
+		shown = append(shown, newShownRun(run, now))
+		shown = append(shown, newShownRuns(run.Downstream, now)...)
+	}
+	return shown
 }

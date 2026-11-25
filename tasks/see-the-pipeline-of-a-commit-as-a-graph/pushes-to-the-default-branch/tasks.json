@@ -117,7 +117,7 @@
     },
     {
       "n": 6,
-      "done": false,
+      "done": true,
       "title": "List the pushes to the default branch on the page of a repository",
       "language": "Go",
       "testable": true,
