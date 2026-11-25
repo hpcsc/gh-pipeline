@@ -204,20 +204,20 @@ each commit and from the time of the oldest run that the store keeps. Each push 
 commits that came with it.
 
 **Acceptance Criteria:**
-- [ ] A commit with a run of an event other than `pull_request` and `pull_request_target` is the newest commit of a
+- [x] A commit with a run of an event other than `pull_request` and `pull_request_target` is the newest commit of a
   push.
-- [ ] A commit with no such run belongs to the push of the oldest newer commit with such a run that has it as an
+- [x] A commit with no such run belongs to the push of the oldest newer commit with such a run that has it as an
   ancestor through the parents of the commits given.
-- [ ] The commits of a side branch that a merge commit brought in belong to the push of the merge commit, also when
+- [x] The commits of a side branch that a merge commit brought in belong to the push of the merge commit, also when
   their times fall between the times of older pushes, and also when they have runs of a pull request.
-- [ ] A commit with no such run that no newer commit with such a run has as an ancestor is a push of its own, for
+- [x] A commit with no such run that no newer commit with such a run has as an ancestor is a push of its own, for
   example the newest commit before GitHub creates its runs.
-- [ ] A commit with no run whose time is before the oldest run that the store keeps is a push of its own, because the
+- [x] A commit with no run whose time is before the oldest run that the store keeps is a push of its own, because the
   server can have deleted its runs.
-- [ ] A commit pushed alone with no run, under a push whose newest commit has runs, counts as an older commit of that
+- [x] A commit pushed alone with no run, under a push whose newest commit has runs, counts as an older commit of that
   push: with no record of the push, the rule cannot tell them apart.
-- [ ] A parent that is not among the commits given ends the walk there.
-- [ ] The pushes come newest first, in the order of their newest commits, and the older commits of a push come newest
+- [x] A parent that is not among the commits given ends the walk there.
+- [x] The pushes come newest first, in the order of their newest commits, and the older commits of a push come newest
   first. A repository with no run at all has one push for each commit.
 
 **Affected Files/Modules:**

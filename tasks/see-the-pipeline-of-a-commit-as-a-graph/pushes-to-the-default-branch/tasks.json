@@ -69,7 +69,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Group the commits of one push under its newest commit",
       "language": "Go",
       "testable": true,
