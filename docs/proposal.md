@@ -81,11 +81,15 @@ a link that gh-pipeline derives.
 
 ## Goals
 
-- One command, or one page, shows the full pipeline of a commit.
-- Each link between runs shows the rule that found it.
-- The times show the wait and the run time of each job, and the time from the first run to each environment.
-- It works for any repository, with no configuration file.
-- It is easy to install: `gh extension install` for the CLI, and one binary or one container for the board.
+- **G1:** One command, or one page, shows the full pipeline of a commit.
+- **G2:** Each link between runs shows the rule that found it.
+- **G3:** The times show the wait and the run time of each job, and the time from the first run to each
+  environment.
+- **G4:** It works for any repository, with no configuration file.
+- **G5:** It is easy to install: `gh extension install` for the CLI, and one binary or one container for the
+  board.
+- **G6:** The board shows which commit is live in each environment, and how many commits it is behind the default
+  branch.
 
 ## Non-Goals
 

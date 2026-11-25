@@ -1,0 +1,380 @@
+# gh-pipeline
+
+**Proposal:** `docs/proposal.md`
+
+## Overview
+
+GitHub Actions shows one run at a time. A commit can start runs in more than one workflow, and one workflow can start
+another through `workflow_run`. To follow the commit from the merge to production, a person must open each run.
+
+gh-pipeline shows the pipeline of a commit in one place. It shows every run that the commit started, and which run
+started which. It also shows how long each job waited and ran, and where the commit is live now.
+
+The stories have four kinds of user:
+
+| User | Need |
+| --- | --- |
+| Developer | Merged a change, and wants to know where it is and whether it passed. |
+| On-call engineer | Must know which commit is live in each environment. |
+| Workflow maintainer | Maintains the workflows of a repository, and wants to see how they connect. |
+| Operator | Runs the board server for a team. |
+
+The stories follow the plan in the proposal. The CLI comes first (US-001 to US-006), then the board (US-007 to
+US-012), then the environments view (US-013 and US-014). The `pipeline` package of phase 1 has no user of its
+own, so it is part of the first CLI stories. [docs/prototype/board.html](../docs/prototype/board.html) shows the
+board views that US-008 to US-014 describe.
+
+## Goals
+
+The goals are G1 to G6 in [the proposal](../docs/proposal.md). In short: the full pipeline in one place, the rule
+behind each link, the wait and run times, no configuration file, an easy install, and the live commit of each
+environment.
+
+## Delivery Order
+
+```mermaid
+flowchart LR
+    A["US-001<br/>List runs of a commit"]
+    B["US-002<br/>Which run started which"]
+    C["US-003<br/>Watch a commit"]
+    D["US-004<br/>JSON output"]
+    E["US-005<br/>Waits and environments"]
+    F["US-006<br/>Install with gh"]
+    G["US-007<br/>Run a board"]
+    H["US-008<br/>Pipeline graph"]
+    I["US-009<br/>Live updates"]
+    J["US-010<br/>Why each run started"]
+    K["US-011<br/>Timeline"]
+    L["US-012<br/>Exact link from run name"]
+    M["US-013<br/>Live commit per environment"]
+    N["US-014<br/>Live commit per matrix value"]
+
+    A --> B
+    A --> C
+    A --> E
+    A --> F
+    B --> D
+    B --> H
+    B --> L
+    G --> H
+    H --> I
+    H --> J
+    L --> J
+    H --> K
+    E --> K
+    H --> M
+    M --> N
+
+    classDef critical fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#1f2937
+    class A,B,H,M,N critical
+```
+
+12 of the other 13 stories wait for US-001, because they show the runs that it lists. On the board, five stories
+wait for US-008, the graph, so it is the story to start first after the CLI. US-007, the board server, has no
+prerequisite, so it can start at the same time as the CLI.
+
+The critical path is five stories long. In order, these stories list the runs, link them, and show them on the
+board. Then they show the live commit of each environment and of each matrix value.
+
+## User Stories
+
+### US-001: List every run and job of a commit in the terminal
+
+**Goals:** G1, G4
+
+**Description:** As a developer, I want one command to list every run and job of a commit, so that I do not open
+each run.
+
+**Acceptance Criteria:**
+- [ ] `gh pipeline <ref>` takes a full or short SHA, a branch or a tag. Without a ref, it uses `HEAD` of the local
+  clone. `-R owner/repo` selects another repository.
+- [ ] The first line shows the short SHA and the subject of the commit.
+- [ ] Each run shows its workflow name, event, status, run time and URL. A run with an attempt above 1 also shows its
+  attempt number. The runs are in the order in which GitHub created them.
+- [ ] Under each run, each job shows its status and its run time. A skipped job shows "skipped". A job in progress
+  shows its run time so far.
+- [ ] A commit can have no runs because it came in one push with a newer commit. The output then names that newer
+  commit. Otherwise it says that GitHub has no workflow run for this commit yet.
+- [ ] An unknown ref, a repository that the user cannot read, or a rate limit gives a clear message and a non-zero
+  exit status. The message for a rate limit tells when the limit resets.
+- [ ] The command uses the host and the token of the `gh` session, so it works with GitHub Enterprise Server too.
+
+**Context:** A push of several commits gives runs only to the newest commit. The command needs no configuration file
+in the repository.
+
+### US-002: Show which run started which
+
+**Goals:** G1, G2
+
+**Description:** As a developer, I want each run to show under the run that started it, so that I can follow a
+commit through one tree.
+
+**Acceptance Criteria:**
+- [ ] A run with the event `workflow_run` shows under its upstream run. The upstream run has the same SHA, and its
+  workflow is in the `on.workflow_run.workflows` list of the run. Of these runs, it ended last before GitHub created
+  the run.
+- [ ] A chain of CI, then Deploy, then Notify shows as a tree three levels deep.
+- [ ] A person can re-run the upstream run. The run that the failed attempt started then still shows under it, with
+  the mark "earlier attempt".
+- [ ] A `workflow_run` run with no upstream run on the commit shows at the top level, with the mark "upstream run not
+  found".
+- [ ] A `workflow_dispatch` run shows at the top level as a manual run, with the login of the person who started it.
+- [ ] Runs with the events `issue_comment`, `pull_request_review`, `pull_request_review_comment`, `schedule` and
+  `dynamic` show in a separate list, "Other runs on this SHA". One line tells why.
+- [ ] Each run that shows under another run has the mark "derived", because GitHub does not record that link.
+
+**Context:** GitHub runs some events on the newest commit of the default branch. A comment on a pull request then
+starts a run with the SHA of the default branch, but that commit did not start it. `docs/design.md` gives the rule
+for the upstream run in full.
+
+**Depends on:** US-001
+
+### US-003: Watch a commit until its pipeline ends
+
+**Goals:** G1, G3
+
+**Description:** As a developer, I want the command to follow a commit until its runs end, so that I see each new
+run and the result.
+
+**Acceptance Criteria:**
+- [ ] `--watch` shows the pipeline again every 15 seconds. In a terminal, each refresh replaces the output before it.
+- [ ] A run that starts after the watch starts, for example a deploy after CI, shows at the next refresh.
+- [ ] The watch stops after three refreshes in a row with no run queued or in progress. It then prints the result of
+  the pipeline, and the time from the first queued run to the end of the last job.
+- [ ] The exit status is 0 when every run passed or was skipped. It is 1 when a run failed or was cancelled.
+- [ ] When one refresh cannot reach GitHub, the output says so, and the next refresh tries again.
+
+**Depends on:** US-001
+
+### US-004: Get the pipeline as JSON
+
+**Goals:** G1, G2
+
+**Description:** As a workflow maintainer, I want the pipeline as JSON, so that a script can read it. For example, a
+script can wait for a deploy.
+
+**Acceptance Criteria:**
+- [ ] `--json` prints one JSON document with the commit, its runs, their jobs and the links. It prints nothing else
+  to the standard output.
+- [ ] Each run has its ID, workflow name, file path, event, status, conclusion, attempt, URL, and times of creation,
+  start and end. A run with an upstream run has the ID of that run. It also has the rule that found the link:
+  `derived`, `earlier attempt` or `exact`.
+- [ ] Each job has its ID, name, YAML key, matrix values, environment, status, conclusion, URL, and times of
+  creation, start and end.
+- [ ] `docs/cli.md` lists every field. A field keeps its name for the life of a major version.
+- [ ] The command refuses `--json` together with `--watch`, and says why.
+
+**Depends on:** US-002
+
+### US-005: See the waits and the environments of a commit in the terminal
+
+**Goals:** G3
+
+**Description:** As a developer, I want the wait of each job and the time to each environment, so that I know where
+the time went.
+
+**Acceptance Criteria:**
+- [ ] Each job shows its wait for a runner apart from its run time, when the wait is 2 seconds or more.
+- [ ] A job that names an environment shows the name of the environment. A job that calls a reusable workflow shows
+  the environment that the caller job sends as an input.
+- [ ] A matrix job shows its matrix value next to the environment, for example `workers · invoices`.
+- [ ] A line "Live after" lists each environment that a job of the pipeline deployed to with success. Each entry
+  gives the time from the first queued run to the end of that job.
+- [ ] When every run ended and no job deployed to an environment, the output says that the commit did not reach an
+  environment.
+
+**Context:** A reusable workflow often names its environment from an input, for example
+`environment: ${{ inputs.environment }}`. The value is then in the `with` of the caller job.
+
+**Depends on:** US-001
+
+### US-006: Install and upgrade the CLI with gh
+
+**Goals:** G5
+
+**Description:** As a developer, I want to install the CLI with one `gh` command, so that I can use it with no
+manual download.
+
+**Acceptance Criteria:**
+- [ ] `gh extension install hpcsc/gh-pipeline` installs the CLI on macOS, Linux and Windows, on amd64 and arm64.
+- [ ] `gh extension upgrade pipeline` installs the newest release.
+- [ ] `gh pipeline version` prints the tag of the release.
+- [ ] A push of a version tag publishes a release when the tests pass.
+- [ ] The README shows the install command and an example of the output.
+
+**Depends on:** US-001
+
+### US-007: Run a board for the repositories of a team
+
+**Goals:** G4, G5
+
+**Description:** As an operator, I want to start a board with one command and a few clicks, so that my team sees its
+pipelines.
+
+**Acceptance Criteria:**
+- [ ] `gh-pipeline serve` starts the board from the binary or from the container image. It needs only a data folder
+  and a public HTTPS address.
+- [ ] On the first visit, a setup page has one button. The button creates a GitHub App with read-only permissions
+  and the webhooks that the board needs. The server keeps the credentials of the App in a file that only its own
+  user can read.
+- [ ] After the operator installs the App on repositories, the board lists them. For each repository, it reads the
+  last 50 commits of the default branch and their runs.
+- [ ] Every page needs a sign-in with GitHub. A viewer sees only the repositories that the viewer can read on GitHub.
+- [ ] The server refuses a webhook with no valid signature.
+- [ ] After a restart, the setup and the data stay.
+- [ ] The server deletes runs older than 90 days. A flag changes the number of days.
+
+**Context:** Each board uses its own GitHub App, so the operator needs no help from the authors of gh-pipeline.
+
+### US-008: See the pipeline of a commit as a graph
+
+**Goals:** G1
+
+**Description:** As a developer, I want a graph of every run of a commit, so that I see the whole pipeline and
+where it stopped.
+
+**Acceptance Criteria:**
+- [ ] The page of a repository lists the pushes to the default branch, newest first, and the open pull requests.
+  Each row shows the short SHA, the subject, the time or the pull request number, and one status icon for each run.
+  A row shows "+N in push" when N older commits came in the same push.
+- [ ] A selected commit shows its SHA, subject, author, pull request, overall status, and number of runs and jobs.
+  It also shows the time from the first queued run to the last job.
+- [ ] The graph starts at the push or the pull request. Each run that it started is a box, with its jobs in columns
+  in the order of `needs`, and a line for each `needs`.
+- [ ] A `workflow_run` run shows to the right of its upstream run, with a dashed line between them.
+- [ ] A manual run starts from its own start point, with the person who started it. Runs that have the SHA but that
+  the commit did not start show in a list under the graph.
+- [ ] The jobs of one matrix share one box, with the number of jobs and the status of each.
+- [ ] The graph fits the width of the page. The viewer can zoom in and out, and scroll a large graph.
+
+**Depends on:** US-002, US-007
+
+### US-009: See the board change while runs work
+
+**Goals:** G1
+
+**Description:** As a developer, I want the page to change with no reload, so that I can keep it open after a merge.
+
+**Acceptance Criteria:**
+- [ ] A new run or job shows on an open page within 10 seconds after GitHub sends its webhook.
+- [ ] Status icons change, and the run times of runs in progress count up, with no reload.
+- [ ] A new push shows at the top of the commit list.
+- [ ] When GitHub fails to deliver a webhook, the board shows the change within 15 minutes.
+- [ ] When the connection to the server drops, the page connects again and shows the newest state.
+
+**Depends on:** US-008
+
+### US-010: See why each run started and how the board found each link
+
+**Goals:** G2
+
+**Description:** As a workflow maintainer, I want to see the rule behind each line of the graph, so that I know which
+lines I can trust.
+
+**Acceptance Criteria:**
+- [ ] A selected run shows why it started. That is its event and the person who started it, or its upstream run.
+  For an upstream run, it shows when that run ended and how long this run waited. The marks "earlier attempt" and
+  "upstream run not found" show here too.
+- [ ] A selected job shows its YAML key, its `needs`, its environment and its matrix values. It also lists each job
+  of the matrix with its start time, wait, run time and a link to GitHub.
+- [ ] A switch, "Show how links are found", labels each line as recorded, from YAML, derived or exact. A derived
+  line also shows the wait between the two runs.
+- [ ] With the switch on, each job shows its YAML key and its `needs`.
+- [ ] A job whose name matches no key in the YAML shows "no YAML key found", and has no `needs` lines.
+
+**Depends on:** US-008, US-012
+
+### US-011: See the runs of a commit on a timeline
+
+**Goals:** G3
+
+**Description:** As a developer, I want every run and job of a commit on one time axis, so that I see where the time
+went.
+
+**Acceptance Criteria:**
+- [ ] A timeline view puts every run and job of the commit on one axis, from the first queued run. The axis shows
+  the clock time at the start and the minutes after it.
+- [ ] Each job bar has two parts: the wait for a runner, and the run time in the color of its status. A job in
+  progress extends to the current time.
+- [ ] The bar of a deploy job that ended with success shows "<environment> live".
+- [ ] The header of the commit lists each environment that the commit reached, with the time from the first queued
+  run.
+- [ ] All times show in the time zone of the viewer.
+
+**Depends on:** US-005, US-008
+
+### US-012: Make the link between two runs exact with the run name
+
+**Goals:** G2
+
+**Description:** As a workflow maintainer, I want to name the upstream run in the run name, so that gh-pipeline links
+the two runs with no guess.
+
+**Acceptance Criteria:**
+- [ ] A `workflow_run` run can have `after run <id>` in its run name. When run `<id>` has the same SHA, the two runs
+  link with the mark "exact".
+- [ ] When run `<id>` does not have the same SHA, gh-pipeline uses the derived rule for that run.
+- [ ] `docs/cli.md` shows a `run-name` that works for a workflow that starts on `workflow_run` and on
+  `workflow_dispatch`.
+- [ ] A run name with no `after run <id>` gives the same result as before this story.
+
+**Context:** The derived rule can pick the wrong run when two upstream runs end in the same few seconds. GitHub keeps
+the run name of a run as `display_title`.
+
+**Depends on:** US-002
+
+### US-013: See which commit is live in each environment
+
+**Goals:** G6
+
+**Description:** As an on-call engineer, I want one page with the live commit of each environment, so that I know
+what runs in production.
+
+**Acceptance Criteria:**
+- [ ] An environments page lists each environment that a job of the repository deployed to. Each row shows the live
+  commit, which is the commit of the last successful deploy. The row gives its short SHA, its subject and the time
+  of the deploy.
+- [ ] Each row shows how many commits the live commit is behind the default branch, or "Up to date".
+- [ ] A newer deploy to the environment can be in progress or failed. The row then shows "In progress" or "Failed",
+  with the SHA of that deploy.
+- [ ] A selected live commit opens in the commits view.
+- [ ] The commit list marks each commit that is live in an environment, for example "Live: production".
+- [ ] The page changes with no reload when GitHub sends a new deployment status.
+
+**Depends on:** US-008
+
+### US-014: See the live commit for each matrix value
+
+**Goals:** G6
+
+**Description:** As an on-call engineer, I want one row for each matrix value of a deploy job, so that I know the
+commit of each service.
+
+**Acceptance Criteria:**
+- [ ] When a matrix job deploys to an environment, each matrix value gets its own row, for example
+  `workers · invoices`.
+- [ ] The board reads the matrix value from the job name, with the same name rule that finds the YAML key.
+- [ ] A deploy job with no matrix value keeps one row for its environment.
+
+**Context:** GitHub writes one deployment record for each job that names an environment. A matrix of three workers
+that deploys to one environment therefore writes three records, one for each worker.
+
+**Depends on:** US-013
+
+## Non-Goals
+
+- A hosted board. The proposal plans it only when people ask for one.
+- An environments command in the CLI. The environments view is on the board only.
+- Any action on GitHub: no start, cancel or re-run of a run.
+- Logs. The board and the CLI link to GitHub for them.
+- Alerts, and charts of trends over many weeks.
+- CI systems other than GitHub Actions.
+
+## Open Questions
+
+- Must `gh pipeline` also take a pull request number, for example `gh pipeline 54`?
+- Must the board also work with no public HTTPS address, through a poll of the API in place of webhooks? The design
+  now needs a public address.
+- Must `--json` work together with `--watch`, for example with one JSON document on each line? US-004 refuses the
+  pair for now.
+- Must the board show branches other than the default branch, apart from the open pull requests?
