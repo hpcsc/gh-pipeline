@@ -334,6 +334,252 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("pushed with", func(t *testing.T) {
+		const noRuns = "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"
+		repositoryURL := "https://api.github.com/repos/octo-org/payments"
+		compareURL := repositoryURL + "/compare/" + noRuns + "...trunk?per_page=100"
+		runsOfTrunkURL := repositoryURL + "/actions/runs?branch=trunk&created=%3E%3D2026-11-20T09%3A12%3A30Z"
+		checkSuiteURL := repositoryURL + "/check-suites/41000001"
+		logRetry := &pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
+
+		t.Run("a commit followed on the default branch by commits of which some have push runs gives the oldest of those, read from the commit date of the oldest commit that descends from it", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+				answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk.json", nil).
+				answer(checkSuiteURL, http.StatusOK, "check_suite_of_the_push.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Equal(t, &retryCommit, pushedWith)
+			require.Equal(t, []string{repositoryURL, compareURL, runsOfTrunkURL + "&per_page=100", checkSuiteURL}, gitHub.requests)
+		})
+
+		t.Run("a run of another event than push does not make a commit the commit of a push", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+				answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk_with_a_schedule_run.json", nil).
+				answer(checkSuiteURL, http.StatusOK, "check_suite_of_the_push.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Equal(t, &retryCommit, pushedWith)
+		})
+
+		t.Run("a newer commit whose push started at the commit, or at a commit after it, did not come in one push with the commit, so the search gives none", func(t *testing.T) {
+			for _, checkSuite := range []string{"check_suite_after_the_commit.json", "check_suite_after_a_descendant.json"} {
+				t.Run(checkSuite, func(t *testing.T) {
+					gitHub := newFakeGitHub(t).
+						answer(repositoryURL, http.StatusOK, "repository.json", nil).
+						answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+						answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk.json", nil).
+						answer(checkSuiteURL, http.StatusOK, checkSuite, nil)
+					client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+					require.NoError(t, err)
+
+					pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+					require.NoError(t, err)
+					require.Nil(t, pushedWith)
+				})
+			}
+		})
+
+		t.Run("the newest commit of the default branch gives none, and the search reads no runs", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_identical.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Nil(t, pushedWith)
+			require.Equal(t, []string{repositoryURL, compareURL}, gitHub.requests)
+		})
+
+		t.Run("a commit that is not on the default branch gives none", func(t *testing.T) {
+			comparisons := map[string]int{
+				"compare_diverged.json":           http.StatusOK,
+				"compare_behind.json":             http.StatusOK,
+				"compare_no_common_ancestor.json": http.StatusNotFound,
+			}
+			for comparison, status := range comparisons {
+				t.Run(comparison, func(t *testing.T) {
+					gitHub := newFakeGitHub(t).
+						answer(repositoryURL, http.StatusOK, "repository.json", nil).
+						answer(compareURL, status, comparison, nil)
+					client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+					require.NoError(t, err)
+
+					pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+					require.NoError(t, err)
+					require.Nil(t, pushedWith)
+				})
+			}
+		})
+
+		t.Run("a newer commit of the default branch that does not descend from the commit is not the commit that it was pushed with", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_merged_side_branch.json", nil).
+				answer(repositoryURL+"/actions/runs?branch=trunk&created=%3E%3D2026-11-20T09%3A20%3A00Z&per_page=100", http.StatusOK, "runs_of_trunk_after_the_merge.json", nil).
+				answer(repositoryURL+"/check-suites/41000004", http.StatusOK, "check_suite_of_the_merge.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Equal(t, &pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}, pushedWith)
+		})
+
+		t.Run("a comparison whose first page holds no commit that descends from the commit gives none, and the search reads no runs", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_without_descendants.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Nil(t, pushedWith)
+			require.Equal(t, []string{repositoryURL, compareURL}, gitHub.requests)
+		})
+
+		t.Run("a commit whose newer commits have no runs gives none", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+				answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk_before_the_push.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Nil(t, pushedWith)
+		})
+
+		t.Run("with two pages of runs since the newer commit, the runs of both pages count", func(t *testing.T) {
+			totals := []struct {
+				runs         string
+				checkSuite   string
+				checkSuiteID string
+				pushedWith   *pipeline.Commit
+			}{
+				{runs: "101", checkSuite: "check_suite_of_the_push.json", checkSuiteID: "41000001", pushedWith: &retryCommit},
+				{runs: "200", checkSuite: "check_suite_of_the_oldest_descendant.json", checkSuiteID: "41000002", pushedWith: logRetry},
+			}
+			for _, total := range totals {
+				t.Run(total.runs+" runs", func(t *testing.T) {
+					gitHub := newFakeGitHub(t).
+						answer(repositoryURL, http.StatusOK, "repository.json", nil).
+						answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+						answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk_"+total.runs+"_page_1.json", nil).
+						answer(runsOfTrunkURL+"&page=2&per_page=100", http.StatusOK, "runs_of_trunk_"+total.runs+"_page_2.json", nil).
+						answer(repositoryURL+"/check-suites/"+total.checkSuiteID, http.StatusOK, total.checkSuite, nil)
+					client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+					require.NoError(t, err)
+
+					pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+					require.NoError(t, err)
+					require.Equal(t, total.pushedWith, pushedWith)
+					require.ElementsMatch(t, []string{repositoryURL, compareURL, runsOfTrunkURL + "&per_page=100", runsOfTrunkURL + "&page=2&per_page=100", repositoryURL + "/check-suites/" + total.checkSuiteID}, gitHub.requests)
+				})
+			}
+		})
+
+		t.Run("with up to 1,000 runs since the newer commit, the search reads the first page and the two pages of the oldest runs, the check suite of one push, and no read for each newer commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+				answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk_1000_page_1.json", nil).
+				answer(runsOfTrunkURL+"&page=9&per_page=100", http.StatusOK, "runs_of_trunk_1000_page_9.json", nil).
+				answer(runsOfTrunkURL+"&page=10&per_page=100", http.StatusOK, "runs_of_trunk_1000_page_10.json", nil).
+				answer(repositoryURL+"/check-suites/41000002", http.StatusOK, "check_suite_of_the_oldest_descendant.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Equal(t, logRetry, pushedWith)
+			require.ElementsMatch(t, []string{repositoryURL, compareURL, runsOfTrunkURL + "&per_page=100", runsOfTrunkURL + "&page=9&per_page=100", runsOfTrunkURL + "&page=10&per_page=100", repositoryURL + "/check-suites/41000002"}, gitHub.requests)
+		})
+
+		t.Run("with more pages of runs since the newer commit, a newer commit whose runs are only on the newest page is not the commit that it was pushed with", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+				answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk_1000_page_1.json", nil).
+				answer(runsOfTrunkURL+"&page=9&per_page=100", http.StatusOK, "runs_of_trunk_before_the_push.json", nil).
+				answer(runsOfTrunkURL+"&page=10&per_page=100", http.StatusOK, "runs_of_trunk_before_the_push.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Nil(t, pushedWith)
+		})
+
+		t.Run("with more than 1,000 runs since the newer commit, which GitHub does not list, the search gives none and reads no other page", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(repositoryURL, http.StatusOK, "repository.json", nil).
+				answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+				answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk_1001_page_1.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+			require.NoError(t, err)
+			require.Nil(t, pushedWith)
+			require.Equal(t, []string{repositoryURL, compareURL, runsOfTrunkURL + "&per_page=100"}, gitHub.requests)
+		})
+
+		t.Run("a refusal of any read of the search gives its error", func(t *testing.T) {
+			reads := map[string]string{
+				"the default branch":        repositoryURL,
+				"the comparison":            compareURL,
+				"the first page of runs":    runsOfTrunkURL + "&per_page=100",
+				"a page of the oldest runs": runsOfTrunkURL + "&page=9&per_page=100",
+				"the check suite of a push": repositoryURL + "/check-suites/41000002",
+			}
+			for read, refusedURL := range reads {
+				t.Run(read, func(t *testing.T) {
+					gitHub := newFakeGitHub(t).
+						answer(repositoryURL, http.StatusOK, "repository.json", nil).
+						answer(compareURL, http.StatusOK, "compare_ahead.json", nil).
+						answer(runsOfTrunkURL+"&per_page=100", http.StatusOK, "runs_of_trunk_1000_page_1.json", nil).
+						answer(runsOfTrunkURL+"&page=9&per_page=100", http.StatusOK, "runs_of_trunk_1000_page_9.json", nil).
+						answer(runsOfTrunkURL+"&page=10&per_page=100", http.StatusOK, "runs_of_trunk_1000_page_10.json", nil).
+						answer(repositoryURL+"/check-suites/41000002", http.StatusOK, "check_suite_of_the_oldest_descendant.json", nil).
+						answer(refusedURL, http.StatusInternalServerError, "server_error.json", nil)
+					client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+					require.NoError(t, err)
+
+					pushedWith, err := client.PushedWith(context.Background(), noRuns)
+
+					require.Nil(t, pushedWith)
+					require.ErrorContains(t, err, "github.com answered 500: Server Error")
+				})
+			}
+		})
+	})
+
 	t.Run("new client", func(t *testing.T) {
 		t.Run("a host that is not a host name gives an error that names the host", func(t *testing.T) {
 			_, err := github.NewClient(newFakeGitHub(t).httpClient(), "ghe example.com", "hpcsc", "gh-pipeline")

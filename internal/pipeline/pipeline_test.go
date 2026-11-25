@@ -20,7 +20,7 @@ func TestPipeline(t *testing.T) {
 			deploy := pipeline.Run{ID: 10, WorkflowName: "Deploy", CreatedAt: pushed.Add(6 * time.Minute)}
 			notify := pipeline.Run{ID: 20, WorkflowName: "Notify", CreatedAt: pushed.Add(14 * time.Minute)}
 
-			built := pipeline.New(commit, []pipeline.Run{notify, ci, deploy})
+			built := pipeline.New(commit, []pipeline.Run{notify, ci, deploy}, nil)
 
 			require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy, notify}}, built)
 		})
@@ -30,9 +30,10 @@ func TestPipeline(t *testing.T) {
 			lint := pipeline.Run{ID: 102, WorkflowName: "Lint", CreatedAt: pushed}
 			codeQL := pipeline.Run{ID: 103, WorkflowName: "CodeQL", CreatedAt: pushed}
 
-			built := pipeline.New(commit, []pipeline.Run{codeQL, ci, lint})
+			built := pipeline.New(commit, []pipeline.Run{codeQL, ci, lint}, nil)
 
 			require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint, codeQL}}, built)
 		})
 	})
+
 }

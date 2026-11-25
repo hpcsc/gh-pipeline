@@ -1,0 +1,27 @@
+{
+  "total_count": 2,
+  "workflow_runs": [
+    {
+      "id": 30600002,
+      "name": "CI",
+      "head_branch": "trunk",
+      "head_sha": "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 41000004,
+      "created_at": "2026-11-20T12:00:10Z"
+    },
+    {
+      "id": 30600001,
+      "name": "CI",
+      "head_branch": "trunk",
+      "head_sha": "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 41000006,
+      "created_at": "2026-11-20T10:00:10Z"
+    }
+  ]
+}

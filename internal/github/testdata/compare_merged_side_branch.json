@@ -1,0 +1,92 @@
+{
+  "status": "ahead",
+  "ahead_by": 3,
+  "behind_by": 0,
+  "total_commits": 3,
+  "base_commit": {
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "commit": {
+      "message": "Add the payment client",
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:10:00Z"
+      }
+    },
+    "parents": [
+      {
+        "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+      }
+    ]
+  },
+  "merge_base_commit": {
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "commit": {
+      "message": "Add the payment client",
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:10:00Z"
+      }
+    },
+    "parents": [
+      {
+        "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+      }
+    ]
+  },
+  "commits": [
+    {
+      "sha": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f",
+      "commit": {
+        "message": "Log the retry of the payment client",
+        "committer": {
+          "name": "Ada Lovelace",
+          "email": "ada@example.com",
+          "date": "2026-11-20T09:20:00Z"
+        }
+      },
+      "parents": [
+        {
+          "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"
+        }
+      ]
+    },
+    {
+      "sha": "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a",
+      "commit": {
+        "message": "Bump the Go version",
+        "committer": {
+          "name": "Ada Lovelace",
+          "email": "ada@example.com",
+          "date": "2026-11-20T10:00:00Z"
+        }
+      },
+      "parents": [
+        {
+          "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+        }
+      ]
+    },
+    {
+      "sha": "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+      "commit": {
+        "message": "Merge pull request #54 from octo-org/retry",
+        "committer": {
+          "name": "Ada Lovelace",
+          "email": "ada@example.com",
+          "date": "2026-11-20T12:00:00Z"
+        }
+      },
+      "parents": [
+        {
+          "sha": "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a"
+        },
+        {
+          "sha": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"
+        }
+      ]
+    }
+  ],
+  "files": []
+}

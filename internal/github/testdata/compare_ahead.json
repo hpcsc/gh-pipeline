@@ -1,0 +1,106 @@
+{
+  "url": "https://api.github.com/repos/octo-org/payments/compare/1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c...trunk",
+  "status": "ahead",
+  "ahead_by": 4,
+  "behind_by": 0,
+  "total_commits": 4,
+  "base_commit": {
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "commit": {
+      "message": "Add the payment client",
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:10:00Z"
+      }
+    },
+    "parents": [
+      {
+        "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+      }
+    ]
+  },
+  "merge_base_commit": {
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "commit": {
+      "message": "Add the payment client",
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:10:00Z"
+      }
+    },
+    "parents": [
+      {
+        "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+      }
+    ]
+  },
+  "commits": [
+    {
+      "sha": "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c",
+      "commit": {
+        "message": "Fix a typo in the README",
+        "committer": {
+          "name": "Ada Lovelace",
+          "email": "ada@example.com",
+          "date": "2026-11-20T09:11:00Z"
+        }
+      },
+      "parents": [
+        {
+          "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+        }
+      ]
+    },
+    {
+      "sha": "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+      "commit": {
+        "message": "Log the retry of the payment client\n\nThe log line names the attempt.",
+        "committer": {
+          "name": "Ada Lovelace",
+          "email": "ada@example.com",
+          "date": "2026-11-20T09:12:30Z"
+        }
+      },
+      "parents": [
+        {
+          "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"
+        }
+      ]
+    },
+    {
+      "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+      "commit": {
+        "message": "Add a retry to the payment client\n\nThe payment client gave up after the first timeout.",
+        "committer": {
+          "name": "Ada Lovelace",
+          "email": "ada@example.com",
+          "date": "2026-11-20T09:14:03Z"
+        }
+      },
+      "parents": [
+        {
+          "sha": "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"
+        }
+      ]
+    },
+    {
+      "sha": "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b",
+      "commit": {
+        "message": "Bump the Go version",
+        "committer": {
+          "name": "Ada Lovelace",
+          "email": "ada@example.com",
+          "date": "2026-11-21T08:00:00Z"
+        }
+      },
+      "parents": [
+        {
+          "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+        }
+      ]
+    }
+  ],
+  "files": []
+}

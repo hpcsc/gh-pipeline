@@ -1,0 +1,9 @@
+{
+  "id": 41000004,
+  "head_branch": "trunk",
+  "head_sha": "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+  "before": "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a",
+  "after": "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+  "status": "completed",
+  "conclusion": "success"
+}

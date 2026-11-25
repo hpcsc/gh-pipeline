@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,8 +49,7 @@ func (c *Client) Commit(ctx context.Context, ref string) (pipeline.Commit, error
 		return pipeline.Commit{}, c.explain(err)
 	}
 
-	subject, _, _ := strings.Cut(commit.GetCommit().GetMessage(), "\n")
-	return pipeline.Commit{SHA: commit.GetSHA(), Subject: subject}, nil
+	return c.commit(commit), nil
 }
 
 func (c *Client) DefaultBranch(ctx context.Context) (string, error) {
@@ -120,6 +120,124 @@ func (c *Client) run(run *gogithub.WorkflowRun) pipeline.Run {
 		StartedAt:    run.GetRunStartedAt().Time,
 		EndedAt:      ended,
 	}
+}
+
+func (c *Client) PushedWith(ctx context.Context, sha string) (*pipeline.Commit, error) {
+	branch, err := c.DefaultBranch(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// without a page size, GitHub lists the newest 250 commits, and the search needs the oldest
+	oldestFirst := &gogithub.ListOptions{PerPage: 100}
+	comparison, _, err := c.rest.Repositories.CompareCommits(ctx, c.owner, c.name, sha, branch, oldestFirst)
+	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
+		// GitHub answers 404 when the commit and the branch have no common ancestor
+		return nil, nil
+	}
+	if err != nil {
+		return nil, c.explain(err)
+	}
+
+	descendants := c.descendants(sha, comparison.Commits)
+	if len(descendants) == 0 {
+		return nil, nil
+	}
+
+	pushedAfter := descendants[0].GetCommit().GetCommitter().GetDate().Time
+	runs, err := c.oldestRunsSince(ctx, branch, pushedAfter)
+	if err != nil {
+		return nil, err
+	}
+
+	pushRuns := map[string]*gogithub.WorkflowRun{}
+	for _, run := range runs {
+		if run.GetEvent() == "push" {
+			pushRuns[run.GetHeadSHA()] = run
+		}
+	}
+	for _, descendant := range descendants {
+		run, ok := pushRuns[descendant.GetSHA()]
+		if !ok {
+			continue
+		}
+
+		before, err := c.commitBefore(ctx, run)
+		if err != nil {
+			return nil, err
+		}
+		pushedEarlier := before == sha || slices.ContainsFunc(descendants, func(d *gogithub.RepositoryCommit) bool { return d.GetSHA() == before })
+		if pushedEarlier {
+			return nil, nil
+		}
+
+		pushedWith := c.commit(descendant)
+		return &pushedWith, nil
+	}
+
+	return nil, nil
+}
+
+func (c *Client) commitBefore(ctx context.Context, pushRun *gogithub.WorkflowRun) (string, error) {
+	// the check suite of a push names the commit that the branch pointed to before the push
+	suite, _, err := c.rest.Checks.GetCheckSuite(ctx, c.owner, c.name, pushRun.GetCheckSuiteID())
+	if err != nil {
+		return "", c.explain(err)
+	}
+
+	return suite.GetBeforeSHA(), nil
+}
+
+func (c *Client) descendants(sha string, commits []*gogithub.RepositoryCommit) []*gogithub.RepositoryCommit {
+	reached := map[string]bool{sha: true}
+	var descendants []*gogithub.RepositoryCommit
+	for _, commit := range commits {
+		for _, parent := range commit.Parents {
+			if reached[parent.GetSHA()] {
+				reached[commit.GetSHA()] = true
+				descendants = append(descendants, commit)
+				break
+			}
+		}
+	}
+
+	return descendants
+}
+
+func (c *Client) oldestRunsSince(ctx context.Context, branch string, since time.Time) ([]*gogithub.WorkflowRun, error) {
+	options := &gogithub.ListWorkflowRunsOptions{Branch: branch, Created: ">=" + since.UTC().Format(time.RFC3339), PerPage: 100}
+	newest, _, err := c.rest.Actions.ListRepositoryWorkflowRuns(ctx, c.owner, c.name, options)
+	if err != nil {
+		return nil, c.explain(err)
+	}
+
+	lastPage := (newest.GetTotalCount() + options.PerPage - 1) / options.PerPage
+	// GitHub answers a filtered list of runs with empty pages after the first 1,000 runs, which fill 10 pages
+	if lastPage > 10 {
+		return nil, nil
+	}
+
+	var oldest []*gogithub.WorkflowRun
+	for page := max(lastPage-1, 1); page <= lastPage; page++ {
+		if page == 1 {
+			oldest = append(oldest, newest.WorkflowRuns...)
+			continue
+		}
+
+		options.Page = page
+		older, _, err := c.rest.Actions.ListRepositoryWorkflowRuns(ctx, c.owner, c.name, options)
+		if err != nil {
+			return nil, c.explain(err)
+		}
+		oldest = append(oldest, older.WorkflowRuns...)
+	}
+
+	return oldest, nil
+}
+
+func (c *Client) commit(commit *gogithub.RepositoryCommit) pipeline.Commit {
+	subject, _, _ := strings.Cut(commit.GetCommit().GetMessage(), "\n")
+	return pipeline.Commit{SHA: commit.GetSHA(), Subject: subject}
 }
 
 func (c *Client) explain(err error) error {

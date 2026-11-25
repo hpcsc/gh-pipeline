@@ -1,0 +1,40 @@
+{
+  "status": "behind",
+  "ahead_by": 0,
+  "behind_by": 2,
+  "total_commits": 0,
+  "base_commit": {
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "commit": {
+      "message": "Add the payment client",
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:10:00Z"
+      }
+    },
+    "parents": [
+      {
+        "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+      }
+    ]
+  },
+  "merge_base_commit": {
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "commit": {
+      "message": "Add the payment client",
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:10:00Z"
+      }
+    },
+    "parents": [
+      {
+        "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+      }
+    ]
+  },
+  "commits": [],
+  "files": []
+}

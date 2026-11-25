@@ -201,13 +201,13 @@ the oldest that has runs. That is the commit that the commit came in one push wi
 holds it.
 
 **Acceptance Criteria:**
-- [ ] A commit with no runs, followed on the default branch by commits of which some have runs, gives the oldest of
+- [x] A commit with no runs, followed on the default branch by commits of which some have runs, gives the oldest of
   those that have runs.
-- [ ] A commit that is the newest commit of the default branch gives none.
-- [ ] A commit that is not on the default branch gives none.
-- [ ] A commit whose newer commits have no runs gives none.
-- [ ] The search costs a fixed number of reads, whatever the number of newer commits.
-- [ ] The pipeline of a commit with no runs holds the commit that the search gives, if any. A pipeline with runs holds
+- [x] A commit that is the newest commit of the default branch gives none.
+- [x] A commit that is not on the default branch gives none.
+- [x] A commit whose newer commits have no runs gives none.
+- [x] The search costs a fixed number of reads, whatever the number of newer commits.
+- [x] The pipeline of a commit with no runs holds the commit that the search gives, if any. A pipeline with runs holds
   none.
 
 **Affected Files/Modules:**

@@ -1,0 +1,57 @@
+{
+  "status": "diverged",
+  "ahead_by": 1,
+  "behind_by": 1,
+  "total_commits": 1,
+  "base_commit": {
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "commit": {
+      "message": "Add the payment client",
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:10:00Z"
+      }
+    },
+    "parents": [
+      {
+        "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+      }
+    ]
+  },
+  "merge_base_commit": {
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "commit": {
+      "message": "Add the payment client",
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:10:00Z"
+      }
+    },
+    "parents": [
+      {
+        "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+      }
+    ]
+  },
+  "commits": [
+    {
+      "sha": "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b",
+      "commit": {
+        "message": "Bump the Go version",
+        "committer": {
+          "name": "Ada Lovelace",
+          "email": "ada@example.com",
+          "date": "2026-11-21T08:00:00Z"
+        }
+      },
+      "parents": [
+        {
+          "sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6"
+        }
+      ]
+    }
+  ],
+  "files": []
+}

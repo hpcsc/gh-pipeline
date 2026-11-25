@@ -1,0 +1,38 @@
+{
+  "total_count": 3,
+  "workflow_runs": [
+    {
+      "id": 30500003,
+      "name": "CI",
+      "head_branch": "trunk",
+      "head_sha": "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 41000003,
+      "created_at": "2026-11-21T08:01:10Z"
+    },
+    {
+      "id": 30433642,
+      "name": "CI",
+      "head_branch": "trunk",
+      "head_sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 41000001,
+      "created_at": "2026-11-20T09:14:10Z"
+    },
+    {
+      "id": 30433501,
+      "name": "CI",
+      "head_branch": "trunk",
+      "head_sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "check_suite_id": 41000000,
+      "created_at": "2026-11-20T09:12:40Z"
+    }
+  ]
+}
