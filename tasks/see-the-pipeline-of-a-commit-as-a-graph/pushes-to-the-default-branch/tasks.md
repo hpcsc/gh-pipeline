@@ -131,11 +131,11 @@ its parents, for a commit that it reads alone and for the commits of a branch.
 repository newest first by their time.
 
 **Acceptance Criteria:**
-- [ ] The store gives back each commit with the author, the time in UTC and the parents that it kept.
-- [ ] The commits of a repository come newest first by their time, whatever the order in which the store kept them.
+- [x] The store gives back each commit with the author, the time in UTC and the parents that it kept.
+- [x] The commits of a repository come newest first by their time, whatever the order in which the store kept them.
   Commits with the same time come in the order kept.
-- [ ] A second keep of a commit keeps it once, with the author, the time and the parents of the second keep.
-- [ ] The commits of another repository do not come with them.
+- [x] A second keep of a commit keeps it once, with the author, the time and the parents of the second keep.
+- [x] The commits of another repository do not come with them.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the table `commits`, `KeepCommit` and `Commits`.

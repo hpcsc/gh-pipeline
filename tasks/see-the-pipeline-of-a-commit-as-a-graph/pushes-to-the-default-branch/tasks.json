@@ -25,7 +25,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the author, the time and the parents of each commit, and give the commits newest first",
       "language": "Go",
       "testable": true,

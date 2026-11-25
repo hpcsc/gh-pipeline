@@ -43,6 +43,9 @@ var schema = []string{
 		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
 		sha TEXT NOT NULL,
 		subject TEXT NOT NULL,
+		author TEXT NOT NULL,
+		committed_at TEXT NOT NULL,
+		parents TEXT NOT NULL,
 		PRIMARY KEY (repository_id, sha)
 	)`,
 	`CREATE TABLE IF NOT EXISTS runs (
@@ -225,24 +228,43 @@ func (s *Store) KeepCommit(ctx context.Context, repositoryID int64, commit pipel
 }
 
 func (s *Store) Commits(ctx context.Context, repositoryID int64) ([]pipeline.Commit, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT sha, subject FROM commits WHERE repository_id = ? ORDER BY rowid`, repositoryID)
+	commits, err := s.commits(ctx, repositoryID)
 	if err != nil {
 		return nil, fmt.Errorf("the server cannot read the commits of the repository %d: %w", repositoryID, err)
+	}
+	return commits, nil
+}
+
+func (s *Store) commits(ctx context.Context, repositoryID int64) ([]pipeline.Commit, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? ORDER BY committed_at DESC, rowid`,
+		repositoryID,
+	)
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
 	var commits []pipeline.Commit
 	for rows.Next() {
 		var commit pipeline.Commit
-		if err := rows.Scan(&commit.SHA, &commit.Subject); err != nil {
-			return nil, fmt.Errorf("the server cannot read the commits of the repository %d: %w", repositoryID, err)
+		var committedAt, parents string
+		if err := rows.Scan(&commit.SHA, &commit.Subject, &commit.Author, &committedAt, &parents); err != nil {
+			return nil, err
+		}
+		if commit.CommittedAt, err = s.timeOf(committedAt); err != nil {
+			return nil, err
+		}
+		var parentSHAs []string
+		if err := json.Unmarshal([]byte(parents), &parentSHAs); err != nil {
+			return nil, err
+		}
+		if len(parentSHAs) > 0 {
+			commit.Parents = parentSHAs
 		}
 		commits = append(commits, commit)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("the server cannot read the commits of the repository %d: %w", repositoryID, err)
-	}
-	return commits, nil
+	return commits, rows.Err()
 }
 
 func (s *Store) Runs(ctx context.Context, repositoryID int64, sha string) ([]pipeline.Run, error) {
@@ -406,9 +428,11 @@ func (s *Store) installationStatements(change github.InstallationChange) []state
 }
 
 func (s *Store) commitStatements(repositoryID int64, commit pipeline.Commit, runs []pipeline.Run) []statement {
+	parents, _ := json.Marshal(append([]string{}, commit.Parents...))
 	statements := []statement{{
-		sql:  `INSERT INTO commits (repository_id, sha, subject) VALUES (?, ?, ?) ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject`,
-		args: []any{repositoryID, commit.SHA, commit.Subject},
+		sql: `INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
+		args: []any{repositoryID, commit.SHA, commit.Subject, commit.Author, s.timeText(commit.CommittedAt), string(parents)},
 	}}
 	for _, run := range runs {
 		statements = append(statements,

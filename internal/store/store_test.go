@@ -451,11 +451,44 @@ func TestStore(t *testing.T) {
 			require.Equal(t, 1, rowsIn(t, path, "jobs"))
 		})
 
-		t.Run("a second keep of a commit keeps it once, with the subject of the second", func(t *testing.T) {
+		t.Run("gives back the author, the time in UTC and the parents in their order that the commit was kept with", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			mergedInSydney := mergeCommit
+			mergedInSydney.CommittedAt = time.Date(2026, 11, 20, 20, 20, 0, 0, time.FixedZone("AEDT", 11*60*60))
+
+			err := opened.KeepCommit(context.Background(), payments.ID, mergedInSydney, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{mergeCommit}, commitsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a commit with no parents, the first commit of a repository, gives back no parents, and the store keeps an empty JSON list for them", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			firstCommit := pipeline.Commit{SHA: "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6", Subject: "Start the repository", Author: "Ada Lovelace", CommittedAt: time.Date(2026, 11, 19, 8, 0, 0, 0, time.UTC)}
+
+			err := opened.KeepCommit(context.Background(), payments.ID, firstCommit, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{firstCommit}, commitsIn(t, opened, payments.ID))
+			var parents string
+			require.NoError(t, asOperator(t, path).QueryRow(`SELECT parents FROM commits`).Scan(&parents))
+			require.Equal(t, "[]", parents)
+		})
+
+		t.Run("a second keep of a commit keeps it once, with the subject, the author, the time and the parents of the second", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			installRepositories(t, opened, payments)
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
-			reworded := pipeline.Commit{SHA: retryCommit.SHA, Subject: "Retry the payment client once"}
+			reworded := pipeline.Commit{
+				SHA:         retryCommit.SHA,
+				Subject:     "Retry the payment client once",
+				Author:      "Grace Hopper",
+				CommittedAt: time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC),
+				Parents:     []string{"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"},
+			}
 
 			err := opened.KeepCommit(context.Background(), payments.ID, reworded, nil)
 
@@ -512,20 +545,60 @@ func TestStore(t *testing.T) {
 	})
 
 	t.Run("commits", func(t *testing.T) {
-		t.Run("gives the commits of the repository in the order that the store kept them, and not the commits of another repository", func(t *testing.T) {
+		t.Run("gives the commits of the repository newest first by their time, whatever the order in which the store kept them, and not the commits of another repository", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			installRepositories(t, opened, payments, ledger)
-			mergeCommit := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}
-			ledgerCommit := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds"}
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil))
+			logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Ada Lovelace", CommittedAt: time.Date(2026, 11, 20, 9, 16, 40, 0, time.UTC), Parents: []string{retryCommit.SHA}}
+			ledgerCommit := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", Author: "Grace Hopper", CommittedAt: time.Date(2026, 11, 20, 9, 18, 0, 0, time.UTC)}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, nil))
 			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, ledgerCommit, nil))
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil))
 
 			commits, err := opened.Commits(context.Background(), payments.ID)
 
 			require.NoError(t, err)
-			require.Equal(t, []pipeline.Commit{mergeCommit, retryCommit}, commits)
+			require.Equal(t, []pipeline.Commit{mergeCommit, logRetry, retryCommit}, commits)
 		})
+
+		t.Run("commits with the same time come in the order that the store kept them", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			sameTime := time.Date(2026, 11, 20, 9, 20, 0, 0, time.UTC)
+			first := pipeline.Commit{SHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", Subject: "Log the retry of the payment client", Author: "Ada Lovelace", CommittedAt: sameTime}
+			second := pipeline.Commit{SHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Subject: "Bump the Go version", Author: "Grace Hopper", CommittedAt: sameTime}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, first, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, second, nil))
+
+			commits, err := opened.Commits(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{first, second, retryCommit}, commits)
+		})
+
+		damages := []struct {
+			name   string
+			change string
+		}{
+			{name: "a time of a commit that does not parse", change: `UPDATE commits SET committed_at = 'yesterday'`},
+			{name: "parents of a commit that are not a list", change: `UPDATE commits SET parents = 'the merge base'`},
+		}
+		for _, damage := range damages {
+			t.Run(damage.name+" in the store gives an error that names the repository, and no commits", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+				_, err := asOperator(t, path).Exec(damage.change)
+				require.NoError(t, err)
+
+				commits, err := opened.Commits(context.Background(), payments.ID)
+
+				require.Nil(t, commits)
+				require.ErrorContains(t, err, "the server cannot read the commits of the repository 718302541")
+			})
+		}
 
 		t.Run("a store that cannot read its commits gives an error", func(t *testing.T) {
 			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
@@ -704,7 +777,6 @@ func TestStore(t *testing.T) {
 		t.Run("a repository whose kept commits are all in the store is marked backfilled", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			installRepositories(t, opened, payments, ledger)
-			mergeCommit := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil))
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
 
@@ -717,7 +789,6 @@ func TestStore(t *testing.T) {
 		t.Run("a repository that left the store and joined it again during its backfill, and so lost a kept commit, is not marked, and gives an error that names it", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			installRepositories(t, opened, payments)
-			mergeCommit := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil))
 			keepDeliveries(t, opened, "leave", "join")
 			require.NoError(t, opened.MarkWorkedWith(context.Background(), "leave", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Removed: []github.Repository{payments}}))
@@ -889,7 +960,21 @@ var (
 	dotfiles = github.Repository{ID: 402918377, InstallationID: 61029384, Owner: "octocat", Name: "dotfiles"}
 )
 
-var retryCommit = pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
+var retryCommit = pipeline.Commit{
+	SHA:         "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+	Subject:     "Add a retry to the payment client",
+	Author:      "Ada Lovelace",
+	CommittedAt: time.Date(2026, 11, 20, 9, 14, 3, 0, time.UTC),
+	Parents:     []string{"1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"},
+}
+
+var mergeCommit = pipeline.Commit{
+	SHA:         "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+	Subject:     "Merge pull request #54 from octo-org/retry",
+	Author:      "Grace Hopper",
+	CommittedAt: time.Date(2026, 11, 20, 9, 20, 0, 0, time.UTC),
+	Parents:     []string{"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"},
+}
 
 func deployRun() pipeline.Run {
 	return pipeline.Run{
