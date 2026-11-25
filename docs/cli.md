@@ -256,8 +256,9 @@ prerelease unless you pin its tag.
 
 Each release also publishes the container image of the server to `ghcr.io/hpcsc/gh-pipeline`, as one image for
 linux/amd64 and linux/arm64, with the tag of the release, for example `v0.2.0`. The tag `latest` moves to each
-release that is not a prerelease. GitHub makes a new package private, so after the first release, make the package
-`gh-pipeline` public in its settings on GitHub. Then a server can pull the image with no sign-in.
+release that is not a prerelease. [docs/server.md](server.md#start-the-board-from-the-image) tells how to run the
+image. GitHub makes a new package private, so after the first release, make the package `gh-pipeline` public in its
+settings on GitHub. Then a server can pull the image with no sign-in.
 
 `task release:local` makes a snapshot build in `dist/`, and publishes nothing. It also builds the image for each
 platform and loads it into Docker as `ghcr.io/hpcsc/gh-pipeline:v<version>-<arch>`, so it needs Docker with

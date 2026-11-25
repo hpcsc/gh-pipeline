@@ -140,10 +140,10 @@ image on `ghcr.io`.
 with its two ways to start.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` gives a `docker run` of `ghcr.io/hpcsc/gh-pipeline` with a named volume for `/data`, the public
+- [x] `docs/server.md` gives a `docker run` of `ghcr.io/hpcsc/gh-pipeline` with a named volume for `/data`, the public
   address, and port 8080 behind the proxy that holds the certificate.
-- [ ] `docs/server.md` tells that the server in the image runs as a user that is not root, which must own the volume.
-- [ ] `README.md` tells that `gh-pipeline serve` runs a board for a team, from the binary or from the image, and
+- [x] `docs/server.md` tells that the server in the image runs as a user that is not root, which must own the volume.
+- [x] `README.md` tells that `gh-pipeline serve` runs a board for a team, from the binary or from the image, and
   links to `docs/server.md`.
 
 **Affected Files/Modules:**

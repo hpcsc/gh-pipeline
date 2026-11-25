@@ -4,7 +4,8 @@
 server is the same binary as the CLI, `gh-pipeline`. [The design](design.md#the-server) tells how the server works.
 
 The server runs on Linux and macOS. It does not run on Windows, because it checks the Unix mode of its credentials
-file and of its store.
+file and of its store. Each release also publishes a container image of the server for Linux, as
+[Start the Board From the Image](#start-the-board-from-the-image) tells.
 
 ## Start the Board
 
@@ -33,6 +34,49 @@ that is not a whole number from 1 to 36500 stops the start.
 - An interrupt (`Ctrl-C`) or a terminate signal (`SIGTERM`) stops the server. The server first lets the requests in
   progress end, for up to 20 seconds, and then closes the store. The command then exits with 0, or with 1 when a
   request is still in progress after the 20 seconds.
+
+### Start the Board From the Image
+
+Each release publishes the container image `ghcr.io/hpcsc/gh-pipeline` for Linux on amd64 and arm64. The image
+starts `gh-pipeline serve` with the data folder `/data` and the listen address `:8080`. Give it the public address
+and a named volume for `/data`:
+
+```shell
+docker run --detach --name gh-pipeline --restart unless-stopped --stop-timeout 30 \
+  --env GH_PIPELINE_PUBLIC_ADDRESS=https://board.example.com \
+  --volume gh-pipeline-data:/data \
+  --publish 127.0.0.1:8080:8080 \
+  ghcr.io/hpcsc/gh-pipeline:latest
+```
+
+- The tag `latest` is the last release that is not a prerelease. The tag of a release, for example `v0.2.0`, keeps
+  the board on that release.
+- `--publish 127.0.0.1:8080:8080` lets only the host reach port 8080. The proxy that holds the certificate runs on
+  the host and sends each request to `127.0.0.1:8080`, as
+  [The Proxy in Front of the Server](#the-proxy-in-front-of-the-server) tells.
+- `docker logs gh-pipeline` shows the log of the server, with the setup link before the setup.
+- Give the other flags of the table after the name of the image, for example
+  `ghcr.io/hpcsc/gh-pipeline:latest --keep-runs-days 30`, or give their variables with `--env`.
+- `docker stop` sends a terminate signal. When the server does not stop within the stop timeout, Docker kills it.
+  The stop timeout of Docker is 10 seconds unless you give one, so `--stop-timeout 30` gives the requests in
+  progress their 20 seconds.
+
+The server in the image runs as the user `65532`, which is not root, so this user must own the data folder. `/data`
+in the image belongs to this user, with mode `0700`, and Docker gives a new named volume the same owner and mode. A
+folder of the host in place of the named volume must belong to the user `65532` too. Otherwise the start stops,
+because the server cannot write to the data folder:
+
+```shell
+sudo install -d -o 65532 -g 65532 -m 0700 /var/lib/gh-pipeline
+docker run --detach --name gh-pipeline --restart unless-stopped --stop-timeout 30 \
+  --env GH_PIPELINE_PUBLIC_ADDRESS=https://board.example.com \
+  --volume /var/lib/gh-pipeline:/data \
+  --publish 127.0.0.1:8080:8080 \
+  ghcr.io/hpcsc/gh-pipeline:latest
+```
+
+The image holds no credentials file and no store. The volume keeps them after a restart and after a change to a new
+image, as [The Data Folder](#the-data-folder) tells.
 
 ### The Proxy in Front of the Server
 
