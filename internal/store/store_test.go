@@ -9,8 +9,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -121,6 +124,79 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("keep delivery", func(t *testing.T) {
+		t.Run("keeps the delivery ID, the event, the payload and the time of receipt in UTC", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			receivedAt := time.Date(2026, 11, 26, 20, 41, 7, 123456789, time.FixedZone("AEDT", 11*60*60))
+
+			err := opened.KeepDelivery(context.Background(), github.Delivery{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "ping", Payload: []byte(`{"zen":"Keep it logically awesome."}`)}, receivedAt)
+
+			require.NoError(t, err)
+			require.Equal(t, []keptDelivery{
+				{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "ping", Payload: `{"zen":"Keep it logically awesome."}`, ReceivedAt: "2026-11-26T09:41:07.123456789Z"},
+			}, keptDeliveries(t, path))
+		})
+
+		t.Run("a delivery whose ID the store already holds is kept once, with what the first one held", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			first := time.Date(2026, 11, 26, 9, 41, 7, 0, time.UTC)
+			require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "ping", Payload: []byte(`{"zen":"Keep it logically awesome."}`)}, first))
+
+			err := opened.KeepDelivery(context.Background(), github.Delivery{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "installation", Payload: []byte(`{"action":"created"}`)}, first.Add(time.Minute))
+
+			require.NoError(t, err)
+			require.Equal(t, []keptDelivery{
+				{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "ping", Payload: `{"zen":"Keep it logically awesome."}`, ReceivedAt: "2026-11-26T09:41:07.000000000Z"},
+			}, keptDeliveries(t, path))
+		})
+
+		t.Run("deliveries kept at the same time from many requests are all kept", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			failed := make(chan error, 40)
+			var kept sync.WaitGroup
+
+			for n := range 40 {
+				kept.Go(func() {
+					failed <- opened.KeepDelivery(context.Background(), github.Delivery{ID: fmt.Sprintf("delivery-%02d", n), Event: "ping", Payload: []byte(`{}`)}, time.Now())
+				})
+			}
+			kept.Wait()
+			close(failed)
+
+			for err := range failed {
+				require.NoError(t, err)
+			}
+			require.Len(t, keptDeliveries(t, path), 40)
+		})
+
+		t.Run("a kept delivery stays after the store closes and opens again", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			require.NoError(t, first.KeepDelivery(context.Background(), github.Delivery{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "ping", Payload: []byte(`{}`)}, time.Date(2026, 11, 26, 9, 41, 7, 0, time.UTC)))
+			require.NoError(t, first.Close())
+
+			openStore(t, path)
+
+			require.Equal(t, []keptDelivery{
+				{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "ping", Payload: `{}`, ReceivedAt: "2026-11-26T09:41:07.000000000Z"},
+			}, keptDeliveries(t, path))
+		})
+
+		t.Run("a store that cannot keep the delivery gives an error that names the delivery ID", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			err = closed.KeepDelivery(context.Background(), github.Delivery{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "ping", Payload: []byte(`{}`)}, time.Now())
+
+			require.ErrorContains(t, err, "the server cannot keep the delivery 72d3162e-cc78-11e3-81ab-4c9367dc0958")
+		})
+	})
+
 	t.Run("close", func(t *testing.T) {
 		t.Run("leaves the store with no file of SQLite beside it", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
@@ -132,6 +208,26 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]os.FileMode{"board.db": 0o600}, modesInFolderOf(t, path))
 		})
 	})
+}
+
+type keptDelivery struct {
+	ID         string
+	Event      string
+	Payload    string
+	ReceivedAt string
+}
+
+func keptDeliveries(t *testing.T, path string) []keptDelivery {
+	rows, err := asOperator(t, path).Query(`SELECT id, event, payload, received_at FROM deliveries ORDER BY sequence`)
+	require.NoError(t, err)
+	var kept []keptDelivery
+	for rows.Next() {
+		var delivery keptDelivery
+		require.NoError(t, rows.Scan(&delivery.ID, &delivery.Event, &delivery.Payload, &delivery.ReceivedAt))
+		kept = append(kept, delivery)
+	}
+	require.NoError(t, rows.Err())
+	return kept
 }
 
 func openStore(t *testing.T, path string) *store.Store {

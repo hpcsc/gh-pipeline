@@ -7,9 +7,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
 	_ "modernc.org/sqlite"
 )
+
+const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 var tables = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -70,6 +74,17 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 func (s *Store) Close() error {
 	return s.db.Close()
+}
+
+func (s *Store) KeepDelivery(ctx context.Context, delivery github.Delivery, receivedAt time.Time) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO deliveries (id, event, payload, received_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+		delivery.ID, delivery.Event, delivery.Payload, receivedAt.UTC().Format(timeLayout),
+	)
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the delivery %s: %w", delivery.ID, err)
+	}
+	return nil
 }
 
 func (s *Store) createTables(ctx context.Context) error {

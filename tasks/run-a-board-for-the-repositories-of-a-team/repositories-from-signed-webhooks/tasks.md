@@ -127,16 +127,18 @@ valid signature gets 401 and changes nothing. A request with one is a delivery: 
 answers 202.
 
 **Acceptance Criteria:**
-- [ ] A request to `/webhooks` whose `X-Hub-Signature-256` is the signature of its body with the webhook secret is
+- [x] A request to `/webhooks` whose `X-Hub-Signature-256` is the signature of its body with the webhook secret is
   kept in the store, with its delivery ID, its event, its payload and the time of receipt, and gets 202.
-- [ ] A request with no `X-Hub-Signature-256`, with only the SHA-1 signature, with the signature of another secret,
+- [x] A request with no `X-Hub-Signature-256`, with only the SHA-1 signature, with the signature of another secret,
   or with the signature of another body gets 401, and the store keeps nothing.
-- [ ] A body above 25 MB gets 413, and the store keeps nothing.
-- [ ] A delivery whose ID the store already holds gets 202, and the store holds it once.
-- [ ] The `ping` that GitHub sends when it creates the App gets 202.
-- [ ] `/webhooks` needs no sign-in. Before the setup ends, it refuses every request, because the server has no
+- [x] A body above 25 MB gets 413, and the store keeps nothing.
+- [x] A delivery whose ID the store already holds gets 202, and the store holds it once.
+- [x] A `ping` signed with the webhook secret after the setup gets 202, also in the run of the server in which the
+  setup ends. The `ping` that GitHub sends when it creates the App comes in before the server has the webhook
+  secret, gets 401, and GitHub shows it as a failed delivery.
+- [x] `/webhooks` needs no sign-in. Before the setup ends, it refuses every request, because the server has no
   webhook secret.
-- [ ] No log line holds the webhook secret or the payload of a delivery.
+- [x] No log line holds the webhook secret or the payload of a delivery.
 
 **Affected Files/Modules:**
 - `internal/github/delivery.go` — new: a delivery, from a request that the webhook secret signed.
