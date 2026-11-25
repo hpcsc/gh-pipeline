@@ -107,11 +107,11 @@ Story acceptance criteria that this change covers:
 workflows in its `on.workflow_run.workflows` list. These are the upstream workflows of the workflow.
 
 **Acceptance Criteria:**
-- [ ] A workflow that starts on `workflow_run` gives the names in its `workflows` list, in the order of the file.
-- [ ] A workflow that does not start on `workflow_run` gives no upstream workflows.
-- [ ] A workflow file with a key that actionlint does not know still gives its upstream workflows.
-- [ ] Content that is not YAML gives an error.
-- [ ] `go.mod` requires one exact release of actionlint.
+- [x] A workflow that starts on `workflow_run` gives the names in its `workflows` list, in the order of the file.
+- [x] A workflow that does not start on `workflow_run` gives no upstream workflows.
+- [x] A workflow file with a key that actionlint does not know still gives its upstream workflows.
+- [x] Content that is not YAML gives an error.
+- [x] `go.mod` requires one exact release of actionlint.
 
 **Affected Files/Modules:**
 - `internal/workflow/workflow.go` — new: a workflow file as actionlint reads it, with its upstream workflows.
