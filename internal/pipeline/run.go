@@ -5,6 +5,10 @@ import (
 	"time"
 )
 
+type Rule string
+
+const Derived Rule = "derived"
+
 type Run struct {
 	ID                int64
 	WorkflowName      string
@@ -18,6 +22,8 @@ type Run struct {
 	EndedAt           time.Time
 	Jobs              []Job
 	UpstreamWorkflows []string
+	Rule              Rule
+	Downstream        []Run
 }
 
 func (r Run) RunTime(now time.Time) (time.Duration, bool) {

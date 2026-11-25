@@ -181,17 +181,17 @@ of the rule in `docs/design.md:93-95`, and holds the run among the downstream ru
 rule `derived`. The runs of the pipeline are the runs with no upstream run on the commit.
 
 **Acceptance Criteria:**
-- [ ] The upstream run of a `workflow_run` run is, of the completed runs of the commit whose workflow name is in its
+- [x] The upstream run of a `workflow_run` run is, of the completed runs of the commit whose workflow name is in its
   upstream workflows, the one that ended last at or before GitHub created the run. The link has the rule
   `derived`.
-- [ ] Only a run with the event `workflow_run` gets an upstream run.
-- [ ] A run that is not completed is not an upstream run.
-- [ ] A `workflow_run` run with no such upstream run stays with the runs of the pipeline, at the top level.
-- [ ] A chain of CI, then Deploy, then Notify, where the upstream workflows of Notify are CI and Deploy and Deploy
+- [x] Only a run with the event `workflow_run` gets an upstream run.
+- [x] A run that is not completed is not an upstream run.
+- [x] A `workflow_run` run with no such upstream run stays with the runs of the pipeline, at the top level.
+- [x] A chain of CI, then Deploy, then Notify, where the upstream workflows of Notify are CI and Deploy and Deploy
   ended last before GitHub created Notify, gives CI at the top level, Deploy under CI and Notify under Deploy.
-- [ ] The runs at the top level, and the downstream runs of each run, are in the order in which GitHub created them.
-- [ ] Each run shows once in the pipeline.
-- [ ] Of two candidates that ended at the same time, the choice does not depend on the order in which the runs
+- [x] The runs at the top level, and the downstream runs of each run, are in the order in which GitHub created them.
+- [x] Each run shows once in the pipeline.
+- [x] Of two candidates that ended at the same time, the choice does not depend on the order in which the runs
   come.
 
 **Affected Files/Modules:**

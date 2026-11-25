@@ -34,6 +34,138 @@ func TestPipeline(t *testing.T) {
 
 			require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint, codeQL}}, built)
 		})
-	})
 
+		t.Run("a commit with no runs keeps the newer commit that it came in one push with", func(t *testing.T) {
+			logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
+
+			built := pipeline.New(logRetry, nil, &commit)
+
+			require.Equal(t, pipeline.Pipeline{Commit: logRetry, PushedWith: &commit}, built)
+		})
+
+		t.Run("a workflow_run run goes under the candidate that ended last at or before GitHub created it, with the rule derived", func(t *testing.T) {
+			lint := pipeline.Run{ID: 11, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(2 * time.Minute)}
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
+
+			built := pipeline.New(commit, []pipeline.Run{deploy, ci, lint}, nil)
+
+			require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
+				lint,
+				withDownstream(ci, withRule(deploy, pipeline.Derived)),
+			}}, built)
+		})
+
+		t.Run("a candidate that ended after GitHub created the run is not its upstream run", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+			build := pipeline.Run{ID: 14, WorkflowName: "Build", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(7 * time.Minute)}
+			deploy := pipeline.Run{ID: 15, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6*time.Minute + 30*time.Second), UpstreamWorkflows: []string{"CI", "Build"}}
+
+			built := pipeline.New(commit, []pipeline.Run{ci, build, deploy}, nil)
+
+			require.Equal(t, []pipeline.Run{
+				withDownstream(ci, withRule(deploy, pipeline.Derived)),
+				build,
+			}, built.Runs)
+		})
+
+		t.Run("a completed run whose workflow is not in the upstream workflows of the run is not its upstream run", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+			codeQL := pipeline.Run{ID: 16, WorkflowName: "CodeQL", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+			deploy := pipeline.Run{ID: 17, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+			built := pipeline.New(commit, []pipeline.Run{ci, codeQL, deploy}, nil)
+
+			require.Equal(t, []pipeline.Run{
+				withDownstream(ci, withRule(deploy, pipeline.Derived)),
+				codeQL,
+			}, built.Runs)
+		})
+
+		t.Run("a run that is not completed is not an upstream run", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "in_progress", CreatedAt: pushed}
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+			built := pipeline.New(commit, []pipeline.Run{ci, deploy}, nil)
+
+			require.Equal(t, []pipeline.Run{ci, deploy}, built.Runs)
+		})
+
+		t.Run("only a run with the event workflow_run gets an upstream run", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+			release := pipeline.Run{ID: 18, WorkflowName: "Release", Event: "workflow_dispatch", Status: "queued", CreatedAt: pushed.Add(7 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+			built := pipeline.New(commit, []pipeline.Run{ci, release}, nil)
+
+			require.Equal(t, []pipeline.Run{ci, release}, built.Runs)
+		})
+
+		t.Run("a workflow_run run with no upstream run on the commit stays with the runs at the top level", func(t *testing.T) {
+			lint := pipeline.Run{ID: 11, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(2 * time.Minute)}
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+			built := pipeline.New(commit, []pipeline.Run{deploy, lint}, nil)
+
+			require.Equal(t, []pipeline.Run{lint, deploy}, built.Runs)
+		})
+
+		t.Run("a chain of CI, then Deploy, then Notify gives CI at the top level, Deploy under CI and Notify under Deploy", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", CreatedAt: pushed.Add(6 * time.Minute), EndedAt: pushed.Add(13*time.Minute + 30*time.Second), UpstreamWorkflows: []string{"CI"}}
+			notify := pipeline.Run{ID: 19, WorkflowName: "Notify", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(13*time.Minute + 30*time.Second), UpstreamWorkflows: []string{"CI", "Deploy"}}
+
+			built := pipeline.New(commit, []pipeline.Run{notify, deploy, ci}, nil)
+
+			require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
+				withDownstream(ci,
+					withDownstream(withRule(deploy, pipeline.Derived),
+						withRule(notify, pipeline.Derived))),
+			}}, built)
+		})
+
+		t.Run("the runs at the top level, and the downstream runs of each run, come out in the order in which GitHub created them", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+			codeQL := pipeline.Run{ID: 16, WorkflowName: "CodeQL", Event: "push", Status: "completed", CreatedAt: pushed.Add(time.Second), EndedAt: pushed.Add(9 * time.Minute)}
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+			docs := pipeline.Run{ID: 20, WorkflowName: "Docs", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6*time.Minute + 10*time.Second), UpstreamWorkflows: []string{"CI"}}
+
+			built := pipeline.New(commit, []pipeline.Run{docs, codeQL, deploy, ci}, nil)
+
+			require.Equal(t, []pipeline.Run{
+				withDownstream(ci, withRule(deploy, pipeline.Derived), withRule(docs, pipeline.Derived)),
+				codeQL,
+			}, built.Runs)
+		})
+
+		t.Run("of two candidates that ended at the same time, the one that GitHub created last is the upstream run, in whatever order the runs come", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+			lint := pipeline.Run{ID: 21, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed.Add(10 * time.Second), EndedAt: pushed.Add(6 * time.Minute)}
+			deploy := pipeline.Run{ID: 22, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
+
+			orders := map[string][]pipeline.Run{
+				"in the order of creation":         {ci, lint, deploy},
+				"in the reverse order of creation": {deploy, lint, ci},
+			}
+			for order, runs := range orders {
+				t.Run(order, func(t *testing.T) {
+					built := pipeline.New(commit, runs, nil)
+
+					require.Equal(t, []pipeline.Run{
+						ci,
+						withDownstream(lint, withRule(deploy, pipeline.Derived)),
+					}, built.Runs)
+				})
+			}
+		})
+	})
+}
+
+func withDownstream(run pipeline.Run, downstream ...pipeline.Run) pipeline.Run {
+	run.Downstream = downstream
+	return run
+}
+
+func withRule(run pipeline.Run, rule pipeline.Rule) pipeline.Run {
+	run.Rule = rule
+	return run
 }
