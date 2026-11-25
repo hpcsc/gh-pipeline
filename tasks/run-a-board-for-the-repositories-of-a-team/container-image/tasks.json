@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Build a container image that starts gh-pipeline serve",
       "language": "Dockerfile",
       "testable": false,
@@ -33,7 +33,9 @@
         ".github/workflows/ci.yml:33-56",
         ".goreleaser.yaml:35-40"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         ".github/workflows/ci.yml",
         ".goreleaser.yaml"
@@ -50,7 +52,9 @@
       "patterns_to_follow": [
         "docs/cli.md:1-15"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "docs/server.md",
         "README.md"

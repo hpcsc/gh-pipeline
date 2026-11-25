@@ -33,7 +33,10 @@ Story acceptance criteria that this change covers:
 - Any change to the Go code, to the bare binaries of the CLI, or to their names.
 
 **Deferred:**
-- None.
+- The check that the server in the image writes `app.json` to the volume after the setup, which is the open part of
+  a criterion of task 1. The setup creates a GitHub App on GitHub, so the run did not do it. The run checked that the
+  server in the image, as the user 65532, writes `board.db` to a new named volume and to a host folder. The setup
+  writes `app.json` to the same data folder.
 
 ## Codebase Context
 
@@ -64,16 +67,16 @@ builds. The image starts `gh-pipeline serve` as a user that is not root, with th
 that this user owns.
 
 **Acceptance Criteria:**
-- [ ] `goreleaser release --snapshot --clean` builds the image for linux/amd64 and for linux/arm64, from the binary
+- [x] `goreleaser release --snapshot --clean` builds the image for linux/amd64 and for linux/arm64, from the binary
   of that build, and the bare binaries keep their names.
-- [ ] The image starts `gh-pipeline serve` with the data folder `/data`, which is a volume, and the listen address
+- [x] The image starts `gh-pipeline serve` with the data folder `/data`, which is a volume, and the listen address
   `:8080`. The public address comes from `GH_PIPELINE_PUBLIC_ADDRESS`.
-- [ ] The server in the image runs as a user that is not root, and that user owns `/data` with mode `0700`.
-- [ ] The image holds the CA certificates that the calls to GitHub over HTTPS need.
-- [ ] The image holds no credentials file and no database.
+- [x] The server in the image runs as a user that is not root, and that user owns `/data` with mode `0700`.
+- [x] The image holds the CA certificates that the calls to GitHub over HTTPS need.
+- [x] The image holds no credentials file and no database.
 - [ ] `docker run` of the image with a public address and a named volume answers on port 8080 with the setup page,
   and writes `app.json` and the database to the volume after the setup.
-- [ ] `docker stop` stops the container with exit status 0, within the grace period of Docker.
+- [x] `docker stop` stops the container with exit status 0, within the grace period of Docker.
 
 **Affected Files/Modules:**
 - `Dockerfile` — new: the image of the server.

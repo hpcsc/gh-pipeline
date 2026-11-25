@@ -22,6 +22,14 @@ archives:
   - formats:
       - binary
     name_template: '{{ .ProjectName }}-{{ .Os }}-{{ .Arch }}'
+dockers_v2:
+  - images:
+      - ghcr.io/hpcsc/gh-pipeline
+    tags:
+      - 'v{{ .Version }}'
+    platforms:
+      - linux/amd64
+      - linux/arm64
 checksum:
   name_template: 'checksums.txt'
 snapshot:
