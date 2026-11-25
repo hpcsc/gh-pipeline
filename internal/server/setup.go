@@ -7,16 +7,10 @@ import (
 	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"html/template"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -25,24 +19,23 @@ import (
 )
 
 const (
-	credentialsFile = "app.json"
-	stateCookie     = "gh_pipeline_setup_state"
-	stateLifetime   = time.Hour
-	submitScript    = `document.getElementById("manifest").submit();`
-	startAgain      = "Open the setup link from the server log to start the setup again."
+	stateCookie   = "gh_pipeline_setup_state"
+	stateLifetime = time.Hour
+	submitScript  = `document.getElementById("manifest").submit();`
+	startAgain    = "Open the setup link from the server log to start the setup again."
 )
 
 //go:embed templates/setup.html
 var setupHTML string
 
 type setup struct {
-	publicAddress *url.URL
-	dataFolder    string
-	httpClient    *http.Client
-	log           *slog.Logger
-	linkValue     string
-	pages         *template.Template
-	policy        string
+	publicAddress   *url.URL
+	credentialsFile credentialsFile
+	httpClient      *http.Client
+	log             *slog.Logger
+	linkValue       string
+	pages           *template.Template
+	policy          string
 
 	mu     sync.Mutex
 	states map[string]time.Time
@@ -52,17 +45,17 @@ type setup struct {
 func newSetup(config Config, publicAddress *url.URL) (*setup, error) {
 	submitHash := sha256.Sum256([]byte(submitScript))
 	s := &setup{
-		publicAddress: publicAddress,
-		dataFolder:    config.DataFolder,
-		httpClient:    config.HTTPClient,
-		log:           config.Log,
-		linkValue:     rand.Text(),
-		pages:         template.Must(template.New("setup").Parse(setupHTML)),
-		policy:        "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(submitHash[:]) + "'; frame-ancestors 'none'; base-uri 'none'",
-		states:        map[string]time.Time{},
+		publicAddress:   publicAddress,
+		credentialsFile: newCredentialsFile(config.DataFolder),
+		httpClient:      config.HTTPClient,
+		log:             config.Log,
+		linkValue:       rand.Text(),
+		pages:           template.Must(template.New("setup").Parse(setupHTML)),
+		policy:          "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(submitHash[:]) + "'; frame-ancestors 'none'; base-uri 'none'",
+		states:          map[string]time.Time{},
 	}
 
-	app, err := s.read()
+	app, err := s.credentialsFile.read()
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +79,7 @@ func (s *setup) show(w http.ResponseWriter, r *http.Request) {
 	case s.isLinkValue(r.PathValue("value")):
 		s.showButton(w, http.StatusOK, "", "")
 	default:
-		s.showClosed(w, http.StatusOK)
+		s.showWithoutLink(w, http.StatusOK)
 	}
 }
 
@@ -111,7 +104,7 @@ func (s *setup) sendManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !withLinkValue {
-		s.showClosed(w, http.StatusForbidden)
+		s.showWithoutLink(w, http.StatusForbidden)
 		return
 	}
 
@@ -161,7 +154,7 @@ func (s *setup) complete(w http.ResponseWriter, r *http.Request) {
 		s.showMessage(w, http.StatusBadGateway, "GitHub did not give the credentials of the App: "+err.Error()+". GitHub keeps the App that it created until you delete it in the settings of its owner on GitHub. "+startAgain)
 		return
 	}
-	if err := s.write(app); err != nil {
+	if err := s.credentialsFile.write(app); err != nil {
 		s.showMessage(w, http.StatusInternalServerError, err.Error()+". GitHub keeps the App that it created until you delete it in the settings of its owner on GitHub. "+startAgain)
 		return
 	}
@@ -183,55 +176,8 @@ func (s *setup) takeState(r *http.Request) bool {
 	return ok && time.Since(issued) <= stateLifetime
 }
 
-func (s *setup) read() (*github.App, error) {
-	path := filepath.Join(s.dataFolder, credentialsFile)
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("the server cannot read the credentials file %s: %w", path, err)
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("the group or other users can open the credentials file %s: give it mode 0600, for example with chmod 600 %s", path, path)
-	}
-
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("the server cannot read the credentials file %s: %w", path, err)
-	}
-	var app github.App
-	if err := json.Unmarshal(content, &app); err != nil || !app.HasAllCredentials() {
-		return nil, fmt.Errorf("the credentials file %s does not hold a whole set of credentials of a GitHub App: delete the file and the App on GitHub, and start the setup again", path)
-	}
-	return &app, nil
-}
-
-func (s *setup) write(app github.App) error {
-	path := filepath.Join(s.dataFolder, credentialsFile)
-	encoded, err := json.Marshal(app)
-	if err != nil {
-		return fmt.Errorf("the server cannot write the credentials file %s: %w", path, err)
-	}
-
-	temp, err := os.CreateTemp(s.dataFolder, "."+credentialsFile+"-")
-	if err != nil {
-		return fmt.Errorf("the server cannot write the credentials file %s: %w", path, err)
-	}
-	defer func() { _ = os.Remove(temp.Name()) }()
-
-	_, writeErr := temp.Write(encoded)
-	if err := errors.Join(writeErr, temp.Sync(), temp.Close()); err != nil {
-		return fmt.Errorf("the server cannot write the credentials file %s: %w", path, err)
-	}
-	if err := os.Rename(temp.Name(), path); err != nil {
-		return fmt.Errorf("the server cannot write the credentials file %s: %w", path, err)
-	}
-	return nil
-}
-
-func (s *setup) showClosed(w http.ResponseWriter, status int) {
-	s.render(w, status, "closed", nil)
+func (s *setup) showWithoutLink(w http.ResponseWriter, status int) {
+	s.render(w, status, "without-link", nil)
 }
 
 func (s *setup) showButton(w http.ResponseWriter, status int, organization, message string) {
