@@ -43,7 +43,7 @@ func TestPipeline(t *testing.T) {
 			require.Equal(t, pipeline.Pipeline{Commit: logRetry, PushedWith: &commit}, built)
 		})
 
-		t.Run("a workflow_run run goes under the candidate that ended last at or before GitHub created it, with the rule derived", func(t *testing.T) {
+		t.Run("a workflow_run run goes under the candidate that ended last at or before GitHub created it, with the rule ended last", func(t *testing.T) {
 			lint := pipeline.Run{ID: 11, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(2 * time.Minute)}
 			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
 			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
@@ -52,8 +52,58 @@ func TestPipeline(t *testing.T) {
 
 			require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
 				lint,
-				withDownstream(ci, withRule(deploy, pipeline.Derived)),
+				withDownstream(ci, withRule(deploy, pipeline.EndedLast)),
 			}}, built)
+		})
+
+		t.Run("when no candidate ended at or before GitHub created the run, the run goes under the candidate with an attempt above 1 that GitHub created last before it, with the rule earlier attempt", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", Attempt: 2, CreatedAt: pushed, EndedAt: pushed.Add(40 * time.Minute)}
+			build := pipeline.Run{ID: 14, WorkflowName: "Build", Event: "push", Status: "completed", Attempt: 2, CreatedAt: pushed.Add(10 * time.Second), EndedAt: pushed.Add(41 * time.Minute)}
+			lint := pipeline.Run{ID: 23, WorkflowName: "Lint", Event: "push", Status: "completed", Attempt: 1, CreatedAt: pushed.Add(20 * time.Second), EndedAt: pushed.Add(42 * time.Minute)}
+			deploy := pipeline.Run{ID: 24, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", CreatedAt: pushed.Add(7 * time.Minute), EndedAt: pushed.Add(7*time.Minute + 2*time.Second), UpstreamWorkflows: []string{"CI", "Build", "Lint"}}
+
+			built := pipeline.New(commit, []pipeline.Run{deploy, lint, build, ci}, nil)
+
+			require.Equal(t, []pipeline.Run{
+				ci,
+				withDownstream(build, withRule(deploy, pipeline.EarlierAttempt)),
+				lint,
+			}, built.Runs)
+		})
+
+		t.Run("a run whose candidates all ended after GitHub created it, all at attempt 1, has no upstream run and stays at the top level", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", Attempt: 1, CreatedAt: pushed, EndedAt: pushed.Add(40 * time.Minute)}
+			deploy := pipeline.Run{ID: 24, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", CreatedAt: pushed.Add(7 * time.Minute), EndedAt: pushed.Add(7*time.Minute + 2*time.Second), UpstreamWorkflows: []string{"CI"}}
+
+			built := pipeline.New(commit, []pipeline.Run{ci, deploy}, nil)
+
+			require.Equal(t, []pipeline.Run{ci, deploy}, built.Runs)
+		})
+
+		t.Run("a candidate that ended at or before GitHub created the run is the upstream run, also when another candidate has an attempt above 1", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", Attempt: 1, CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+			build := pipeline.Run{ID: 14, WorkflowName: "Build", Event: "push", Status: "completed", Attempt: 2, CreatedAt: pushed.Add(10 * time.Second), EndedAt: pushed.Add(41 * time.Minute)}
+			deploy := pipeline.Run{ID: 24, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(7 * time.Minute), UpstreamWorkflows: []string{"CI", "Build"}}
+
+			built := pipeline.New(commit, []pipeline.Run{ci, build, deploy}, nil)
+
+			require.Equal(t, []pipeline.Run{
+				withDownstream(ci, withRule(deploy, pipeline.EndedLast)),
+				build,
+			}, built.Runs)
+		})
+
+		t.Run("a candidate with an attempt above 1 that GitHub created after the run is not its upstream run", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", Attempt: 2, CreatedAt: pushed, EndedAt: pushed.Add(40 * time.Minute)}
+			deploy := pipeline.Run{ID: 24, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", CreatedAt: pushed.Add(7 * time.Minute), EndedAt: pushed.Add(7*time.Minute + 2*time.Second), UpstreamWorkflows: []string{"CI", "Lint"}}
+			lint := pipeline.Run{ID: 25, WorkflowName: "Lint", Event: "push", Status: "completed", Attempt: 2, CreatedAt: pushed.Add(8 * time.Minute), EndedAt: pushed.Add(30 * time.Minute)}
+
+			built := pipeline.New(commit, []pipeline.Run{lint, deploy, ci}, nil)
+
+			require.Equal(t, []pipeline.Run{
+				withDownstream(ci, withRule(deploy, pipeline.EarlierAttempt)),
+				lint,
+			}, built.Runs)
 		})
 
 		t.Run("a candidate that ended after GitHub created the run is not its upstream run", func(t *testing.T) {
@@ -64,7 +114,7 @@ func TestPipeline(t *testing.T) {
 			built := pipeline.New(commit, []pipeline.Run{ci, build, deploy}, nil)
 
 			require.Equal(t, []pipeline.Run{
-				withDownstream(ci, withRule(deploy, pipeline.Derived)),
+				withDownstream(ci, withRule(deploy, pipeline.EndedLast)),
 				build,
 			}, built.Runs)
 		})
@@ -77,7 +127,7 @@ func TestPipeline(t *testing.T) {
 			built := pipeline.New(commit, []pipeline.Run{ci, codeQL, deploy}, nil)
 
 			require.Equal(t, []pipeline.Run{
-				withDownstream(ci, withRule(deploy, pipeline.Derived)),
+				withDownstream(ci, withRule(deploy, pipeline.EndedLast)),
 				codeQL,
 			}, built.Runs)
 		})
@@ -118,8 +168,8 @@ func TestPipeline(t *testing.T) {
 
 			require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
 				withDownstream(ci,
-					withDownstream(withRule(deploy, pipeline.Derived),
-						withRule(notify, pipeline.Derived))),
+					withDownstream(withRule(deploy, pipeline.EndedLast),
+						withRule(notify, pipeline.EndedLast))),
 			}}, built)
 		})
 
@@ -132,7 +182,7 @@ func TestPipeline(t *testing.T) {
 			built := pipeline.New(commit, []pipeline.Run{docs, codeQL, deploy, ci}, nil)
 
 			require.Equal(t, []pipeline.Run{
-				withDownstream(ci, withRule(deploy, pipeline.Derived), withRule(docs, pipeline.Derived)),
+				withDownstream(ci, withRule(deploy, pipeline.EndedLast), withRule(docs, pipeline.EndedLast)),
 				codeQL,
 			}, built.Runs)
 		})
@@ -152,7 +202,7 @@ func TestPipeline(t *testing.T) {
 
 					require.Equal(t, []pipeline.Run{
 						ci,
-						withDownstream(lint, withRule(deploy, pipeline.Derived)),
+						withDownstream(lint, withRule(deploy, pipeline.EndedLast)),
 					}, built.Runs)
 				})
 			}

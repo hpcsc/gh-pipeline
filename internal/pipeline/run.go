@@ -7,7 +7,10 @@ import (
 
 type Rule string
 
-const Derived Rule = "derived"
+const (
+	EndedLast      Rule = "ended last"
+	EarlierAttempt Rule = "earlier attempt"
+)
 
 type Run struct {
 	ID                int64

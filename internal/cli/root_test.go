@@ -108,10 +108,10 @@ func TestRun(t *testing.T) {
 				"        ✓ gate            5s\n"+
 				"        ✓ staging     5m 22s\n"+
 				"        ✗ production  1h 01m\n"+
+				"      └ – Notify  [workflow_run]  skipped  derived  earlier attempt  https://github.com/octo-org/payments/actions/runs/30433677\n"+
+				"            – notify  skipped\n"+
 				"⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644\n"+
 				"    ⊘ analyze (go)  40s\n"+
-				"– Notify  [workflow_run]  skipped  https://github.com/octo-org/payments/actions/runs/30433677\n"+
-				"    – notify  skipped\n"+
 				"○ Release  [workflow_dispatch]  queued  https://github.com/octo-org/payments/actions/runs/30433681\n"+
 				"    ○ release  queued\n", stdout)
 		})

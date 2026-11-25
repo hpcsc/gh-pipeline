@@ -136,10 +136,10 @@ func TestWrite(t *testing.T) {
 	t.Run("downstream runs", func(t *testing.T) {
 		t.Run("a chain of three runs prints as a tree three levels deep: each downstream run after the jobs of its upstream run, one level further in, with └ before its status icon, the mark derived, and its jobs under it", func(t *testing.T) {
 			var out bytes.Buffer
-			notify := pipeline.Run{WorkflowName: "Notify", Event: "workflow_run", Status: "completed", Conclusion: "skipped", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(time.Second), Rule: pipeline.Derived, Jobs: []pipeline.Job{
+			notify := pipeline.Run{WorkflowName: "Notify", Event: "workflow_run", Status: "completed", Conclusion: "skipped", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(time.Second), Rule: pipeline.EndedLast, Jobs: []pipeline.Job{
 				{Name: "notify", Status: "completed", Conclusion: "skipped", StartedAt: started, EndedAt: started.Add(time.Second)},
 			}}
-			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Rule: pipeline.Derived, Downstream: []pipeline.Run{notify}, Jobs: []pipeline.Job{
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Rule: pipeline.EndedLast, Downstream: []pipeline.Run{notify}, Jobs: []pipeline.Job{
 				{Name: "gate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second)},
 				{Name: "production", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 50*time.Second)},
 			}}
@@ -161,10 +161,24 @@ func TestWrite(t *testing.T) {
 			}, linesUnderCommitLine(out.String()))
 		})
 
+		t.Run("a run that an earlier attempt of its upstream run started has the mark earlier attempt after the mark derived", func(t *testing.T) {
+			var out bytes.Buffer
+			notify := pipeline.Run{WorkflowName: "Notify", Event: "workflow_run", Status: "completed", Conclusion: "skipped", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(time.Second), Rule: pipeline.EarlierAttempt}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "failure", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Rule: pipeline.EndedLast, Downstream: []pipeline.Run{notify}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✗ Deploy  [workflow_run]  7m 33s  attempt 2  derived  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"  └ – Notify  [workflow_run]  skipped  derived  earlier attempt  https://github.com/hpcsc/gh-pipeline/actions/runs/30433677",
+			}, linesUnderCommitLine(out.String()))
+		})
+
 		t.Run("the downstream runs of one run print in the order of the pipeline, before the next run at the top level", func(t *testing.T) {
 			var out bytes.Buffer
-			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", Rule: pipeline.Derived}
-			docs := pipeline.Run{WorkflowName: "Docs", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433690", Rule: pipeline.Derived}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", Rule: pipeline.EndedLast}
+			docs := pipeline.Run{WorkflowName: "Docs", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433690", Rule: pipeline.EndedLast}
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy, docs}}
 			lint := pipeline.Run{WorkflowName: "Lint", Event: "push", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433644", StartedAt: started, EndedAt: started.Add(45 * time.Second)}
 

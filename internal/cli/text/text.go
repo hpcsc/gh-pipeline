@@ -58,6 +58,9 @@ func runLine(run pipeline.Run, depth int, now time.Time) string {
 	if run.Rule != "" {
 		fields = append(fields, "derived")
 	}
+	if run.Rule == pipeline.EarlierAttempt {
+		fields = append(fields, "earlier attempt")
+	}
 	fields = append(fields, run.URL)
 
 	indent := ""

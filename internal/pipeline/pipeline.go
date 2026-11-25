@@ -20,12 +20,12 @@ func New(commit Commit, runs []Run, pushedWith *Commit) Pipeline {
 	var topLevel []int
 	downstreamOf := map[int][]int{}
 	for i := range inCreationOrder {
-		upstream, found := upstreamRun(inCreationOrder[i], inCreationOrder[:i])
+		upstream, rule, found := upstreamRun(inCreationOrder[i], inCreationOrder[:i])
 		if !found {
 			topLevel = append(topLevel, i)
 			continue
 		}
-		inCreationOrder[i].Rule = Derived
+		inCreationOrder[i].Rule = rule
 		downstreamOf[upstream] = append(downstreamOf[upstream], i)
 	}
 
@@ -46,24 +46,34 @@ func New(commit Commit, runs []Run, pushedWith *Commit) Pipeline {
 	return Pipeline{Commit: commit, Runs: pipelineRuns, PushedWith: pushedWith}
 }
 
-func upstreamRun(run Run, createdBefore []Run) (int, bool) {
+func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {
 	if run.Event != "workflow_run" {
-		return 0, false
+		return 0, "", false
 	}
 
-	var endedBefore []int
+	var candidates, endedBefore []int
 	for i, other := range createdBefore {
-		isCandidate := other.Status == "completed" && slices.Contains(run.UpstreamWorkflows, other.WorkflowName)
-		if isCandidate && !other.EndedAt.After(run.CreatedAt) {
+		if other.Status != "completed" || !slices.Contains(run.UpstreamWorkflows, other.WorkflowName) {
+			continue
+		}
+		candidates = append(candidates, i)
+		if !other.EndedAt.After(run.CreatedAt) {
 			endedBefore = append(endedBefore, i)
 		}
 	}
-	if len(endedBefore) == 0 {
-		return 0, false
+
+	if len(endedBefore) > 0 {
+		endedLast := slices.MaxFunc(endedBefore, func(a, b int) int {
+			return cmp.Or(createdBefore[a].EndedAt.Compare(createdBefore[b].EndedAt), cmp.Compare(a, b))
+		})
+		return endedLast, EndedLast, true
 	}
 
-	endedLast := slices.MaxFunc(endedBefore, func(a, b int) int {
-		return cmp.Or(createdBefore[a].EndedAt.Compare(createdBefore[b].EndedAt), cmp.Compare(a, b))
-	})
-	return endedLast, true
+	for _, i := range slices.Backward(candidates) {
+		if createdBefore[i].Attempt > 1 {
+			return i, EarlierAttempt, true
+		}
+	}
+
+	return 0, "", false
 }

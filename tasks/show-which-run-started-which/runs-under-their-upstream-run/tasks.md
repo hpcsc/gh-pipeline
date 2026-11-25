@@ -263,12 +263,12 @@ API shows only its last attempt. pipeline then takes step 3 of the rule in `docs
 has the mark "earlier attempt".
 
 **Acceptance Criteria:**
-- [ ] When no candidate ended at or before GitHub created the run, the upstream run is, of the candidates with an
+- [x] When no candidate ended at or before GitHub created the run, the upstream run is, of the candidates with an
   attempt above 1, the one that GitHub created last before the run. The link has the rule `earlier attempt`.
-- [ ] A run whose candidates all ended after GitHub created it, all at attempt 1, has no upstream run, and stays at
+- [x] A run whose candidates all ended after GitHub created it, all at attempt 1, has no upstream run, and stays at
   the top level.
-- [ ] The run line of a run linked by this rule has the mark "earlier attempt", and also the mark "derived".
-- [ ] `gh pipeline <ref>` prints such a run under its upstream run, with both marks.
+- [x] The run line of a run linked by this rule has the mark "earlier attempt", and also the mark "derived".
+- [x] `gh pipeline <ref>` prints such a run under its upstream run, with both marks.
 
 **Affected Files/Modules:**
 - `internal/pipeline/pipeline.go` — step 3 of the rule.
