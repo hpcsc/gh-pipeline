@@ -1,0 +1,66 @@
+design: planned
+types:
+  - name: Pipeline
+    package: internal/pipeline
+    change: new
+    does: the runs that one commit started, each with its jobs
+    owns:
+      - the runs are in the order in which GitHub created them, and runs with the same creation time are in the order of their IDs
+      - a pipeline with no runs holds the newer commit that its commit came in one push with, when there is one, and a pipeline with runs holds none
+    fields: [Commit, Runs, PushedWith]
+  - name: Run
+    package: internal/pipeline
+    change: new
+    does: the last attempt of one execution of a workflow, with its jobs
+    owns:
+      - a run that ended has the run time from its start to its end
+      - a run in progress has the run time from its start to the time that the caller gives
+      - a run that has not started has no run time
+      - a run with the conclusion skipped is skipped
+    fields: [ID, WorkflowName, Event, Status, Conclusion, Attempt, URL, CreatedAt, StartedAt, EndedAt, Jobs]
+    methods: [RunTime, Skipped]
+  - name: Job
+    package: internal/pipeline
+    change: new
+    does: one job of the last attempt of a run
+    owns:
+      - a job that ended has the run time from its start to its end
+      - a job in progress has the run time from its start to the time that the caller gives
+      - a job that has not started has no run time
+      - a job with the conclusion skipped is skipped
+    fields: [ID, Name, Status, Conclusion, StartedAt, EndedAt]
+    methods: [RunTime, Skipped]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository from the REST API of its host
+    owns:
+      - the runs of a commit are the runs whose head SHA is the commit, read over every page
+      - the jobs of a run are the jobs of its last attempt, read over every page
+      - a run that ended ends at the time of its last update, because the REST API gives a run no end time
+      - the commit that a commit with no runs came in one push with is the oldest commit after it on the default branch that has runs
+      - a commit that is not on the default branch, or is its newest commit, came in one push with no newer commit
+      - the search for that commit costs a fixed number of reads, whatever the number of newer commits
+    fields: []
+    methods: [Commit, DefaultBranch, Runs, PushedWith]
+functions:
+  - pipeline.New(commit, runs) Pipeline
+  - text.Write(w, pipeline, now) error
+words:
+  - concept: the time from the start of a run or a job to its end, or to now while it runs
+    word: run time
+    not: [duration, elapsed, took]
+  - concept: one execution of a run, which a re-run adds
+    word: attempt
+    not: [retry, rerun count, try]
+  - concept: the symbol before a run or a job that shows its status
+    word: status icon
+    not: [mark, glyph, badge]
+  - concept: the newer commit that a commit with no runs came in one push with
+    word: pushed with
+    not: [parent, child, successor, head commit]
+dependencies:
+  - internal/github -> internal/pipeline
+  - internal/cli/text -> internal/pipeline
+  - internal/cli -> internal/github
+  - internal/cli -> internal/cli/text

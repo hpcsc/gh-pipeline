@@ -1,0 +1,57 @@
+design: planned
+types:
+  - name: Commit
+    package: internal/pipeline
+    change: new
+    does: one commit of a repository, by its SHA, with the subject of its message
+    owns:
+      - the short SHA is the first 7 characters of the SHA
+    fields: [SHA, Subject]
+    methods: [ShortSHA]
+  - name: Client
+    package: internal/github
+    change: new
+    does: reads one repository from the REST API of its host
+    owns:
+      - github.com has its REST API at api.github.com, and every other host is a GitHub Enterprise Server with its REST API on that host
+      - a full SHA, a short SHA, a branch and a tag each give the commit that GitHub resolves them to
+      - the subject of a commit is the first line of its message
+      - a repository that does not exist, or that the token cannot read, gives an error that names the repository and is not the error of an unknown ref
+      - a ref that GitHub cannot resolve gives an error that names the ref and the repository
+      - any refusal that is not one of these, and not a rate limit, gives the status code and the message of GitHub
+    fields: []
+    methods: [Commit, DefaultBranch]
+  - name: rateLimitError
+    package: internal/github
+    change: new
+    does: GitHub refused a request because the token used up its primary or its secondary rate limit
+    owns:
+      - the message tells the time when the limit resets, in the local time zone
+      - a secondary rate limit resets after the wait that GitHub asks for
+    fields: [reset]
+    methods: [Error]
+functions:
+  - github.NewClient(httpClient, host, owner, name) *Client
+  - text.Write(w, commit) error
+  - cli.Run(ctx) int
+words:
+  - concept: a full SHA, a short SHA, a branch or a tag that names one commit
+    word: ref
+    not: [revision, rev, target, commitish]
+  - concept: the first line of the message of a commit
+    word: subject
+    not: [title, summary, headline]
+  - concept: the line that shows the short SHA and the subject of a commit
+    word: commit line
+    not: [header, title line]
+  - concept: the host and the token that gh is logged in with
+    word: session
+    not: [auth, login, credentials]
+  - concept: OWNER/REPO, with a host before it or not, as -R takes it
+    word: repository
+    not: [repo, project, slug]
+dependencies:
+  - internal/github -> internal/pipeline
+  - internal/cli/text -> internal/pipeline
+  - internal/cli -> internal/github
+  - internal/cli -> internal/cli/text

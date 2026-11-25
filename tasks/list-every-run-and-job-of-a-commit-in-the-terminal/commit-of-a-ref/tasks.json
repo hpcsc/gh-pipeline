@@ -1,0 +1,115 @@
+{
+  "story": "gh pipeline prints the commit that a ref names",
+  "story_id": "gh-pipeline/US-001",
+  "tasks_file": "tasks/list-every-run-and-job-of-a-commit-in-the-terminal/commit-of-a-ref/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the commit that a ref names from the REST API of a host",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/version/version_test.go:1-58",
+        "docs/design.md:36-50"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/commit.go",
+        "internal/pipeline/commit_test.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/",
+        "go.mod",
+        "go.sum"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Give a clear error for a repository the token cannot read, an unknown ref, or a rate limit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/cli/version/version_test.go:13-58"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/rate_limit_error.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Print the commit line of a ref with gh pipeline, through the gh session",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/cli/root.go:13-42",
+        "internal/cli/version/version_test.go:13-58",
+        "task:1",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/session.go",
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go",
+        "cmd/gh-pipeline/main.go",
+        "go.mod",
+        "go.sum"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Select the repository with -R, and take HEAD of the local clone when no ref is given",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:22-42",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/root_test.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Describe gh pipeline <ref> in the docs",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:16-27",
+        "README.md:42-52"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/cli.md",
+        "README.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/list-every-run-and-job-of-a-commit-in-the-terminal/commit-of-a-ref/design.yaml"
+}
