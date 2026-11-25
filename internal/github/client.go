@@ -155,6 +155,7 @@ func (c *Client) jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) 
 			return nil, c.explain(err)
 		}
 		jobs = append(jobs, pipeline.Job{
+			ID:         job.GetID(),
 			Name:       job.GetName(),
 			Status:     job.GetStatus(),
 			Conclusion: job.GetConclusion(),

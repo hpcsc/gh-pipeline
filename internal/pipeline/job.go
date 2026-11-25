@@ -3,6 +3,7 @@ package pipeline
 import "time"
 
 type Job struct {
+	ID         int64
 	Name       string
 	Status     string
 	Conclusion string

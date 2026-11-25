@@ -162,14 +162,14 @@ back as the values of `pipeline`. Each job keeps the ID that GitHub gives it. Th
 store with the repository.
 
 **Acceptance Criteria:**
-- [ ] The store keeps the commits of a repository by SHA, with their subject, and the runs of each commit by run ID
+- [x] The store keeps the commits of a repository by SHA, with their subject, and the runs of each commit by run ID
   and attempt, with their jobs by job ID.
-- [ ] The store gives back the commits of a repository, and the runs of a commit with their jobs, as the values of
+- [x] The store gives back the commits of a repository, and the runs of a commit with their jobs, as the values of
   `pipeline` that the client gave it.
-- [ ] A second write of a run with the same ID and attempt replaces the first, with its jobs.
-- [ ] Each job that the client reads has the ID that GitHub gives it.
-- [ ] A repository that leaves the store takes its commits, runs and jobs with it.
-- [ ] The rows stay after the store is opened again.
+- [x] A second write of a run with the same ID and attempt replaces the first, with its jobs.
+- [x] Each job that the client reads has the ID that GitHub gives it.
+- [x] A repository that leaves the store takes its commits, runs and jobs with it.
+- [x] The rows stay after the store is opened again.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the commits, runs and jobs of a repository.

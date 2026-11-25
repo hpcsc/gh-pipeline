@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	_ "modernc.org/sqlite"
 )
 
@@ -36,6 +37,43 @@ var schema = []string{
 		worked_at TEXT
 	)`,
 	`CREATE INDEX IF NOT EXISTS deliveries_to_work ON deliveries (sequence) WHERE worked_at IS NULL`,
+	`CREATE TABLE IF NOT EXISTS commits (
+		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+		sha TEXT NOT NULL,
+		subject TEXT NOT NULL,
+		PRIMARY KEY (repository_id, sha)
+	)`,
+	`CREATE TABLE IF NOT EXISTS runs (
+		id INTEGER NOT NULL,
+		attempt INTEGER NOT NULL,
+		repository_id INTEGER NOT NULL,
+		head_sha TEXT NOT NULL,
+		workflow_name TEXT NOT NULL,
+		event TEXT NOT NULL,
+		actor TEXT NOT NULL,
+		status TEXT NOT NULL,
+		conclusion TEXT NOT NULL,
+		url TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		started_at TEXT NOT NULL,
+		ended_at TEXT NOT NULL,
+		PRIMARY KEY (id, attempt),
+		FOREIGN KEY (repository_id, head_sha) REFERENCES commits (repository_id, sha) ON DELETE CASCADE
+	)`,
+	`CREATE INDEX IF NOT EXISTS runs_of_commit ON runs (repository_id, head_sha)`,
+	`CREATE TABLE IF NOT EXISTS jobs (
+		id INTEGER PRIMARY KEY,
+		run_id INTEGER NOT NULL,
+		run_attempt INTEGER NOT NULL,
+		position INTEGER NOT NULL,
+		name TEXT NOT NULL,
+		status TEXT NOT NULL,
+		conclusion TEXT NOT NULL,
+		started_at TEXT NOT NULL,
+		ended_at TEXT NOT NULL,
+		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
+	)`,
+	`CREATE INDEX IF NOT EXISTS jobs_of_run ON jobs (run_id, run_attempt)`,
 }
 
 type Store struct {
@@ -60,7 +98,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the server cannot open the store %s: %w", path, err)
 	}
-	address := url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=busy_timeout(5000)&_journal_mode=WAL"}
+	address := url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_journal_mode=WAL"}
 	db, err := sql.Open("sqlite", address.String())
 	if err != nil {
 		return nil, fmt.Errorf("the server cannot open the store %s: %w", path, err)
@@ -81,7 +119,7 @@ func (s *Store) Close() error {
 func (s *Store) KeepDelivery(ctx context.Context, delivery github.Delivery, receivedAt time.Time) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO deliveries (id, event, payload, received_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-		delivery.ID, delivery.Event, delivery.Payload, receivedAt.UTC().Format(timeLayout),
+		delivery.ID, delivery.Event, delivery.Payload, s.timeText(receivedAt),
 	)
 	if err != nil {
 		return fmt.Errorf("the server cannot keep the delivery %s: %w", delivery.ID, err)
@@ -131,6 +169,119 @@ func (s *Store) Repositories(ctx context.Context) ([]github.Repository, error) {
 	return repositories, nil
 }
 
+func (s *Store) KeepCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, statement := range s.commitStatements(repositoryID, commit, runs) {
+		if _, err := tx.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+			return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) Commits(ctx context.Context, repositoryID int64) ([]pipeline.Commit, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT sha, subject FROM commits WHERE repository_id = ? ORDER BY rowid`, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the commits of the repository %d: %w", repositoryID, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var commits []pipeline.Commit
+	for rows.Next() {
+		var commit pipeline.Commit
+		if err := rows.Scan(&commit.SHA, &commit.Subject); err != nil {
+			return nil, fmt.Errorf("the server cannot read the commits of the repository %d: %w", repositoryID, err)
+		}
+		commits = append(commits, commit)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("the server cannot read the commits of the repository %d: %w", repositoryID, err)
+	}
+	return commits, nil
+}
+
+func (s *Store) Runs(ctx context.Context, repositoryID int64, sha string) ([]pipeline.Run, error) {
+	runs, err := s.runsWithoutJobs(ctx, repositoryID, sha)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the runs of the commit %s: %w", sha, err)
+	}
+	for i := range runs {
+		runs[i].Jobs, err = s.jobs(ctx, runs[i])
+		if err != nil {
+			return nil, fmt.Errorf("the server cannot read the runs of the commit %s: %w", sha, err)
+		}
+	}
+	return runs, nil
+}
+
+func (s *Store) runsWithoutJobs(ctx context.Context, repositoryID int64, sha string) ([]pipeline.Run, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, attempt, workflow_name, event, actor, status, conclusion, url, created_at, started_at, ended_at
+			FROM runs WHERE repository_id = ? AND head_sha = ? ORDER BY rowid`,
+		repositoryID, sha,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var runs []pipeline.Run
+	for rows.Next() {
+		var run pipeline.Run
+		var createdAt, startedAt, endedAt string
+		if err := rows.Scan(&run.ID, &run.Attempt, &run.WorkflowName, &run.Event, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
+			return nil, err
+		}
+		if run.CreatedAt, err = s.timeOf(createdAt); err != nil {
+			return nil, err
+		}
+		if run.StartedAt, err = s.timeOf(startedAt); err != nil {
+			return nil, err
+		}
+		if run.EndedAt, err = s.timeOf(endedAt); err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, rows.Err()
+}
+
+func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, name, status, conclusion, started_at, ended_at FROM jobs WHERE run_id = ? AND run_attempt = ? ORDER BY position`,
+		run.ID, run.Attempt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var jobs []pipeline.Job
+	for rows.Next() {
+		var job pipeline.Job
+		var startedAt, endedAt string
+		if err := rows.Scan(&job.ID, &job.Name, &job.Status, &job.Conclusion, &startedAt, &endedAt); err != nil {
+			return nil, err
+		}
+		if job.StartedAt, err = s.timeOf(startedAt); err != nil {
+			return nil, err
+		}
+		if job.EndedAt, err = s.timeOf(endedAt); err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, job)
+	}
+	return jobs, rows.Err()
+}
+
 func (s *Store) markWorked(ctx context.Context, deliveryID string, statements []statement) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -143,7 +294,7 @@ func (s *Store) markWorked(ctx context.Context, deliveryID string, statements []
 			return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
 		}
 	}
-	marked, err := tx.ExecContext(ctx, `UPDATE deliveries SET worked_at = ? WHERE id = ? AND worked_at IS NULL`, time.Now().UTC().Format(timeLayout), deliveryID)
+	marked, err := tx.ExecContext(ctx, `UPDATE deliveries SET worked_at = ? WHERE id = ? AND worked_at IS NULL`, s.timeText(time.Now()), deliveryID)
 	if err != nil {
 		return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
 	}
@@ -179,6 +330,38 @@ func (s *Store) installationStatements(change github.InstallationChange) []state
 		statements = append(statements, statement{sql: `DELETE FROM repositories WHERE id = ?`, args: []any{repository.ID}})
 	}
 	return statements
+}
+
+func (s *Store) commitStatements(repositoryID int64, commit pipeline.Commit, runs []pipeline.Run) []statement {
+	statements := []statement{{
+		sql:  `INSERT INTO commits (repository_id, sha, subject) VALUES (?, ?, ?) ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject`,
+		args: []any{repositoryID, commit.SHA, commit.Subject},
+	}}
+	for _, run := range runs {
+		statements = append(statements,
+			statement{sql: `DELETE FROM runs WHERE id = ?`, args: []any{run.ID}},
+			statement{
+				sql: `INSERT INTO runs (id, attempt, repository_id, head_sha, workflow_name, event, actor, status, conclusion, url, created_at, started_at, ended_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				args: []any{run.ID, run.Attempt, repositoryID, commit.SHA, run.WorkflowName, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt)},
+			},
+		)
+		for position, job := range run.Jobs {
+			statements = append(statements, statement{
+				sql:  `INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				args: []any{job.ID, run.ID, run.Attempt, position, job.Name, job.Status, job.Conclusion, s.timeText(job.StartedAt), s.timeText(job.EndedAt)},
+			})
+		}
+	}
+	return statements
+}
+
+func (s *Store) timeText(t time.Time) string {
+	return t.UTC().Format(timeLayout)
+}
+
+func (s *Store) timeOf(text string) (time.Time, error) {
+	return time.Parse(timeLayout, text)
 }
 
 func (s *Store) createSchema(ctx context.Context) error {

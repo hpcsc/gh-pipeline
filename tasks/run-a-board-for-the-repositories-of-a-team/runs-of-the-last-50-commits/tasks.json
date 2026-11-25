@@ -47,7 +47,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the commits, runs and jobs of a repository in the store",
       "language": "Go",
       "testable": true,

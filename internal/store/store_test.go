@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -32,7 +33,7 @@ func TestStore(t *testing.T) {
 			}, modesInFolderOf(t, path))
 		})
 
-		t.Run("the first open creates the tables of installations, repositories and deliveries", func(t *testing.T) {
+		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs and jobs", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 
 			openStore(t, path)
@@ -46,7 +47,7 @@ func TestStore(t *testing.T) {
 				tables = append(tables, table)
 			}
 			require.NoError(t, rows.Err())
-			require.Equal(t, []string{"deliveries", "installations", "repositories"}, tables)
+			require.Equal(t, []string{"commits", "deliveries", "installations", "jobs", "repositories", "runs"}, tables)
 		})
 
 		t.Run("an open of a store keeps the rows that were in it", func(t *testing.T) {
@@ -354,6 +355,31 @@ func TestStore(t *testing.T) {
 			})
 		}
 
+		leaves := map[string]github.InstallationChange{
+			"a removed repository":   {InstallationID: 52817394, Account: "octo-org", Removed: []github.Repository{payments}},
+			"a deleted installation": {InstallationID: 52817394, Account: "octo-org", Deleted: true},
+		}
+		for name, change := range leaves {
+			t.Run(name+" takes the commits, runs and jobs of its repository with it, and those of another installation stay", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				keepDeliveries(t, opened, "dotfiles-installed", "leave")
+				require.NoError(t, opened.MarkWorkedWith(context.Background(), "dotfiles-installed", github.InstallationChange{InstallationID: 61029384, Account: "octocat", Added: []github.Repository{dotfiles}}))
+				dotfilesRun := ciRun()
+				dotfilesRun.ID = 30433900
+				dotfilesRun.Jobs = []pipeline.Job{{ID: 86201300, Name: "lint", Status: "queued"}}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}))
+				require.NoError(t, opened.KeepCommit(context.Background(), dotfiles.ID, retryCommit, []pipeline.Run{dotfilesRun}))
+
+				err := opened.MarkWorkedWith(context.Background(), "leave", change)
+
+				require.NoError(t, err)
+				require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 1}, rowsOfCommits(t, path))
+				require.Equal(t, []pipeline.Run{dotfilesRun}, runsIn(t, opened, dotfiles.ID, retryCommit.SHA))
+			})
+		}
+
 		t.Run("marks the delivery worked", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			keepDeliveries(t, opened, "delivery-1")
@@ -363,6 +389,224 @@ func TestStore(t *testing.T) {
 			_, found, err := opened.DeliveryToWork(context.Background())
 			require.NoError(t, err)
 			require.False(t, found)
+		})
+	})
+
+	t.Run("keep commit", func(t *testing.T) {
+		t.Run("keeps a commit of a repository with its runs and their jobs, and gives them back as the client gave them, without the upstream workflows", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			deploy := deployRun()
+			deploy.UpstreamWorkflows = []string{"CI"}
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deploy, ciRun()})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{deployRun(), ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a commit with no runs is kept, and has no runs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Empty(t, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a second keep of a run with the same ID and attempt replaces the first, with its jobs", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}))
+			finished := deployRun()
+			finished.Status = "completed"
+			finished.Conclusion = "failure"
+			finished.EndedAt = time.Date(2026, 11, 20, 9, 40, 2, 0, time.UTC)
+			finished.Jobs = []pipeline.Job{{ID: 86201104, Name: "rollback", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 38, 0, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC)}}
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{finished})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{finished}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, 1, rowsIn(t, path, "jobs"))
+		})
+
+		t.Run("a keep of a later attempt of a run replaces the earlier attempt, with its jobs, because the store keeps the last attempt of each run", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}))
+			rerun := deployRun()
+			rerun.Attempt = 3
+			rerun.Jobs = []pipeline.Job{{ID: 86201190, Name: "gate", Status: "queued", StartedAt: time.Date(2026, 11, 20, 10, 2, 0, 0, time.UTC)}}
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{rerun})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{rerun}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, 1, rowsIn(t, path, "jobs"))
+		})
+
+		t.Run("a second keep of a commit keeps it once, with the subject of the second", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+			reworded := pipeline.Commit{SHA: retryCommit.SHA, Subject: "Retry the payment client once"}
+
+			err := opened.KeepCommit(context.Background(), payments.ID, reworded, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{reworded}, commitsIn(t, opened, payments.ID))
+		})
+
+		t.Run("the commits and runs stay after the store closes and opens again", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments)
+			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}))
+			require.NoError(t, first.Close())
+
+			opened := openStore(t, path)
+
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{deployRun(), ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a commit of a repository that the store does not hold gives an error that names the commit and the repository, and the store keeps nothing of it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()})
+
+			require.ErrorContains(t, err, "the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541")
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a job that the store refuses gives an error, and the store keeps nothing of the commit", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()})
+
+			require.ErrorContains(t, err, "the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541")
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a store that cannot keep the commit gives an error that names it", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			err = closed.KeepCommit(context.Background(), payments.ID, retryCommit, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541")
+		})
+	})
+
+	t.Run("commits", func(t *testing.T) {
+		t.Run("gives the commits of the repository in the order that the store kept them, and not the commits of another repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			mergeCommit := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}
+			ledgerCommit := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds"}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, ledgerCommit, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+
+			commits, err := opened.Commits(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{mergeCommit, retryCommit}, commits)
+		})
+
+		t.Run("a store that cannot read its commits gives an error", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.Commits(context.Background(), payments.ID)
+
+			require.ErrorContains(t, err, "the server cannot read the commits of the repository 718302541")
+		})
+	})
+
+	t.Run("runs", func(t *testing.T) {
+		t.Run("gives only the runs of that commit of that repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			otherCommit := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
+			otherRun := ciRun()
+			otherRun.ID = 30433700
+			otherRun.Jobs = []pipeline.Job{{ID: 86201200, Name: "build", Status: "queued"}}
+			ledgerRun := ciRun()
+			ledgerRun.ID = 30433800
+			ledgerRun.Jobs = nil
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, otherCommit, []pipeline.Run{otherRun}))
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, []pipeline.Run{ledgerRun}))
+
+			runs, err := opened.Runs(context.Background(), payments.ID, retryCommit.SHA)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{deployRun()}, runs)
+		})
+
+		t.Run("a store that cannot read its runs gives an error that names the commit", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.Runs(context.Background(), payments.ID, retryCommit.SHA)
+
+			require.ErrorContains(t, err, "the server cannot read the runs of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+		})
+
+		damages := []struct {
+			name   string
+			change string
+		}{
+			{name: "an attempt that is not a number", change: `UPDATE runs SET attempt = 'second' WHERE id = 30433650`},
+			{name: "a creation time of a run that does not parse", change: `UPDATE runs SET created_at = 'yesterday' WHERE id = 30433650`},
+			{name: "a start time of a run that does not parse", change: `UPDATE runs SET started_at = 'yesterday' WHERE id = 30433650`},
+			{name: "an end time of a run that does not parse", change: `UPDATE runs SET ended_at = 'yesterday' WHERE id = 30433650`},
+			{name: "a start time of a job that does not parse", change: `UPDATE jobs SET started_at = 'yesterday' WHERE id = 86201102`},
+			{name: "an end time of a job that does not parse", change: `UPDATE jobs SET ended_at = 'yesterday' WHERE id = 86201102`},
+		}
+		for _, damage := range damages {
+			t.Run(damage.name+" in the store gives an error that names the commit", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}))
+				_, err := asOperator(t, path).Exec(damage.change)
+				require.NoError(t, err)
+
+				runs, err := opened.Runs(context.Background(), payments.ID, retryCommit.SHA)
+
+				require.Nil(t, runs)
+				require.ErrorContains(t, err, "the server cannot read the runs of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			})
+		}
+
+		t.Run("a store that cannot read the jobs of a run gives an error that names the commit", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE jobs RENAME TO jobs_aside`)
+			require.NoError(t, err)
+
+			_, err = opened.Runs(context.Background(), payments.ID, retryCommit.SHA)
+
+			require.ErrorContains(t, err, "the server cannot read the runs of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
 		})
 	})
 
@@ -403,6 +647,73 @@ var (
 	invoices = github.Repository{ID: 718302612, InstallationID: 52817394, Owner: "octo-org", Name: "invoices"}
 	dotfiles = github.Repository{ID: 402918377, InstallationID: 61029384, Owner: "octocat", Name: "dotfiles"}
 )
+
+var retryCommit = pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
+
+func deployRun() pipeline.Run {
+	return pipeline.Run{
+		ID:           30433650,
+		WorkflowName: "Deploy",
+		Event:        "workflow_run",
+		Actor:        "octocat",
+		Status:       "in_progress",
+		Attempt:      2,
+		URL:          "https://github.com/octo-org/payments/actions/runs/30433650",
+		CreatedAt:    time.Date(2026, 11, 20, 9, 20, 15, 0, time.UTC),
+		StartedAt:    time.Date(2026, 11, 20, 9, 31, 2, 0, time.UTC),
+		Jobs: []pipeline.Job{
+			{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)},
+			{ID: 86201102, Name: "staging", Status: "in_progress", StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)},
+		},
+	}
+}
+
+func ciRun() pipeline.Run {
+	return pipeline.Run{
+		ID:           30433642,
+		WorkflowName: "CI",
+		Event:        "push",
+		Actor:        "mona",
+		Status:       "completed",
+		Conclusion:   "success",
+		Attempt:      1,
+		URL:          "https://github.com/octo-org/payments/actions/runs/30433642",
+		CreatedAt:    time.Date(2026, 11, 20, 9, 14, 10, 0, time.UTC),
+		StartedAt:    time.Date(2026, 11, 20, 9, 14, 12, 0, time.UTC),
+		EndedAt:      time.Date(2026, 11, 20, 9, 20, 12, 0, time.UTC),
+		Jobs: []pipeline.Job{
+			{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC)},
+		},
+	}
+}
+
+func installRepositories(t *testing.T, opened *store.Store, repositories ...github.Repository) {
+	id := fmt.Sprintf("installed-%d", repositories[0].ID)
+	keepDeliveries(t, opened, id)
+	require.NoError(t, opened.MarkWorkedWith(context.Background(), id, github.InstallationChange{InstallationID: repositories[0].InstallationID, Account: repositories[0].Owner, Added: repositories}))
+}
+
+func commitsIn(t *testing.T, opened *store.Store, repositoryID int64) []pipeline.Commit {
+	commits, err := opened.Commits(context.Background(), repositoryID)
+	require.NoError(t, err)
+	return commits
+}
+
+func runsIn(t *testing.T, opened *store.Store, repositoryID int64, sha string) []pipeline.Run {
+	runs, err := opened.Runs(context.Background(), repositoryID, sha)
+	require.NoError(t, err)
+	return runs
+}
+
+func rowsOfCommits(t *testing.T, path string) map[string]int {
+	return map[string]int{"commits": rowsIn(t, path, "commits"), "runs": rowsIn(t, path, "runs"), "jobs": rowsIn(t, path, "jobs")}
+}
+
+func rowsIn(t *testing.T, path string, table string) int {
+	var rows int
+	require.NoError(t, asOperator(t, path).QueryRow(`SELECT count(*) FROM `+table).Scan(&rows))
+	return rows
+}
 
 func keepDeliveries(t *testing.T, opened *store.Store, ids ...string) {
 	for _, id := range ids {

@@ -511,7 +511,7 @@ func TestClient(t *testing.T) {
 			require.ErrorContains(t, err, "github.com answered 500: Server Error")
 		})
 
-		t.Run("gives each run the jobs of its last attempt, over every page of the answer", func(t *testing.T) {
+		t.Run("gives each run the jobs of its last attempt, each with the ID that GitHub gives it, over every page of the answer", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
 				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
@@ -529,6 +529,7 @@ func TestClient(t *testing.T) {
 			require.Equal(t, map[string][]pipeline.Job{
 				"Deploy": {
 					{
+						ID:         86201101,
 						Name:       "gate",
 						Status:     "completed",
 						Conclusion: "success",
@@ -536,11 +537,13 @@ func TestClient(t *testing.T) {
 						EndedAt:    time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC),
 					},
 					{
+						ID:        86201102,
 						Name:      "staging",
 						Status:    "in_progress",
 						StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC),
 					},
 					{
+						ID:        86201103,
 						Name:      "production",
 						Status:    "queued",
 						StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC),
@@ -548,6 +551,7 @@ func TestClient(t *testing.T) {
 				},
 				"CI": {
 					{
+						ID:         86200950,
 						Name:       "build",
 						Status:     "completed",
 						Conclusion: "success",
