@@ -199,6 +199,121 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("commits", func(t *testing.T) {
+		commitsURL := "https://api.github.com/repos/octo-org/payments/commits"
+		mergeCommit := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}
+		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
+
+		t.Run("gives the commits of the branch newest first, with the first line of each message as its subject, and reads no page after the number asked for", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(commitsURL+"?per_page=3&sha=trunk", http.StatusOK, "commits_of_trunk.json", http.Header{
+				"Link": {`<https://api.github.com/repositories/2020202/commits?sha=trunk&page=2&per_page=3>; rel="next"`},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.Commits(context.Background(), "trunk", 3)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{mergeCommit, logRetry, retryCommit}, commits)
+			require.Equal(t, []string{commitsURL + "?per_page=3&sha=trunk"}, gitHub.requests)
+		})
+
+		t.Run("a branch with fewer commits than the number asked for gives all of them", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(commitsURL+"?per_page=50&sha=trunk", http.StatusOK, "commits_of_trunk.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.Commits(context.Background(), "trunk", 50)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{mergeCommit, logRetry, retryCommit}, commits)
+		})
+
+		t.Run("a number above the 100 commits of one page reads the next pages until it has that number", func(t *testing.T) {
+			listed := func(first, last int) []map[string]any {
+				var commits []map[string]any
+				for n := first; n <= last; n++ {
+					commits = append(commits, map[string]any{"sha": fmt.Sprintf("%040d", n), "commit": map[string]any{"message": fmt.Sprintf("Commit %d\n\nBody %d", n, n)}})
+				}
+				return commits
+			}
+			gitHub := newFakeGitHub(t).
+				answerJSON(commitsURL+"?per_page=100&sha=trunk", listed(1, 100), http.Header{
+					"Link": {`<https://api.github.com/repositories/2020202/commits?sha=trunk&page=2&per_page=100>; rel="next"`},
+				}).
+				answerJSON(commitsURL+"?page=2&per_page=100&sha=trunk", listed(101, 200), http.Header{
+					"Link": {`<https://api.github.com/repositories/2020202/commits?sha=trunk&page=3&per_page=100>; rel="next"`},
+				})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.Commits(context.Background(), "trunk", 150)
+
+			require.NoError(t, err)
+			var expected []pipeline.Commit
+			for n := 1; n <= 150; n++ {
+				expected = append(expected, pipeline.Commit{SHA: fmt.Sprintf("%040d", n), Subject: fmt.Sprintf("Commit %d", n)})
+			}
+			require.Equal(t, expected, commits)
+			require.Equal(t, []string{commitsURL + "?per_page=100&sha=trunk", commitsURL + "?page=2&per_page=100&sha=trunk"}, gitHub.requests)
+		})
+
+		t.Run("an empty repository, which GitHub answers with 409, gives no commits and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(commitsURL+"?per_page=50&sha=trunk", http.StatusConflict, "empty_repository.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.Commits(context.Background(), "trunk", 50)
+
+			require.NoError(t, err)
+			require.Empty(t, commits)
+			require.Equal(t, []string{commitsURL + "?per_page=50&sha=trunk"}, gitHub.requests)
+		})
+
+		t.Run("a refusal for the rate limit tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(commitsURL+"?per_page=50&sha=trunk", http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.Commits(context.Background(), "trunk", 50)
+
+			require.Empty(t, commits)
+			require.ErrorContains(t, err, "rate limit")
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+
+		t.Run("any other refusal gives the status code and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(commitsURL+"?per_page=50&sha=trunk", http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.Commits(context.Background(), "trunk", 50)
+
+			require.Empty(t, commits)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+
+		t.Run("a refusal on a later page gives its error and no commits", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(commitsURL+"?per_page=50&sha=trunk", http.StatusOK, "commits_of_trunk.json", http.Header{
+					"Link": {`<https://api.github.com/repositories/2020202/commits?sha=trunk&page=2&per_page=50>; rel="next"`},
+				}).
+				answer(commitsURL+"?page=2&per_page=50&sha=trunk", http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.Commits(context.Background(), "trunk", 50)
+
+			require.Empty(t, commits)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+	})
+
 	t.Run("runs", func(t *testing.T) {
 		runsURL := "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
 		deployWorkflowURL := "https://api.github.com/repos/hpcsc/gh-pipeline/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
@@ -805,6 +920,13 @@ func (f *fakeGitHub) answerWorkflowFile(url string, content string) *fakeGitHub 
 	body, err := json.Marshal(map[string]string{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
 	require.NoError(f.t, err)
 	f.answers[url] = answer{status: http.StatusOK, body: body}
+	return f
+}
+
+func (f *fakeGitHub) answerJSON(url string, value any, header http.Header) *fakeGitHub {
+	body, err := json.Marshal(value)
+	require.NoError(f.t, err)
+	f.answers[url] = answer{status: http.StatusOK, body: body, header: header}
 	return f
 }
 

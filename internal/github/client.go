@@ -62,6 +62,26 @@ func (c *Client) DefaultBranch(ctx context.Context) (string, error) {
 	return repository.GetDefaultBranch(), nil
 }
 
+func (c *Client) Commits(ctx context.Context, branch string, count int) ([]pipeline.Commit, error) {
+	var commits []pipeline.Commit
+	options := &gogithub.CommitsListOptions{SHA: branch, ListOptions: gogithub.ListOptions{PerPage: min(count, 100)}}
+	for commit, err := range c.rest.Repositories.ListCommitsIter(ctx, c.owner, c.name, options) {
+		if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusConflict {
+			// GitHub answers 409 for a repository with no commits
+			return nil, nil
+		}
+		if err != nil {
+			return nil, c.explain(err)
+		}
+		commits = append(commits, c.commit(commit))
+		if len(commits) == count {
+			break
+		}
+	}
+
+	return commits, nil
+}
+
 func (c *Client) Runs(ctx context.Context, sha string) ([]pipeline.Run, error) {
 	var listed []*gogithub.WorkflowRun
 	options := &gogithub.ListWorkflowRunsOptions{HeadSHA: sha, PerPage: 100}

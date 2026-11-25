@@ -88,11 +88,11 @@ Story acceptance criteria that this change covers:
 each with its SHA and its subject.
 
 **Acceptance Criteria:**
-- [ ] The client gives the commits of a branch newest first, at most the number asked for, each with its SHA and
+- [x] The client gives the commits of a branch newest first, at most the number asked for, each with its SHA and
   the first line of its message as its subject.
-- [ ] A branch with fewer commits than the number asked for gives all of them.
-- [ ] An empty repository, which GitHub answers with 409, gives no commits and no error.
-- [ ] A rate limit tells when the limit resets. Any other refusal gives the error of the other reads of the client.
+- [x] A branch with fewer commits than the number asked for gives all of them.
+- [x] An empty repository, which GitHub answers with 409, gives no commits and no error.
+- [x] A rate limit tells when the limit resets. Any other refusal gives the error of the other reads of the client.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — the read of the last commits of a branch.

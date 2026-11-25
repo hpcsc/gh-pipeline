@@ -1,0 +1,74 @@
+[
+  {
+    "sha": "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+    "node_id": "C_kwDOAbCdEdoAKDdhOGI5YzBkMWUyZjNhNGI1YzZkN2U4ZjlhMGIxYzJkM2U0ZjVhNmI",
+    "commit": {
+      "author": {
+        "name": "Grace Hopper",
+        "email": "grace@example.com",
+        "date": "2026-11-20T09:20:00Z"
+      },
+      "committer": {
+        "name": "GitHub",
+        "email": "noreply@github.com",
+        "date": "2026-11-20T09:20:00Z"
+      },
+      "message": "Merge pull request #54 from octo-org/retry\n\nAdd a retry to the payment client",
+      "comment_count": 0
+    },
+    "html_url": "https://github.com/octo-org/payments/commit/7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+    "parents": [
+      {
+        "sha": "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"
+      }
+    ]
+  },
+  {
+    "sha": "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+    "node_id": "C_kwDOAbCdEdoAKDJjM2Q0ZTVmNmE3YjhjOWQwZTFmMmEzYjRjNWQ2ZTdmOGE5YjBjMWQ",
+    "commit": {
+      "author": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:16:40Z"
+      },
+      "committer": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:16:40Z"
+      },
+      "message": "Log the retry of the payment client",
+      "comment_count": 0
+    },
+    "html_url": "https://github.com/octo-org/payments/commit/2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+    "parents": [
+      {
+        "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+      }
+    ]
+  },
+  {
+    "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "node_id": "C_kwDOAbCdEdoAKDNmMmExYzlkNGU1YjZhN2Y4MDkxYTJiM2M0ZDVlNmY3MDgxOTJhM2I",
+    "commit": {
+      "author": {
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "date": "2026-11-20T09:14:03Z"
+      },
+      "committer": {
+        "name": "GitHub",
+        "email": "noreply@github.com",
+        "date": "2026-11-20T09:14:03Z"
+      },
+      "message": "Add a retry to the payment client\n\nThe payment client gave up after the first timeout. It now tries\nonce more before it fails the payment.",
+      "comment_count": 0
+    },
+    "html_url": "https://github.com/octo-org/payments/commit/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "parents": [
+      {
+        "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"
+      }
+    ]
+  }
+]

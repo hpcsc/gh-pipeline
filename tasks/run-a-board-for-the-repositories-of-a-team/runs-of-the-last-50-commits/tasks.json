@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the last commits of a branch",
       "language": "Go",
       "testable": true,
@@ -82,7 +82,11 @@
         "task:2",
         "task:3"
       ],
-      "depends_on": [1, 2, 3],
+      "depends_on": [
+        1,
+        2,
+        3
+      ],
       "affected_files": [
         "internal/server/worker.go",
         "internal/server/worker_test.go",
@@ -105,7 +109,9 @@
         "task:3",
         "task:4"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go",
@@ -127,7 +133,9 @@
       "patterns_to_follow": [
         "docs/cli.md"
       ],
-      "depends_on": [5],
+      "depends_on": [
+        5
+      ],
       "affected_files": [
         "docs/server.md"
       ]
