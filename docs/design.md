@@ -154,7 +154,7 @@ gh pipeline [ref | --pr <number>] [--watch] [--json] [--jq <expression> | --temp
   repository. `--pr` takes the number of a pull request. The CLI does not take `#54`, because bash reads an
   unquoted `#` as the start of a comment.
 - Before the merge, a pull request gives its newest head commit. After the merge, it gives the commit that the
-  merge put on the default branch, and the output names both commits.
+  merge put on the base branch of the pull request, and the output names both commits.
 - The CLI uses [go-gh](https://github.com/cli/go-gh) for the host and the token of the `gh` session, so it works
   with GitHub Enterprise Server too. It gives the HTTP client of go-gh to go-github.
 - The CLI keeps each parsed workflow file in the cache folder of the user, by the SHA of the file.
@@ -223,10 +223,11 @@ A server inside a private network gets no webhooks, because GitHub cannot reach 
 work, because GitHub sends both back through the browser of the user. In poll mode, the setup page creates the App
 with its webhook turned off.
 
-- Every 15 seconds, the worker asks for the list of runs of each repository, with the ETag of the answer before.
-  When nothing changed, GitHub answers 304, and a 304 answer does not count against the rate limit.
-- When the list changed, the worker reads the jobs of each run that changed, and writes them as the webhook worker
-  does. The pages get the same updates, within 60 seconds.
+- Every 15 seconds, the worker asks for the list of runs and the list of deployments of each repository, with the
+  ETag of the answer before. When nothing changed, GitHub answers 304, and a 304 answer does not count against the
+  rate limit.
+- When a list changed, the worker reads the jobs of each run that changed, and the statuses of each deployment that
+  changed. It writes them as the webhook worker does. Every page gets the same updates, within 60 seconds.
 - The backfill and the repair of stuck runs work in the same way in both modes.
 
 ### The Store
@@ -243,7 +244,7 @@ change to a rule applies to old data too.
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
 | `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, `display_title`, actor |
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, times |
-| `deployments` | deployment ID | The environment, the SHA, the job, the last status, times |
+| `deployments` | deployment ID | The environment, the SHA, the ref, the job, the last status, times |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
 
 The database is SQLite in WAL mode, through `modernc.org/sqlite`. That driver needs no cgo, so the release

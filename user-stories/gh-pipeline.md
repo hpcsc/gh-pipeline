@@ -155,14 +155,14 @@ to production.
 **Acceptance Criteria:**
 - [ ] `gh pipeline --pr 54` and `gh pipeline <URL of pull request 54>` select pull request 54.
 - [ ] Before the merge, the command shows the pipeline of the newest head commit of the pull request.
-- [ ] After the merge, the command shows the pipeline of the commit that the merge put on the default branch. The
-  output names the head commit and that commit.
+- [ ] After the merge, the command shows the pipeline of the commit that the merge put on the base branch of the
+  pull request. The output names the head commit and that commit.
 - [ ] A pull request that was closed with no merge shows the pipeline of its last head commit, with the mark
   "closed".
 - [ ] An unknown pull request number gives a clear message and a non-zero exit status.
 
 **Context:** GitHub runs the `pull_request` events of a pull request on its head commit. The deploys run after the
-merge, on a commit of the default branch. The CLI does not take `#54`, because bash reads an unquoted `#` as the
+merge, on a commit of the base branch. That is usually the default branch, but it can be a release branch. The CLI does not take `#54`, because bash reads an unquoted `#` as the
 start of a comment.
 
 **Depends on:** US-001
@@ -334,7 +334,7 @@ no public address.
 - [ ] `gh-pipeline serve` starts with no public HTTPS address. The setup page then creates the GitHub App with its
   webhook turned off.
 - [ ] With no webhook, a new run or job shows on an open page within 60 seconds after GitHub records it.
-- [ ] Status icons, run times and the commit list change with no reload, as they do with webhooks.
+- [ ] Each page that changes with no reload when webhooks arrive also changes in the poll mode, within 60 seconds.
 - [ ] With 20 active repositories, the board stays within the API rate limit of the App.
 - [ ] An operator can move a board from the poll mode to webhooks, and back, with no loss of data.
 
@@ -413,6 +413,8 @@ from other branches.
 - [ ] A branch selector lists the default branch first. Then it lists each branch with a run in the last 30 days,
   the branch with the newest run first.
 - [ ] A selected branch shows its pushes in the commit list, in the same form as the default branch.
+- [ ] When a viewer selects a branch for the first time, the board reads its last 50 commits and their runs. Commits
+  from before the install of the App then show too.
 - [ ] The address of the page names the branch, so a link opens the same branch.
 - [ ] The open pull requests stay in the list for every branch.
 
@@ -438,7 +440,7 @@ what runs in production.
   with the SHA of that deploy.
 - [ ] A selected live commit opens in the commits view.
 - [ ] The commit list marks each commit that is live in an environment, for example "Live: production".
-- [ ] The page changes with no reload when GitHub sends a new deployment status.
+- [ ] When a deployment status changes on GitHub, the page changes with no reload, as fast as the commits view.
 
 **Context:** A release branch moves apart from the default branch. For an environment that a release branch
 deploys, a count of the commits behind the default branch means little. Each deployment record holds the branch of
