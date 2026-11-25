@@ -23,7 +23,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Publish the container image with each release",
       "language": "YAML",
       "testable": false,

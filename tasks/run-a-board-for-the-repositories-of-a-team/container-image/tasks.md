@@ -104,13 +104,13 @@ run` of the amd64 image on this machine shows the setup page on port 8080, and `
 release, for both architectures, after the job `test` passes.
 
 **Acceptance Criteria:**
-- [ ] A release tag publishes the image to `ghcr.io/hpcsc/gh-pipeline`, with the tag of the release, as one image for
+- [x] A release tag publishes the image to `ghcr.io/hpcsc/gh-pipeline`, with the tag of the release, as one image for
   linux/amd64 and linux/arm64.
-- [ ] The tag `latest` moves only for a release that is not a prerelease.
-- [ ] The job `release` gets the permission `packages: write`, and logs in to `ghcr.io` with the token of the job.
+- [x] The tag `latest` moves only for a release that is not a prerelease.
+- [x] The job `release` gets the permission `packages: write`, and logs in to `ghcr.io` with the token of the job.
   The job `test` keeps its permissions.
-- [ ] The release still publishes the bare binaries and `checksums.txt` as before.
-- [ ] `goreleaser check` passes.
+- [x] The release still publishes the bare binaries and `checksums.txt` as before.
+- [x] `goreleaser check` passes.
 
 **Affected Files/Modules:**
 - `.github/workflows/ci.yml` — the login to the registry, the builder for two architectures, and the permission of

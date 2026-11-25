@@ -254,4 +254,11 @@ install` finds the asset for a platform by that end of the name, and it does not
 A tag with a prerelease part, such as `v0.2.0-rc.1`, gives a prerelease. `gh extension install` skips a
 prerelease unless you pin its tag.
 
-`task release:local` makes a snapshot build in `dist/`, and publishes nothing.
+Each release also publishes the container image of the server to `ghcr.io/hpcsc/gh-pipeline`, as one image for
+linux/amd64 and linux/arm64, with the tag of the release, for example `v0.2.0`. The tag `latest` moves to each
+release that is not a prerelease. GitHub makes a new package private, so after the first release, make the package
+`gh-pipeline` public in its settings on GitHub. Then a server can pull the image with no sign-in.
+
+`task release:local` makes a snapshot build in `dist/`, and publishes nothing. It also builds the image for each
+platform and loads it into Docker as `ghcr.io/hpcsc/gh-pipeline:v<version>-<arch>`, so it needs Docker with
+buildx.
