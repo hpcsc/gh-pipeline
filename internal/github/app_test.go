@@ -149,6 +149,16 @@ func TestApp(t *testing.T) {
 			require.Equal(t, "https://github.com/apps/gh-pipeline-board-example-com/installations/new", app.InstallAddress())
 		})
 	})
+
+	t.Run("sign-in address", func(t *testing.T) {
+		t.Run("is the authorize page of GitHub with the client ID of the App, the return address and the state", func(t *testing.T) {
+			app := github.App{ClientID: "Iv23liQx7pT2wZr9KmNa"}
+
+			address := app.SignInAddress("https://board.example.com:8443/signin/done", "QFA2NQIOXTOMHCLSBCVKNXKYVO")
+
+			require.Equal(t, "https://github.com/login/oauth/authorize?client_id=Iv23liQx7pT2wZr9KmNa&redirect_uri=https%3A%2F%2Fboard.example.com%3A8443%2Fsignin%2Fdone&state=QFA2NQIOXTOMHCLSBCVKNXKYVO", address)
+		})
+	})
 }
 
 func wholeApp() github.App {

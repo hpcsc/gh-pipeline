@@ -247,8 +247,71 @@ func TestServer(t *testing.T) {
 		})
 	})
 
+	t.Run("sign-in rule", func(t *testing.T) {
+		pages := []struct {
+			path     string
+			location string
+		}{
+			{path: "/", location: "https://board.example.com/signin?page=%2F"},
+			{path: "/setup", location: "https://board.example.com/signin?page=%2Fsetup"},
+			{path: "/setup/QFA2NQIOXTOMHCLSBCVKNXKYVO", location: "https://board.example.com/signin?page=%2Fsetup%2FQFA2NQIOXTOMHCLSBCVKNXKYVO"},
+			{path: "/setup/done?code=a1b2c3&state=QFA2NQIOXTOMHCLSBCVKNXKYVO", location: "https://board.example.com/signin?page=%2Fsetup%2Fdone"},
+			{path: "/repositories/octo-org/payments", location: "https://board.example.com/signin?page=%2Frepositories%2Focto-org%2Fpayments"},
+		}
+		for _, page := range pages {
+			t.Run("after the setup, a GET of "+page.path+" with no sign-in goes to /signin, which keeps the path of the page", func(t *testing.T) {
+				board := boardAfterSetupAt(t, "https://board.example.com")
+
+				response := get(board, page.path)
+
+				require.Equal(t, http.StatusSeeOther, response.Code)
+				require.Equal(t, page.location, response.Header().Get("Location"))
+			})
+		}
+
+		t.Run("after the setup, a click on the button of the setup link with no sign-in gets 401, changes no file and sends nothing to GitHub", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, gitHub)
+			state := stateCookie(t, send(board, setupLink, ""))
+			require.Equal(t, http.StatusOK, returnFromGitHub(board, "a1b2c3", state.Value, state).Code)
+			written, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
+			require.NoError(t, err)
+
+			response := send(board, setupLink, "")
+
+			require.Equal(t, http.StatusUnauthorized, response.Code)
+			require.Empty(t, response.Result().Cookies())
+			require.Len(t, gitHub.requests(), 1)
+			unchanged, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
+			require.NoError(t, err)
+			require.Equal(t, written, unchanged)
+		})
+
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodHead} {
+			t.Run("after the setup, a "+method+" of / with no sign-in gets 401", func(t *testing.T) {
+				board := boardAfterSetupAt(t, "https://board.example.com")
+				response := httptest.NewRecorder()
+
+				board.ServeHTTP(response, httptest.NewRequest(method, "/", nil))
+
+				require.Equal(t, http.StatusUnauthorized, response.Code)
+				require.Empty(t, response.Header().Get("Location"))
+			})
+		}
+
+		t.Run("before the setup ends, a GET of / with no sign-in goes to /signin", func(t *testing.T) {
+			board, _ := startBoard(t, t.TempDir())
+
+			response := get(board, "/")
+
+			require.Equal(t, http.StatusSeeOther, response.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2F", response.Header().Get("Location"))
+		})
+	})
+
 	t.Run("addresses", func(t *testing.T) {
-		t.Run("a visit to the board goes to the setup page at the public address, not at the host of the request", func(t *testing.T) {
+		t.Run("a visit to the board goes to the sign-in page at the public address, not at the host of the request", func(t *testing.T) {
 			board, err := server.New(config(t.TempDir(), "https://board.example.com"))
 			require.NoError(t, err)
 			request := httptest.NewRequest(http.MethodGet, "http://10.0.0.7:8080/", nil)
@@ -258,7 +321,7 @@ func TestServer(t *testing.T) {
 			board.ServeHTTP(response, request)
 
 			require.Equal(t, http.StatusSeeOther, response.Code)
-			require.Equal(t, "https://board.example.com/setup", response.Header().Get("Location"))
+			require.Equal(t, "https://board.example.com/signin?page=%2F", response.Header().Get("Location"))
 		})
 
 		t.Run("a public address with a port and a trailing slash gives addresses with the port and one slash", func(t *testing.T) {
@@ -268,7 +331,7 @@ func TestServer(t *testing.T) {
 
 			board.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
 
-			require.Equal(t, "https://board.example.com:8443/setup", response.Header().Get("Location"))
+			require.Equal(t, "https://board.example.com:8443/signin?page=%2F", response.Header().Get("Location"))
 		})
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -44,6 +45,8 @@ type Server struct {
 	config        Config
 	publicAddress *url.URL
 	routes        *http.ServeMux
+	setup         *setup
+	signIns       *signIns
 }
 
 func New(config Config) (*Server, error) {
@@ -65,7 +68,9 @@ func New(config Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.routes.HandleFunc("GET /{$}", s.home)
+	s.setup = setup
+	s.signIns = newSignIns(publicAddress, setup)
+	s.routes.HandleFunc("GET /signin", s.signIns.sendToGitHub)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
@@ -102,15 +107,23 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.needsSignIn(r) {
+		s.signIns.ask(w, r)
+		return
+	}
 	s.routes.ServeHTTP(w, r)
 }
 
-func (s *Server) home(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, s.address("/setup"), http.StatusSeeOther)
-}
-
-func (s *Server) address(path string) string {
-	return s.publicAddress.JoinPath(path).String()
+func (s *Server) needsSignIn(r *http.Request) bool {
+	switch {
+	case r.URL.Path == "/signin":
+		return false
+	case r.URL.Path == "/setup" || strings.HasPrefix(r.URL.Path, "/setup/"):
+		_, ended := s.setup.gitHubApp()
+		return ended
+	default:
+		return true
+	}
 }
 
 func (s *Server) prepareDataFolder() error {

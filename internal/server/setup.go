@@ -69,6 +69,16 @@ func newSetup(config Config, publicAddress *url.URL) (*setup, error) {
 	return s, nil
 }
 
+func (s *setup) gitHubApp() (github.App, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.app == nil {
+		return github.App{}, false
+	}
+	return *s.app, true
+}
+
 func (s *setup) show(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

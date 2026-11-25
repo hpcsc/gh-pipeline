@@ -56,6 +56,11 @@ func (a App) InstallAddress() string {
 	return (&url.URL{Scheme: "https", Host: "github.com", Path: "/apps/" + a.Slug + "/installations/new"}).String()
 }
 
+func (a App) SignInAddress(returnAddress, state string) string {
+	query := url.Values{"client_id": {a.ClientID}, "redirect_uri": {returnAddress}, "state": {state}}
+	return (&url.URL{Scheme: "https", Host: "github.com", Path: "/login/oauth/authorize", RawQuery: query.Encode()}).String()
+}
+
 func explainCompleteManifest(err error) error {
 	var status int
 	var message string

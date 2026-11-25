@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -168,16 +169,6 @@ func TestSetup(t *testing.T) {
 			require.Empty(t, response.Result().Cookies())
 		})
 
-		t.Run("the button after the setup ended sends nothing to GitHub", func(t *testing.T) {
-			board, setupLink := completedBoard(t, t.TempDir())
-
-			response := send(board, setupLink, "")
-
-			require.Equal(t, http.StatusConflict, response.Code)
-			require.Contains(t, response.Body.String(), "The setup of the board has ended")
-			require.Empty(t, formAddresses(response.Body.String()))
-			require.Empty(t, response.Result().Cookies())
-		})
 		t.Run("a click while a return from GitHub is in progress waits for the return, and then sends nothing to GitHub", func(t *testing.T) {
 			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
 			gitHub.arrived, gitHub.release = make(chan struct{}, 1), make(chan struct{})
@@ -194,7 +185,7 @@ func TestSetup(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, <-returned)
 			click := <-clicked
-			require.Equal(t, http.StatusConflict, click.Code)
+			require.Equal(t, http.StatusUnauthorized, click.Code)
 			require.Empty(t, formAddresses(click.Body.String()))
 		})
 		t.Run("a form of up to 4 KiB is read", func(t *testing.T) {
@@ -258,19 +249,17 @@ func TestSetup(t *testing.T) {
 			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
 		})
 
-		t.Run("after the write the page of the return and the setup page show the name of the App, the account that owns it and the link that installs it, and have no button", func(t *testing.T) {
+		t.Run("after the write the page of the return shows the name of the App, the account that owns it and the link that installs it, and has no button", func(t *testing.T) {
 			board, setupLink := startBoardWith(t, t.TempDir(), answerCode("a1b2c3", http.StatusCreated, appFromManifest))
 			state := stateCookie(t, send(board, setupLink, ""))
 
-			pages := []*httptest.ResponseRecorder{returnFromGitHub(board, "a1b2c3", state.Value, state), get(board, "/setup"), get(board, path(t, setupLink))}
+			page := returnFromGitHub(board, "a1b2c3", state.Value, state)
 
-			for _, page := range pages {
-				require.Equal(t, http.StatusOK, page.Code)
-				require.Contains(t, page.Body.String(), "gh-pipeline board.example.com")
-				require.Contains(t, page.Body.String(), "octo-org")
-				require.Contains(t, page.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
-				require.NotContains(t, page.Body.String(), "<button")
-			}
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, page.Body.String(), "gh-pipeline board.example.com")
+			require.Contains(t, page.Body.String(), "octo-org")
+			require.Contains(t, page.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
+			require.NotContains(t, page.Body.String(), "<button")
 		})
 
 		t.Run("no page and no log line holds the client secret, the webhook secret or the private key", func(t *testing.T) {
@@ -412,7 +401,7 @@ func TestSetup(t *testing.T) {
 			require.FileExists(t, filepath.Join(dataFolder, "app.json"))
 		})
 
-		t.Run("two returns at the same time send one code to GitHub, write one App, and the second says that the setup has ended", func(t *testing.T) {
+		t.Run("two returns at the same time send one code to GitHub and write one App, and the second says that the setup has ended or goes to /signin", func(t *testing.T) {
 			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
 			gitHub.arrived, gitHub.release = make(chan struct{}, 2), make(chan struct{})
 			board, setupLink := startBoardWith(t, t.TempDir(), gitHub)
@@ -427,7 +416,10 @@ func TestSetup(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 			close(gitHub.release)
 
-			require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, []int{<-codes, <-codes})
+			answers := []int{<-codes, <-codes}
+			slices.Sort(answers)
+			require.Equal(t, http.StatusOK, answers[0])
+			require.Contains(t, []int{http.StatusSeeOther, http.StatusConflict}, answers[1])
 			require.Len(t, gitHub.requests(), 1)
 		})
 
@@ -479,7 +471,7 @@ func TestSetup(t *testing.T) {
 			require.Empty(t, fileNames(t, dataFolder))
 		})
 
-		t.Run("a return after the setup ended changes no file, and says that the setup has ended and that GitHub keeps the App of this return", func(t *testing.T) {
+		t.Run("a return after the setup ended, with no sign-in, goes to /signin, changes no file and sends nothing to GitHub", func(t *testing.T) {
 			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
 			dataFolder := t.TempDir()
 			board, setupLink := startBoardWith(t, dataFolder, gitHub)
@@ -491,9 +483,8 @@ func TestSetup(t *testing.T) {
 
 			response := returnFromGitHub(board, "d4e5f6", second.Value, second)
 
-			require.Equal(t, http.StatusConflict, response.Code)
-			require.Contains(t, response.Body.String(), "The setup of the board has ended")
-			require.Contains(t, response.Body.String(), "GitHub keeps the App that this return created until you delete it")
+			require.Equal(t, http.StatusSeeOther, response.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2Fsetup%2Fdone", response.Header().Get("Location"))
 			require.Len(t, gitHub.requests(), 1)
 			unchanged, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
 			require.NoError(t, err)
@@ -548,21 +539,6 @@ func TestSetup(t *testing.T) {
 	})
 
 	t.Run("restart", func(t *testing.T) {
-		t.Run("a server that starts on a data folder with app.json shows the name and the owner of the App from the file, and the link that installs it by its slug, with no button", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			writeCredentials(t, dataFolder, wholeCredentials, 0o600)
-			board, err := server.New(config(dataFolder, "https://board.example.com"))
-			require.NoError(t, err)
-
-			response := get(board, "/setup")
-
-			require.Equal(t, http.StatusOK, response.Code)
-			require.Contains(t, response.Body.String(), "gh-pipeline board.example.com")
-			require.Contains(t, response.Body.String(), "octo-org")
-			require.Contains(t, response.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
-			require.NotContains(t, response.Body.String(), "<button")
-		})
-
 		t.Run("a server that starts after the setup writes no setup link to its log, and the value of an old setup link opens no button and sends nothing to GitHub", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			_, oldSetupLink := completedBoard(t, dataFolder)
@@ -574,10 +550,8 @@ func TestSetup(t *testing.T) {
 			require.NotContains(t, log.String(), "setup_link")
 			require.Contains(t, log.String(), "gh-pipeline board.example.com")
 			page := get(board, path(t, oldSetupLink))
-			require.Contains(t, page.Body.String(), "gh-pipeline board.example.com")
 			require.NotContains(t, page.Body.String(), "<button")
 			sent := send(board, oldSetupLink, "")
-			require.Equal(t, http.StatusConflict, sent.Code)
 			require.Empty(t, formAddresses(sent.Body.String()))
 			require.Empty(t, sent.Result().Cookies())
 		})

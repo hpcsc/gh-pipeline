@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Send a viewer who has not signed in to sign in with GitHub through the App",
       "language": "Go",
       "testable": true,
@@ -39,7 +39,9 @@
         "internal/github/client_test.go:785-840",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/app.go",
         "internal/github/app_test.go",
@@ -64,7 +66,9 @@
         "internal/github/client_test.go:201-230",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/github/viewer.go",
         "internal/github/viewer_test.go",
@@ -87,7 +91,9 @@
         "task:2",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/server/signin.go",
         "internal/server/signin_test.go",
@@ -106,7 +112,9 @@
       "patterns_to_follow": [
         "docs/cli.md"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md"
       ]

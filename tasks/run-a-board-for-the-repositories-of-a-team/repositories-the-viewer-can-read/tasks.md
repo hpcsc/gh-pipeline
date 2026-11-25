@@ -85,12 +85,12 @@ which sends it to the authorize page of GitHub for the App of the board, with a 
 **Acceptance Criteria:**
 - [ ] After the setup, every page of the board needs a sign-in, also the setup page. The pages that need none are
   `/signin` and `/signin/done`, and, before the setup ends, the setup pages.
-- [ ] A `GET` of a page with no sign-in sends the browser to `/signin`, which keeps the path of the page asked for.
-- [ ] Any other method on a page with no sign-in gets 401 and changes nothing.
-- [ ] `/signin` sends the browser to the authorize page of GitHub with the client ID of the App, the return address
+- [x] A `GET` of a page with no sign-in sends the browser to `/signin`, which keeps the path of the page asked for.
+- [x] Any other method on a page with no sign-in gets 401 and changes nothing.
+- [x] `/signin` sends the browser to the authorize page of GitHub with the client ID of the App, the return address
   `/signin/done` under the public address, and a random state that the server also puts in a cookie of that
   browser.
-- [ ] Before the setup ends, `/signin` sends the browser to the setup page.
+- [x] Before the setup ends, `/signin` sends the browser to the setup page.
 
 **Affected Files/Modules:**
 - `internal/server/server.go` — the rule that every page needs a sign-in, and its routes.

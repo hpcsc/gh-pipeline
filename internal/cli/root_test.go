@@ -790,7 +790,7 @@ func serveUntilAnswered(t *testing.T, listen string, args ...string) (int, strin
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	require.Eventually(t, func() bool {
-		response, err := noRedirects.Get("http://" + listen + "/")
+		response, err := noRedirects.Get("http://" + listen + "/signin")
 		if err != nil {
 			return false
 		}
