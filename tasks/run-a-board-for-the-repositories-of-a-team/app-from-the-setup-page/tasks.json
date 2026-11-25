@@ -99,7 +99,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document gh-pipeline serve and its setup",
       "language": "Markdown",
       "testable": false,

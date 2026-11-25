@@ -279,16 +279,16 @@ that another user can read, or that does not read, stops the start.
 setup as it works.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` gives the command, each flag with its environment variable and its default, the proxy that
+- [x] `docs/server.md` gives the command, each flag with its environment variable and its default, the proxy that
   holds the certificate of the public address, the setup link in the log, the one button and the organization
   field, the permissions and the webhooks of the App, the credentials file with its mode, and that the setup stays
   after a restart.
-- [ ] `docs/server.md` tells why a team names its organization: GitHub installs a private App only on the account
+- [x] `docs/server.md` tells why a team names its organization: GitHub installs a private App only on the account
   that owns it.
-- [ ] `docs/server.md` tells how to start the setup again: delete the credentials file and the App.
-- [ ] "The GitHub App" in `docs/design.md` tells the setup link, the organization that owns the App, and the name of
+- [x] `docs/server.md` tells how to start the setup again: delete the credentials file and the App.
+- [x] "The GitHub App" in `docs/design.md` tells the setup link, the organization that owns the App, and the name of
   the credentials file.
-- [ ] Each flag in `docs/server.md` is a flag that `gh-pipeline serve --help` lists.
+- [x] Each flag in `docs/server.md` is a flag that `gh-pipeline serve --help` lists.
 
 **Affected Files/Modules:**
 - `docs/server.md` — new: the server of the board.

@@ -187,9 +187,18 @@ Each server uses its own GitHub App. The App has read-only permissions:
 
 The setup page of the server uses the
 [manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
-The user clicks one button, and GitHub creates the App with these permissions and webhooks. GitHub then sends the
-ID, the private key and the webhook secret back to the server. The server writes them to a file in its data
-folder, with mode `0600`.
+Before the setup, the server writes a setup link to its log: the address of the setup page with a random value that
+changes at each start. Only the setup link shows the button of the setup page, because the pages are open to
+anyone who reaches the public address before viewers sign in. The user clicks one button, and GitHub creates a
+private App with these permissions and webhooks.
+
+GitHub installs a private App only on the account that owns it. A field of the setup page names the organization
+that owns the App. Without an organization, GitHub creates the App for the account of the user who clicks.
+
+GitHub then sends the browser back to the server with a code. The server sends the code to GitHub and gets the ID,
+the client ID, the client secret, the private key and the webhook secret of the App. The server writes them to
+`app.json` in its data folder, with mode `0600`. At each start, the server reads `app.json`, and the setup stays.
+[server.md](server.md) tells an operator how to start the server and set up the App.
 
 ### Webhooks
 
