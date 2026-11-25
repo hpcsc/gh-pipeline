@@ -140,14 +140,14 @@ variation.
 commit, and gives the run the upstream workflows of that file. The output of the command does not change yet.
 
 **Acceptance Criteria:**
-- [ ] Each run with the event `workflow_run` has the upstream workflows of its workflow file, read at the commit.
-- [ ] The client reads each workflow file once, also when more than one run comes from it.
-- [ ] The client reads no workflow file for a run with another event.
-- [ ] A workflow file that is not at the commit gives its runs no upstream workflows. It is not the error of a
+- [x] Each run with the event `workflow_run` has the upstream workflows of its workflow file, read at the commit.
+- [x] The client reads each workflow file once, also when more than one run comes from it.
+- [x] The client reads no workflow file for a run with another event.
+- [x] A workflow file that is not at the commit gives its runs no upstream workflows. It is not the error of a
   repository that does not exist.
-- [ ] A workflow file that is not YAML gives its runs no upstream workflows, and the read of the runs gives no
+- [x] A workflow file that is not YAML gives its runs no upstream workflows, and the read of the runs gives no
   error.
-- [ ] A refusal for the rate limit while the client reads a workflow file tells when the limit resets. Any other
+- [x] A refusal for the rate limit while the client reads a workflow file tells when the limit resets. Any other
   refusal gives its error, as for the other reads of the client.
 
 **Affected Files/Modules:**

@@ -6,17 +6,18 @@ import (
 )
 
 type Run struct {
-	ID           int64
-	WorkflowName string
-	Event        string
-	Status       string
-	Conclusion   string
-	Attempt      int
-	URL          string
-	CreatedAt    time.Time
-	StartedAt    time.Time
-	EndedAt      time.Time
-	Jobs         []Job
+	ID                int64
+	WorkflowName      string
+	Event             string
+	Status            string
+	Conclusion        string
+	Attempt           int
+	URL               string
+	CreatedAt         time.Time
+	StartedAt         time.Time
+	EndedAt           time.Time
+	Jobs              []Job
+	UpstreamWorkflows []string
 }
 
 func (r Run) RunTime(now time.Time) (time.Duration, bool) {

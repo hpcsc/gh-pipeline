@@ -1,0 +1,9 @@
+{
+  "type": "file",
+  "encoding": "none",
+  "size": 1048577,
+  "name": "deploy.yml",
+  "path": ".github/workflows/deploy.yml",
+  "content": "",
+  "sha": "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+}

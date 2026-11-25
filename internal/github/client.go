@@ -12,6 +12,7 @@ import (
 
 	gogithub "github.com/google/go-github/v93/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/workflow"
 )
 
 var ErrUnknownRef = errors.New("names no commit")
@@ -62,24 +63,68 @@ func (c *Client) DefaultBranch(ctx context.Context) (string, error) {
 }
 
 func (c *Client) Runs(ctx context.Context, sha string) ([]pipeline.Run, error) {
-	var runs []pipeline.Run
+	var listed []*gogithub.WorkflowRun
 	options := &gogithub.ListWorkflowRunsOptions{HeadSHA: sha, PerPage: 100}
 	for run, err := range c.rest.Actions.ListRepositoryWorkflowRunsIter(ctx, c.owner, c.name, options) {
 		if err != nil {
 			return nil, c.explain(err)
 		}
-		runs = append(runs, c.run(run))
+		listed = append(listed, run)
 	}
 
-	for i := range runs {
-		jobs, err := c.jobs(ctx, runs[i].ID)
+	var runs []pipeline.Run
+	upstreamWorkflowsOfFile := map[string][]string{}
+	for _, listedRun := range listed {
+		run := c.run(listedRun)
+
+		jobs, err := c.jobs(ctx, run.ID)
 		if err != nil {
 			return nil, err
 		}
-		runs[i].Jobs = jobs
+		run.Jobs = jobs
+
+		if run.Event == "workflow_run" {
+			path := listedRun.GetPath()
+			upstreamWorkflows, read := upstreamWorkflowsOfFile[path]
+			if !read {
+				upstreamWorkflows, err = c.upstreamWorkflows(ctx, path, sha)
+				if err != nil {
+					return nil, err
+				}
+				upstreamWorkflowsOfFile[path] = upstreamWorkflows
+			}
+			run.UpstreamWorkflows = upstreamWorkflows
+		}
+
+		runs = append(runs, run)
 	}
 
 	return runs, nil
+}
+
+func (c *Client) upstreamWorkflows(ctx context.Context, path, sha string) ([]string, error) {
+	file, _, _, err := c.rest.Repositories.GetContents(ctx, c.owner, c.name, path, &gogithub.RepositoryContentGetOptions{Ref: sha})
+	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, c.explain(err)
+	}
+	if file == nil {
+		return nil, nil
+	}
+
+	content, err := file.GetContent()
+	if err != nil {
+		return nil, nil
+	}
+
+	parsed, err := workflow.Parse([]byte(content))
+	if err != nil {
+		return nil, nil
+	}
+
+	return parsed.UpstreamWorkflows, nil
 }
 
 func (c *Client) jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) {

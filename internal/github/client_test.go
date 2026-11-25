@@ -4,6 +4,8 @@ package github_test
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -198,6 +200,10 @@ func TestClient(t *testing.T) {
 
 	t.Run("runs", func(t *testing.T) {
 		runsURL := "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+		deployWorkflowURL := "https://api.github.com/repos/hpcsc/gh-pipeline/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+		notifyWorkflowURL := "https://api.github.com/repos/hpcsc/gh-pipeline/contents/.github/workflows/notify.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+		deployWorkflow := "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"
+		notifyWorkflow := "name: Notify\non:\n  workflow_run:\n    workflows: [CI, Deploy]\n    types: [completed]\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./notify\n"
 
 		t.Run("gives every run whose head sha is the commit, over every page of the answer", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
@@ -207,7 +213,9 @@ func TestClient(t *testing.T) {
 				answer(runsURL+"&page=2&per_page=100", http.StatusOK, "runs_page_2.json", nil).
 				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
 				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
-				answer(jobsURL(30433677), http.StatusOK, "no_jobs.json", nil)
+				answer(jobsURL(30433677), http.StatusOK, "no_jobs.json", nil).
+				answerWorkflowFile(deployWorkflowURL, deployWorkflow).
+				answerWorkflowFile(notifyWorkflowURL, notifyWorkflow)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -216,14 +224,15 @@ func TestClient(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Run{
 				{
-					ID:           30433650,
-					WorkflowName: "Deploy",
-					Event:        "workflow_run",
-					Status:       "in_progress",
-					Attempt:      2,
-					URL:          "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
-					CreatedAt:    time.Date(2026, 11, 20, 9, 20, 15, 0, time.UTC),
-					StartedAt:    time.Date(2026, 11, 20, 9, 31, 2, 0, time.UTC),
+					ID:                30433650,
+					WorkflowName:      "Deploy",
+					Event:             "workflow_run",
+					Status:            "in_progress",
+					Attempt:           2,
+					URL:               "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+					CreatedAt:         time.Date(2026, 11, 20, 9, 20, 15, 0, time.UTC),
+					StartedAt:         time.Date(2026, 11, 20, 9, 31, 2, 0, time.UTC),
+					UpstreamWorkflows: []string{"CI"},
 				},
 				{
 					ID:           30433642,
@@ -238,17 +247,149 @@ func TestClient(t *testing.T) {
 					EndedAt:      time.Date(2026, 11, 20, 9, 20, 12, 0, time.UTC),
 				},
 				{
-					ID:           30433677,
-					WorkflowName: "Notify",
-					Event:        "workflow_run",
-					Status:       "queued",
-					Attempt:      1,
-					URL:          "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677",
-					CreatedAt:    time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
-					StartedAt:    time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
+					ID:                30433677,
+					WorkflowName:      "Notify",
+					Event:             "workflow_run",
+					Status:            "queued",
+					Attempt:           1,
+					URL:               "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677",
+					CreatedAt:         time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
+					StartedAt:         time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
+					UpstreamWorkflows: []string{"CI", "Deploy"},
 				},
 			}, runs)
-			require.ElementsMatch(t, []string{runsURL + "&per_page=100", runsURL + "&page=2&per_page=100", jobsURL(30433650), jobsURL(30433642), jobsURL(30433677)}, gitHub.requests)
+			require.ElementsMatch(t, []string{runsURL + "&per_page=100", runsURL + "&page=2&per_page=100", jobsURL(30433650), jobsURL(30433642), jobsURL(30433677), deployWorkflowURL, notifyWorkflowURL}, gitHub.requests)
+		})
+
+		t.Run("reads each workflow file once, also when more than one run comes from it", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_from_one_workflow_file.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433661), http.StatusOK, "no_jobs.json", nil).
+				answerWorkflowFile(deployWorkflowURL, deployWorkflow)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			var upstreamWorkflows [][]string
+			for _, run := range runs {
+				upstreamWorkflows = append(upstreamWorkflows, run.UpstreamWorkflows)
+			}
+			require.Equal(t, [][]string{{"CI"}, {"CI"}}, upstreamWorkflows)
+			require.ElementsMatch(t, []string{runsURL + "&per_page=100", jobsURL(30433650), jobsURL(30433661), deployWorkflowURL}, gitHub.requests)
+		})
+
+		t.Run("a workflow file that is not at the commit gives its runs no upstream workflows, and is not the error of a repository that does not exist", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
+				answer(deployWorkflowURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
+		})
+
+		t.Run("a workflow file that does not start on workflow_run at the commit gives its runs no upstream workflows", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
+				answerWorkflowFile(deployWorkflowURL, "name: Deploy\non:\n  push:\n    branches: [main]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n")
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
+		})
+
+		t.Run("a workflow file that is not YAML gives its runs no upstream workflows, and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
+				answerWorkflowFile(deployWorkflowURL, "on: [workflow_run\njobs: {")
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
+		})
+
+		t.Run("a workflow path that names a directory gives its runs no upstream workflows, and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
+				answer(deployWorkflowURL, http.StatusOK, "contents_of_a_directory.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
+		})
+
+		t.Run("a workflow file over 1 MB, whose content the contents endpoint does not give, gives its runs no upstream workflows, and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
+				answer(deployWorkflowURL, http.StatusOK, "workflow_file_over_1_mb.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
+		})
+
+		t.Run("a refusal for the rate limit while the client reads a workflow file tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
+				answer(deployWorkflowURL, http.StatusForbidden, "rate_limit.json", http.Header{
+					"X-Ratelimit-Limit":     {"5000"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {"1795588200"},
+				})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.Empty(t, runs)
+			require.ErrorContains(t, err, "rate limit")
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+
+		t.Run("any other refusal while the client reads a workflow file gives the status code and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
+				answer(deployWorkflowURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.Empty(t, runs)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
 		})
 
 		t.Run("gives each run the jobs of its last attempt, over every page of the answer", func(t *testing.T) {
@@ -258,7 +399,8 @@ func TestClient(t *testing.T) {
 					"Link": {`<https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="last"`},
 				}).
 				answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100", http.StatusOK, "jobs_30433650_page_2.json", nil).
-				answer(jobsURL(30433642), http.StatusOK, "jobs_30433642.json", nil)
+				answer(jobsURL(30433642), http.StatusOK, "jobs_30433642.json", nil).
+				answerWorkflowFile(deployWorkflowURL, deployWorkflow)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -601,6 +743,14 @@ func jobsOfRuns(runs []pipeline.Run) map[string][]pipeline.Job {
 	return jobs
 }
 
+func upstreamWorkflowsOfRuns(runs []pipeline.Run) map[string][]string {
+	upstreamWorkflows := map[string][]string{}
+	for _, run := range runs {
+		upstreamWorkflows[run.WorkflowName] = run.UpstreamWorkflows
+	}
+	return upstreamWorkflows
+}
+
 func useTimeZone(t *testing.T, zone *time.Location) {
 	local := time.Local
 	time.Local = zone
@@ -625,6 +775,7 @@ func (failedConnection) RoundTrip(*http.Request) (*http.Response, error) {
 type answer struct {
 	status int
 	file   string
+	body   []byte
 	header http.Header
 }
 
@@ -643,6 +794,13 @@ func (f *fakeGitHub) answer(url string, status int, file string, header http.Hea
 	return f
 }
 
+func (f *fakeGitHub) answerWorkflowFile(url string, content string) *fakeGitHub {
+	body, err := json.Marshal(map[string]string{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
+	require.NoError(f.t, err)
+	f.answers[url] = answer{status: http.StatusOK, body: body}
+	return f
+}
+
 func (f *fakeGitHub) httpClient() *http.Client {
 	return &http.Client{Transport: f}
 }
@@ -657,7 +815,7 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	found, ok := f.answers[url]
 	require.True(f.t, ok, "the fake GitHub has no answer for %s", url)
 
-	var body []byte
+	body := found.body
 	if found.file != "" {
 		var err error
 		body, err = os.ReadFile(filepath.Join("testdata", found.file))
