@@ -13,13 +13,14 @@ import (
 const gitHubMaxPayload = 25 << 20
 
 type receiver struct {
-	setup *setup
-	store *store.Store
-	log   *slog.Logger
+	setup  *setup
+	store  *store.Store
+	worker *worker
+	log    *slog.Logger
 }
 
-func newReceiver(setup *setup, store *store.Store, log *slog.Logger) *receiver {
-	return &receiver{setup: setup, store: store, log: log}
+func newReceiver(setup *setup, store *store.Store, worker *worker, log *slog.Logger) *receiver {
+	return &receiver{setup: setup, store: store, worker: worker, log: log}
 }
 
 func (rc *receiver) receive(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +45,7 @@ func (rc *receiver) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The server cannot keep the delivery.", http.StatusInternalServerError)
 		return
 	}
+	rc.worker.signal()
 	w.WriteHeader(http.StatusAccepted)
 }
 

@@ -197,6 +197,152 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("delivery to work", func(t *testing.T) {
+		t.Run("gives the delivery received first among the deliveries that are not worked, whatever the order of their IDs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			keepDeliveries(t, opened, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "7e8f9a0b-cb5e-11f0-b1c2-3d4e5f6a7b8c", "0a1b2c3d-cb5e-11f0-8a4b-1c2d3e4f5a6b")
+			require.NoError(t, opened.MarkWorked(context.Background(), "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55"))
+
+			delivery, found, err := opened.DeliveryToWork(context.Background())
+
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, github.Delivery{ID: "7e8f9a0b-cb5e-11f0-b1c2-3d4e5f6a7b8c", Event: "ping", Payload: []byte(`{"zen":"7e8f9a0b-cb5e-11f0-b1c2-3d4e5f6a7b8c"}`)}, delivery)
+		})
+
+		t.Run("a store whose deliveries are all worked has no delivery to work", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			keepDeliveries(t, opened, "delivery-1")
+			require.NoError(t, opened.MarkWorked(context.Background(), "delivery-1"))
+
+			_, found, err := opened.DeliveryToWork(context.Background())
+
+			require.NoError(t, err)
+			require.False(t, found)
+		})
+
+		t.Run("a store that cannot read its deliveries gives an error", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, _, err = closed.DeliveryToWork(context.Background())
+
+			require.ErrorContains(t, err, "the server cannot read the next delivery to work")
+		})
+	})
+
+	t.Run("mark worked", func(t *testing.T) {
+		t.Run("a delivery that is worked a second time gives an error that names it", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			keepDeliveries(t, opened, "delivery-1")
+			require.NoError(t, opened.MarkWorked(context.Background(), "delivery-1"))
+
+			err := opened.MarkWorked(context.Background(), "delivery-1")
+
+			require.EqualError(t, err, "the store holds no delivery delivery-1 that is not worked")
+		})
+
+		t.Run("a delivery that the store does not hold gives an error that names it", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+
+			err := opened.MarkWorked(context.Background(), "delivery-1")
+
+			require.EqualError(t, err, "the store holds no delivery delivery-1 that is not worked")
+		})
+
+		t.Run("a store that cannot mark the delivery worked gives an error that names it", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			err = closed.MarkWorked(context.Background(), "delivery-1")
+
+			require.ErrorContains(t, err, "the server cannot mark the delivery delivery-1 worked")
+		})
+	})
+
+	t.Run("mark worked with an installation change", func(t *testing.T) {
+		t.Run("an added installation is kept with its account, and each of its repositories with its ID and its full name", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			keepDeliveries(t, opened, "delivery-1")
+
+			err := opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments, ledger}})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+		})
+
+		t.Run("a deleted installation removes the installation and each of its repositories, and the repositories of another installation stay", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			keepDeliveries(t, opened, "delivery-1", "delivery-2", "delivery-3")
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments, ledger}}))
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-2", github.InstallationChange{InstallationID: 61029384, Account: "octocat", Added: []github.Repository{dotfiles}}))
+
+			err := opened.MarkWorkedWith(context.Background(), "delivery-3", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Deleted: true})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{dotfiles}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{61029384: "octocat"}, installationsIn(t, path))
+		})
+
+		t.Run("added repositories join the repositories that the installation has, and removed repositories leave, and the others stay", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			keepDeliveries(t, opened, "delivery-1", "delivery-2", "delivery-3")
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments, ledger}}))
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-2", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{invoices}}))
+
+			err := opened.MarkWorkedWith(context.Background(), "delivery-3", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Removed: []github.Repository{ledger, payments}})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{invoices}, repositoriesIn(t, opened))
+		})
+
+		t.Run("a repository that the store holds is kept once, with the installation, the owner and the name of the last change that adds it", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			keepDeliveries(t, opened, "delivery-1", "delivery-2")
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments}}))
+			renamed := github.Repository{ID: 718302541, InstallationID: 61029384, Owner: "octocat", Name: "payments-api"}
+
+			err := opened.MarkWorkedWith(context.Background(), "delivery-2", github.InstallationChange{InstallationID: 61029384, Account: "octocat", Added: []github.Repository{renamed}})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{renamed}, repositoriesIn(t, opened))
+		})
+
+		t.Run("marks the delivery worked", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			keepDeliveries(t, opened, "delivery-1")
+
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments}}))
+
+			_, found, err := opened.DeliveryToWork(context.Background())
+			require.NoError(t, err)
+			require.False(t, found)
+		})
+	})
+
+	t.Run("repositories", func(t *testing.T) {
+		t.Run("a store with no installation has no repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+
+			require.Empty(t, repositoriesIn(t, opened))
+		})
+
+		t.Run("a store that cannot read its repositories gives an error", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.Repositories(context.Background())
+
+			require.ErrorContains(t, err, "the server cannot read the repositories of the store")
+		})
+	})
+
 	t.Run("close", func(t *testing.T) {
 		t.Run("leaves the store with no file of SQLite beside it", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
@@ -208,6 +354,39 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]os.FileMode{"board.db": 0o600}, modesInFolderOf(t, path))
 		})
 	})
+}
+
+var (
+	payments = github.Repository{ID: 718302541, InstallationID: 52817394, Owner: "octo-org", Name: "payments"}
+	ledger   = github.Repository{ID: 718302588, InstallationID: 52817394, Owner: "octo-org", Name: "ledger"}
+	invoices = github.Repository{ID: 718302612, InstallationID: 52817394, Owner: "octo-org", Name: "invoices"}
+	dotfiles = github.Repository{ID: 402918377, InstallationID: 61029384, Owner: "octocat", Name: "dotfiles"}
+)
+
+func keepDeliveries(t *testing.T, opened *store.Store, ids ...string) {
+	for _, id := range ids {
+		require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: id, Event: "ping", Payload: []byte(`{"zen":"` + id + `"}`)}, time.Now()))
+	}
+}
+
+func repositoriesIn(t *testing.T, opened *store.Store) []github.Repository {
+	repositories, err := opened.Repositories(context.Background())
+	require.NoError(t, err)
+	return repositories
+}
+
+func installationsIn(t *testing.T, path string) map[int64]string {
+	rows, err := asOperator(t, path).Query(`SELECT id, account FROM installations`)
+	require.NoError(t, err)
+	installations := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var account string
+		require.NoError(t, rows.Scan(&id, &account))
+		installations[id] = account
+	}
+	require.NoError(t, rows.Err())
+	return installations
 }
 
 type keptDelivery struct {

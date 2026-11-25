@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -15,7 +16,7 @@ import (
 
 const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
-var tables = []string{
+var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
 		id INTEGER PRIMARY KEY,
 		account TEXT NOT NULL
@@ -34,6 +35,7 @@ var tables = []string{
 		received_at TEXT NOT NULL,
 		worked_at TEXT
 	)`,
+	`CREATE INDEX IF NOT EXISTS deliveries_to_work ON deliveries (sequence) WHERE worked_at IS NULL`,
 }
 
 type Store struct {
@@ -65,7 +67,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 
 	s := &Store{db: db}
-	if err := s.createTables(ctx); err != nil {
+	if err := s.createSchema(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("the server cannot open the store %s: %w", path, err)
 	}
@@ -87,11 +89,108 @@ func (s *Store) KeepDelivery(ctx context.Context, delivery github.Delivery, rece
 	return nil
 }
 
-func (s *Store) createTables(ctx context.Context) error {
-	for _, table := range tables {
-		if _, err := s.db.ExecContext(ctx, table); err != nil {
+func (s *Store) DeliveryToWork(ctx context.Context) (github.Delivery, bool, error) {
+	var delivery github.Delivery
+	err := s.db.QueryRowContext(ctx, `SELECT id, event, payload FROM deliveries WHERE worked_at IS NULL ORDER BY sequence LIMIT 1`).
+		Scan(&delivery.ID, &delivery.Event, &delivery.Payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return github.Delivery{}, false, nil
+	}
+	if err != nil {
+		return github.Delivery{}, false, fmt.Errorf("the server cannot read the next delivery to work: %w", err)
+	}
+	return delivery, true, nil
+}
+
+func (s *Store) MarkWorked(ctx context.Context, deliveryID string) error {
+	return s.markWorked(ctx, deliveryID, nil)
+}
+
+func (s *Store) MarkWorkedWith(ctx context.Context, deliveryID string, change github.InstallationChange) error {
+	return s.markWorked(ctx, deliveryID, s.installationStatements(change))
+}
+
+func (s *Store) Repositories(ctx context.Context) ([]github.Repository, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the repositories of the store: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var repositories []github.Repository
+	for rows.Next() {
+		var repository github.Repository
+		if err := rows.Scan(&repository.ID, &repository.InstallationID, &repository.Owner, &repository.Name); err != nil {
+			return nil, fmt.Errorf("the server cannot read the repositories of the store: %w", err)
+		}
+		repositories = append(repositories, repository)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("the server cannot read the repositories of the store: %w", err)
+	}
+	return repositories, nil
+}
+
+func (s *Store) markWorked(ctx context.Context, deliveryID string, statements []statement) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	marked, err := tx.ExecContext(ctx, `UPDATE deliveries SET worked_at = ? WHERE id = ? AND worked_at IS NULL`, time.Now().UTC().Format(timeLayout), deliveryID)
+	if err != nil {
+		return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
+	}
+	if count, _ := marked.RowsAffected(); count != 1 {
+		return fmt.Errorf("the store holds no delivery %s that is not worked", deliveryID)
+	}
+	for _, statement := range statements {
+		if _, err := tx.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+			return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
+	}
+	return nil
+}
+
+func (s *Store) installationStatements(change github.InstallationChange) []statement {
+	if change.Deleted {
+		return []statement{
+			{sql: `DELETE FROM repositories WHERE installation_id = ?`, args: []any{change.InstallationID}},
+			{sql: `DELETE FROM installations WHERE id = ?`, args: []any{change.InstallationID}},
+		}
+	}
+
+	statements := []statement{{
+		sql:  `INSERT INTO installations (id, account) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET account = excluded.account`,
+		args: []any{change.InstallationID, change.Account},
+	}}
+	for _, repository := range change.Added {
+		statements = append(statements, statement{
+			sql: `INSERT INTO repositories (id, installation_id, owner, name) VALUES (?, ?, ?, ?)
+				ON CONFLICT (id) DO UPDATE SET installation_id = excluded.installation_id, owner = excluded.owner, name = excluded.name`,
+			args: []any{repository.ID, change.InstallationID, repository.Owner, repository.Name},
+		})
+	}
+	for _, repository := range change.Removed {
+		statements = append(statements, statement{sql: `DELETE FROM repositories WHERE id = ?`, args: []any{repository.ID}})
+	}
+	return statements
+}
+
+func (s *Store) createSchema(ctx context.Context) error {
+	for _, statement := range schema {
+		if _, err := s.db.ExecContext(ctx, statement); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type statement struct {
+	sql  string
+	args []any
 }

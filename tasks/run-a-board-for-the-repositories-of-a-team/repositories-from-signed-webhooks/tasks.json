@@ -52,7 +52,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the repositories that each installation adds and removes",
       "language": "Go",
       "testable": true,

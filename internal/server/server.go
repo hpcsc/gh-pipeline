@@ -52,6 +52,7 @@ type Server struct {
 	setup         *setup
 	signIns       *signIns
 	store         *store.Store
+	worker        *worker
 }
 
 func New(config Config) (*Server, error) {
@@ -90,7 +91,8 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
-	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, config.Log).receive)
+	s.worker = newWorker(s.store, config.Log)
+	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
 	return s, nil
 }
 
@@ -99,6 +101,17 @@ func (s *Server) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the server cannot listen on %s: %w", s.config.Listen, err)
 	}
+
+	working, stopWorking := context.WithCancel(ctx)
+	workerReturned := make(chan struct{})
+	go func() {
+		defer close(workerReturned)
+		s.worker.run(working)
+	}()
+	defer func() {
+		stopWorking()
+		<-workerReturned
+	}()
 
 	server := &http.Server{
 		Handler:           s,

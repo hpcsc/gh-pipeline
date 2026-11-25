@@ -173,17 +173,17 @@ GitHub's.
 of any other event changes nothing, and counts as worked.
 
 **Acceptance Criteria:**
-- [ ] An `installation` delivery with the action `created` keeps the installation, with its account, and each of
+- [x] An `installation` delivery with the action `created` keeps the installation, with its account, and each of
   its repositories, with its ID and its full name.
-- [ ] An `installation` delivery with the action `deleted` removes the installation and its repositories.
-- [ ] An `installation_repositories` delivery with the action `added` keeps the repositories that it adds, and with
+- [x] An `installation` delivery with the action `deleted` removes the installation and its repositories.
+- [x] An `installation_repositories` delivery with the action `added` keeps the repositories that it adds, and with
   `removed` removes the repositories that it removes. The other repositories of the installation stay.
-- [ ] A delivery of any other event or action changes no installation and no repository, and counts as worked.
-- [ ] A delivery that the worker cannot read is logged with its delivery ID, counts as worked, and does not stop the
+- [x] A delivery of any other event or action changes no installation and no repository, and counts as worked.
+- [x] A delivery that the worker cannot read is logged with its delivery ID, counts as worked, and does not stop the
   work of the next deliveries.
-- [ ] The worker takes the deliveries one at a time, in the order received. A delivery that comes in while the
+- [x] The worker takes the deliveries one at a time, in the order received. A delivery that comes in while the
   worker has no work is worked within a few seconds.
-- [ ] The log names each installation that changed, its account, and the number of repositories that it added and
+- [x] The log names each installation that changed, its account, and the number of repositories that it added and
   removed.
 
 **Affected Files/Modules:**
