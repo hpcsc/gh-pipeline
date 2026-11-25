@@ -1,0 +1,30 @@
+package pipeline
+
+import "time"
+
+type Job struct {
+	Name       string
+	Status     string
+	Conclusion string
+	StartedAt  time.Time
+	EndedAt    time.Time
+}
+
+func (j Job) RunTime(now time.Time) (time.Duration, bool) {
+	switch j.Status {
+	case "completed":
+		return j.EndedAt.Sub(j.StartedAt), true
+	case "in_progress":
+		return now.Sub(j.StartedAt), true
+	default:
+		return 0, false
+	}
+}
+
+func (j Job) started() bool {
+	return j.Status == "in_progress" || j.Status == "completed"
+}
+
+func (j Job) Skipped() bool {
+	return j.Conclusion == "skipped"
+}

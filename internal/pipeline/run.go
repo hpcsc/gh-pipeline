@@ -1,0 +1,39 @@
+package pipeline
+
+import (
+	"slices"
+	"time"
+)
+
+type Run struct {
+	ID           int64
+	WorkflowName string
+	Event        string
+	Status       string
+	Conclusion   string
+	Attempt      int
+	URL          string
+	CreatedAt    time.Time
+	StartedAt    time.Time
+	EndedAt      time.Time
+	Jobs         []Job
+}
+
+func (r Run) RunTime(now time.Time) (time.Duration, bool) {
+	switch {
+	case r.Status == "completed":
+		return r.EndedAt.Sub(r.StartedAt), true
+	case r.Status == "in_progress" || r.hasStartedJob():
+		return now.Sub(r.StartedAt), true
+	default:
+		return 0, false
+	}
+}
+
+func (r Run) hasStartedJob() bool {
+	return slices.ContainsFunc(r.Jobs, Job.started)
+}
+
+func (r Run) Skipped() bool {
+	return r.Conclusion == "skipped"
+}

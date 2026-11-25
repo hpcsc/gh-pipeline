@@ -82,12 +82,12 @@ Story acceptance criteria that this change covers:
 Each run and each job gives its run time at a time that the caller gives, and tells whether it was skipped.
 
 **Acceptance Criteria:**
-- [ ] Runs given in any order come out in the order of their creation times. Runs with the same creation time come
+- [x] Runs given in any order come out in the order of their creation times. Runs with the same creation time come
   out in the order of their IDs.
-- [ ] A run or a job that ended has the run time from its start to its end.
-- [ ] A run or a job in progress has the run time from its start to the time that the caller gives.
-- [ ] A run or a job that has not started has no run time.
-- [ ] A run or a job with the conclusion `skipped` is skipped.
+- [x] A run or a job that ended has the run time from its start to its end.
+- [x] A run or a job in progress has the run time from its start to the time that the caller gives.
+- [x] A run or a job that has not started has no run time.
+- [x] A run or a job with the conclusion `skipped` is skipped.
 
 **Affected Files/Modules:**
 - `internal/pipeline/pipeline.go` — new: the pipeline of a commit, and its order of runs.
