@@ -58,7 +58,7 @@ func (c credentialsFile) write(app github.App) error {
 	if err := errors.Join(writeErr, temp.Sync(), temp.Close()); err != nil {
 		return fmt.Errorf("the server cannot write the credentials file %s: %w", c.path, err)
 	}
-	if err := os.Rename(temp.Name(), c.path); err != nil {
+	if err := os.Link(temp.Name(), c.path); err != nil {
 		return fmt.Errorf("the server cannot write the credentials file %s: %w", c.path, err)
 	}
 

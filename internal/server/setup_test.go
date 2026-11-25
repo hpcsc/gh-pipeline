@@ -529,6 +529,22 @@ func TestSetup(t *testing.T) {
 			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
 			require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
 		})
+		t.Run("a second server on the same data folder keeps the App of the first setup, and its own return replaces no file", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			otherApp := strings.ReplaceAll(strings.ReplaceAll(appFromManifest, "1042117", "1042118"), "gh-pipeline-board-example-com", "gh-pipeline-board-example-com-2")
+			first, firstLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, appFromManifest))
+			second, secondLink := startBoardWith(t, dataFolder, answerCode("d4e5f6", http.StatusCreated, otherApp))
+			firstState := stateCookie(t, send(first, firstLink, ""))
+			secondState := stateCookie(t, send(second, secondLink, ""))
+			require.Equal(t, http.StatusOK, returnFromGitHub(first, "a1b2c3", firstState.Value, firstState).Code)
+
+			response := returnFromGitHub(second, "d4e5f6", secondState.Value, secondState)
+
+			require.Equal(t, http.StatusInternalServerError, response.Code)
+			require.Contains(t, response.Body.String(), "GitHub keeps the App that it created until you delete it")
+			require.Equal(t, "gh-pipeline-board-example-com", credentials(t, dataFolder)["slug"])
+			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
+		})
 	})
 
 	t.Run("restart", func(t *testing.T) {
