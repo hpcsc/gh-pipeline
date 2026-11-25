@@ -60,6 +60,18 @@ func TestRepositoriesView(t *testing.T) {
 			require.NotContains(t, page.Body.String(), "octo-org/payments")
 		})
 
+		t.Run("each repository is a link with its name to its page", func(t *testing.T) {
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments", "octo-org/api"}})
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+
+			page := getAs(board, "/", signIn(t, board, "a1b2c3"))
+
+			require.Contains(t, page.Body.String(), `<a href="https://board.example.com/repositories/octo-org/api">octo-org/api</a>`)
+			require.Contains(t, page.Body.String(), `<a href="https://board.example.com/repositories/octo-org/payments">octo-org/payments</a>`)
+		})
+
 		t.Run("a viewer with no repository in the list sees that the board has no repository that they can read, and the install link of the App", func(t *testing.T) {
 			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat")
 			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
@@ -161,7 +173,7 @@ func TestRepositoriesView(t *testing.T) {
 			require.Contains(t, page.Body.String(), "octocat/dotfiles")
 		})
 
-		t.Run("when GitHub refuses the user token of a sign-in, the sign-in ends, and the browser goes to /signin", func(t *testing.T) {
+		t.Run("when GitHub refuses the user token of a sign-in, the sign-in ends, and the browser goes to /signin, with no page in the answer", func(t *testing.T) {
 			gitHub := newFakeGitHub().
 				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
 				answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusUnauthorized, `{"message":"Bad credentials","status":"401"}`)
@@ -172,6 +184,7 @@ func TestRepositoriesView(t *testing.T) {
 
 			require.Equal(t, http.StatusSeeOther, page.Code)
 			require.Equal(t, "https://board.example.com/signin?page=%2F", page.Header().Get("Location"))
+			require.NotContains(t, page.Body.String(), "The board has no repository that you can read")
 			require.Equal(t, -1, cookieNamed(t, page, "gh_pipeline_signin").MaxAge)
 			require.Equal(t, http.StatusSeeOther, getAs(board, "/setup", viewer).Code)
 		})

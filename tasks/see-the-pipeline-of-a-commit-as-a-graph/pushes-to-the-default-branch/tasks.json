@@ -91,7 +91,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Open the page of a repository that the viewer can read, from the list of /",
       "language": "Go",
       "testable": true,

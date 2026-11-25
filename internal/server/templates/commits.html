@@ -1,0 +1,40 @@
+{{define "commits"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .FullName}}{{.FullName}} · {{end}}gh-pipeline</title>
+<style>
+  :root { --ink: #1f2328; --muted: #59636e; --line: #d1d9e0; --accent: #1f6feb; --alert: #cf222e; --page: #f6f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--page); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px; }
+  header h1 { margin: 0; font-size: 16px; }
+  header h1 a { color: inherit; text-decoration: none; }
+  .viewer { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+  .viewer form { margin: 0; }
+  main { max-width: 760px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  h2 { margin-top: 0; font-size: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .message { padding: 8px 12px; border-left: 3px solid var(--alert); background: #fff5f5; }
+  .back { margin: 0 0 16px; font-size: 13px; }
+  a { color: var(--accent); }
+  button { padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="/">gh-pipeline</a></h1>
+  <div class="viewer">
+    <span>{{.Viewer.Login}}</span>
+    <form method="post" action="{{.Viewer.SignOutAddress}}"><button type="submit">Sign out</button></form>
+  </div>
+</header>
+<main>
+<p class="back"><a href="/">All repositories</a></p>
+{{if .FullName}}<h2>{{.FullName}}</h2>
+{{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
+{{else if .NoCommit}}<p>The board holds no commit of this repository yet.</p>
+{{end}}</main>
+</body>
+</html>
+{{end}}

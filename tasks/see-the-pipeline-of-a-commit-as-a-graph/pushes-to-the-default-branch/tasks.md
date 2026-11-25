@@ -248,19 +248,19 @@ repository with the page of the repository. Any other viewer gets an answer that
 Each repository in the list of `/` links to its page.
 
 **Acceptance Criteria:**
-- [ ] A viewer whose list from GitHub holds the repository gets 200 and the page of the repository, which names it.
-- [ ] A viewer whose list does not hold the repository gets 404, with no data of the repository, also when the store
+- [x] A viewer whose list from GitHub holds the repository gets 200 and the page of the repository, which names it.
+- [x] A viewer whose list does not hold the repository gets 404, with no data of the repository, also when the store
   holds commits of it. A repository that does not exist gets the same answer.
-- [ ] The owner and the name match the list with no regard to case.
-- [ ] The page reads the data of the repository by the ID in the viewer's list, so a repository that changed its name
+- [x] The owner and the name match the list with no regard to case.
+- [x] The page reads the data of the repository by the ID in the viewer's list, so a repository that changed its name
   on GitHub opens under its new name with the commits that the store keeps under its old name.
-- [ ] A repository with no commit in the store shows that the board holds no commit of it yet.
-- [ ] A GET with no sign-in goes to /signin, which keeps the path; the page of a signed-in viewer asks the browser to
+- [x] A repository with no commit in the store shows that the board holds no commit of it yet.
+- [x] A GET with no sign-in goes to /signin, which keeps the path; the page of a signed-in viewer asks the browser to
   keep no copy, and carries the content security policy and no referrer.
-- [ ] The read of the list of the viewer uses the list that the sign-in keeps, ends after 10 seconds, ends the sign-in
+- [x] The read of the list of the viewer uses the list that the sign-in keeps, ends after 10 seconds, ends the sign-in
   and goes to /signin when GitHub refuses the user token, and shows another refusal of GitHub as the page / does.
-- [ ] Each repository in the list of `/` links to its page.
-- [ ] The tests of `internal/cli`, which start a board, still pass.
+- [x] Each repository in the list of `/` links to its page.
+- [x] The tests of `internal/cli`, which start a board, still pass.
 
 **Affected Files/Modules:**
 - `internal/server/server.go` — the route.

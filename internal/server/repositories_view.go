@@ -1,29 +1,27 @@
 package server
 
 import (
-	"context"
 	_ "embed"
-	"errors"
 	"html/template"
 	"net/http"
-
-	"github.com/hpcsc/gh-pipeline/internal/github"
 )
 
 //go:embed templates/repositories.html
 var repositoriesHTML string
 
 type repositoriesView struct {
-	setup   *setup
-	signIns *signIns
-	pages   *template.Template
+	setup       *setup
+	signIns     *signIns
+	commitsView *commitsView
+	pages       *template.Template
 }
 
-func newRepositoriesView(setup *setup, signIns *signIns) *repositoriesView {
+func newRepositoriesView(setup *setup, signIns *signIns, commitsView *commitsView) *repositoriesView {
 	return &repositoriesView{
-		setup:   setup,
-		signIns: signIns,
-		pages:   template.Must(template.New("repositories").Parse(repositoriesHTML)),
+		setup:       setup,
+		signIns:     signIns,
+		commitsView: commitsView,
+		pages:       template.Must(template.New("repositories").Parse(repositoriesHTML)),
 	}
 }
 
@@ -33,29 +31,25 @@ func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		Viewer         viewerHeader
 		InstallAddress string
-		Repositories   []string
+		Repositories   []listedRepository
 		Message        string
 	}{
 		Viewer:         in.header(),
 		InstallAddress: app.InstallAddress(),
 	}
 
-	call, cancel := context.WithTimeout(r.Context(), gitHubCallTimeout)
-	defer cancel()
-	repositories, err := in.repositories(call)
-	if errors.Is(err, github.ErrUserTokenRefused) {
-		v.signIns.end(w, in)
-		v.signIns.ask(w, r)
+	repositories, message, signedIn := v.signIns.readList(w, r)
+	if !signedIn {
 		return
 	}
-	if err != nil {
-		data.Message = "The board cannot read your repositories from GitHub: " + err.Error()
+	if message != "" {
+		data.Message = message
 		v.render(w, http.StatusBadGateway, data)
 		return
 	}
 
 	for _, repository := range repositories {
-		data.Repositories = append(data.Repositories, repository.FullName())
+		data.Repositories = append(data.Repositories, listedRepository{FullName: repository.FullName(), CommitsViewAddress: v.commitsView.addressOf(repository)})
 	}
 	v.render(w, http.StatusOK, data)
 }
@@ -63,4 +57,9 @@ func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
 func (v *repositoriesView) render(w http.ResponseWriter, status int, data any) {
 	w.WriteHeader(status)
 	_ = v.pages.ExecuteTemplate(w, "repositories", data)
+}
+
+type listedRepository struct {
+	FullName           string
+	CommitsViewAddress string
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -185,6 +186,22 @@ func (s *signIns) end(w http.ResponseWriter, in *signIn) {
 	delete(s.byValue, in.value)
 	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: signInCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+}
+
+func (s *signIns) readList(w http.ResponseWriter, r *http.Request) (list []github.Repository, message string, signedIn bool) {
+	in := signInOf(r)
+	call, cancel := context.WithTimeout(r.Context(), gitHubCallTimeout)
+	defer cancel()
+	list, err := in.repositories(call)
+	if errors.Is(err, github.ErrUserTokenRefused) {
+		s.end(w, in)
+		s.ask(w, r)
+		return nil, "", false
+	}
+	if err != nil {
+		return nil, "The board cannot read your repositories from GitHub: " + err.Error(), true
+	}
+	return list, "", true
 }
 
 func (s *signIns) takeState(w http.ResponseWriter, r *http.Request) (page string, fromThisBrowser bool) {

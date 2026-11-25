@@ -34,7 +34,7 @@
 <h2>Repositories</h2>
 {{if .Message}}<p class="message" role="alert">{{.Message}}</p>
 {{else if .Repositories}}<ul>
-{{range .Repositories}}  <li>{{.}}</li>
+{{range .Repositories}}  <li><a href="{{.CommitsViewAddress}}">{{.FullName}}</a></li>
 {{end}}</ul>
 {{else}}<p>The board has no repository that you can read.</p>
 <p><a href="{{.InstallAddress}}">Install the App on repositories</a></p>
