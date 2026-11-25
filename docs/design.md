@@ -1,0 +1,298 @@
+# How gh-pipeline Finds, Stores and Shows the Runs of a Commit
+
+gh-pipeline is one Go module that builds one binary. The binary has two modes: the CLI (`gh pipeline <ref>`) and
+the server of the board (`gh-pipeline serve`). Both modes give GitHub data to one package, `pipeline`, which
+finds the links between runs. [proposal.md](proposal.md) tells why the tool exists and defines its words.
+
+## The Parts
+
+```mermaid
+flowchart LR
+  API[(GitHub REST API)] --> GH["github: REST client"]
+  HOOK[GitHub webhooks] --> SRV
+  GH --> WF["workflow: reads workflow YAML"]
+  GH --> CLI["cli: gh pipeline"]
+  GH --> SRV["server: gh-pipeline serve"]
+  WF --> PL["pipeline: link rules"]
+  CLI --> PL
+  SRV --> PL
+  SRV --> DB[(SQLite)]
+  SRV --> BOARD[The board in a browser]
+```
+
+| Package | Job |
+| --- | --- |
+| `internal/github` | Calls the REST API. Reads every page of a result, and handles rate limits and the token of `gh` or of a GitHub App. |
+| `internal/workflow` | Reads a workflow file with actionlint. Finds the YAML key of a job from the name of the job. |
+| `internal/pipeline` | Builds the pipeline of a commit from runs, jobs and workflow definitions. It has no I/O. |
+| `internal/layout` | Gives each run and job of a pipeline a place on the graph and on the timeline. It has no I/O. |
+| `internal/store` | Reads and writes the SQLite database of the server. |
+| `internal/server` | The webhook receiver, the pages of the board, and the live updates. |
+| `internal/cli` | The commands. |
+
+`pipeline` and `layout` hold the rules, so they get the most tests. They take plain values and return plain
+values. The CLI and the server give them the same input, from the REST API or from the database.
+
+## The Data From GitHub
+
+| Data | REST endpoint | Webhook |
+| --- | --- | --- |
+| The runs of a commit | `GET /repos/{owner}/{repo}/actions/runs?head_sha={sha}` | `workflow_run` |
+| The jobs of a run | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs` | `workflow_job` |
+| The jobs of an earlier attempt | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs` | `workflow_job` |
+| A workflow file at a commit | `GET /repos/{owner}/{repo}/contents/{path}?ref={sha}` | None |
+| The commits of a push | `GET /repos/{owner}/{repo}/compare/{before}...{after}` | `push` |
+| The deployments to an environment | `GET /repos/{owner}/{repo}/deployments?environment={name}`, then its `statuses` | `deployment_status` |
+| The commits behind the default branch | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | None |
+| The open pull requests | `GET /repos/{owner}/{repo}/pulls` | `pull_request` |
+
+The CLI uses only the REST API. For one commit with 6 runs, it makes about 15 calls. That is far below the limit
+of 5,000 calls each hour for the token of a user.
+
+## How gh-pipeline Finds Each Link
+
+GitHub records some links. gh-pipeline derives the others from the workflow YAML or from the times of the runs.
+
+| Link | Rule | Kind |
+| --- | --- | --- |
+| Commit to run | The `head_sha` of the run is the commit, and the event is `push`, `pull_request` or `merge_group`. | Recorded |
+| Person to run | The event is `workflow_dispatch`: a person started the run on that commit. | Recorded |
+| Run to job | The jobs of the run. | Recorded |
+| Job to job | `needs` in the workflow file at the `head_sha` of the run. | From YAML |
+| Job to reusable workflow | `uses` in the workflow file. The run lists each reusable workflow in `referenced_workflows`, with its SHA. | From YAML |
+| Job to environment | `environment` in the workflow file. See [the environment of a reusable workflow](#the-environment-of-a-reusable-workflow). | From YAML |
+| Run to run | The rule in [the upstream run](#the-upstream-run). | Derived |
+| Push to commits | The `push` webhook lists the commits of the push. Only the newest commit gets runs. | Recorded |
+| Environment to commit | The last deployment to the environment with the status `success`. | Recorded |
+
+The CLI has no `push` webhook. It puts a commit with no runs under the next newer commit that has runs, and marks
+that link as derived.
+
+### The YAML Key of a Job
+
+The API gives the name of a job, not its key in the YAML. `workflow` finds the key with these steps:
+
+1. For each job in the YAML, take its `name`, or its key when it has no `name`.
+2. Change each `${{ … }}` in the name to a wildcard.
+3. For a job that calls a reusable workflow, add ` / ` and a wildcard. GitHub names such a job
+   `<caller name> / <called name>`, and names it `<caller name>` alone when it skips the job.
+4. The first job, in the order of the YAML, whose pattern matches the full name, gives the key.
+
+The wildcards also give the matrix values. The pattern of `Deploy ${{ matrix.service }} to production` matches
+the job `Deploy api to production`, so that job has `service = api`. All the jobs of one matrix share one box on
+the graph.
+
+GitHub keeps the raw name of a matrix job that it skips, for example `Deploy ${{ matrix.service }} to production`.
+The pattern still matches that name.
+
+### The Upstream Run
+
+A run with the event `workflow_run` has an upstream run, but GitHub does not record which run it is.
+`pipeline` finds it with this rule:
+
+1. The candidates are the runs with the same `head_sha` and the status `completed`. Their workflow must be in the
+   `on.workflow_run.workflows` list of the workflow of the run.
+2. The upstream run is the candidate that ended last, at or before the time when GitHub created the run.
+3. When no candidate ended before that time, a person re-ran the upstream run, and the API shows only its last
+   attempt. A re-run keeps the `created_at` of its first attempt. The upstream run is then the candidate with an
+   attempt above 1 that GitHub created last before the run. The link shows "earlier attempt".
+4. When there is no candidate, the run has no upstream run on this commit. The graph puts it at the start, with
+   the label "upstream run not found".
+
+In the runs that we checked, a `workflow_run` run has the `head_sha` of its upstream run. The tests on the demo
+repository must confirm this, also when the default branch gets a newer commit during the upstream run.
+
+The rule fails when two candidates end in the same few seconds. A repository can make the link exact with the
+`run-name` of the workflow. GitHub keeps the run name as `display_title`, and `pipeline` reads the ID of the
+upstream run from the text `after run <id>`:
+
+```yaml
+name: Deploy
+run-name: >-
+  ${{ github.event_name == 'workflow_run'
+      && format('Deploy after run {0}', github.event.workflow_run.id)
+      || 'Deploy' }}
+```
+
+### The Environment of a Reusable Workflow
+
+A reusable workflow often names its environment from an input, for example
+`environment: ${{ inputs.environment }}`. `workflow` then reads the value from the `with` of the caller job. When
+the value is also an expression, the job shows no environment.
+
+### Runs That Have the SHA but Do Not Belong to the Pipeline
+
+GitHub runs some events on the newest commit of the default branch, not on the commit that the event is about. A comment
+on a pull request starts an `issue_comment` run with the SHA of the default branch, not the SHA of the pull
+request. These events go to a separate list, "other runs on this SHA":
+
+- `issue_comment`, `pull_request_review`, `pull_request_review_comment`
+- `schedule`
+- `dynamic`, which GitHub uses for Dependabot and for the default setup of code scanning
+
+### Re-runs
+
+A re-run keeps the ID of the run and adds an attempt. The list of runs shows only the last attempt. The CLI shows
+that attempt and its number. The server keeps every attempt, because each attempt sends its own `workflow_run`
+webhook.
+
+### Links That GitHub Does Not Give
+
+A run that another repository starts, through `repository_dispatch` or through the API, has no link to the run
+that started it. gh-pipeline shows such a run with its event, and no upstream run.
+
+A reusable workflow in another repository needs read access to that repository. Without access, the job shows the
+path of the workflow and no environment.
+
+## The CLI
+
+```
+gh pipeline [ref] [--watch] [--json]
+```
+
+- `ref` is a SHA, a branch or a tag. Without it, the CLI uses `HEAD` of the local repository.
+- The CLI uses [go-gh](https://github.com/cli/go-gh) for the host and the token of the `gh` session, so it works
+  with GitHub Enterprise Server too. It gives the HTTP client of go-gh to go-github.
+- The CLI keeps each parsed workflow file in the cache folder of the user, by the SHA of the file.
+- `--watch` prints the pipeline again every 15 seconds. It stops after three checks in a row with no run in
+  progress. One check is not enough, because GitHub creates a `workflow_run` run some seconds after its upstream
+  run ends.
+
+## The Server
+
+`gh-pipeline serve` starts the board. It needs a folder for its data and a public HTTPS address for webhooks.
+
+### The GitHub App
+
+Each server uses its own GitHub App. The App has read-only permissions:
+
+| Permission | Use |
+| --- | --- |
+| Actions | Runs, jobs, and the `workflow_run` and `workflow_job` webhooks |
+| Contents | Workflow files, compares, and the `push` webhook |
+| Deployments | Deployments, and the `deployment_status` webhook |
+| Pull requests | Open pull requests, and the `pull_request` webhook |
+| Metadata | Repositories, which every App needs |
+
+The setup page of the server uses the
+[manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
+The user clicks one button, and GitHub creates the App with these permissions and webhooks. GitHub then sends the
+ID, the private key and the webhook secret back to the server. The server writes them to a file in its data
+folder, with mode `0600`.
+
+### Webhooks
+
+```mermaid
+sequenceDiagram
+  participant GitHub
+  participant Receiver
+  participant Store
+  participant Worker
+  participant Board
+  GitHub->>Receiver: POST /webhooks
+  Receiver->>Receiver: check X-Hub-Signature-256
+  Receiver->>Store: write the delivery
+  Receiver-->>GitHub: 202 Accepted
+  Worker->>Store: read the next delivery
+  Worker->>Store: write the run, job, push or deployment
+  Worker->>Board: send an update to the pages of that repository
+```
+
+- The receiver refuses a delivery with no valid signature.
+- The worker writes each change only once. The key is the delivery ID, and then the run ID and attempt, the job
+  ID, or the deployment ID.
+- GitHub can send events out of order. A write keeps the newer state: `completed` wins over `in_progress`, and
+  `in_progress` wins over `queued`.
+- GitHub does not send a failed delivery again by itself. Every 10 minutes, the worker lists the failed deliveries
+  of the App and asks GitHub to send each one again.
+- When a user installs the App on a repository, the worker reads the last 50 commits of the default branch. It
+  also reads their runs through the REST API.
+- Every 5 minutes, the worker reads again each run that stays `queued` or `in_progress` for more than one hour.
+
+### The Store
+
+The store keeps only what GitHub sent. `pipeline` derives every link each time a page asks for a commit. Then a
+change to a rule applies to old data too.
+
+| Table | Key | Holds |
+| --- | --- | --- |
+| `installations` | installation ID | The account |
+| `repositories` | repository ID | The installation, the full name, the default branch |
+| `pushes` | repository, `after` SHA | The `before` SHA, the ref, the SHAs of the commits |
+| `commits` | repository, SHA | The subject, the author, the time |
+| `workflows` | repository, path, SHA of the file | The parsed workflow file |
+| `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, `display_title`, actor |
+| `jobs` | job ID | The run and attempt, the name, the YAML key, the matrix values, status, conclusion, times |
+| `deployments` | deployment ID | The environment, the SHA, the job, the last status, times |
+| `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
+
+The database is SQLite in WAL mode, through `modernc.org/sqlite`. That driver needs no cgo, so the release
+binaries stay static. The server deletes runs older than 90 days. A flag changes that number.
+
+### Who Can See a Repository
+
+A viewer signs in with GitHub, through the same App. The server shows a repository only when the API lists it for
+that user in the installation. The server keeps that answer for 10 minutes.
+
+## The Board
+
+The server makes the pages as HTML with `html/template`. htmx changes the parts of a page that an update touches,
+and the server sends the updates as server-sent events. About 100 lines of plain JavaScript do the zoom of the
+graph and show times in the time zone of the viewer. The board has no build step for the frontend.
+
+| View | Contents |
+| --- | --- |
+| Commits | The commits of the default branch and the open pull requests. For one commit: the graph, the timeline, and the details of a run or a job. |
+| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the default branch. |
+| Setup | The manifest flow of the GitHub App, and the repositories of the installation. |
+
+`layout` places the graph:
+
+- Each start point gets its own band: the commit, and each manual run on the commit. A wide manual run then does
+  not push the runs of the commit to the right.
+- In a band, the depth of a run gives its column. A run that the commit started has depth 0. A run that a depth 0
+  run started has depth 1.
+- In a run, the `needs` depth of a job gives its column. A matrix gives one box, with one status for each job.
+- A line from an upstream run to the run that it started is dashed, because the link is derived.
+
+The timeline puts every run and job of the commit on one time axis. Each bar has two parts: the wait for a runner,
+from `created_at` to `started_at`, and the run time, from `started_at` to `completed_at`.
+
+## The Stack
+
+| Layer | Choice |
+| --- | --- |
+| Language | Go |
+| Commands | `urfave/cli` v3 |
+| GitHub API | `google/go-github`, with `cli/go-gh` for the CLI and `bradleyfalzon/ghinstallation` for the App |
+| Workflow files | `rhysd/actionlint`, pinned to one exact version, because its library API does not follow semantic versions |
+| Database | SQLite, through `modernc.org/sqlite` |
+| Pages | `html/template`, htmx, server-sent events |
+| Release | GoReleaser: bare binaries for `gh extension install`, and a container image for the server |
+
+## Tests
+
+- `pipeline`, `layout` and `workflow` get unit tests with recorded API responses and recorded webhook payloads.
+  No test calls GitHub.
+- A script records the responses from a public demo repository. The demo repository has these cases:
+
+  | Case | What the test checks |
+  | --- | --- |
+  | CI, then Deploy, then Notify | The upstream run of each `workflow_run` run |
+  | A failed CI run, then a re-run that passes | A skipped Deploy run that links to the earlier attempt |
+  | A push of three commits | The two older commits go under the newest one |
+  | A new push that cancels CI | The older commit has no Deploy run |
+  | A manual run on the same commit | Its own band, with the person who started it |
+  | A comment on a pull request | The run goes to "other runs on this SHA" |
+  | A matrix with skipped jobs | One box, and the raw name still matches |
+  | A reusable workflow with an input for its environment | The environment of the caller job |
+
+- The server gets tests for the receiver and the worker, with recorded payloads and a temporary SQLite file.
+
+## Security
+
+- The App asks only for read permissions. gh-pipeline writes nothing to GitHub.
+- The receiver refuses a webhook with no valid signature.
+- The private key and the webhook secret stay in a file with mode `0600`, not in the database.
+- Every page needs a signed-in viewer who can read the repository.
+- gh-pipeline does not read logs, so a secret that a job prints stays on GitHub.

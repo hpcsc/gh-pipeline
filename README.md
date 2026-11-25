@@ -6,6 +6,9 @@ that the commit started, in every workflow, and which run started which.
 Install it with `gh extension install hpcsc/gh-pipeline`. [docs/cli.md](docs/cli.md) tells how to install, build
 and release the CLI.
 
+[docs/proposal.md](docs/proposal.md) tells why the tool exists and what it shows. [docs/design.md](docs/design.md)
+tells how it finds the links between runs, and how the CLI and the board work.
+
 ## Requirements
 
 [mise](https://mise.jdx.dev/) installs Go and the tools that the tasks use: Task, gotestsum, ShellCheck,
