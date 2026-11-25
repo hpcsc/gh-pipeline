@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Send GitHub the manifest of a read-only App from the one button of the setup page",
       "language": "Go",
       "testable": true,

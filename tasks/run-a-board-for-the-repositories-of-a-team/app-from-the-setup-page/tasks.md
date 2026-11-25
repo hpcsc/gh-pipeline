@@ -149,23 +149,23 @@ that the board needs, so GitHub creates the App for the account of the person wh
 that they name.
 
 **Acceptance Criteria:**
-- [ ] Before the setup, the server writes to its log the setup link: the public address of the setup page with a
+- [x] Before the setup, the server writes to its log the setup link: the public address of the setup page with a
   random value that changes at each start.
-- [ ] A visit to the board before the setup goes to the setup page. Without the value of the setup link, the page
+- [x] A visit to the board before the setup goes to the setup page. Without the value of the setup link, the page
   says to open the setup link from the server log, and it has no button.
-- [ ] With the value of the setup link, the setup page has one button and an optional field for the organization
+- [x] With the value of the setup link, the setup page has one button and an optional field for the organization
   that owns the App. With no organization, GitHub creates the App for the account of the person who clicks.
-- [ ] An organization name with a character that GitHub does not allow in an account name is refused, and nothing
+- [x] An organization name with a character that GitHub does not allow in an account name is refused, and nothing
   goes to GitHub.
-- [ ] The button sends GitHub the manifest through the manifest flow of `docs/design.md:188-192`, with a random
+- [x] The button sends GitHub the manifest through the manifest flow of `docs/design.md:188-192`, with a random
   state for this browser.
-- [ ] Every permission in the manifest is read: actions, contents, deployments, pull requests and metadata. No
+- [x] Every permission in the manifest is read: actions, contents, deployments, pull requests and metadata. No
   permission is write.
-- [ ] The manifest names the webhooks `workflow_run`, `workflow_job`, `push`, `deployment_status` and
+- [x] The manifest names the webhooks `workflow_run`, `workflow_job`, `push`, `deployment_status` and
   `pull_request`, and an active webhook at the public address with the path `/webhooks`.
-- [ ] The manifest names three return addresses under the public address: after GitHub creates the App
+- [x] The manifest names three return addresses under the public address: after GitHub creates the App
   (`/setup/done`), after a sign-in (`/signin/done`), and after an install (`/`).
-- [ ] The App is private. Its name holds the host of the public address and has at most 34 characters.
+- [x] The App is private. Its name holds the host of the public address and has at most 34 characters.
 
 **Affected Files/Modules:**
 - `internal/github/app.go` — new: the manifest of the App of a board.

@@ -651,6 +651,15 @@ func TestRun(t *testing.T) {
 			require.DirExists(t, dataFolder)
 		})
 
+		t.Run("writes the setup link of the board to the standard error", func(t *testing.T) {
+			useServeEnv(t, nil)
+			listen := freeAddress(t)
+
+			_, stderr := serveUntilAnswered(t, listen, "serve", "--data", filepath.Join(t.TempDir(), "data"), "--public-address", "https://board.example.com", "--listen", listen)
+
+			require.Regexp(t, `setup_link=https://board.example.com/setup/[A-Z2-7]{26}\n`, stderr)
+		})
+
 		t.Run("starts the board with the values of GH_PIPELINE_DATA, GH_PIPELINE_PUBLIC_ADDRESS and GH_PIPELINE_LISTEN", func(t *testing.T) {
 			dataFolder := filepath.Join(t.TempDir(), "data")
 			listen := freeAddress(t)

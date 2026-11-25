@@ -53,7 +53,11 @@ func New(config Config) (*Server, error) {
 		return nil, err
 	}
 
+	setup := newSetup(publicAddress, config.Log)
 	s.routes.HandleFunc("GET /{$}", s.home)
+	s.routes.HandleFunc("GET /setup", setup.show)
+	s.routes.HandleFunc("GET /setup/{value}", setup.show)
+	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	return s, nil
 }
 
