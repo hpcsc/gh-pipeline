@@ -781,6 +781,7 @@ type answer struct {
 	file   string
 	body   []byte
 	header http.Header
+	err    error
 }
 
 type fakeGitHub struct {
@@ -822,6 +823,9 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	found, ok := f.answers[url]
 	require.True(f.t, ok, "the fake GitHub has no answer for %s", url)
+	if found.err != nil {
+		return nil, found.err
+	}
 
 	body := found.body
 	if found.file != "" {

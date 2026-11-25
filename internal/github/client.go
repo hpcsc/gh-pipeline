@@ -287,17 +287,8 @@ func (c *Client) commit(commit *gogithub.RepositoryCommit) pipeline.Commit {
 }
 
 func (c *Client) explain(err error) error {
-	if primary, ok := errors.AsType[*gogithub.RateLimitError](err); ok {
-		return c.rateLimited(primary.Rate.Reset.Time)
-	}
-
-	if secondary, ok := errors.AsType[*gogithub.AbuseRateLimitError](err); ok {
-		// GitHub asks for a wait of at least one minute when it gives no wait
-		wait := time.Minute
-		if secondary.RetryAfter != nil {
-			wait = *secondary.RetryAfter
-		}
-		return c.rateLimited(time.Now().Add(wait))
+	if reset, limited := rateLimitReset(err); limited {
+		return c.rateLimited(reset)
 	}
 
 	refusal, ok := errors.AsType[*gogithub.ErrorResponse](err)

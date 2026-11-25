@@ -16,6 +16,7 @@ import (
 const (
 	shutdownGrace     = 20 * time.Second
 	gitHubCallTimeout = shutdownGrace / 2
+	contentPolicy     = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
 )
 
 type Config struct {
@@ -72,7 +73,8 @@ func New(config Config) (*Server, error) {
 	s.signIns = newSignIns(config, publicAddress, setup)
 	s.routes.HandleFunc("GET /signin", s.signIns.sendToGitHub)
 	s.routes.HandleFunc("GET /signin/done", s.signIns.complete)
-	s.routes.HandleFunc("GET /{$}", newRepositoriesView(publicAddress, setup, s.signIns).show)
+	s.routes.HandleFunc("POST /signout", s.signIns.signOut)
+	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, s.signIns).show)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
@@ -109,12 +111,15 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", contentPolicy)
 	if s.needsSignIn(r) {
 		signedIn, found := s.signIns.attach(r)
 		if !found {
 			s.signIns.ask(w, r)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		r = signedIn
 	}
 	s.routes.ServeHTTP(w, r)

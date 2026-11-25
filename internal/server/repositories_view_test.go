@@ -18,7 +18,7 @@ func TestRepositoriesView(t *testing.T) {
 		t.Run("lists the repositories of every installation of the App that GitHub lists for the user token of the viewer, each as owner/name, sorted by that name", func(t *testing.T) {
 			gitHub := newFakeGitHub().
 				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
-				answerInstallations("ghu_octocat", installed{id: 51234567, repositories: []string{"octo-org/payments", "octo-org/api"}}, installed{id: 51234590, repositories: []string{"octocat/dotfiles"}})
+				answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments", "octo-org/api"}}, installation{id: 51234590, repositories: []string{"octocat/dotfiles"}})
 			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
 
 			page := getAs(board, "/", signIn(t, board, "a1b2c3"))
@@ -31,8 +31,8 @@ func TestRepositoriesView(t *testing.T) {
 			gitHub := newFakeGitHub().
 				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
 				answerSignIn("d4e5f6", "ghu_hubot", "hubot").
-				answerInstallations("ghu_octocat", installed{id: 51234567, repositories: []string{"octo-org/payments"}}).
-				answerInstallations("ghu_hubot", installed{id: 51234567, repositories: []string{"octo-org/api"}})
+				answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}}).
+				answerInstallations("ghu_hubot", installation{id: 51234567, repositories: []string{"octo-org/api"}})
 			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
 			octocat := signIn(t, board, "a1b2c3")
 			hubot := signIn(t, board, "d4e5f6")
@@ -49,7 +49,7 @@ func TestRepositoriesView(t *testing.T) {
 		t.Run("an installation that GitHub refuses to list for the viewer adds no repository, and the page still shows the others", func(t *testing.T) {
 			gitHub := newFakeGitHub().
 				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
-				answerInstallations("ghu_octocat", installed{id: 51234567, repositories: []string{"octo-org/payments"}}, installed{id: 51234590, repositories: []string{"octocat/dotfiles"}}).
+				answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}}, installation{id: 51234590, repositories: []string{"octocat/dotfiles"}}).
 				answer("GET https://api.github.com/user/installations/51234567/repositories?per_page=100 Bearer ghu_octocat", http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
 			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
 
@@ -72,7 +72,7 @@ func TestRepositoriesView(t *testing.T) {
 		})
 
 		t.Run("a list with repositories has no install link", func(t *testing.T) {
-			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installed{id: 51234590, repositories: []string{"octocat/dotfiles"}})
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234590, repositories: []string{"octocat/dotfiles"}})
 			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
 
 			page := getAs(board, "/", signIn(t, board, "a1b2c3"))
@@ -85,7 +85,7 @@ func TestRepositoriesView(t *testing.T) {
 		t.Run("a rate limit of GitHub shows a message that tells when the limit resets, and no repository", func(t *testing.T) {
 			gitHub := newFakeGitHub().
 				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
-				answerInstallations("ghu_octocat", installed{id: 51234590, repositories: []string{"octocat/dotfiles"}}).
+				answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}}, installation{id: 51234590, repositories: []string{"octocat/dotfiles"}}).
 				answerWithHeader("GET https://api.github.com/user/installations/51234590/repositories?per_page=100 Bearer ghu_octocat", http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 583231.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
 			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
 
@@ -93,6 +93,7 @@ func TestRepositoriesView(t *testing.T) {
 
 			require.Equal(t, http.StatusBadGateway, page.Code)
 			require.Contains(t, page.Body.String(), "The board cannot read your repositories from GitHub: the user token used up a rate limit of GitHub, which resets at 06:30:00 UTC")
+			require.NotContains(t, page.Body.String(), "octo-org/payments")
 			require.NotContains(t, page.Body.String(), "octocat/dotfiles")
 			require.NotContains(t, page.Body.String(), "The board has no repository that you can read")
 		})
@@ -125,6 +126,56 @@ func TestRepositoriesView(t *testing.T) {
 			})
 		})
 
+		t.Run("a page in the 10 minutes after the list was read shows the same list with no call to GitHub, and a page after that reads the list again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234590, repositories: []string{"octocat/dotfiles"}})
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				getAs(board, "/", viewer)
+				gitHub.answerInstallations("ghu_octocat", installation{id: 51234590, repositories: []string{"octocat/dotfiles", "octocat/hello-world"}})
+				time.Sleep(10*time.Minute - time.Second)
+
+				kept := getAs(board, "/", viewer)
+				time.Sleep(time.Second)
+				readAgain := getAs(board, "/", viewer)
+
+				require.Contains(t, kept.Body.String(), "octocat/dotfiles")
+				require.NotContains(t, kept.Body.String(), "octocat/hello-world")
+				require.Contains(t, readAgain.Body.String(), "octocat/hello-world")
+				require.Equal(t, 2, requestCount(gitHub, "GET https://api.github.com/user/installations?per_page=100"))
+			})
+		})
+
+		t.Run("a list that GitHub refused is read again on the next page", func(t *testing.T) {
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+			getAs(board, "/", viewer)
+			gitHub.answerInstallations("ghu_octocat", installation{id: 51234590, repositories: []string{"octocat/dotfiles"}})
+
+			page := getAs(board, "/", viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, page.Body.String(), "octocat/dotfiles")
+		})
+
+		t.Run("when GitHub refuses the user token of a sign-in, the sign-in ends, and the browser goes to /signin", func(t *testing.T) {
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusUnauthorized, `{"message":"Bad credentials","status":"401"}`)
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+
+			page := getAs(board, "/", viewer)
+
+			require.Equal(t, http.StatusSeeOther, page.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2F", page.Header().Get("Location"))
+			require.Equal(t, -1, cookieNamed(t, page, "gh_pipeline_signin").MaxAge)
+			require.Equal(t, http.StatusSeeOther, getAs(board, "/setup", viewer).Code)
+		})
+
 		t.Run("the page shows the login of the viewer and a button that signs out", func(t *testing.T) {
 			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat")
 			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
@@ -136,16 +187,17 @@ func TestRepositoriesView(t *testing.T) {
 			require.Contains(t, page.Body.String(), "Sign out")
 		})
 
-		t.Run("asks the browser not to send the address of the page to other sites, and not to show the page in a frame", func(t *testing.T) {
-			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat")
-			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
-
-			page := getAs(board, "/", signIn(t, board, "a1b2c3"))
-
-			require.Equal(t, "no-referrer", page.Header().Get("Referrer-Policy"))
-			require.Contains(t, page.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'")
-		})
 	})
+}
+
+func requestCount(gitHub *fakeGitHub, request string) int {
+	count := 0
+	for _, sent := range gitHub.requests() {
+		if sent == request {
+			count++
+		}
+	}
+	return count
 }
 
 func requireInOrder(t *testing.T, page string, texts ...string) {

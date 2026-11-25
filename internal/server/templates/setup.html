@@ -18,6 +18,8 @@
   .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
   a { color: var(--accent); font-weight: 600; }
   button { margin-top: 16px; padding: 8px 16px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
+  .viewer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; color: var(--muted); }
+  .viewer button { margin-top: 0; padding: 4px 12px; font-size: 13px; font-weight: 400; color: var(--ink); background: var(--page); border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -60,6 +62,7 @@
 {{template "foot"}}{{end}}
 
 {{define "app"}}{{template "head"}}
+{{with .Viewer.Login}}<form class="viewer" method="post" action="{{$.Viewer.SignOutAddress}}"><span>Signed in as <strong>{{.}}</strong></span> <button type="submit">Sign out</button></form>{{end}}
 {{with .Message}}<p class="message" role="alert">{{.}}</p>{{end}}
 <p>The board uses the GitHub App <strong>{{.Name}}</strong>, which the account <strong>{{.Owner}}</strong> owns.</p>
 <p><a href="{{.InstallAddress}}">Install the App on repositories</a></p>

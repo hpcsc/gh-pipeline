@@ -3,48 +3,51 @@ package server
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"html/template"
 	"net/http"
-	"net/url"
+
+	"github.com/hpcsc/gh-pipeline/internal/github"
 )
 
 //go:embed templates/repositories.html
 var repositoriesHTML string
 
 type repositoriesView struct {
-	publicAddress *url.URL
-	setup         *setup
-	signIns       *signIns
-	pages         *template.Template
+	setup   *setup
+	signIns *signIns
+	pages   *template.Template
 }
 
-func newRepositoriesView(publicAddress *url.URL, setup *setup, signIns *signIns) *repositoriesView {
+func newRepositoriesView(setup *setup, signIns *signIns) *repositoriesView {
 	return &repositoriesView{
-		publicAddress: publicAddress,
-		setup:         setup,
-		signIns:       signIns,
-		pages:         template.Must(template.New("repositories").Parse(repositoriesHTML)),
+		setup:   setup,
+		signIns: signIns,
+		pages:   template.Must(template.New("repositories").Parse(repositoriesHTML)),
 	}
 }
 
 func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
-	in := v.signIns.attached(r)
+	in := signInOf(r)
 	app, _ := v.setup.gitHubApp()
 	data := struct {
-		Login          string
-		SignOutAddress string
+		Viewer         viewerHeader
 		InstallAddress string
 		Repositories   []string
 		Message        string
 	}{
-		Login:          in.viewer.Login,
-		SignOutAddress: v.publicAddress.JoinPath("/signout").String(),
+		Viewer:         in.header(),
 		InstallAddress: app.InstallAddress(),
 	}
 
 	call, cancel := context.WithTimeout(r.Context(), gitHubCallTimeout)
 	defer cancel()
 	repositories, err := in.repositories(call)
+	if errors.Is(err, github.ErrUserTokenRefused) {
+		v.signIns.end(w, in)
+		v.signIns.ask(w, r)
+		return
+	}
 	if err != nil {
 		data.Message = "The board cannot read your repositories from GitHub: " + err.Error()
 		v.render(w, http.StatusBadGateway, data)
@@ -58,8 +61,6 @@ func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
 }
 
 func (v *repositoriesView) render(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 	w.WriteHeader(status)
 	_ = v.pages.ExecuteTemplate(w, "repositories", data)
 }

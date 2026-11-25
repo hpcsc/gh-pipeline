@@ -157,7 +157,7 @@ func TestApp(t *testing.T) {
 		const tokenURL = "https://github.com/login/oauth/access_token"
 		const userURL = "https://api.github.com/user"
 
-		t.Run("sends the code with the client ID and the client secret of the App to GitHub, and gives the viewer whose login GitHub gives for the user token, until the user token expires", func(t *testing.T) {
+		t.Run("sends the code with the client ID and the client secret of the App to GitHub, and gives the viewer whose login GitHub gives for the user token, which expires with the user token", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				gitHub := newFakeGitHub(t).
 					answer(tokenURL, http.StatusOK, "user_token.json", nil).
@@ -167,7 +167,10 @@ func TestApp(t *testing.T) {
 
 				require.NoError(t, err)
 				require.Equal(t, "octocat", viewer.Login)
-				require.Equal(t, time.Now().Add(8*time.Hour), viewer.ExpiresAt)
+				time.Sleep(8*time.Hour - time.Second)
+				require.False(t, viewer.Expired())
+				time.Sleep(time.Second)
+				require.True(t, viewer.Expired())
 				require.Equal(t, []string{tokenURL, userURL}, gitHub.requests)
 				require.Equal(t, url.Values{"client_id": {"Iv23liQx7pT2wZr9KmNa"}, "client_secret": {"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f"}, "code": {"a1b2c3"}}, gitHub.forms[0])
 				require.Equal(t, "application/x-www-form-urlencoded", gitHub.headers[0].Get("Content-Type"))
@@ -177,16 +180,19 @@ func TestApp(t *testing.T) {
 			})
 		})
 
-		t.Run("a user token that does not expire gives a viewer with no time of expiry", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).
-				answer(tokenURL, http.StatusOK, "user_token_without_expiry.json", nil).
-				answer(userURL, http.StatusOK, "user.json", nil)
+		t.Run("a user token that does not expire gives a viewer that does not expire", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub(t).
+					answer(tokenURL, http.StatusOK, "user_token_without_expiry.json", nil).
+					answer(userURL, http.StatusOK, "user.json", nil)
 
-			viewer, err := wholeApp().SignIn(context.Background(), gitHub.httpClient(), "a1b2c3")
+				viewer, err := wholeApp().SignIn(context.Background(), gitHub.httpClient(), "a1b2c3")
 
-			require.NoError(t, err)
-			require.Equal(t, "octocat", viewer.Login)
-			require.True(t, viewer.ExpiresAt.IsZero())
+				require.NoError(t, err)
+				require.Equal(t, "octocat", viewer.Login)
+				time.Sleep(9 * time.Hour)
+				require.False(t, viewer.Expired())
+			})
 		})
 
 		refusals := []struct {
@@ -218,7 +224,7 @@ func TestApp(t *testing.T) {
 				name:     "a user token that GitHub refuses when the server reads the login",
 				token:    answer{status: http.StatusOK, file: "user_token.json"},
 				user:     &answer{status: http.StatusUnauthorized, file: "bad_credentials.json"},
-				message:  "github.com answered 401: Bad credentials",
+				message:  "github.com refused the user token: Bad credentials",
 				requests: []string{tokenURL, userURL},
 			},
 			{

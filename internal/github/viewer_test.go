@@ -4,8 +4,10 @@ package github_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -53,9 +55,10 @@ func TestViewer(t *testing.T) {
 				{ID: 70001240, InstallationID: orgInstallation, Owner: "octo-org", Name: "Web"},
 				dotfiles,
 			}, repositories)
-			require.ElementsMatch(t, []string{installationsURL, installationsPage2URL, repositoriesURL(orgInstallation), repositoriesPage2URL(orgInstallation), repositoriesURL(userInstallation)}, gitHub.requests[2:])
-			for _, header := range gitHub.headers[2:] {
-				require.Equal(t, "Bearer ghu_16C7e42F292c6912E7710c838347Ae178B4a", header.Get("Authorization"))
+			for n, request := range gitHub.requests {
+				if strings.HasPrefix(request, "https://api.github.com/user/installations") {
+					require.Equal(t, "Bearer ghu_16C7e42F292c6912E7710c838347Ae178B4a", gitHub.headers[n].Get("Authorization"), request)
+				}
 			}
 		})
 
@@ -83,6 +86,40 @@ func TestViewer(t *testing.T) {
 			require.Empty(t, repositories)
 		})
 
+		t.Run("a GitHub that the server cannot reach gives the error of the connection, and no repository", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers[installationsURL] = answer{err: errors.New("dial tcp 140.82.112.6:443: connect: connection refused")}
+			viewer := signedInViewer(t, gitHub)
+
+			repositories, err := viewer.Repositories(context.Background())
+
+			require.ErrorContains(t, err, "dial tcp 140.82.112.6:443: connect: connection refused")
+			require.Nil(t, repositories)
+		})
+
+		userTokenRefusals := map[string]map[string]answer{
+			"the list of installations": {installationsURL: {status: http.StatusUnauthorized, file: "bad_credentials.json"}},
+			"the list of repositories of an installation": {
+				installationsURL:                  {status: http.StatusOK, file: "user_installations_page_2.json"},
+				repositoriesURL(userInstallation): {status: http.StatusUnauthorized, file: "bad_credentials.json"},
+			},
+		}
+		for list, answers := range userTokenRefusals {
+			t.Run("a user token that GitHub refuses for "+list+" gives the error of a refused user token, and no repository", func(t *testing.T) {
+				gitHub := newFakeGitHub(t)
+				for url, answered := range answers {
+					gitHub.answers[url] = answered
+				}
+				viewer := signedInViewer(t, gitHub)
+
+				repositories, err := viewer.Repositories(context.Background())
+
+				require.ErrorIs(t, err, github.ErrUserTokenRefused)
+				require.EqualError(t, err, "github.com refused the user token: Bad credentials")
+				require.Nil(t, repositories)
+			})
+		}
+
 		rateLimit := http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}}
 		refusals := []struct {
 			name    string
@@ -97,7 +134,7 @@ func TestViewer(t *testing.T) {
 			{
 				name: "a rate limit on the list of repositories of an installation",
 				answers: map[string]answer{
-					installationsURL:                 {status: http.StatusOK, file: "user_installations_page_2.json"},
+					installationsURL:                  {status: http.StatusOK, file: "user_installations_page_2.json"},
 					repositoriesURL(userInstallation): {status: http.StatusForbidden, file: "rate_limit.json", header: rateLimit},
 				},
 				message: "the user token used up a rate limit of GitHub, which resets at 06:30:00 UTC",
@@ -105,7 +142,7 @@ func TestViewer(t *testing.T) {
 			{
 				name: "a secondary rate limit, which resets after the wait that GitHub gives,",
 				answers: map[string]answer{
-					installationsURL:                 {status: http.StatusOK, file: "user_installations_page_2.json"},
+					installationsURL:                  {status: http.StatusOK, file: "user_installations_page_2.json"},
 					repositoriesURL(userInstallation): {status: http.StatusForbidden, file: "secondary_rate_limit.json", header: http.Header{"Retry-After": {"90"}}},
 				},
 				message: "the user token used up a rate limit of GitHub, which resets at 00:01:30 UTC",
@@ -116,6 +153,21 @@ func TestViewer(t *testing.T) {
 				message: "the user token used up a rate limit of GitHub, which resets at 00:01:00 UTC",
 			},
 			{
+				name: "a refusal of the second installation after the first installation gave its repositories",
+				answers: map[string]answer{
+					installationsURL:                  {status: http.StatusOK, file: "user_installations_page_1.json", header: nextPage(installationsPage2URL)},
+					installationsPage2URL:             {status: http.StatusOK, file: "user_installations_page_2.json"},
+					repositoriesURL(orgInstallation):  {status: http.StatusOK, file: "user_installation_51234567_repositories_page_2.json"},
+					repositoriesURL(userInstallation): {status: http.StatusInternalServerError, file: "server_error.json"},
+				},
+				message: "github.com answered 500: Server Error",
+			},
+			{
+				name:    "a refusal of the list of installations that is not of the user token",
+				answers: map[string]answer{installationsURL: {status: http.StatusForbidden, body: []byte(`{"message":"Resource not accessible by integration","status":"403"}`)}},
+				message: "github.com answered 403: Resource not accessible by integration",
+			},
+			{
 				name:    "another refusal of the list of installations",
 				answers: map[string]answer{installationsURL: {status: http.StatusInternalServerError, file: "server_error.json"}},
 				message: "github.com answered 500: Server Error",
@@ -123,7 +175,7 @@ func TestViewer(t *testing.T) {
 			{
 				name: "another refusal of the list of repositories of an installation, with no message,",
 				answers: map[string]answer{
-					installationsURL:                 {status: http.StatusOK, file: "user_installations_page_2.json"},
+					installationsURL:                  {status: http.StatusOK, file: "user_installations_page_2.json"},
 					repositoriesURL(userInstallation): {status: http.StatusBadGateway, body: []byte("<html><body><h1>502 Bad Gateway</h1></body></html>")},
 				},
 				message: "github.com answered 502: Bad Gateway",

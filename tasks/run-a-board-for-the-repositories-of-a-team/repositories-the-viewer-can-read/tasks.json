@@ -81,7 +81,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "End a sign-in, and read the list of a viewer again after 10 minutes",
       "language": "Go",
       "testable": true,

@@ -176,14 +176,15 @@ func TestSetup(t *testing.T) {
 			state := stateCookie(t, send(board, setupLink, ""))
 			require.Equal(t, http.StatusOK, returnFromGitHub(board, "a1b2c3", state.Value, state).Code)
 			viewer := signIn(t, board, "d4e5f6")
+			sentBefore := len(gitHub.requests())
 
 			response := sendAs(board, viewer, setupLink, "")
 
 			require.Equal(t, http.StatusConflict, response.Code)
 			require.Contains(t, response.Body.String(), "The setup of the board has ended")
-			require.Empty(t, formAddresses(response.Body.String()))
+			require.Equal(t, []string{"https://board.example.com/signout"}, formAddresses(response.Body.String()))
 			require.Empty(t, response.Result().Cookies())
-			require.Len(t, gitHub.requests(), 3)
+			require.Len(t, gitHub.requests(), sentBefore)
 		})
 
 		t.Run("a click while a return from GitHub is in progress waits for the return, and then sends nothing to GitHub", func(t *testing.T) {
@@ -591,8 +592,18 @@ func TestSetup(t *testing.T) {
 				require.Contains(t, response.Body.String(), "gh-pipeline board.example.com")
 				require.Contains(t, response.Body.String(), "octo-org")
 				require.Contains(t, response.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
-				require.NotContains(t, response.Body.String(), "<button")
+				require.NotContains(t, response.Body.String(), "Create the GitHub App")
 			}
+		})
+
+		t.Run("the setup page after the setup shows the login of the viewer and a button that signs out", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+
+			response := getAs(board, "/setup", signIn(t, board, "a1b2c3"))
+
+			require.Contains(t, response.Body.String(), "octocat")
+			require.Equal(t, []string{"https://board.example.com/signout"}, formAddresses(response.Body.String()))
+			require.Contains(t, response.Body.String(), "Sign out")
 		})
 
 		t.Run("a server that starts after the setup writes no setup link to its log, and the value of an old setup link opens no button and sends nothing to GitHub", func(t *testing.T) {
@@ -608,10 +619,10 @@ func TestSetup(t *testing.T) {
 			viewer := signIn(t, board, "d4e5f6")
 			page := getAs(board, path(t, oldSetupLink), viewer)
 			require.Contains(t, page.Body.String(), "gh-pipeline board.example.com")
-			require.NotContains(t, page.Body.String(), "<button")
+			require.NotContains(t, page.Body.String(), "Create the GitHub App")
 			sent := sendAs(board, viewer, oldSetupLink, "")
 			require.Equal(t, http.StatusConflict, sent.Code)
-			require.Empty(t, formAddresses(sent.Body.String()))
+			require.Equal(t, []string{"https://board.example.com/signout"}, formAddresses(sent.Body.String()))
 			require.Empty(t, sent.Result().Cookies())
 		})
 
@@ -772,6 +783,17 @@ func fileNames(t *testing.T, folder string) []string {
 	return names
 }
 
+type fakeAnswer struct {
+	status int
+	body   string
+	header http.Header
+}
+
+type installation struct {
+	id           int64
+	repositories []string
+}
+
 type fakeGitHub struct {
 	answers map[string]fakeAnswer
 	arrived chan struct{}
@@ -780,17 +802,6 @@ type fakeGitHub struct {
 
 	mu       sync.Mutex
 	received []string
-}
-
-type fakeAnswer struct {
-	status int
-	body   string
-	header http.Header
-}
-
-type installed struct {
-	id           int64
-	repositories []string
 }
 
 func newFakeGitHub() *fakeGitHub {
@@ -811,26 +822,18 @@ func (f *fakeGitHub) answerWithHeader(request string, status int, body string, h
 	return f
 }
 
-func (f *fakeGitHub) answerInstallations(userToken string, installations ...installed) *fakeGitHub {
+func (f *fakeGitHub) answerInstallations(userToken string, installations ...installation) *fakeGitHub {
 	var listed []map[string]any
-	for _, installation := range installations {
-		listed = append(listed, map[string]any{"id": installation.id})
+	for _, each := range installations {
+		listed = append(listed, map[string]any{"id": each.id})
 		var repositories []map[string]any
-		for n, fullName := range installation.repositories {
+		for n, fullName := range each.repositories {
 			owner, name, _ := strings.Cut(fullName, "/")
-			repositories = append(repositories, map[string]any{"id": installation.id*100 + int64(n), "name": name, "full_name": fullName, "owner": map[string]any{"login": owner}})
+			repositories = append(repositories, map[string]any{"id": each.id*100 + int64(n), "name": name, "full_name": fullName, "owner": map[string]any{"login": owner}})
 		}
-		f.answer(fmt.Sprintf("GET https://api.github.com/user/installations/%d/repositories?per_page=100 Bearer %s", installation.id, userToken), http.StatusOK, mustJSON(map[string]any{"total_count": len(repositories), "repositories": repositories}))
+		f.answer(fmt.Sprintf("GET https://api.github.com/user/installations/%d/repositories?per_page=100 Bearer %s", each.id, userToken), http.StatusOK, mustJSON(map[string]any{"total_count": len(repositories), "repositories": repositories}))
 	}
 	return f.answer("GET https://api.github.com/user/installations?per_page=100 Bearer "+userToken, http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "installations": listed}))
-}
-
-func mustJSON(value any) string {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		panic(err)
-	}
-	return string(encoded)
 }
 
 func (f *fakeGitHub) answerSignIn(code, userToken, login string) *fakeGitHub {
@@ -901,6 +904,14 @@ func (f *fakeGitHub) key(r *http.Request) string {
 		return key + " code=" + form.Get("code")
 	}
 	return key
+}
+
+func mustJSON(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded)
 }
 
 type countingReader struct {

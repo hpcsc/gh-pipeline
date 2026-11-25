@@ -19,10 +19,10 @@ import (
 )
 
 const (
-	stateCookie   = "gh_pipeline_setup_state"
-	stateLifetime = time.Hour
-	submitScript  = `document.getElementById("manifest").submit();`
-	startAgain    = "Open the setup link from the server log to start the setup again."
+	setupStateCookie = "gh_pipeline_setup_state"
+	stateLifetime    = time.Hour
+	submitScript     = `document.getElementById("manifest").submit();`
+	startAgain       = "Open the setup link from the server log to start the setup again."
 )
 
 //go:embed templates/setup.html
@@ -51,7 +51,7 @@ func newSetup(config Config, publicAddress *url.URL) (*setup, error) {
 		log:             config.Log,
 		linkValue:       rand.Text(),
 		pages:           template.Must(template.New("setup").Parse(setupHTML)),
-		policy:          "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(submitHash[:]) + "'; frame-ancestors 'none'; base-uri 'none'",
+		policy:          contentPolicy + "; script-src 'sha256-" + base64.StdEncoding.EncodeToString(submitHash[:]) + "'",
 		states:          map[string]time.Time{},
 	}
 
@@ -85,7 +85,7 @@ func (s *setup) show(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case s.app != nil:
-		s.showApp(w, http.StatusOK, "")
+		s.showApp(w, r, http.StatusOK, "")
 	case s.isLinkValue(r.PathValue("value")):
 		s.showButton(w, http.StatusOK, "", "")
 	default:
@@ -110,7 +110,7 @@ func (s *setup) sendManifest(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 
 	if s.app != nil {
-		s.showApp(w, http.StatusConflict, "The setup of the board has ended, so the button sends nothing to GitHub.")
+		s.showApp(w, r, http.StatusConflict, "The setup of the board has ended, so the button sends nothing to GitHub.")
 		return
 	}
 	if !withLinkValue {
@@ -127,7 +127,7 @@ func (s *setup) sendManifest(w http.ResponseWriter, r *http.Request) {
 
 	s.states[state] = time.Now()
 	http.SetCookie(w, &http.Cookie{
-		Name:     stateCookie,
+		Name:     setupStateCookie,
 		Value:    state,
 		Path:     "/setup",
 		MaxAge:   int(stateLifetime.Seconds()),
@@ -147,7 +147,7 @@ func (s *setup) complete(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 
 	if s.app != nil {
-		s.showApp(w, http.StatusConflict, "The setup of the board has ended, and the board uses the App on this page. GitHub keeps the App that this return created until you delete it in the settings of its owner on GitHub.")
+		s.showApp(w, r, http.StatusConflict, "The setup of the board has ended, and the board uses the App on this page. GitHub keeps the App that this return created until you delete it in the settings of its owner on GitHub.")
 		return
 	}
 
@@ -171,12 +171,12 @@ func (s *setup) complete(w http.ResponseWriter, r *http.Request) {
 
 	s.app = &app
 	s.log.Info("the setup of the board has ended", "app", app.Name, "owner", app.Owner)
-	s.showApp(w, http.StatusOK, "")
+	s.showApp(w, r, http.StatusOK, "")
 }
 
 func (s *setup) takeState(r *http.Request) bool {
 	state := r.URL.Query().Get("state")
-	cookie, err := r.Cookie(stateCookie)
+	cookie, err := r.Cookie(setupStateCookie)
 	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
 		return false
 	}
@@ -202,13 +202,14 @@ func (s *setup) showMessage(w http.ResponseWriter, status int, message string) {
 	s.render(w, status, "message", message)
 }
 
-func (s *setup) showApp(w http.ResponseWriter, status int, message string) {
+func (s *setup) showApp(w http.ResponseWriter, r *http.Request, status int, message string) {
 	s.render(w, status, "app", struct {
 		Name           string
 		Owner          string
 		InstallAddress string
 		Message        string
-	}{s.app.Name, s.app.Owner, s.app.InstallAddress(), message})
+		Viewer         viewerHeader
+	}{s.app.Name, s.app.Owner, s.app.InstallAddress(), message, signInOf(r).header()})
 }
 
 func (s *setup) isLinkValue(value string) bool {
@@ -220,7 +221,6 @@ func (s *setup) setupLink() string {
 }
 
 func (s *setup) render(w http.ResponseWriter, status int, page string, data any) {
-	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", s.policy)
 	w.WriteHeader(status)
 	_ = s.pages.ExecuteTemplate(w, page, data)

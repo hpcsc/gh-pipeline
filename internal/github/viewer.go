@@ -12,9 +12,11 @@ import (
 	gogithub "github.com/google/go-github/v93/github"
 )
 
+var ErrUserTokenRefused = errors.New("github.com refused the user token")
+
 type Viewer struct {
 	Login     string
-	ExpiresAt time.Time
+	expiresAt time.Time
 	rest      *gogithub.Client
 }
 
@@ -24,13 +26,17 @@ func newViewer(ctx context.Context, httpClient *http.Client, userToken string, e
 		return nil, fmt.Errorf("make a client for the REST API of github.com: %w", err)
 	}
 
-	viewer := &Viewer{ExpiresAt: expiresAt, rest: rest}
+	viewer := &Viewer{expiresAt: expiresAt, rest: rest}
 	user, _, err := rest.Users.Get(ctx, "")
 	if err != nil {
 		return nil, viewer.explain(err)
 	}
 	viewer.Login = user.GetLogin()
 	return viewer, nil
+}
+
+func (v *Viewer) Expired() bool {
+	return !v.expiresAt.IsZero() && !time.Now().Before(v.expiresAt)
 }
 
 func (v *Viewer) Repositories(ctx context.Context) ([]Repository, error) {
@@ -74,17 +80,8 @@ func (v *Viewer) repositoriesIn(ctx context.Context, installationID int64) ([]Re
 }
 
 func (v *Viewer) explain(err error) error {
-	if primary, ok := errors.AsType[*gogithub.RateLimitError](err); ok {
-		return v.rateLimited(primary.Rate.Reset.Time)
-	}
-
-	if secondary, ok := errors.AsType[*gogithub.AbuseRateLimitError](err); ok {
-		// GitHub asks for a wait of at least one minute when it gives no wait
-		wait := time.Minute
-		if secondary.RetryAfter != nil {
-			wait = *secondary.RetryAfter
-		}
-		return v.rateLimited(time.Now().Add(wait))
+	if reset, limited := rateLimitReset(err); limited {
+		return v.rateLimited(reset)
 	}
 
 	refusal, ok := errors.AsType[*gogithub.ErrorResponse](err)
@@ -95,6 +92,9 @@ func (v *Viewer) explain(err error) error {
 	message := refusal.Message
 	if message == "" {
 		message = http.StatusText(refusal.Response.StatusCode)
+	}
+	if refusal.Response.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("%w: %s", ErrUserTokenRefused, message)
 	}
 	return fmt.Errorf("github.com answered %d: %s", refusal.Response.StatusCode, message)
 }

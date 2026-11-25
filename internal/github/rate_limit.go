@@ -1,0 +1,25 @@
+package github
+
+import (
+	"errors"
+	"time"
+
+	gogithub "github.com/google/go-github/v93/github"
+)
+
+func rateLimitReset(err error) (time.Time, bool) {
+	if primary, ok := errors.AsType[*gogithub.RateLimitError](err); ok {
+		return primary.Rate.Reset.Time, true
+	}
+
+	if secondary, ok := errors.AsType[*gogithub.AbuseRateLimitError](err); ok {
+		// GitHub asks for a wait of at least one minute when it gives no wait
+		wait := time.Minute
+		if secondary.RetryAfter != nil {
+			wait = *secondary.RetryAfter
+		}
+		return time.Now().Add(wait), true
+	}
+
+	return time.Time{}, false
+}

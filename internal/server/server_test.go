@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -311,18 +312,37 @@ func TestServer(t *testing.T) {
 			})
 		}
 
-		t.Run("before the setup ends, a GET of / with no sign-in goes to /signin", func(t *testing.T) {
-			board, _ := startBoard(t, t.TempDir())
+		for _, page := range []string{"/", "/setup"} {
+			t.Run("after the setup, the page "+page+" of a signed-in viewer asks the browser to keep no copy of it", func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat")
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
 
-			response := get(board, "/")
+				response := getAs(board, page, signIn(t, board, "a1b2c3"))
 
-			require.Equal(t, http.StatusSeeOther, response.Code)
-			require.Equal(t, "https://board.example.com/signin?page=%2F", response.Header().Get("Location"))
+				require.Equal(t, http.StatusOK, response.Code)
+				require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+			})
+		}
+	})
+
+	t.Run("headers", func(t *testing.T) {
+		t.Run("every answer asks the browser not to send the address of the page to other sites, and not to show the page in a frame", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+			answers := map[string]*httptest.ResponseRecorder{
+				"a page of a signed-in viewer": getAs(board, "/setup", signIn(t, board, "a1b2c3")),
+				"a message of the sign-in":     returnToSignIn(board, url.Values{"code": {"a1b2c3"}}),
+				"a redirect to the sign-in":    get(board, "/"),
+			}
+
+			for name, answer := range answers {
+				require.Equal(t, "no-referrer", answer.Header().Get("Referrer-Policy"), name)
+				require.Contains(t, answer.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'", name)
+			}
 		})
 	})
 
 	t.Run("addresses", func(t *testing.T) {
-		t.Run("a visit to the board goes to the sign-in page at the public address, not at the host of the request", func(t *testing.T) {
+		t.Run("before the setup ends, a visit to the board goes to the sign-in page at the public address, not at the host of the request", func(t *testing.T) {
 			board, err := server.New(config(t.TempDir(), "https://board.example.com"))
 			require.NoError(t, err)
 			request := httptest.NewRequest(http.MethodGet, "http://10.0.0.7:8080/", nil)

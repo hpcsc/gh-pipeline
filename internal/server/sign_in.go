@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
 	"html/template"
@@ -11,25 +10,60 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 )
 
 const (
-	signInCookie      = "gh_pipeline_signin"
-	signInStateCookie = "gh_pipeline_signin_state"
-	signInValueBytes  = 32
+	signInCookie            = "gh_pipeline_signin"
+	signInStateCookiePrefix = "gh_pipeline_signin_state_"
+	signInValueBytes        = 32
+	listLifetime            = 10 * time.Minute
 )
 
 //go:embed templates/signin.html
 var signInHTML string
 
 type signIn struct {
-	viewer *github.Viewer
+	value          string
+	viewer         *github.Viewer
+	signOutAddress string
+
+	mu         sync.Mutex
+	list       []github.Repository
+	listReadAt time.Time
 }
 
 func (in *signIn) repositories(ctx context.Context) ([]github.Repository, error) {
-	return in.viewer.Repositories(ctx)
+	in.mu.Lock()
+	if time.Since(in.listReadAt) < listLifetime {
+		defer in.mu.Unlock()
+		return in.list, nil
+	}
+	in.mu.Unlock()
+
+	list, err := in.viewer.Repositories(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.list, in.listReadAt = list, time.Now()
+	return list, nil
+}
+
+func (in *signIn) header() viewerHeader {
+	if in == nil {
+		return viewerHeader{}
+	}
+	return viewerHeader{Login: in.viewer.Login, SignOutAddress: in.signOutAddress}
+}
+
+type viewerHeader struct {
+	Login          string
+	SignOutAddress string
 }
 
 type signInKey struct{}
@@ -63,15 +97,10 @@ func (s *signIns) attach(r *http.Request) (*http.Request, bool) {
 	s.mu.Lock()
 	in, found := s.byValue[cookie.Value]
 	s.mu.Unlock()
-	if !found {
+	if !found || in.viewer.Expired() {
 		return r, false
 	}
 	return r.WithContext(context.WithValue(r.Context(), signInKey{}, in)), true
-}
-
-func (s *signIns) attached(r *http.Request) *signIn {
-	in, _ := r.Context().Value(signInKey{}).(*signIn)
-	return in
 }
 
 func (s *signIns) ask(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +123,7 @@ func (s *signIns) sendToGitHub(w http.ResponseWriter, r *http.Request) {
 
 	state := rand.Text()
 	page := base64.RawURLEncoding.EncodeToString([]byte(r.URL.Query().Get("page")))
-	http.SetCookie(w, s.stateCookie(state+"."+page, int(stateLifetime.Seconds())))
+	http.SetCookie(w, s.stateCookie(state, page, int(stateLifetime.Seconds())))
 	http.Redirect(w, r, app.SignInAddress(s.publicAddress.JoinPath("/signin/done").String(), state), http.StatusSeeOther)
 }
 
@@ -127,35 +156,54 @@ func (s *signIns) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	value := make([]byte, signInValueBytes)
-	_, _ = rand.Read(value)
-	encoded := base64.RawURLEncoding.EncodeToString(value)
+	random := make([]byte, signInValueBytes)
+	_, _ = rand.Read(random)
+	encoded := base64.RawURLEncoding.EncodeToString(random)
 	s.mu.Lock()
-	s.byValue[encoded] = &signIn{viewer: viewer}
+	if previous, err := r.Cookie(signInCookie); err == nil {
+		delete(s.byValue, previous.Value)
+	}
+	for otherValue, other := range s.byValue {
+		if other.viewer.Expired() {
+			delete(s.byValue, otherValue)
+		}
+	}
+	s.byValue[encoded] = &signIn{value: encoded, viewer: viewer, signOutAddress: s.publicAddress.JoinPath("/signout").String()}
 	s.mu.Unlock()
 
 	http.SetCookie(w, &http.Cookie{Name: signInCookie, Value: encoded, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, s.pageAddress(page), http.StatusSeeOther)
 }
 
+func (s *signIns) signOut(w http.ResponseWriter, r *http.Request) {
+	s.end(w, signInOf(r))
+	s.render(w, http.StatusOK, "signed-out", struct{ SignInAddress string }{s.publicAddress.JoinPath("/signin").String()})
+}
+
+func (s *signIns) end(w http.ResponseWriter, in *signIn) {
+	s.mu.Lock()
+	delete(s.byValue, in.value)
+	s.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{Name: signInCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+}
+
 func (s *signIns) takeState(w http.ResponseWriter, r *http.Request) (page string, fromThisBrowser bool) {
-	http.SetCookie(w, s.stateCookie("", -1))
-	cookie, err := r.Cookie(signInStateCookie)
+	state := r.URL.Query().Get("state")
+	if state == "" {
+		return "", false
+	}
+
+	cookie, err := r.Cookie(signInStateCookiePrefix + state)
 	if err != nil {
 		return "", false
 	}
-
-	state, encodedPage, _ := strings.Cut(cookie.Value, ".")
-	returned := r.URL.Query().Get("state")
-	if returned == "" || subtle.ConstantTimeCompare([]byte(state), []byte(returned)) != 1 {
-		return "", false
-	}
-	decoded, _ := base64.RawURLEncoding.DecodeString(encodedPage)
+	http.SetCookie(w, s.stateCookie(state, "", -1))
+	decoded, _ := base64.RawURLEncoding.DecodeString(cookie.Value)
 	return string(decoded), true
 }
 
-func (s *signIns) stateCookie(value string, maxAge int) *http.Cookie {
-	return &http.Cookie{Name: signInStateCookie, Value: value, Path: "/signin", MaxAge: maxAge, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}
+func (s *signIns) stateCookie(state, page string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: signInStateCookiePrefix + state, Value: page, Path: "/signin", MaxAge: maxAge, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}
 }
 
 func (s *signIns) pageAddress(page string) string {
@@ -174,11 +222,18 @@ func (s *signIns) sendToSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *signIns) showMessage(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-	w.WriteHeader(status)
-	_ = s.pages.ExecuteTemplate(w, "message", struct {
+	s.render(w, status, "message", struct {
 		Message       string
 		SignInAddress string
 	}{message, s.publicAddress.JoinPath("/signin").String()})
+}
+
+func (s *signIns) render(w http.ResponseWriter, status int, name string, data any) {
+	w.WriteHeader(status)
+	_ = s.pages.ExecuteTemplate(w, name, data)
+}
+
+func signInOf(r *http.Request) *signIn {
+	in, _ := r.Context().Value(signInKey{}).(*signIn)
+	return in
 }

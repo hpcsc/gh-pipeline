@@ -208,18 +208,18 @@ installations, with the token of a viewer instead of the token of `gh`, are the 
 sign-out, when its user token expires, and when GitHub refuses its user token.
 
 **Acceptance Criteria:**
-- [ ] A page in the 10 minutes after the list was read shows the same list with no call to GitHub. A page after
+- [x] A page in the 10 minutes after the list was read shows the same list with no call to GitHub. A page after
   that reads the list again.
-- [ ] Sign-out ends the sign-in: the value of its cookie opens no page after that.
-- [ ] A sign-in whose user token has expired opens no page. The next `GET` goes to `/signin`.
-- [ ] When GitHub refuses the user token of a sign-in, the sign-in ends, and the browser goes to `/signin`.
-- [ ] After a restart of the server, no sign-in opens a page.
+- [x] Sign-out ends the sign-in: the value of its cookie opens no page after that.
+- [x] A sign-in whose user token has expired opens no page. The next `GET` goes to `/signin`.
+- [x] When GitHub refuses the user token of a sign-in, the sign-in ends, and the browser goes to `/signin`.
+- [x] After a restart of the server, no sign-in opens a page.
 
 **Affected Files/Modules:**
 - `internal/server/signin.go` — the end of a sign-in.
 - `internal/server/signin_test.go`
-- `internal/server/board.go` — the list of a viewer for 10 minutes.
-- `internal/server/board_test.go`
+- `internal/server/repositories_view.go` — the list of a viewer for 10 minutes.
+- `internal/server/repositories_view_test.go`
 
 **Patterns to Follow:**
 - `task:2`

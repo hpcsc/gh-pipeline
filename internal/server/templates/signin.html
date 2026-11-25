@@ -1,4 +1,4 @@
-{{define "message"}}<!doctype html>
+{{define "head"}}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -18,9 +18,19 @@
 <body>
 <header><h1>gh-pipeline</h1></header>
 <main>
-<p class="message" role="alert">{{.Message}}</p>
-<p><a href="{{.SignInAddress}}">Sign in with GitHub again</a></p>
-</main>
+{{end}}
+
+{{define "foot"}}</main>
 </body>
 </html>
 {{end}}
+
+{{define "message"}}{{template "head"}}
+<p class="message" role="alert">{{.Message}}</p>
+<p><a href="{{.SignInAddress}}">Sign in with GitHub again</a></p>
+{{template "foot"}}{{end}}
+
+{{define "signed-out"}}{{template "head"}}
+<p>You signed out of the board.</p>
+<p><a href="{{.SignInAddress}}">Sign in with GitHub</a></p>
+{{template "foot"}}{{end}}
