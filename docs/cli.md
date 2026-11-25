@@ -13,19 +13,85 @@ gh pipeline version
 `gh` downloads the release asset for your platform, for example `gh-pipeline-darwin-arm64`. To install a
 prerelease or an older release, add `--pin <tag>` to `gh extension install`.
 
-## The Commit of a Ref
+## The Pipeline of a Commit
 
 ```shell
 gh pipeline [ref] [-R [HOST/]OWNER/REPO]
 ```
 
-The command prints the commit line of the commit that the ref names: the short SHA of 7 characters, two spaces,
-and the subject of the commit.
+The command prints the pipeline of the commit that the ref names:
 
 ```shell
-$ gh pipeline -R cli/cli v2.60.0
-44ee177  Merge pull request #9813 from cli/wm/update-acceptance-test-redaction
+$ gh pipeline 3f2a1c9
+3f2a1c9  Add a retry to the payment client
+
+✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642
+    ✓ build  2m 49s
+    ✓ test   1m 43s
+✗ Deploy  [workflow_run]  1h 07m  attempt 2  https://github.com/octo-org/payments/actions/runs/30433650
+    ✓ gate            5s
+    ✓ staging     5m 22s
+    ✗ production  1h 01m
+● Notify  [workflow_run]  12s  https://github.com/octo-org/payments/actions/runs/30433677
+    – slack  skipped
+    ● email      12s
 ```
+
+- The first line is the commit line: the short SHA of 7 characters, two spaces, and the subject of the commit.
+- After a blank line, each run of the commit has a line, in the order in which GitHub created the runs. A run line
+  shows the status icon, the workflow name, the event in brackets, the run time and the URL of the run. A run with an
+  attempt above 1 also shows its attempt number. The run shows only its last attempt.
+- The jobs of the last attempt of a run are under the run. A job line shows the status icon, the name of the job and
+  its run time. The run times of the jobs of one run are in one column.
+- A run time under a minute shows seconds (`5s`). From a minute, it shows minutes and seconds (`6m 00s`). From an
+  hour, it shows hours and minutes (`1h 07m`).
+- A run or a job in progress shows its run time so far, at the time when the command reads it. A skipped run or job
+  shows `skipped` in place of a run time. A run or a job that has not started shows its status, for example `queued`
+  or `waiting`.
+
+| Icon | Status |
+| --- | --- |
+| `✓` | Success |
+| `✗` | Failure, and every other conclusion that is not in this table, for example `timed_out` |
+| `⊘` | Cancelled |
+| `–` | Skipped, or neutral |
+| `●` | In progress, also a run that waits for an approval after one of its jobs started or ended |
+| `○` | Not started: queued, waiting, requested or pending |
+
+GitHub runs the workflows of a push for the newest commit of the push only. When a commit has no runs, the command
+prints why, and the exit status is 0. A commit that came in one push with a newer commit gets the commit line of that
+newer commit:
+
+```shell
+$ gh pipeline 2c3d4e5
+2c3d4e5  Log the retry of the payment client
+
+This commit came in one push with a newer commit. GitHub ran the workflows of the push for the newer commit:
+3f2a1c9  Add a retry to the payment client
+```
+
+Any other commit with no runs gets this message:
+
+```shell
+$ gh pipeline 9a8b7c6
+9a8b7c6  Try a new name for the retry option
+
+GitHub has no workflow run for this commit yet.
+```
+
+- Of the commits of the default branch that descend from the commit, the command takes the oldest that has a `push`
+  run. The check suite of that run names the commit that the branch pointed to before the push. When that commit is
+  the commit itself or one of its descendants, the commit came in an earlier push, and the command prints the second
+  message.
+- A commit that is not on the default branch, or that is its newest commit, gets the second message.
+- The search costs at most six reads. Therefore it has these limits, and outside them the command prints the second
+  message:
+  - It reads the 100 oldest commits of the default branch after the commit.
+  - It reads the runs of the default branch that GitHub created after the commit date of the oldest of those commits
+    that descends from the commit. It reads only the two pages of the oldest runs, at 100 runs on each page. When the push came after more runs than that, the command does
+    not find the newer commit.
+  - GitHub lists at most 1,000 runs for this search. When more runs are in that time, the command does not find the
+    newer commit.
 
 A ref is a full or a short SHA, a branch or a tag:
 

@@ -122,7 +122,7 @@
     },
     {
       "n": 6,
-      "done": false,
+      "done": true,
       "title": "Show the output of gh pipeline in docs/cli.md",
       "language": "Markdown",
       "testable": false,

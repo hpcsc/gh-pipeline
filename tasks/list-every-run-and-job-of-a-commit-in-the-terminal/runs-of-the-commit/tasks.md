@@ -272,10 +272,10 @@ variation that it does not have.
 **Behavior:** `docs/cli.md` shows an example of the output of `gh pipeline <ref>`, and tells what each part means.
 
 **Acceptance Criteria:**
-- [ ] `docs/cli.md` shows an example with runs and jobs, with a run at an attempt above 1 and a skipped job.
-- [ ] It lists the status icons and what each one means.
-- [ ] It says that a run or a job in progress shows its run time so far.
-- [ ] It shows the two messages for a commit with no runs, and says that the newer commit is the next commit of the
+- [x] `docs/cli.md` shows an example with runs and jobs, with a run at an attempt above 1 and a skipped job.
+- [x] It lists the status icons and what each one means.
+- [x] It says that a run or a job in progress shows its run time so far.
+- [x] It shows the two messages for a commit with no runs, and says that the newer commit is the next commit of the
   default branch that has runs.
 
 **Affected Files/Modules:**
