@@ -11,23 +11,33 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
 const (
+	maxKeepRunsDays   = 36500
 	shutdownGrace     = 20 * time.Second
 	gitHubCallTimeout = shutdownGrace / 2
 	contentPolicy     = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
 )
 
+var ErrKeepRunsDays = fmt.Errorf("the days to keep runs must be a whole number from 1 to %d", maxKeepRunsDays)
+
 type Config struct {
 	DataFolder    string
 	PublicAddress string
 	Listen        string
+	KeepRunsDays  int
 	Log           *slog.Logger
 	HTTPClient    *http.Client
+}
+
+func (c Config) oldestRunToKeep(now time.Time) time.Time {
+	return now.Add(-time.Duration(c.KeepRunsDays) * 24 * time.Hour)
 }
 
 func (c Config) publicAddress() (*url.URL, error) {
@@ -53,11 +63,15 @@ type Server struct {
 	signIns       *signIns
 	store         *store.Store
 	worker        *worker
+	backfillLoop  *schedule.Loop
 }
 
 func New(config Config) (*Server, error) {
 	if config.HTTPClient == nil {
 		return nil, errors.New("the server needs an HTTP client for GitHub")
+	}
+	if config.KeepRunsDays < 1 || config.KeepRunsDays > maxKeepRunsDays {
+		return nil, fmt.Errorf("%w, not %d", ErrKeepRunsDays, config.KeepRunsDays)
 	}
 
 	publicAddress, err := config.publicAddress()
@@ -91,7 +105,8 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
-	s.worker = newWorker(s.store, config.Log)
+	s.backfillLoop = schedule.New(time.Hour, newBackfiller(config, setup, s.store).backfillEach)
+	s.worker = newWorker(s.store, config.Log, s.backfillLoop)
 	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
 	return s, nil
 }
@@ -103,14 +118,12 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 
 	working, stopWorking := context.WithCancel(ctx)
-	workerReturned := make(chan struct{})
-	go func() {
-		defer close(workerReturned)
-		s.worker.run(working)
-	}()
+	var background sync.WaitGroup
+	background.Go(func() { s.worker.run(working) })
+	background.Go(func() { s.backfillLoop.Run(working) })
 	defer func() {
 		stopWorking()
-		<-workerReturned
+		background.Wait()
 	}()
 
 	server := &http.Server{

@@ -33,7 +33,7 @@ func TestStore(t *testing.T) {
 			}, modesInFolderOf(t, path))
 		})
 
-		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs and jobs", func(t *testing.T) {
+		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs, jobs and backfills", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 
 			openStore(t, path)
@@ -47,7 +47,7 @@ func TestStore(t *testing.T) {
 				tables = append(tables, table)
 			}
 			require.NoError(t, rows.Err())
-			require.Equal(t, []string{"commits", "deliveries", "installations", "jobs", "repositories", "runs"}, tables)
+			require.Equal(t, []string{"backfills", "commits", "deliveries", "installations", "jobs", "repositories", "runs"}, tables)
 		})
 
 		t.Run("an open of a store keeps the rows that were in it", func(t *testing.T) {
@@ -626,6 +626,166 @@ func TestStore(t *testing.T) {
 
 			require.ErrorContains(t, err, "the server cannot read the repositories of the store")
 		})
+
+		t.Run("an installation of a repository in the store that is not a number gives an error and no repositories", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`UPDATE repositories SET installation_id = 'second'`)
+			require.NoError(t, err)
+
+			repositories, err := opened.Repositories(context.Background())
+
+			require.Nil(t, repositories)
+			require.ErrorContains(t, err, "the server cannot read the repositories of the store")
+		})
+	})
+
+	t.Run("repositories to backfill", func(t *testing.T) {
+		t.Run("are the repositories that are not marked backfilled, by full name", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger, invoices)
+			require.NoError(t, opened.MarkBackfilled(context.Background(), ledger.ID, nil))
+
+			repositories, err := opened.RepositoriesToBackfill(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{invoices, payments}, repositories)
+		})
+
+		t.Run("a repository marked backfilled needs no backfill after the store opens again", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments, ledger)
+			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, nil))
+			require.NoError(t, first.Close())
+
+			opened := openStore(t, path)
+
+			require.Equal(t, []github.Repository{ledger}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a repository that leaves the store and joins it again needs a backfill again", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, nil))
+			keepDeliveries(t, opened, "leave", "join")
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "leave", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Removed: []github.Repository{payments}}))
+
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "join", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments}}))
+
+			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a store that cannot read its repositories gives an error", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.RepositoriesToBackfill(context.Background())
+
+			require.ErrorContains(t, err, "the server cannot read the repositories to backfill")
+		})
+	})
+
+	t.Run("mark backfilled", func(t *testing.T) {
+		t.Run("a second mark of a repository changes nothing", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, nil))
+
+			err := opened.MarkBackfilled(context.Background(), payments.ID, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{ledger}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a repository whose kept commits are all in the store is marked backfilled", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			mergeCommit := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+
+			err := opened.MarkBackfilled(context.Background(), payments.ID, []string{mergeCommit.SHA, retryCommit.SHA})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{ledger}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a repository that left the store and joined it again during its backfill, and so lost a kept commit, is not marked, and gives an error that names it", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			mergeCommit := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil))
+			keepDeliveries(t, opened, "leave", "join")
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "leave", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Removed: []github.Repository{payments}}))
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "join", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments}}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+
+			err := opened.MarkBackfilled(context.Background(), payments.ID, []string{mergeCommit.SHA, retryCommit.SHA})
+
+			require.EqualError(t, err, "the store holds 1 of the 2 commits that the backfill of the repository 718302541 kept, because the repository left the store during the backfill")
+			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("waits while another connection holds the write lock of the store, and then marks the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+			writer, err := asOperator(t, path).Conn(context.Background())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = writer.Close() })
+			_, err = writer.ExecContext(context.Background(), `BEGIN IMMEDIATE`)
+			require.NoError(t, err)
+			_, err = writer.ExecContext(context.Background(), `INSERT INTO installations (id, account) VALUES (61029384, 'octocat')`)
+			require.NoError(t, err)
+			committed := make(chan error, 1)
+			go func() {
+				time.Sleep(300 * time.Millisecond)
+				_, err := writer.ExecContext(context.Background(), `COMMIT`)
+				committed <- err
+			}()
+
+			err = opened.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA})
+
+			require.NoError(t, err)
+			require.NoError(t, <-committed)
+			require.Empty(t, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a store that cannot count the kept commits gives an error that names the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE commits RENAME TO commits_aside`)
+			require.NoError(t, err)
+
+			err = opened.MarkBackfilled(context.Background(), payments.ID, nil)
+
+			require.ErrorContains(t, err, "the server cannot mark the repository 718302541 backfilled")
+			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a store that cannot mark the repository gives an error that names it", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			err = closed.MarkBackfilled(context.Background(), payments.ID, nil)
+
+			require.ErrorContains(t, err, "the server cannot mark the repository 718302541 backfilled")
+		})
+
+		t.Run("a repository that the store does not hold gives an error that names it, because it left the store during its backfill", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+
+			err := opened.MarkBackfilled(context.Background(), payments.ID, nil)
+
+			require.ErrorContains(t, err, "the server cannot mark the repository 718302541 backfilled")
+		})
 	})
 
 	t.Run("close", func(t *testing.T) {
@@ -691,6 +851,12 @@ func installRepositories(t *testing.T, opened *store.Store, repositories ...gith
 	id := fmt.Sprintf("installed-%d", repositories[0].ID)
 	keepDeliveries(t, opened, id)
 	require.NoError(t, opened.MarkWorkedWith(context.Background(), id, github.InstallationChange{InstallationID: repositories[0].InstallationID, Account: repositories[0].Owner, Added: repositories}))
+}
+
+func repositoriesToBackfillIn(t *testing.T, opened *store.Store) []github.Repository {
+	repositories, err := opened.RepositoriesToBackfill(context.Background())
+	require.NoError(t, err)
+	return repositories
 }
 
 func commitsIn(t *testing.T, opened *store.Store, repositoryID int64) []pipeline.Commit {

@@ -48,10 +48,30 @@ func TestServer(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "board.db"), []byte("the notes of an operator, which are not a database"), 0o600))
 			var log bytes.Buffer
 
-			_, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+			_, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 
 			require.ErrorContains(t, err, "the server cannot open the store "+filepath.Join(dataFolder, "board.db"))
 			require.NotContains(t, log.String(), "setup_link")
+		})
+
+		t.Run("a number of days to keep runs below 1 or above 36500 stops the start with an error of the days to keep runs that names the number, and 1 and 36500 days are numbers of days to keep runs", func(t *testing.T) {
+			refusals := map[int]string{}
+			for _, days := range []int{1, 36500, 0, -1, 36501, 1000000} {
+				withDays := config(t.TempDir(), "https://board.example.com")
+				withDays.KeepRunsDays = days
+				_, err := newBoard(t, withDays)
+				if err != nil {
+					require.ErrorIs(t, err, server.ErrKeepRunsDays)
+					refusals[days] = err.Error()
+				}
+			}
+
+			require.Equal(t, map[int]string{
+				0:       "the days to keep runs must be a whole number from 1 to 36500, not 0",
+				-1:      "the days to keep runs must be a whole number from 1 to 36500, not -1",
+				36501:   "the days to keep runs must be a whole number from 1 to 36500, not 36501",
+				1000000: "the days to keep runs must be a whole number from 1 to 36500, not 1000000",
+			}, refusals)
 		})
 
 		t.Run("a credentials file that stops the start leaves the store closed, with no file of SQLite beside it", func(t *testing.T) {
@@ -182,7 +202,7 @@ func TestServer(t *testing.T) {
 	t.Run("run", func(t *testing.T) {
 		t.Run("answers HTTP on the listen address until its context ends, and then returns no error", func(t *testing.T) {
 			listen := freeAddress(t)
-			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: discardLog(), HTTPClient: &http.Client{}})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, KeepRunsDays: 90, Log: discardLog(), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 			ctx, stop := context.WithCancel(context.Background())
 			stopped := make(chan error, 1)
@@ -207,7 +227,7 @@ func TestServer(t *testing.T) {
 			inUse, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = inUse.Close() })
-			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: inUse.Addr().String(), Log: discardLog(), HTTPClient: &http.Client{}})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: inUse.Addr().String(), KeepRunsDays: 90, Log: discardLog(), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 
 			err = board.Run(context.Background())
@@ -220,7 +240,7 @@ func TestServer(t *testing.T) {
 			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
 			gitHub.arrived, gitHub.release = make(chan struct{}), make(chan struct{})
 			var log bytes.Buffer
-			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
 			require.NoError(t, err)
 			state := stateCookie(t, send(board, setupLinkInLog.FindStringSubmatch(log.String())[1], ""))
 			ctx, stop := context.WithCancel(context.Background())
@@ -266,7 +286,7 @@ func TestServer(t *testing.T) {
 		t.Run("writes the address it listens on and the public address to its log", func(t *testing.T) {
 			listen := freeAddress(t)
 			var log bytes.Buffer
-			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 			ctx, stop := context.WithCancel(context.Background())
 			stop()
@@ -424,7 +444,7 @@ func newBoard(t *testing.T, config server.Config) (*server.Server, error) {
 }
 
 func config(dataFolder, publicAddress string) server.Config {
-	return server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", Log: discardLog(), HTTPClient: &http.Client{}}
+	return server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: discardLog(), HTTPClient: &http.Client{}}
 }
 
 func discardLog() *slog.Logger {

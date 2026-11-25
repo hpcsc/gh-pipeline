@@ -125,7 +125,7 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	runs, err := client.Runs(ctx, commit.SHA)
+	runs, err := client.Runs(ctx, commit.SHA, time.Time{})
 	if err != nil {
 		return err
 	}
@@ -146,6 +146,7 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		DataFolder:    cmd.String("data"),
 		PublicAddress: cmd.String("public-address"),
 		Listen:        cmd.String("listen"),
+		KeepRunsDays:  90,
 		Log:           slog.New(slog.NewTextHandler(cmd.Root().ErrWriter, nil)),
 		HTTPClient:    &http.Client{},
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
@@ -15,13 +16,14 @@ const (
 )
 
 type worker struct {
-	store   *store.Store
-	log     *slog.Logger
-	signals chan struct{}
+	store        *store.Store
+	log          *slog.Logger
+	signals      chan struct{}
+	backfillLoop *schedule.Loop
 }
 
-func newWorker(store *store.Store, log *slog.Logger) *worker {
-	return &worker{store: store, log: log, signals: make(chan struct{}, 1)}
+func newWorker(store *store.Store, log *slog.Logger, backfillLoop *schedule.Loop) *worker {
+	return &worker{store: store, log: log, signals: make(chan struct{}, 1), backfillLoop: backfillLoop}
 }
 
 func (w *worker) signal() {
@@ -80,6 +82,7 @@ func (w *worker) work(ctx context.Context, delivery github.Delivery) error {
 	if err := w.store.MarkWorkedWith(ctx, delivery.ID, change); err != nil {
 		return err
 	}
+	w.backfillLoop.Signal()
 	w.log.Info("an installation of the App changed", "installation", change.InstallationID, "account", change.Account, "added", len(change.Added), "removed", len(change.Removed))
 	return nil
 }

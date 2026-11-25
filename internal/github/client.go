@@ -82,7 +82,7 @@ func (c *Client) Commits(ctx context.Context, branch string, count int) ([]pipel
 	return commits, nil
 }
 
-func (c *Client) Runs(ctx context.Context, sha string) ([]pipeline.Run, error) {
+func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) ([]pipeline.Run, error) {
 	var listed []*gogithub.WorkflowRun
 	options := &gogithub.ListWorkflowRunsOptions{HeadSHA: sha, PerPage: 100}
 	for run, err := range c.rest.Actions.ListRepositoryWorkflowRunsIter(ctx, c.owner, c.name, options) {
@@ -96,6 +96,9 @@ func (c *Client) Runs(ctx context.Context, sha string) ([]pipeline.Run, error) {
 	upstreamWorkflowsOfFile := map[string][]string{}
 	for _, listedRun := range listed {
 		run := c.run(listedRun)
+		if run.CreatedAt.Before(createdSince) {
+			continue
+		}
 
 		jobs, err := c.jobs(ctx, run.ID)
 		if err != nil {

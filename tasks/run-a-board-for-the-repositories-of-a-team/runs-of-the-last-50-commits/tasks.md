@@ -203,18 +203,18 @@ reads one repository at a time, at start, when a repository joins the store, and
 not finish.
 
 **Acceptance Criteria:**
-- [ ] A repository that joins the store gets its backfill: the default branch, its last 50 commits, and the runs of
+- [x] A repository that joins the store gets its backfill: the default branch, its last 50 commits, and the runs of
   each commit with their jobs, in the store.
-- [ ] The backfill keeps no run that GitHub created before the days to keep runs.
-- [ ] A repository whose backfill finished is not read again, also after a restart.
-- [ ] A repository with a backfill that did not finish is read again at start and every hour.
-- [ ] A rate limit or any other refusal stops the backfill of that repository. The log names the repository and the
+- [x] The backfill keeps no run that GitHub created before the days to keep runs.
+- [x] A repository whose backfill finished is not read again, also after a restart.
+- [x] A repository with a backfill that did not finish is read again at start and every hour.
+- [x] A rate limit or any other refusal stops the backfill of that repository. The log names the repository and the
   cause, and for a rate limit the time when it resets. The commits and runs that the backfill kept stay.
-- [ ] An empty repository, and a repository with no runs, finish their backfill.
-- [ ] A repository that leaves the store during its backfill keeps no commits or runs in the store.
-- [ ] The worker reads one repository at a time, with one request at a time, and the work of deliveries goes on
+- [x] An empty repository, and a repository with no runs, finish their backfill.
+- [x] A repository that leaves the store during its backfill keeps no commits or runs in the store.
+- [x] The worker reads one repository at a time, with one request at a time, and the work of deliveries goes on
   during a backfill.
-- [ ] The log names each repository that finished its backfill, with the number of commits and runs that it kept.
+- [x] The log names each repository that finished its backfill, with the number of commits and runs that it kept.
 
 **Affected Files/Modules:**
 - `internal/server/worker.go` — the backfill.
@@ -260,7 +260,8 @@ days, 90 when it is not given.
 **Affected Files/Modules:**
 - `internal/store/store.go` — the deletion of old runs and old deliveries.
 - `internal/store/store_test.go`
-- `internal/server/worker.go` — the deletion at start and every hour.
+- `internal/server/server.go` — the deletion at start and every hour, which a `schedule.Loop` runs, as it runs the
+  backfill.
 - `internal/server/worker_test.go`
 - `internal/server/server.go` — the days to keep runs in the config.
 - `internal/cli/root.go` — the flag.

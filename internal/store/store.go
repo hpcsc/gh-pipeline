@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -74,6 +75,10 @@ var schema = []string{
 		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
 	)`,
 	`CREATE INDEX IF NOT EXISTS jobs_of_run ON jobs (run_id, run_attempt)`,
+	`CREATE TABLE IF NOT EXISTS backfills (
+		repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
+		finished_at TEXT NOT NULL
+	)`,
 }
 
 type Store struct {
@@ -149,24 +154,55 @@ func (s *Store) MarkWorkedWith(ctx context.Context, deliveryID string, change gi
 }
 
 func (s *Store) Repositories(ctx context.Context) ([]github.Repository, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`)
+	repositories, err := s.repositories(ctx, `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`)
 	if err != nil {
 		return nil, fmt.Errorf("the server cannot read the repositories of the store: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
+	return repositories, nil
+}
 
-	var repositories []github.Repository
-	for rows.Next() {
-		var repository github.Repository
-		if err := rows.Scan(&repository.ID, &repository.InstallationID, &repository.Owner, &repository.Name); err != nil {
-			return nil, fmt.Errorf("the server cannot read the repositories of the store: %w", err)
-		}
-		repositories = append(repositories, repository)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("the server cannot read the repositories of the store: %w", err)
+func (s *Store) RepositoriesToBackfill(ctx context.Context) ([]github.Repository, error) {
+	repositories, err := s.repositories(ctx, `SELECT id, installation_id, owner, name FROM repositories
+		WHERE id NOT IN (SELECT repository_id FROM backfills) ORDER BY owner, name`)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the repositories to backfill: %w", err)
 	}
 	return repositories, nil
+}
+
+func (s *Store) MarkBackfilled(ctx context.Context, repositoryID int64, keptSHAs []string) error {
+	shas, err := json.Marshal(append([]string{}, keptSHAs...))
+	if err != nil {
+		return fmt.Errorf("the server cannot mark the repository %d backfilled: %w", repositoryID, err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("the server cannot mark the repository %d backfilled: %w", repositoryID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO backfills (repository_id, finished_at) VALUES (?, ?) ON CONFLICT (repository_id) DO NOTHING`,
+		repositoryID, s.timeText(time.Now()),
+	)
+	if err != nil {
+		return fmt.Errorf("the server cannot mark the repository %d backfilled: %w", repositoryID, err)
+	}
+	var held int
+	err = tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM commits WHERE repository_id = ? AND sha IN (SELECT value FROM json_each(?))`,
+		repositoryID, string(shas),
+	).Scan(&held)
+	if err != nil {
+		return fmt.Errorf("the server cannot mark the repository %d backfilled: %w", repositoryID, err)
+	}
+	if held != len(keptSHAs) {
+		return fmt.Errorf("the store holds %d of the %d commits that the backfill of the repository %d kept, because the repository left the store during the backfill", held, len(keptSHAs), repositoryID)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("the server cannot mark the repository %d backfilled: %w", repositoryID, err)
+	}
+	return nil
 }
 
 func (s *Store) KeepCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run) error {
@@ -280,6 +316,24 @@ func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, err
 		jobs = append(jobs, job)
 	}
 	return jobs, rows.Err()
+}
+
+func (s *Store) repositories(ctx context.Context, query string) ([]github.Repository, error) {
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var repositories []github.Repository
+	for rows.Next() {
+		var repository github.Repository
+		if err := rows.Scan(&repository.ID, &repository.InstallationID, &repository.Owner, &repository.Name); err != nil {
+			return nil, err
+		}
+		repositories = append(repositories, repository)
+	}
+	return repositories, rows.Err()
 }
 
 func (s *Store) markWorked(ctx context.Context, deliveryID string, statements []statement) error {

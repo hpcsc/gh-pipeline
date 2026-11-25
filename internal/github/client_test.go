@@ -335,7 +335,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Run{
@@ -380,6 +380,24 @@ func TestClient(t *testing.T) {
 			require.ElementsMatch(t, []string{runsURL + "&per_page=100", runsURL + "&page=2&per_page=100", jobsURL(30433650), jobsURL(30433642), jobsURL(30433677), deployWorkflowURL, notifyWorkflowURL}, gitHub.requests)
 		})
 
+		t.Run("gives no run that GitHub created before the time given, and reads neither its jobs nor its workflow file, and a run created at that time stays", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", http.Header{
+					"Link": {`<https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="next"`},
+				}).
+				answer(runsURL+"&page=2&per_page=100", http.StatusOK, "runs_page_2.json", nil).
+				answer(jobsURL(30433677), http.StatusOK, "no_jobs.json", nil).
+				answerWorkflowFile(notifyWorkflowURL, notifyWorkflow)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC))
+
+			require.NoError(t, err)
+			require.Equal(t, map[string][]string{"Notify": {"CI", "Deploy"}}, upstreamWorkflowsOfRuns(runs))
+			require.ElementsMatch(t, []string{runsURL + "&per_page=100", runsURL + "&page=2&per_page=100", jobsURL(30433677), notifyWorkflowURL}, gitHub.requests)
+		})
+
 		t.Run("reads each workflow file once, also when more than one run comes from it", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer(runsURL+"&per_page=100", http.StatusOK, "runs_from_one_workflow_file.json", nil).
@@ -389,7 +407,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.NoError(t, err)
 			var upstreamWorkflows [][]string
@@ -409,7 +427,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.NoError(t, err)
 			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
@@ -424,7 +442,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.NoError(t, err)
 			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
@@ -439,7 +457,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.NoError(t, err)
 			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
@@ -454,7 +472,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.NoError(t, err)
 			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
@@ -469,7 +487,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.NoError(t, err)
 			require.Equal(t, map[string][]string{"Deploy": nil, "CI": nil}, upstreamWorkflowsOfRuns(runs))
@@ -489,7 +507,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.Empty(t, runs)
 			require.ErrorContains(t, err, "rate limit")
@@ -505,7 +523,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.Empty(t, runs)
 			require.ErrorContains(t, err, "github.com answered 500: Server Error")
@@ -523,7 +541,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.NoError(t, err)
 			require.Equal(t, map[string][]pipeline.Job{
@@ -574,7 +592,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.Empty(t, runs)
 			require.ErrorContains(t, err, "rate limit")
@@ -591,7 +609,7 @@ func TestClient(t *testing.T) {
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
-			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
 
 			require.Empty(t, runs)
 			require.ErrorContains(t, err, "rate limit")

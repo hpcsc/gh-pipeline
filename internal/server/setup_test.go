@@ -25,6 +25,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/stretchr/testify/require"
 )
@@ -34,7 +36,7 @@ func TestSetup(t *testing.T) {
 		t.Run("the server writes to its log the setup link: the setup page at the public address with a random value", func(t *testing.T) {
 			var log bytes.Buffer
 
-			_, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+			_, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 
 			require.NoError(t, err)
 			require.Regexp(t, `setup_link=https://board.example.com/setup/[A-Z2-7]{26}\n`, log.String())
@@ -283,7 +285,7 @@ func TestSetup(t *testing.T) {
 		t.Run("no page and no log line holds the client secret, the webhook secret or the private key", func(t *testing.T) {
 			var log bytes.Buffer
 			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest).answerSignIn("d4e5f6", "ghu_octocat", "octocat")
-			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
 			require.NoError(t, err)
 			setupLink := setupLinkInLog.FindStringSubmatch(log.String())[1]
 			state := stateCookie(t, send(board, setupLink, ""))
@@ -611,7 +613,7 @@ func TestSetup(t *testing.T) {
 			_, oldSetupLink := completedBoard(t, dataFolder)
 			var log bytes.Buffer
 
-			board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: newFakeGitHub().answerSignIn("d4e5f6", "ghu_octocat", "octocat").httpClient()})
+			board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: newFakeGitHub().answerSignIn("d4e5f6", "ghu_octocat", "octocat").httpClient()})
 
 			require.NoError(t, err)
 			require.NotContains(t, log.String(), "setup_link")
@@ -631,7 +633,7 @@ func TestSetup(t *testing.T) {
 			writeCredentials(t, dataFolder, wholeCredentials, 0o600)
 			var log bytes.Buffer
 
-			_, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+			_, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 
 			require.NoError(t, err)
 			require.Contains(t, log.String(), "octo-org")
@@ -655,7 +657,7 @@ func startBoard(t *testing.T, dataFolder string) (*server.Server, string) {
 
 func startBoardAt(t *testing.T, dataFolder, publicAddress string) (*server.Server, string) {
 	var log bytes.Buffer
-	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 	require.NoError(t, err)
 
 	found := setupLinkInLog.FindStringSubmatch(log.String())
@@ -737,7 +739,7 @@ const appFromManifest = `{
 
 func startBoardWith(t *testing.T, dataFolder string, gitHub *fakeGitHub) (*server.Server, string) {
 	var log bytes.Buffer
-	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
 	require.NoError(t, err)
 
 	found := setupLinkInLog.FindStringSubmatch(log.String())
@@ -810,8 +812,9 @@ type fakeGitHub struct {
 	release chan struct{}
 	hang    bool
 
-	mu       sync.Mutex
-	received []string
+	mu        sync.Mutex
+	received  []string
+	timesLeft []time.Duration
 }
 
 func newFakeGitHub() *fakeGitHub {
@@ -852,6 +855,61 @@ func (f *fakeGitHub) answerSignIn(code, userToken, login string) *fakeGitHub {
 		answer("GET https://api.github.com/user Bearer "+userToken, http.StatusOK, `{"login":"`+login+`","type":"User"}`)
 }
 
+func (f *fakeGitHub) answerInstallationToken(installationID int64, token string) *fakeGitHub {
+	return f.answer(
+		fmt.Sprintf("POST https://api.github.com/app/installations/%d/access_tokens signed by the App", installationID),
+		http.StatusCreated,
+		mustJSON(map[string]any{"token": token, "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}),
+	)
+}
+
+func (f *fakeGitHub) answerDefaultBranch(repository github.Repository, token, branch string) *fakeGitHub {
+	return f.answer(
+		fmt.Sprintf("GET https://api.github.com/repos/%s Bearer %s", repository.FullName(), token),
+		http.StatusOK,
+		mustJSON(map[string]any{"id": repository.ID, "full_name": repository.FullName(), "default_branch": branch}),
+	)
+}
+
+func (f *fakeGitHub) answerCommits(repository github.Repository, token, branch string, commits ...pipeline.Commit) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, commit := range commits {
+		listed = append(listed, map[string]any{"sha": commit.SHA, "commit": map[string]any{"message": commit.Subject + "\n\nThe body of the message."}})
+	}
+	return f.answer(fmt.Sprintf("GET https://api.github.com/repos/%s/commits?per_page=50&sha=%s Bearer %s", repository.FullName(), branch, token), http.StatusOK, mustJSON(listed))
+}
+
+func (f *fakeGitHub) answerEmptyRepository(repository github.Repository, token string) *fakeGitHub {
+	return f.
+		answerDefaultBranch(repository, token, "main").
+		answer(fmt.Sprintf("GET https://api.github.com/repos/%s/commits?per_page=50&sha=main Bearer %s", repository.FullName(), token), http.StatusConflict, `{"message":"Git Repository is empty.","status":"409"}`)
+}
+
+func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string, runs ...pipeline.Run) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, run := range runs {
+		listed = append(listed, map[string]any{
+			"id": run.ID, "name": run.WorkflowName, "event": run.Event, "status": run.Status, "conclusion": run.Conclusion,
+			"run_attempt": run.Attempt, "html_url": run.URL, "head_sha": sha, "actor": map[string]any{"login": run.Actor},
+			"created_at": run.CreatedAt, "run_started_at": run.StartedAt, "updated_at": run.EndedAt,
+		})
+		jobs := []map[string]any{}
+		for _, job := range run.Jobs {
+			jobs = append(jobs, map[string]any{"id": job.ID, "run_id": run.ID, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "started_at": job.StartedAt, "completed_at": job.EndedAt})
+		}
+		f.answer(
+			fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d/jobs?filter=latest&per_page=100 Bearer %s", repository.FullName(), run.ID, token),
+			http.StatusOK,
+			mustJSON(map[string]any{"total_count": len(jobs), "jobs": jobs}),
+		)
+	}
+	return f.answer(
+		fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=100 Bearer %s", repository.FullName(), sha, token),
+		http.StatusOK,
+		mustJSON(map[string]any{"total_count": len(listed), "workflow_runs": listed}),
+	)
+}
+
 func (f *fakeGitHub) httpClient() *http.Client {
 	return &http.Client{Transport: f}
 }
@@ -862,12 +920,26 @@ func (f *fakeGitHub) requests() []string {
 	return f.received
 }
 
+func (f *fakeGitHub) timesLeftOfRequests() []time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.timesLeft
+}
+
 func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
+	var timeLeft time.Duration
+	if deadline, set := r.Context().Deadline(); set {
+		timeLeft = time.Until(deadline)
+	}
 	f.mu.Lock()
 	f.received = append(f.received, r.Method+" "+r.URL.String())
+	f.timesLeft = append(f.timesLeft, timeLeft)
 	f.mu.Unlock()
 	if f.release != nil {
-		f.arrived <- struct{}{}
+		select {
+		case f.arrived <- struct{}{}:
+		case <-r.Context().Done():
+		}
 		select {
 		case <-f.release:
 		case <-r.Context().Done():
@@ -901,6 +973,9 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 func (f *fakeGitHub) key(r *http.Request) string {
 	key := r.Method + " " + r.URL.String()
 	if authorization := r.Header.Get("Authorization"); authorization != "" {
+		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
+			return key + " signed by the App"
+		}
 		return key + " " + authorization
 	}
 	if r.Body == nil {
