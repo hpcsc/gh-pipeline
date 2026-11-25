@@ -290,11 +290,11 @@ every hour is the variation.
 and when it deletes old runs.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` tells the backfill: the last 50 commits of the default branch, their runs and jobs, read once
+- [x] `docs/server.md` tells the backfill: the last 50 commits of the default branch, their runs and jobs, read once
   for each repository, and the log line of each repository.
-- [ ] `docs/server.md` tells the calls that a backfill costs (one for each commit, one for each run, and one for each
+- [x] `docs/server.md` tells the calls that a backfill costs (one for each commit, one for each run, and one for each
   workflow file of a `workflow_run` run), the rate limit of an installation, and what happens at a rate limit.
-- [ ] `docs/server.md` gives `--keep-runs-days` with its environment variable and its default, and tells that the
+- [x] `docs/server.md` gives `--keep-runs-days` with its environment variable and its default, and tells that the
   server deletes deliveries after 14 days.
 
 **Affected Files/Modules:**

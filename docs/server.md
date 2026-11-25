@@ -17,9 +17,11 @@ gh-pipeline serve --data /var/lib/gh-pipeline --public-address https://board.exa
 | `--data` | `GH_PIPELINE_DATA` | None. The command needs it. | The data folder. It holds the credentials file of the GitHub App and the store of the board, as [The Data Folder](#the-data-folder) tells. |
 | `--public-address` | `GH_PIPELINE_PUBLIC_ADDRESS` | None. The command needs it. | The https address at which GitHub and the browsers of the team reach the board, for example `https://board.example.com`. |
 | `--listen` | `GH_PIPELINE_LISTEN` | `:8080` | The address on which the server answers HTTP. |
+| `--keep-runs-days` | `GH_PIPELINE_KEEP_RUNS_DAYS` | `90` | The number of days that the server keeps a run, from the time when GitHub created it, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells. |
 
 A flag wins over its variable. `gh-pipeline serve --help` lists the flags. An empty `GH_PIPELINE_LISTEN` stops the
-start: unset it to get the default.
+start: unset it to get the default. An empty `GH_PIPELINE_KEEP_RUNS_DAYS` gives the default, 90. A number of days
+that is not a whole number from 1 to 36500 stops the start.
 
 - The server creates a data folder that does not exist, with mode `0700`. The start stops when the server cannot
   create the data folder or write to it.
@@ -119,7 +121,7 @@ Delete it as [Start the Setup Again](#start-the-setup-again) tells, then open th
 | File | Holds |
 | --- | --- |
 | `app.json` | The credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
-| `board.db` | The store: the installations of the App, their repositories, and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db` | The store: the installations of the App, their repositories, the commits, runs and jobs that the backfill of each repository reads, and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
 The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
@@ -144,9 +146,16 @@ these tables:
 | `installations` | `id`, the installation ID | `account`, the login of the account of the installation |
 | `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
+| `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit |
+| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `workflow_name`, `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
+| `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `started_at` and `ended_at` |
+| `backfills` | `repository_id` | `finished_at`, the time in UTC when the backfill of the repository finished |
 
-The server keeps every delivery, and deletes none. The store has one version of its tables: a later version of the
-server can need a new store.
+A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. A
+repository that leaves the store takes its commits, their runs, the jobs of those runs and its backfill with it. The
+store keeps a delivery for 14 days, and a run for the days to keep runs, as
+[Old Runs and Deliveries](#old-runs-and-deliveries) tells. The store has one version of its tables: a later version
+of the server can need a new store.
 
 To look at the deliveries, for example to find why a webhook changed nothing, read the store with `sqlite3`:
 
@@ -163,7 +172,8 @@ At each start, the server reads `app.json`. When the file is there, the setup st
 link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
 sign-ins do not stay: after a restart, each viewer signs in again.
 
-The store stays: the installations, the repositories and the deliveries. At start, the worker works each delivery
+The store stays: the installations, the repositories, the commits, runs and jobs, the backfills that finished, and
+the deliveries. A repository whose backfill finished is not read again. At start, the worker works each delivery
 that it did not work before the stop, in the order received, before the deliveries that come in after the start. A
 delivery that the worker worked before the stop is not worked again. A stop while the worker works a delivery
 leaves that delivery not worked, or worked with all of its changes.
@@ -320,3 +330,99 @@ The repositories in the store come only from deliveries. The server does not ask
 the App or their repositories. When GitHub fails to deliver an `installation` or `installation_repositories`
 webhook, for example while the server is stopped, the store does not hold those repositories. Send the failed
 delivery again from **Recent Deliveries**, as [The Signature](#the-signature) tells.
+
+## The Backfill
+
+The backfill of a repository is the read of the last 50 commits of its default branch, and of the runs of each of
+those commits, with their jobs. The board does not show them yet: no page shows a commit, a run or the state of a
+backfill, and the log of the server tells the backfill of each repository.
+
+The server reads a repository through an installation token of the App: a token that GitHub gives the App for one
+installation, and that lasts one hour. The App asks GitHub for the token with a token that its private key signs, and
+asks for a new token one minute before the old one expires. The server sends the installation token only to
+`https://api.github.com`.
+
+The server reads each repository of the store whose backfill did not finish:
+
+- At start.
+- After each delivery that changes the repositories of an installation, so a repository that joins the store gets
+  its backfill at once.
+- Every hour, for a backfill that did not finish.
+
+It reads one repository at a time, with one request at a time, and the worker works the deliveries during a
+backfill. Each request to GitHub has a timeout of 30 seconds. Before the setup ends, the server reads no repository.
+
+For each repository, the backfill reads the default branch and its last 50 commits, newest first. For each commit,
+it reads the runs of the commit, and for each run the jobs of its last attempt. The store keeps each commit with its
+runs and their jobs in one step. The backfill keeps no run that GitHub created before the days to keep runs, and it
+does not read the jobs of such a run. An empty repository, and a commit with no runs, finish their backfill too.
+
+The server reads a repository once. A run that changes on GitHub after the backfill keeps the state that the backfill
+read. The store keeps the last attempt of each run, as the list of runs of GitHub gives it, and no workflow file. A
+repository that leaves the store and joins it again during its backfill is not marked backfilled, and gets a new
+backfill of all its commits. A repository that leaves the store during its backfill keeps no commits or runs in the
+store, and the log tells it:
+
+```
+level=INFO msg="the backfill of a repository ended, because the repository left the store" repository=octo-org/ledger
+```
+
+The log names each repository whose backfill finished, with the number of commits and runs that it kept:
+
+```
+level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=50 runs=212
+```
+
+### The Calls to GitHub
+
+A backfill of one repository costs these calls to the REST API of GitHub:
+
+| Read | Calls |
+| --- | --- |
+| The installation token | 1, and 1 more for each hour of the backfill |
+| The default branch | 1 |
+| The last 50 commits | 1 |
+| The runs of each commit | 1 for each commit, and 1 more for each 100 runs of a commit after the first 100 |
+| The jobs of each run | 1 for each run that the backfill keeps, and 1 more for each 100 jobs of a run after the first 100 |
+| The workflow file of each `workflow_run` run | 1 for each workflow file of the `workflow_run` runs that the backfill keeps of a commit |
+
+For example, a repository with 4 runs on each of its last 50 commits, of which 1 is a `workflow_run` run, costs about
+3 + 50 + 200 + 50 = 303 calls. The read of the workflow file finds the upstream workflows of the run, as the CLI does,
+and the store does not keep them.
+
+The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
+organization with many repositories or users. All the repositories of one installation share its limit, so a team
+with many repositories can use up the limit at its first start.
+
+### A Backfill That Stops
+
+A rate limit, or any other refusal of GitHub, stops the backfill of that repository. The commits and runs that the
+backfill kept stay in the store, and the backfill of the next repository starts. The log names the repository, the
+number of commits and runs that the backfill kept, and the cause. For a rate limit, the cause tells the time when the
+limit resets:
+
+```
+level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=12 runs=40 error="the token used up a rate limit of GitHub, which resets at 15:04:05 AEDT"
+```
+
+The server reads the repository again at the next start, after the next delivery that changes the repositories of an
+installation, or after an hour.
+That read starts again from the first commit, and keeps each commit and run again in place of the first copy. A stop
+of the server during a backfill ends the backfill with no warning, and the next start reads the repository again.
+
+## Old Runs and Deliveries
+
+At start and every hour, the server deletes:
+
+- Each run that GitHub created more than the days to keep runs before, with its jobs. `--keep-runs-days` sets the
+  days, 90 when it is not given. A run created after that time stays.
+- Each delivery that the server received more than 14 days before, worked or not.
+
+The commits stay. The backfill does not read a repository again after its backfill finished, so the server does not
+read a deleted run again. The log tells the number of runs and of deliveries that each deletion removed:
+
+```
+level=INFO msg="the server deleted old runs and deliveries" runs=31 deliveries=420
+```
+
+When the store cannot delete, the log tells the error, and the server tries again after an hour.
