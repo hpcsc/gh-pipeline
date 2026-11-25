@@ -20,7 +20,7 @@ types:
       - the installation token and the signed token go only to api.github.com
       - a private key that does not parse is an error that does not hold the key
     fields: [ID, Slug, Name, Owner, ClientID, ClientSecret, WebhookSecret, PrivateKey]
-    methods: [InstallAddress, SignInAddress, SignIn, Client]
+    methods: [HasAllCredentials, InstallAddress, SignInAddress, SignIn, Client]
   - name: Job
     package: internal/pipeline
     change: changed
@@ -41,7 +41,7 @@ types:
       - the backfill of a repository counts as finished only when the worker says so
       - deleting a run deletes its jobs, and commits stay
     fields: []
-    methods: [Close, KeepDelivery, DeliveriesToWork, KeepInstallation, RemoveInstallation, AddRepositories, RemoveRepositories, Repositories, KeepCommits, KeepRuns, Commits, Runs, FinishBackfill, DeleteRunsCreatedBefore, DeleteDeliveriesReceivedBefore]
+    methods: [Close, KeepDelivery, DeliveryToWork, MarkWorked, MarkWorkedWith, Repositories, KeepCommits, KeepRuns, Commits, Runs, FinishBackfill, DeleteRunsCreatedBefore, DeleteDeliveriesReceivedBefore]
   - name: worker
     package: internal/server
     change: changed
@@ -60,7 +60,7 @@ types:
     does: what gh-pipeline serve gives the server of the board
     owns:
       - the days to keep runs is a whole number of 1 or more, 90 by default
-    fields: [DataFolder, PublicAddress, Listen, GitHub, KeepRunsDays]
+    fields: [DataFolder, PublicAddress, Listen, Log, HTTPClient, KeepRunsDays]
 functions: []
 words:
   - concept: the read of the last 50 commits of the default branch of a repository and their runs, when it joins the store
