@@ -78,6 +78,12 @@ func newServeCommand() *cli.Command {
 				Value:   ":8080",
 				Sources: cli.EnvVars("GH_PIPELINE_LISTEN"),
 			},
+			&cli.IntFlag{
+				Name:    "keep-runs-days",
+				Usage:   "the number of days that the board keeps a run, from the time when GitHub created it",
+				Value:   90,
+				Sources: cli.EnvVars("GH_PIPELINE_KEEP_RUNS_DAYS"),
+			},
 		},
 		Action: serve,
 	}
@@ -146,7 +152,7 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		DataFolder:    cmd.String("data"),
 		PublicAddress: cmd.String("public-address"),
 		Listen:        cmd.String("listen"),
-		KeepRunsDays:  90,
+		KeepRunsDays:  cmd.Int("keep-runs-days"),
 		Log:           slog.New(slog.NewTextHandler(cmd.Root().ErrWriter, nil)),
 		HTTPClient:    &http.Client{},
 	}
@@ -161,6 +167,9 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	board, err := server.New(config)
+	if errors.Is(err, server.ErrKeepRunsDays) {
+		return fmt.Errorf("%w: give --keep-runs-days or set GH_PIPELINE_KEEP_RUNS_DAYS to a number in that range, or unset GH_PIPELINE_KEEP_RUNS_DAYS for 90", err)
+	}
 	if err != nil {
 		return err
 	}

@@ -788,6 +788,87 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("delete runs created before", func(t *testing.T) {
+		t.Run("deletes each run that GitHub created before the time, with its jobs, in every repository, and the runs created at the time or after it stay, and so do the commits", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			limit := time.Date(2026, 8, 22, 9, 0, 0, 0, time.UTC)
+			old := ciRun()
+			old.CreatedAt = limit.Add(-time.Nanosecond)
+			atTheLimit := deployRun()
+			atTheLimit.CreatedAt = limit
+			oldOfLedger := ciRun()
+			oldOfLedger.ID = 30433800
+			oldOfLedger.CreatedAt = limit.Add(-48 * time.Hour)
+			oldOfLedger.Jobs = []pipeline.Job{{ID: 86201400, Name: "build", Status: "completed", Conclusion: "success"}}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{old, atTheLimit}))
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, []pipeline.Run{oldOfLedger}))
+
+			deleted, err := opened.DeleteRunsCreatedBefore(context.Background(), limit.In(time.FixedZone("AEST", 10*60*60)))
+
+			require.NoError(t, err)
+			require.Equal(t, int64(2), deleted)
+			require.Equal(t, []pipeline.Run{atTheLimit}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Empty(t, runsIn(t, opened, ledger.ID, retryCommit.SHA))
+			require.Equal(t, map[string]int{"commits": 2, "runs": 1, "jobs": 2}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a store with no run created before the time deletes none", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}))
+
+			deleted, err := opened.DeleteRunsCreatedBefore(context.Background(), ciRun().CreatedAt)
+
+			require.NoError(t, err)
+			require.Zero(t, deleted)
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a store that cannot delete the runs gives an error", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.DeleteRunsCreatedBefore(context.Background(), time.Date(2026, 8, 22, 9, 0, 0, 0, time.UTC))
+
+			require.ErrorContains(t, err, "the server cannot delete the runs created before 2026-08-22T09:00:00.000000000Z")
+		})
+	})
+
+	t.Run("delete deliveries received before", func(t *testing.T) {
+		t.Run("deletes each delivery received before the time, worked or not, and the deliveries received at the time or after it stay", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			limit := time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
+			for id, receivedAt := range map[string]time.Time{"worked-before": limit.Add(-time.Hour), "not-worked-before": limit.Add(-time.Nanosecond), "at-the-limit": limit, "after": limit.Add(time.Hour)} {
+				require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: id, Event: "ping", Payload: []byte(`{}`)}, receivedAt))
+			}
+			require.NoError(t, opened.MarkWorked(context.Background(), "worked-before"))
+
+			deleted, err := opened.DeleteDeliveriesReceivedBefore(context.Background(), limit.In(time.FixedZone("AEDT", 11*60*60)))
+
+			require.NoError(t, err)
+			require.Equal(t, int64(2), deleted)
+			var ids []string
+			for _, delivery := range keptDeliveries(t, path) {
+				ids = append(ids, delivery.ID)
+			}
+			require.ElementsMatch(t, []string{"at-the-limit", "after"}, ids)
+		})
+
+		t.Run("a store that cannot delete the deliveries gives an error", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.DeleteDeliveriesReceivedBefore(context.Background(), time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC))
+
+			require.ErrorContains(t, err, "the server cannot delete the deliveries received before 2026-11-12T09:00:00.000000000Z")
+		})
+	})
+
 	t.Run("close", func(t *testing.T) {
 		t.Run("leaves the store with no file of SQLite beside it", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")

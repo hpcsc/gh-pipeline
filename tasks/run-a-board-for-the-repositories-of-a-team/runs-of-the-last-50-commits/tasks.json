@@ -97,7 +97,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Delete the runs older than the days that --keep-runs-days sets",
       "language": "Go",
       "testable": true,

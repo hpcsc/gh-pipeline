@@ -23,6 +23,10 @@ import (
 
 	"github.com/hpcsc/gh-pipeline/internal/cli"
 	"github.com/hpcsc/gh-pipeline/internal/cli/version"
+	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/store"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -689,7 +693,7 @@ func TestRun(t *testing.T) {
 			require.DirExists(t, dataFolder)
 		})
 
-		t.Run("--help lists each flag with its environment variable, and :8080 as the default listen address", func(t *testing.T) {
+		t.Run("--help lists each flag with its environment variable, :8080 as the default listen address, and 90 as the default days to keep runs", func(t *testing.T) {
 			useServeEnv(t, nil)
 
 			code, stdout, stderr := run(t, "serve", "--help")
@@ -702,7 +706,38 @@ func TestRun(t *testing.T) {
 			require.Contains(t, stdout, `--listen string`)
 			require.Contains(t, stdout, `(default: ":8080")`)
 			require.Contains(t, stdout, "$GH_PIPELINE_LISTEN")
+			require.Contains(t, stdout, "--keep-runs-days int")
+			require.Contains(t, stdout, "the number of days that the board keeps a run")
+			require.Contains(t, stdout, "(default: 90)")
+			require.Contains(t, stdout, "$GH_PIPELINE_KEEP_RUNS_DAYS")
 		})
+
+		daysToKeepRuns := []struct {
+			name    string
+			args    []string
+			env     map[string]string
+			deleted int
+		}{
+			{name: "--keep-runs-days 7", args: []string{"--keep-runs-days", "7"}, deleted: 2},
+			{name: "--keep-runs-days 1", args: []string{"--keep-runs-days", "1"}, deleted: 2},
+			{name: "GH_PIPELINE_KEEP_RUNS_DAYS=7", env: map[string]string{"GH_PIPELINE_KEEP_RUNS_DAYS": "7"}, deleted: 2},
+			{name: "--keep-runs-days 7 over GH_PIPELINE_KEEP_RUNS_DAYS=120", args: []string{"--keep-runs-days", "7"}, env: map[string]string{"GH_PIPELINE_KEEP_RUNS_DAYS": "120"}, deleted: 2},
+			{name: "no flag and no variable, which keep runs 90 days,", deleted: 1},
+			{name: "an empty GH_PIPELINE_KEEP_RUNS_DAYS, which keeps runs 90 days,", env: map[string]string{"GH_PIPELINE_KEEP_RUNS_DAYS": ""}, deleted: 1},
+		}
+		for _, days := range daysToKeepRuns {
+			t.Run(days.name+" gives the board the days to keep runs, and the board deletes the older runs at start", func(t *testing.T) {
+				useServeEnv(t, days.env)
+				dataFolder := t.TempDir()
+				keepRunsCreatedDaysAgo(t, dataFolder, 89.5, 90.5)
+				listen := freeAddress(t)
+
+				code, stderr := serveUntilLogged(t, `msg="the server deleted old runs and deliveries"`, append([]string{"serve", "--data", dataFolder, "--public-address", "https://board.example.com", "--listen", listen}, days.args...)...)
+
+				require.Equal(t, 0, code, stderr)
+				require.Contains(t, stderr, fmt.Sprintf(`msg="the server deleted old runs and deliveries" runs=%d deliveries=0`, days.deleted))
+			})
+		}
 
 		refusals := []struct {
 			name   string
@@ -725,6 +760,38 @@ func TestRun(t *testing.T) {
 				refuse: func(t *testing.T) ([]string, string) {
 					t.Setenv("GH_PIPELINE_LISTEN", "")
 					return []string{"--data", "data", "--public-address", "https://board.example.com"}, "gh-pipeline serve needs a listen address: give --listen or set GH_PIPELINE_LISTEN, or unset GH_PIPELINE_LISTEN for :8080"
+				},
+			},
+			{
+				name: "a number of days to keep runs of 0",
+				refuse: func(*testing.T) ([]string, string) {
+					return []string{"--data", "data", "--public-address", "https://board.example.com", "--keep-runs-days", "0"}, "the days to keep runs must be a whole number from 1 to 36500, not 0: give --keep-runs-days or set GH_PIPELINE_KEEP_RUNS_DAYS to a number in that range, or unset GH_PIPELINE_KEEP_RUNS_DAYS for 90"
+				},
+			},
+			{
+				name: "a number of days to keep runs above 36500, which the server cannot count back from now",
+				refuse: func(*testing.T) ([]string, string) {
+					return []string{"--data", "data", "--public-address", "https://board.example.com", "--keep-runs-days", "1000000"}, "the days to keep runs must be a whole number from 1 to 36500, not 1000000: give --keep-runs-days"
+				},
+			},
+			{
+				name: "a negative number of days to keep runs in GH_PIPELINE_KEEP_RUNS_DAYS",
+				refuse: func(t *testing.T) ([]string, string) {
+					t.Setenv("GH_PIPELINE_KEEP_RUNS_DAYS", "-1")
+					return []string{"--data", "data", "--public-address", "https://board.example.com"}, "the days to keep runs must be a whole number from 1 to 36500, not -1: give --keep-runs-days"
+				},
+			},
+			{
+				name: "a number of days to keep runs that is not a whole number",
+				refuse: func(*testing.T) ([]string, string) {
+					return []string{"--data", "data", "--public-address", "https://board.example.com", "--keep-runs-days", "1.5"}, `invalid value "1.5" for flag -keep-runs-days`
+				},
+			},
+			{
+				name: "a GH_PIPELINE_KEEP_RUNS_DAYS that is not a number",
+				refuse: func(t *testing.T) ([]string, string) {
+					t.Setenv("GH_PIPELINE_KEEP_RUNS_DAYS", "ninety")
+					return []string{"--data", "data", "--public-address", "https://board.example.com"}, `could not parse "ninety" as int value from environment variable "GH_PIPELINE_KEEP_RUNS_DAYS" for flag keep-runs-days`
 				},
 			},
 			{
@@ -828,8 +895,55 @@ func serveUntilAnswered(t *testing.T, listen string, args ...string) (int, strin
 	return code, stderr.String()
 }
 
+func serveUntilLogged(t *testing.T, line string, args ...string) (int, string) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	stderr := &lockedBuffer{}
+	exited := make(chan int, 1)
+	go func() {
+		exited <- cli.Run(ctx, append([]string{"gh-pipeline"}, args...), io.Discard, stderr)
+	}()
+
+	assert.Eventually(t, func() bool { return strings.Contains(stderr.String(), line) }, 5*time.Second, 20*time.Millisecond)
+	stop()
+	code := <-exited
+	return code, stderr.String()
+}
+
+func keepRunsCreatedDaysAgo(t *testing.T, dataFolder string, daysAgo ...float64) {
+	opened, err := store.Open(context.Background(), filepath.Join(dataFolder, "board.db"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, opened.Close()) }()
+	payments := github.Repository{ID: 718302541, InstallationID: 52817394, Owner: "octo-org", Name: "payments"}
+	require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: "installed", Event: "installation", Payload: []byte(`{}`)}, time.Now()))
+	require.NoError(t, opened.MarkWorkedWith(context.Background(), "installed", github.InstallationChange{InstallationID: payments.InstallationID, Account: payments.Owner, Added: []github.Repository{payments}}))
+	var runs []pipeline.Run
+	for n, days := range daysAgo {
+		createdAt := time.Now().UTC().Add(-time.Duration(days * float64(24*time.Hour)))
+		runs = append(runs, pipeline.Run{ID: int64(30433600 + n), WorkflowName: "CI", Event: "push", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: createdAt, StartedAt: createdAt, EndedAt: createdAt.Add(time.Minute)})
+	}
+	require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}, runs))
+}
+
+type lockedBuffer struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(line []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(line)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
 func useServeEnv(t *testing.T, env map[string]string) {
-	for _, name := range []string{"GH_PIPELINE_DATA", "GH_PIPELINE_PUBLIC_ADDRESS", "GH_PIPELINE_LISTEN"} {
+	for _, name := range []string{"GH_PIPELINE_DATA", "GH_PIPELINE_PUBLIC_ADDRESS", "GH_PIPELINE_LISTEN", "GH_PIPELINE_KEEP_RUNS_DAYS"} {
 		t.Setenv(name, "")
 		require.NoError(t, os.Unsetenv(name))
 	}

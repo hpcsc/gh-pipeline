@@ -247,15 +247,15 @@ runs before, with its jobs, and each delivery that it received more than 14 days
 days, 90 when it is not given.
 
 **Acceptance Criteria:**
-- [ ] `gh-pipeline serve --keep-runs-days <days>` and `GH_PIPELINE_KEEP_RUNS_DAYS` set the days to keep runs. The
+- [x] `gh-pipeline serve --keep-runs-days <days>` and `GH_PIPELINE_KEEP_RUNS_DAYS` set the days to keep runs. The
   default is 90.
-- [ ] A value that is not a whole number of 1 or more is refused with a message that names the flag, and the command
+- [x] A value that is not a whole number of 1 or more is refused with a message that names the flag, and the command
   exits with 1.
-- [ ] At start and every hour, the server deletes each run that GitHub created more than that number of days before,
+- [x] At start and every hour, the server deletes each run that GitHub created more than that number of days before,
   with its jobs. A run created after that time stays.
-- [ ] At start and every hour, the server deletes each delivery that it received more than 14 days before.
-- [ ] Commits stay.
-- [ ] The log tells the number of runs and of deliveries that each deletion removed.
+- [x] At start and every hour, the server deletes each delivery that it received more than 14 days before.
+- [x] Commits stay.
+- [x] The log tells the number of runs and of deliveries that each deletion removed.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the deletion of old runs and old deliveries.

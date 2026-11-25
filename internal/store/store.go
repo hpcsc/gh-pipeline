@@ -38,6 +38,7 @@ var schema = []string{
 		worked_at TEXT
 	)`,
 	`CREATE INDEX IF NOT EXISTS deliveries_to_work ON deliveries (sequence) WHERE worked_at IS NULL`,
+	`CREATE INDEX IF NOT EXISTS deliveries_by_receipt ON deliveries (received_at)`,
 	`CREATE TABLE IF NOT EXISTS commits (
 		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
 		sha TEXT NOT NULL,
@@ -316,6 +317,24 @@ func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, err
 		jobs = append(jobs, job)
 	}
 	return jobs, rows.Err()
+}
+
+func (s *Store) DeleteRunsCreatedBefore(ctx context.Context, before time.Time) (int64, error) {
+	deleted, err := s.db.ExecContext(ctx, `DELETE FROM runs WHERE created_at < ?`, s.timeText(before))
+	if err != nil {
+		return 0, fmt.Errorf("the server cannot delete the runs created before %s: %w", s.timeText(before), err)
+	}
+	count, _ := deleted.RowsAffected()
+	return count, nil
+}
+
+func (s *Store) DeleteDeliveriesReceivedBefore(ctx context.Context, before time.Time) (int64, error) {
+	deleted, err := s.db.ExecContext(ctx, `DELETE FROM deliveries WHERE received_at < ?`, s.timeText(before))
+	if err != nil {
+		return 0, fmt.Errorf("the server cannot delete the deliveries received before %s: %w", s.timeText(before), err)
+	}
+	count, _ := deleted.RowsAffected()
+	return count, nil
 }
 
 func (s *Store) repositories(ctx context.Context, query string) ([]github.Repository, error) {
