@@ -43,7 +43,7 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | A workflow file at a commit | `GET /repos/{owner}/{repo}/contents/{path}?ref={sha}` | None |
 | The commits of a push | `GET /repos/{owner}/{repo}/compare/{before}...{after}` | `push` |
 | The deployments to an environment | `GET /repos/{owner}/{repo}/deployments?environment={name}`, then its `statuses` | `deployment_status` |
-| The commits behind the default branch | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | None |
+| The commits behind the branch of a deploy | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | None |
 | The open pull requests | `GET /repos/{owner}/{repo}/pulls` | `pull_request` |
 
 The CLI uses only the REST API. For one commit with 6 runs, it makes about 15 calls. That is far below the limit
@@ -147,20 +147,28 @@ path of the workflow and no environment.
 ## The CLI
 
 ```
-gh pipeline [ref] [--watch] [--json]
+gh pipeline [ref | --pr <number>] [--watch] [--json] [--jq <expression> | --template <template>]
 ```
 
-- `ref` is a SHA, a branch or a tag. Without it, the CLI uses `HEAD` of the local repository.
+- `ref` is a SHA, a branch, a tag, or the URL of a pull request. Without it, the CLI uses `HEAD` of the local
+  repository. `--pr` takes the number of a pull request. The CLI does not take `#54`, because bash reads an
+  unquoted `#` as the start of a comment.
+- Before the merge, a pull request gives its newest head commit. After the merge, it gives the commit that the
+  merge put on the default branch, and the output names both commits.
 - The CLI uses [go-gh](https://github.com/cli/go-gh) for the host and the token of the `gh` session, so it works
   with GitHub Enterprise Server too. It gives the HTTP client of go-gh to go-github.
 - The CLI keeps each parsed workflow file in the cache folder of the user, by the SHA of the file.
 - `--watch` prints the pipeline again every 15 seconds. It stops after three checks in a row with no run in
   progress. One check is not enough, because GitHub creates a `workflow_run` run some seconds after its upstream
   run ends.
+- `--json` together with `--watch` prints one JSON document, when the pipeline ends. `--jq` and `--template` filter
+  the JSON with the jq and template packages of go-gh, as other `gh` commands do.
 
 ## The Server
 
-`gh-pipeline serve` starts the board. It needs a folder for its data and a public HTTPS address for webhooks.
+`gh-pipeline serve` starts the board. It needs a folder for its data. A public HTTPS address is optional: with
+one, GitHub sends webhooks to the server. Without one, the server polls the REST API. See
+[poll mode](#poll-mode).
 
 ### The GitHub App
 
@@ -209,6 +217,18 @@ sequenceDiagram
   also reads their runs through the REST API.
 - Every 5 minutes, the worker reads again each run that stays `queued` or `in_progress` for more than one hour.
 
+### Poll Mode
+
+A server inside a private network gets no webhooks, because GitHub cannot reach it. The setup and the sign-in still
+work, because GitHub sends both back through the browser of the user. In poll mode, the setup page creates the App
+with its webhook turned off.
+
+- Every 15 seconds, the worker asks for the list of runs of each repository, with the ETag of the answer before.
+  When nothing changed, GitHub answers 304, and a 304 answer does not count against the rate limit.
+- When the list changed, the worker reads the jobs of each run that changed, and writes them as the webhook worker
+  does. The pages get the same updates, within 60 seconds.
+- The backfill and the repair of stuck runs work in the same way in both modes.
+
 ### The Store
 
 The store keeps only what GitHub sent. `pipeline` derives every link each time a page asks for a commit. Then a
@@ -245,8 +265,8 @@ repository. Open the file in a browser to try the views.
 
 | View | Contents |
 | --- | --- |
-| Commits | The commits of the default branch and the open pull requests. For one commit: the graph, the timeline, and the details of a run or a job. |
-| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the default branch. |
+| Commits | The commits of a branch and the open pull requests. A branch selector lists the default branch first, then each branch with a run in the last 30 days. For one commit: the graph, the timeline, and the details of a run or a job. |
+| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. |
 | Setup | The manifest flow of the GitHub App, and the repositories of the installation. |
 
 `layout` places the graph:

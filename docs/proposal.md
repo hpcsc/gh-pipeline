@@ -46,7 +46,7 @@ gh-pipeline uses the words of GitHub, and adds one word for the one concept that
 
 ### In the Terminal
 
-`gh pipeline <ref>` prints the pipeline of a commit, a branch or a tag. This is the planned output:
+`gh pipeline <ref>` prints the pipeline of a commit, a branch, a tag or a pull request. This is the planned output:
 
 ```
 $ gh pipeline 3f2a1c9
@@ -63,18 +63,19 @@ $ gh pipeline 3f2a1c9
 ```
 
 `--watch` prints the pipeline again every 15 seconds, until every run ends. `--json` prints the same data for
-scripts.
+scripts. Together, they print one JSON document when the pipeline ends.
 
 ### On the Board
 
 The board is a web page that a team hosts itself. It has two views:
 
-- **Commits:** a list of the commits on the default branch and the open pull requests. For one commit, a graph
+- **Commits:** a list of the commits on a branch, with the default branch first, and the open pull requests. For one
+  commit, a graph
   shows each run as a box with its jobs inside. A line goes from each run to the run that it started. A timeline
   shows the same runs and jobs on one time axis, with the wait for a runner apart from the run time. A details
   panel tells why each run started and links to it on GitHub.
 - **Environments:** the live commit in each environment, and in each matrix value of a deploy job. It also shows
-  how many commits each environment is behind the default branch.
+  how many commits each environment is behind the branch that it was deployed from.
 
 A switch on the graph shows the rule that found each link. Then a reader can tell a link that GitHub records from
 a link that gh-pipeline derives.
@@ -88,8 +89,8 @@ a link that gh-pipeline derives.
 - **G4:** It works for any repository, with no configuration file.
 - **G5:** It is easy to install: `gh extension install` for the CLI, and one binary or one container for the
   board.
-- **G6:** The board shows which commit is live in each environment, and how many commits it is behind the default
-  branch.
+- **G6:** The board shows which commit is live in each environment, and how many commits it is behind the branch
+  that it was deployed from.
 
 ## Non-Goals
 
@@ -123,7 +124,7 @@ Each phase gives a tool that people can use.
    repository.
 2. **The CLI:** `gh pipeline <ref>`, with `--watch` and `--json`. It uses the session of `gh` and needs no
    server.
-3. **The board:** `gh-pipeline serve`, with SQLite, a GitHub App, webhooks, and the commits view.
+3. **The board:** `gh-pipeline serve`, with SQLite, a GitHub App, webhooks or polls, and the commits view.
 4. **The environments view.**
 5. **A hosted board,** if people ask for one.
 

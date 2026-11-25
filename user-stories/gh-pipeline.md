@@ -19,16 +19,22 @@ The stories have four kinds of user:
 | Workflow maintainer | Maintains the workflows of a repository, and wants to see how they connect. |
 | Operator | Runs the board server for a team. |
 
-The stories follow the plan in the proposal. The CLI comes first (US-001 to US-006), then the board (US-007 to
-US-012), then the environments view (US-013 and US-014). The `pipeline` package of phase 1 has no user of its
-own, so it is part of the first CLI stories. [docs/prototype/board.html](../docs/prototype/board.html) shows the
-board views that US-008 to US-014 describe.
+The stories follow the plan in the proposal:
+
+| Phase | Stories |
+| --- | --- |
+| The CLI | US-001 to US-006, US-015, US-016 |
+| The board | US-007 to US-012, US-017, US-018 |
+| The environments view | US-013, US-014 |
+
+The `pipeline` package of phase 1 has no user of its own, so it is part of the first CLI stories.
+[docs/prototype/board.html](../docs/prototype/board.html) shows the board views that the board stories describe.
 
 ## Goals
 
-The goals are G1 to G6 in [the proposal](../docs/proposal.md). In short: the full pipeline in one place, the rule
-behind each link, the wait and run times, no configuration file, an easy install, and the live commit of each
-environment.
+The goals are G1 to G6 in [the proposal](../docs/proposal.md). They ask for the full pipeline in one place, the rule
+behind each link, and the wait and run times. They also ask for no configuration file, an easy install, and the live
+commit of each environment.
 
 ## Delivery Order
 
@@ -36,45 +42,55 @@ environment.
 flowchart LR
     A["US-001<br/>List runs of a commit"]
     B["US-002<br/>Which run started which"]
+    O["US-015<br/>A pull request as input"]
     C["US-003<br/>Watch a commit"]
     D["US-004<br/>JSON output"]
+    P["US-016<br/>jq and templates"]
     E["US-005<br/>Waits and environments"]
     F["US-006<br/>Install with gh"]
     G["US-007<br/>Run a board"]
     H["US-008<br/>Pipeline graph"]
     I["US-009<br/>Live updates"]
+    Q["US-017<br/>Poll mode"]
     J["US-010<br/>Why each run started"]
     K["US-011<br/>Timeline"]
     L["US-012<br/>Exact link from run name"]
+    R["US-018<br/>Branch selector"]
     M["US-013<br/>Live commit per environment"]
     N["US-014<br/>Live commit per matrix value"]
 
     A --> B
+    A --> O
     A --> C
     A --> E
     A --> F
     B --> D
+    C --> D
+    D --> P
     B --> H
     B --> L
     G --> H
     H --> I
+    I --> Q
     H --> J
     L --> J
     H --> K
     E --> K
+    H --> R
     H --> M
     M --> N
 
     classDef critical fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#1f2937
-    class A,B,H,M,N critical
+    class A,B,H,I,Q,M,N critical
 ```
 
-12 of the other 13 stories wait for US-001, because they show the runs that it lists. On the board, five stories
+16 of the other 17 stories wait for US-001, because they show the runs that it lists. On the board, seven stories
 wait for US-008, the graph, so it is the story to start first after the CLI. US-007, the board server, has no
 prerequisite, so it can start at the same time as the CLI.
 
-The critical path is five stories long. In order, these stories list the runs, link them, and show them on the
-board. Then they show the live commit of each environment and of each matrix value.
+The critical path is five stories long, and two chains have that length. Both start with US-001, US-002 and
+US-008. One chain then adds live updates and the poll mode. The other adds the live commit of each environment and
+of each matrix value.
 
 ## User Stories
 
@@ -129,6 +145,28 @@ for the upstream run in full.
 
 **Depends on:** US-001
 
+### US-015: Follow a pull request from review to production
+
+**Goals:** G1
+
+**Description:** As a developer, I want to give the command a pull request, so that I follow my change from review
+to production.
+
+**Acceptance Criteria:**
+- [ ] `gh pipeline --pr 54` and `gh pipeline <URL of pull request 54>` select pull request 54.
+- [ ] Before the merge, the command shows the pipeline of the newest head commit of the pull request.
+- [ ] After the merge, the command shows the pipeline of the commit that the merge put on the default branch. The
+  output names the head commit and that commit.
+- [ ] A pull request that was closed with no merge shows the pipeline of its last head commit, with the mark
+  "closed".
+- [ ] An unknown pull request number gives a clear message and a non-zero exit status.
+
+**Context:** GitHub runs the `pull_request` events of a pull request on its head commit. The deploys run after the
+merge, on a commit of the default branch. The CLI does not take `#54`, because bash reads an unquoted `#` as the
+start of a comment.
+
+**Depends on:** US-001
+
 ### US-003: Watch a commit until its pipeline ends
 
 **Goals:** G1, G3
@@ -162,9 +200,29 @@ script can wait for a deploy.
 - [ ] Each job has its ID, name, YAML key, matrix values, environment, status, conclusion, URL, and times of
   creation, start and end.
 - [ ] `docs/cli.md` lists every field. A field keeps its name for the life of a major version.
-- [ ] The command refuses `--json` together with `--watch`, and says why.
+- [ ] `--json` together with `--watch` prints one JSON document when the pipeline ends, and nothing before it. The
+  exit status is the same as for `--watch` alone.
 
-**Depends on:** US-002
+**Depends on:** US-002, US-003
+
+### US-016: Filter the JSON output with jq or a template
+
+**Goals:** G1
+
+**Description:** As a workflow maintainer, I want to filter the JSON output in the command, so that a script needs
+no other tool.
+
+**Acceptance Criteria:**
+- [ ] `--jq <expression>` applies a jq expression to the JSON output, and prints the result.
+- [ ] `--template <template>` formats the JSON output with a Go template, with the same functions as other `gh`
+  commands.
+- [ ] `--jq` and `--template` need `--json`. The command says so when one of them comes alone.
+- [ ] An expression or a template that is not valid gives a clear message and a non-zero exit status.
+- [ ] Both options also work with `--watch --json`.
+
+**Context:** Other `gh` commands have the same two options, so a user of `gh` already knows them.
+
+**Depends on:** US-004
 
 ### US-005: See the waits and the environments of a commit in the terminal
 
@@ -225,6 +283,7 @@ pipelines.
 - [ ] The server deletes runs older than 90 days. A flag changes the number of days.
 
 **Context:** Each board uses its own GitHub App, so the operator needs no help from the authors of gh-pipeline.
+US-017 makes the public HTTPS address optional.
 
 ### US-008: See the pipeline of a commit as a graph
 
@@ -263,6 +322,26 @@ where it stopped.
 - [ ] When the connection to the server drops, the page connects again and shows the newest state.
 
 **Depends on:** US-008
+
+### US-017: Run a board with no public address
+
+**Goals:** G5
+
+**Description:** As an operator, I want to run the board inside a private network, so that my team can use it with
+no public address.
+
+**Acceptance Criteria:**
+- [ ] `gh-pipeline serve` starts with no public HTTPS address. The setup page then creates the GitHub App with its
+  webhook turned off.
+- [ ] With no webhook, a new run or job shows on an open page within 60 seconds after GitHub records it.
+- [ ] Status icons, run times and the commit list change with no reload, as they do with webhooks.
+- [ ] With 20 active repositories, the board stays within the API rate limit of the App.
+- [ ] An operator can move a board from the poll mode to webhooks, and back, with no loss of data.
+
+**Context:** A private network stops the webhooks of GitHub. The setup and the sign-in still work, because GitHub
+sends both back through the browser of the user.
+
+**Depends on:** US-009
 
 ### US-010: See why each run started and how the board found each link
 
@@ -323,6 +402,25 @@ the run name of a run as `display_title`.
 
 **Depends on:** US-002
 
+### US-018: Choose the branch on the board
+
+**Goals:** G1
+
+**Description:** As a developer, I want the commits of a release branch or a hotfix branch, so that I follow deploys
+from other branches.
+
+**Acceptance Criteria:**
+- [ ] A branch selector lists the default branch first. Then it lists each branch with a run in the last 30 days,
+  the branch with the newest run first.
+- [ ] A selected branch shows its pushes in the commit list, in the same form as the default branch.
+- [ ] The address of the page names the branch, so a link opens the same branch.
+- [ ] The open pull requests stay in the list for every branch.
+
+**Context:** Some teams deploy from a release branch, or from one branch for each environment. The CLI already takes
+any branch. The selector lists branches from their runs, so it needs no configuration.
+
+**Depends on:** US-008
+
 ### US-013: See which commit is live in each environment
 
 **Goals:** G6
@@ -334,12 +432,17 @@ what runs in production.
 - [ ] An environments page lists each environment that a job of the repository deployed to. Each row shows the live
   commit, which is the commit of the last successful deploy. The row gives its short SHA, its subject and the time
   of the deploy.
-- [ ] Each row shows how many commits the live commit is behind the default branch, or "Up to date".
+- [ ] Each row names the branch that the live commit was deployed from. It shows how many commits the live commit is
+  behind that branch, or "Up to date" when it is the newest commit of the branch.
 - [ ] A newer deploy to the environment can be in progress or failed. The row then shows "In progress" or "Failed",
   with the SHA of that deploy.
 - [ ] A selected live commit opens in the commits view.
 - [ ] The commit list marks each commit that is live in an environment, for example "Live: production".
 - [ ] The page changes with no reload when GitHub sends a new deployment status.
+
+**Context:** A release branch moves apart from the default branch. For an environment that a release branch
+deploys, a count of the commits behind the default branch means little. Each deployment record holds the branch of
+the deploy.
 
 **Depends on:** US-008
 
@@ -365,6 +468,7 @@ that deploys to one environment therefore writes three records, one for each wor
 
 - A hosted board. The proposal plans it only when people ask for one.
 - An environments command in the CLI. The environments view is on the board only.
+- A stream of one JSON document for each refresh of `--watch`. A later version can add it when people ask for it.
 - Any action on GitHub: no start, cancel or re-run of a run.
 - Logs. The board and the CLI link to GitHub for them.
 - Alerts, and charts of trends over many weeks.
@@ -372,9 +476,4 @@ that deploys to one environment therefore writes three records, one for each wor
 
 ## Open Questions
 
-- Must `gh pipeline` also take a pull request number, for example `gh pipeline 54`?
-- Must the board also work with no public HTTPS address, through a poll of the API in place of webhooks? The design
-  now needs a public address.
-- Must `--json` work together with `--watch`, for example with one JSON document on each line? US-004 refuses the
-  pair for now.
-- Must the board show branches other than the default branch, apart from the open pull requests?
+None.
