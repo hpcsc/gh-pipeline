@@ -19,8 +19,8 @@
       "affected_files": [
         "internal/server/server.go",
         "internal/server/server_test.go",
-        "internal/server/signin.go",
-        "internal/server/signin_test.go",
+        "internal/server/sign_in.go",
+        "internal/server/sign_in_test.go",
         "internal/github/app.go",
         "internal/github/app_test.go"
       ]
@@ -48,8 +48,8 @@
         "internal/github/viewer.go",
         "internal/github/viewer_test.go",
         "internal/github/testdata/",
-        "internal/server/signin.go",
-        "internal/server/signin_test.go"
+        "internal/server/sign_in.go",
+        "internal/server/sign_in_test.go"
       ]
     },
     {
@@ -73,8 +73,8 @@
         "internal/github/viewer.go",
         "internal/github/viewer_test.go",
         "internal/github/testdata/",
-        "internal/server/board.go",
-        "internal/server/board_test.go",
+        "internal/server/repositories_view.go",
+        "internal/server/repositories_view_test.go",
         "internal/server/templates/repositories.html",
         "internal/server/server.go"
       ]
@@ -95,15 +95,15 @@
         3
       ],
       "affected_files": [
-        "internal/server/signin.go",
-        "internal/server/signin_test.go",
-        "internal/server/board.go",
-        "internal/server/board_test.go"
+        "internal/server/sign_in.go",
+        "internal/server/sign_in_test.go",
+        "internal/server/repositories_view.go",
+        "internal/server/repositories_view_test.go"
       ]
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document the sign-in and who can see a repository",
       "language": "Markdown",
       "testable": false,

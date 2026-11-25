@@ -95,8 +95,8 @@ which sends it to the authorize page of GitHub for the App of the board, with a 
 **Affected Files/Modules:**
 - `internal/server/server.go` — the rule that every page needs a sign-in, and its routes.
 - `internal/server/server_test.go`
-- `internal/server/signin.go` — new: the sign-in pages.
-- `internal/server/signin_test.go` — new.
+- `internal/server/sign_in.go` — new: the sign-in pages.
+- `internal/server/sign_in_test.go` — new.
 - `internal/github/app.go` — the authorize address of the App.
 - `internal/github/app_test.go`
 
@@ -138,8 +138,8 @@ and starts a sign-in under a new random value in a cookie. The browser goes back
 - `internal/github/viewer.go` — new: the viewer, as their user token reads GitHub.
 - `internal/github/viewer_test.go` — new.
 - `internal/github/testdata/` — trimmed answers of GitHub for the token and for the user.
-- `internal/server/signin.go` — the return from GitHub, and the sign-ins.
-- `internal/server/signin_test.go`
+- `internal/server/sign_in.go` — the return from GitHub, and the sign-ins.
+- `internal/server/sign_in_test.go`
 
 **Patterns to Follow:**
 - `internal/github/client.go:56-63`
@@ -180,8 +180,8 @@ the user token of the viewer. Each page shows the login of the viewer and a butt
 - `internal/github/viewer.go` — the repositories that the viewer can read in the installations of the App.
 - `internal/github/viewer_test.go`
 - `internal/github/testdata/` — trimmed answers of GitHub for both lists, over two pages.
-- `internal/server/board.go` — new: the page `/`.
-- `internal/server/board_test.go` — new.
+- `internal/server/repositories_view.go` — new: the page `/`.
+- `internal/server/repositories_view_test.go` — new.
 - `internal/server/templates/repositories.html` — new.
 - `internal/server/server.go` — the route of `/`.
 
@@ -216,9 +216,9 @@ sign-out, when its user token expires, and when GitHub refuses its user token.
 - [x] After a restart of the server, no sign-in opens a page.
 
 **Affected Files/Modules:**
-- `internal/server/signin.go` — the end of a sign-in.
-- `internal/server/signin_test.go`
-- `internal/server/repositories_view.go` — the list of a viewer for 10 minutes.
+- `internal/server/sign_in.go` — the end of a sign-in, and the list of a viewer for 10 minutes.
+- `internal/server/sign_in_test.go`
+- `internal/server/repositories_view.go` — the end of a sign-in whose user token GitHub refuses.
 - `internal/server/repositories_view_test.go`
 
 **Patterns to Follow:**
@@ -242,11 +242,11 @@ GitHub refuses are the variation.
 ends.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` tells that every page needs a sign-in with GitHub through the App, and which pages do not.
-- [ ] `docs/server.md` tells that the list holds the repositories of the installations of the App that GitHub lists
+- [x] `docs/server.md` tells that every page needs a sign-in with GitHub through the App, and which pages do not.
+- [x] `docs/server.md` tells that the list holds the repositories of the installations of the App that GitHub lists
   for the viewer, that the server keeps that list for 10 minutes, and that a public repository with no permission
   of the viewer does not show.
-- [ ] `docs/server.md` tells that a sign-in ends at sign-out, when its token expires, and at a restart.
+- [x] `docs/server.md` tells that a sign-in ends at sign-out, when its token expires, and at a restart.
 
 **Affected Files/Modules:**
 - `docs/server.md` — sign-in and the list of repositories.

@@ -58,13 +58,15 @@ The board reads GitHub through its own GitHub App. The setup page creates the Ap
 
    The setup link is the address of the setup page with a random value. The value changes at each start.
 2. Open the setup link. The page has one button, **Create the GitHub App**, and a field for the organization that
-   owns the App. Without the value of the setup link, the setup page has no button. Every page of the server is open
-   to anyone who reaches the public address, so only the person with the server log can create the App.
+   owns the App. Without the value of the setup link, the setup page has no button. Before the setup ends, the setup
+   pages are open to anyone who reaches the public address, so only the person with the server log can create the
+   App.
 3. Give the organization of your team, or leave the field empty. Then click the button.
 4. GitHub shows the App that the board asks for. Create it on GitHub. GitHub then sends your browser back to the
    board, and the server gets the credentials of the App.
-5. The setup page shows the name of the App, the account that owns it, and a link that installs the App. Install
-   the App on the repositories of the team.
+5. The page of the return shows the name of the App, the account that owns it, and a link that installs the App.
+   Install the App on the repositories of the team. After the setup, the setup page also needs a sign-in, as
+   [Sign In to the Board](#sign-in-to-the-board) tells.
 
 ### The Organization That Owns the App
 
@@ -122,7 +124,8 @@ secret or the private key.
 ## After a Restart
 
 At each start, the server reads `app.json`. When the file is there, the setup stays: the server writes no setup
-link to its log, and the setup page shows the App and its install link, with no button.
+link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
+sign-ins do not stay: after a restart, each viewer signs in again.
 
 The start stops with a message that names the file when:
 
@@ -142,3 +145,64 @@ The server keeps the App of the first setup. To use another App:
 
 A return from GitHub after the setup ended changes no file. GitHub keeps the App of that return until you delete it
 in the same way.
+
+## Sign In to the Board
+
+After the setup, every page of the board needs a sign-in with GitHub, through the App of the board. A person who
+signs in is a viewer. These pages need no sign-in:
+
+- `/signin` and `/signin/done`, which sign a viewer in.
+- Before the setup ends, the setup pages. After the setup, the setup page needs a sign-in too.
+
+A viewer signs in in these steps:
+
+1. The browser opens a page of the board with no sign-in. The server sends it to `/signin`, and keeps the path of
+   the page.
+2. `/signin` sends the browser to GitHub with a random state, which the server also puts in a cookie of the
+   browser for one hour. The first time, GitHub asks the viewer to authorize the App.
+3. GitHub sends the browser back to `/signin/done` with a code and the state. The server takes the return only with
+   the state of the cookie of the same browser. It sends the code to GitHub, and gets a user token and the login of
+   the viewer.
+4. The browser goes back to the page that it asked for. A path that is not a path of the board, for example an
+   address of another host, sends the browser to `/`.
+
+A request with no sign-in that is not a `GET`, for example a click on a button, gets 401 and changes nothing. When
+GitHub refuses the return, for example when the viewer cancels on GitHub, the page shows why, with a link that
+signs in again.
+
+The server keeps each sign-in in its memory, behind a random value of 32 bytes in the cookie `gh_pipeline_signin`.
+The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`. The server writes the user token to no file, no page and no
+log line, and it keeps no record of who signed in.
+
+### The End of a Sign-In
+
+A sign-in ends:
+
+- When the viewer clicks **Sign out**.
+- When its user token expires. GitHub gives a user token of the App for 8 hours, unless the owner of the App turned
+  off the expiry of user tokens in the settings of the App on GitHub. The server does not renew a user token: the
+  viewer signs in again.
+- When GitHub refuses its user token, for example after the viewer revokes the App in their settings on GitHub.
+  The browser then goes to `/signin`.
+- When the server stops. After a restart, each viewer signs in again.
+
+## The Repositories on the Board
+
+The page `/` lists the repositories of the installations of the App that GitHub lists for the user token of the
+viewer, as `owner/name`, sorted by that name. The page also shows the login of the viewer and a button that signs
+out.
+
+The server asks GitHub for this list with the user token of the viewer, and keeps the answer for 10 minutes. A
+change on GitHub, for example a new install of the App or a new permission of the viewer, shows on the page within
+10 minutes. Each sign-in keeps its own list. The server keeps no list of repositories of its own for the page.
+
+A viewer sees only the repositories that GitHub lists for them. The list shows fewer repositories than the viewer
+can read on GitHub, never more:
+
+- An installation that GitHub refuses to list for the viewer adds no repository.
+- A public repository on which the viewer has no permission of their own does not show, although the viewer can
+  read it on GitHub.
+
+A viewer with no repository in the list sees that the board has no repository that they can read, and the link that
+installs the App. When GitHub refuses the list, the page shows why and no repository. For a rate limit of GitHub,
+the page tells the time in UTC at which the limit resets.
