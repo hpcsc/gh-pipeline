@@ -56,10 +56,9 @@
 ## clerk fixup refuses new files and does not fold amend commits
 - Type: constraint
 - Recorded: 2026-11-25
-- Observed: list-every-run-and-job-of-a-commit-in-the-terminal-runs-of-the-commit
-- Learning: clerk fixup mark refuses a file that no commit in range touches, such as a new test data file: stage the new files with git add first, then mark the tracked files with --onto, and the fixup commit takes both. clerk fixup replay folds only fixup! commits: a reword made with git commit --fixup=reword:<sha> needs GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base>. In zsh, write the paths out, because an unquoted variable reaches clerk as one argument.
+- Observed: show-which-run-started-which-runs-the-commit-did-not-start
+- Learning: clerk fixup mark refuses a file that no commit in range touches, such as a new test data file: stage the new files with git add first, then mark the tracked files with --onto, and the fixup commit takes both. clerk fixup replay folds only fixup! commits: a reword made with git commit --fixup=reword:<sha> needs GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base>. To add a paragraph to a task commit's message after the replay, run git rebase -i <base> with GIT_SEQUENCE_EDITOR="/opt/homebrew/bin/gsed -i 's/^pick <sha>/reword <sha>/'" and GIT_EDITOR set to a script that appends the paragraph: git runs the editor through /bin/sh, where sed is the BSD sed, which refuses -i with no suffix. In zsh, write the paths out, because an unquoted variable reaches clerk as one argument, and write >| to overwrite a file, because noclobber refuses >.
 - Apply when: Folding an audit fix that adds a file, or correcting the message of a task commit after its fixes, with clerk fixup
-
 ## Fold a fix that spans tasks onto the last commit, and name it there
 - Type: pattern
 - Recorded: 2026-11-25
@@ -87,3 +86,24 @@
 - Observed: task 5 — show-which-run-started-which-runs-under-their-upstream-run
 - Learning: gopls rename changes the identifiers only. After pipeline.Derived became pipeline.EndedLast, a t.Run name still said 'with the rule derived', and the fix after the audit acceptance sent the run back to the suite and a second clerk audit accept. Run rg for the old word over the t.Run names and docs before clerk audit accept.
 - Apply when: Renaming a Go identifier whose word also appears in the t.Run names or docs of gh-pipeline, above all as an audit fix
+
+## The story list of other runs leaves out issues runs
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: task 3 — show-which-run-started-which-runs-the-commit-did-not-start
+- Learning: Checked live in 2026-11 on cli/cli: runs of the event issues have head_branch trunk and the SHA of the newest commit of the default branch, as issue_comment runs do. The list of other runs in the story and in docs/design.md (issue_comment, pull_request_review, pull_request_review_comment, schedule, dynamic) leaves issues out, so gh pipeline shows such runs at the top level with no mark. The list is the story's, not the full set that GitHub runs on the default branch; pull_request_review was not checked live.
+- Apply when: Planning or changing which runs go to Other runs on this SHA, on the CLI or the board, or reading the event list in docs/design.md as complete
+
+## A new field of a run from the API goes in the full-struct runs test
+- Type: pattern
+- Recorded: 2026-11-25
+- Observed: task 2 — show-which-run-started-which-runs-the-commit-did-not-start
+- Learning: The TestClient/runs test 'gives every run whose head sha is the commit…' compares the whole []pipeline.Run with runs_page_1.json and runs_page_2.json. A new field of Client.run needs a value in those fixtures and in that test, with its rule in the test name. A second test of the field over the same fixture is a data point, and the audit flags it as a redundant test. Give the two sources of a field different values in the fixture, as actor and triggering_actor have.
+- Apply when: Adding a field that github.Client maps from a workflow run of the REST API
+
+## Scenarios of pipeline.New stay under t.Run("new")
+- Type: convention
+- Recorded: 2026-11-25
+- Observed: task 3 — show-which-run-started-which-runs-the-commit-did-not-start
+- Learning: TestPipeline groups by operation, and its only operation is New. A new behaviour of New, such as the upstream run or the other runs, is a group nested under t.Run("new"), not a sibling of it; the audit flagged a sibling group as a second operation. text_test.go and root_test.go each test one operation, so their top-level groups can be behaviours.
+- Apply when: Adding scenarios of pipeline.New to internal/pipeline/pipeline_test.go
