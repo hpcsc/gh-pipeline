@@ -36,7 +36,7 @@ func (c credentialsFile) read() (*github.App, error) {
 		return nil, fmt.Errorf("the server cannot read the credentials file %s: %w", c.path, err)
 	}
 	var app github.App
-	if err := json.Unmarshal(content, &app); err != nil || !app.HasAllCredentials() {
+	if err := json.Unmarshal(content, &app); err != nil || !app.HasAllCredentials() || app.Slug == "" {
 		return nil, fmt.Errorf("the credentials file %s does not hold a whole set of credentials of a GitHub App: delete the file and the App on GitHub, and start the setup again", c.path)
 	}
 	return &app, nil
