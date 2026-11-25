@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the commit that a ref names from the REST API of a host",
       "language": "Go",
       "testable": true,
@@ -38,7 +38,9 @@
         "task:1",
         "internal/cli/version/version_test.go:13-58"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/client.go",
         "internal/github/rate_limit_error.go",
@@ -60,7 +62,9 @@
         "task:1",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/cli/root.go",
         "internal/cli/session.go",
@@ -84,7 +88,9 @@
         "internal/cli/root.go:22-42",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/cli/root.go",
         "internal/cli/root_test.go",
@@ -104,7 +110,9 @@
         "docs/cli.md:16-27",
         "README.md:42-52"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/cli.md",
         "README.md"

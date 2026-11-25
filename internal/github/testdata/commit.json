@@ -1,0 +1,47 @@
+{
+  "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+  "node_id": "C_kwDOAbCdEdoAKDNmMmExYzlkNGU1YjZhN2Y4MDkxYTJiM2M0ZDVlNmY3MDgxOTJhM2I",
+  "commit": {
+    "author": {
+      "name": "Ada Lovelace",
+      "email": "ada@example.com",
+      "date": "2026-11-20T09:14:03Z"
+    },
+    "committer": {
+      "name": "GitHub",
+      "email": "noreply@github.com",
+      "date": "2026-11-20T09:14:03Z"
+    },
+    "message": "Add a retry to the payment client\n\nThe payment client gave up after the first timeout. It now tries\nonce more before it fails the payment.",
+    "tree": {
+      "sha": "9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d",
+      "url": "https://api.github.com/repos/hpcsc/gh-pipeline/git/trees/9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d"
+    },
+    "url": "https://api.github.com/repos/hpcsc/gh-pipeline/git/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "comment_count": 0
+  },
+  "url": "https://api.github.com/repos/hpcsc/gh-pipeline/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+  "html_url": "https://github.com/hpcsc/gh-pipeline/commit/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+  "parents": [
+    {
+      "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+      "url": "https://api.github.com/repos/hpcsc/gh-pipeline/commits/1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+      "html_url": "https://github.com/hpcsc/gh-pipeline/commit/1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"
+    }
+  ],
+  "stats": {
+    "total": 12,
+    "additions": 10,
+    "deletions": 2
+  },
+  "files": [
+    {
+      "sha": "4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e",
+      "filename": "internal/payment/client.go",
+      "status": "modified",
+      "additions": 10,
+      "deletions": 2,
+      "changes": 12
+    }
+  ]
+}

@@ -85,12 +85,12 @@ subject. For github.com it calls api.github.com; for any other host it calls the
 Server on that host.
 
 **Acceptance Criteria:**
-- [ ] A full SHA, a short SHA, a branch and a tag each give the commit that GitHub resolves them to, with its full SHA.
-- [ ] The subject of the commit is the first line of its message.
-- [ ] The short SHA of a commit is the first 7 characters of its SHA.
-- [ ] For the host github.com, the client calls api.github.com. For any other host, it calls the REST API path of a
+- [x] A full SHA, a short SHA, a branch and a tag each give the commit that GitHub resolves them to, with its full SHA.
+- [x] The subject of the commit is the first line of its message.
+- [x] The short SHA of a commit is the first 7 characters of its SHA.
+- [x] For the host github.com, the client calls api.github.com. For any other host, it calls the REST API path of a
   GitHub Enterprise Server on that host.
-- [ ] `go build ./...` and `task test:vulnerabilities` pass with go-github in `go.mod`.
+- [x] `go build ./...` and `task test:vulnerabilities` pass with go-github in `go.mod`.
 
 **Affected Files/Modules:**
 - `internal/pipeline/commit.go` — new: the commit, with its SHA, its subject and its short SHA.
