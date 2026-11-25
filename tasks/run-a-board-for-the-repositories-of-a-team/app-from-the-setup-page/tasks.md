@@ -109,7 +109,7 @@ interrupt or a terminate signal.
 - [x] A data folder that does not exist is created with mode `0700`. A data folder that the server cannot create or
   write to stops the start, with a message that names the folder.
 - [x] A listen address that is in use stops the start with a message that names it.
-- [ ] An interrupt or a terminate signal stops the server after the requests in progress end, and the command exits
+- [x] An interrupt or a terminate signal stops the server after the requests in progress end, and the command exits
   with 0.
 - [x] Each address that the server sends to a browser or to GitHub starts with the public address, never with the
   host of the request.
@@ -199,20 +199,20 @@ the code to GitHub, gets the credentials of the App, and writes them to a file i
 user can read. The setup page then shows the App and a link to install it on repositories.
 
 **Acceptance Criteria:**
-- [ ] A return to `/setup/done` with the state that the server gave this browser in the last hour makes the server
+- [x] A return to `/setup/done` with the state that the server gave this browser in the last hour makes the server
   send the code to GitHub. GitHub answers with the ID, slug, name and owner of the App, its client ID, client
   secret, webhook secret and private key.
-- [ ] The server writes the credentials to `app.json` in the data folder, with mode `0600`. A stop during the write
+- [x] The server writes the credentials to `app.json` in the data folder, with mode `0600`. A stop during the write
   leaves no file or the whole file, never a part of it.
-- [ ] After the write, the setup page shows the name of the App, the account that owns it, and a link to install the
+- [x] After the write, the setup page shows the name of the App, the account that owns it, and a link to install the
   App on repositories. It has no button.
-- [ ] A return with no state, with a state that the server did not give this browser, or with no code changes no
+- [x] A return with no state, with a state that the server did not give this browser, or with no code changes no
   file and shows a message.
-- [ ] A return after the setup ended changes no file. Its message says that the setup has ended, and that GitHub
+- [x] A return after the setup ended changes no file. Its message says that the setup has ended, and that GitHub
   keeps the App that this return created until the operator deletes it.
-- [ ] A code that GitHub refuses (used, or older than an hour) writes no file. The message gives the status code and
+- [x] A code that GitHub refuses (used, or older than an hour) writes no file. The message gives the status code and
   the message of GitHub, and says to start the setup again. It does not say that a repository does not exist.
-- [ ] No page and no log line holds the client secret, the webhook secret or the private key.
+- [x] No page and no log line holds the client secret, the webhook secret or the private key.
 
 **Affected Files/Modules:**
 - `internal/github/app.go` — the App and its credentials, from the code of the manifest flow.

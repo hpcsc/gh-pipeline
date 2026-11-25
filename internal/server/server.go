@@ -12,13 +12,17 @@ import (
 	"time"
 )
 
-const shutdownGrace = 20 * time.Second
+const (
+	shutdownGrace     = 20 * time.Second
+	gitHubCallTimeout = shutdownGrace / 2
+)
 
 type Config struct {
 	DataFolder    string
 	PublicAddress string
 	Listen        string
 	Log           *slog.Logger
+	HTTPClient    *http.Client
 }
 
 func (c Config) publicAddress() (*url.URL, error) {
@@ -43,6 +47,10 @@ type Server struct {
 }
 
 func New(config Config) (*Server, error) {
+	if config.HTTPClient == nil {
+		return nil, errors.New("the server needs an HTTP client for GitHub")
+	}
+
 	publicAddress, err := config.publicAddress()
 	if err != nil {
 		return nil, err
@@ -53,11 +61,12 @@ func New(config Config) (*Server, error) {
 		return nil, err
 	}
 
-	setup := newSetup(publicAddress, config.Log)
+	setup := newSetup(config, publicAddress)
 	s.routes.HandleFunc("GET /{$}", s.home)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
+	s.routes.HandleFunc("GET /setup/done", setup.complete)
 	return s, nil
 }
 

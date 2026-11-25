@@ -4,17 +4,24 @@ package server_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"html"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/stretchr/testify/require"
@@ -25,7 +32,7 @@ func TestSetup(t *testing.T) {
 		t.Run("the server writes to its log the setup link: the setup page at the public address with a random value", func(t *testing.T) {
 			var log bytes.Buffer
 
-			_, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil))})
+			_, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 
 			require.NoError(t, err)
 			require.Regexp(t, `setup_link=https://board.example.com/setup/[A-Z2-7]{26}\n`, log.String())
@@ -146,7 +153,7 @@ func TestSetup(t *testing.T) {
 			require.Equal(t, http.StatusBadRequest, response.Code)
 			require.Contains(t, html.UnescapeString(response.Body.String()), `the organization "octo-org/../settings" is not the name of a GitHub account`)
 			require.Equal(t, []string{setupLink}, formAddresses(response.Body.String()))
-			require.Contains(t, response.Body.String(), `name="organization" value="octo-org/../settings"`)
+			require.Equal(t, "octo-org/../settings", fieldValue(t, response.Body.String(), "organization"))
 			require.Empty(t, response.Result().Cookies())
 		})
 
@@ -160,13 +167,363 @@ func TestSetup(t *testing.T) {
 			require.Empty(t, formAddresses(response.Body.String()))
 			require.Empty(t, response.Result().Cookies())
 		})
+
+		t.Run("the button after the setup ended sends nothing to GitHub", func(t *testing.T) {
+			board, setupLink := completedBoard(t, t.TempDir())
+
+			response := send(board, setupLink, "")
+
+			require.Equal(t, http.StatusConflict, response.Code)
+			require.Contains(t, response.Body.String(), "The setup of the board has ended")
+			require.Empty(t, formAddresses(response.Body.String()))
+			require.Empty(t, response.Result().Cookies())
+		})
+		t.Run("a click while a return from GitHub is in progress waits for the return, and then sends nothing to GitHub", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+			gitHub.arrived, gitHub.release = make(chan struct{}, 1), make(chan struct{})
+			board, setupLink := startBoardWith(t, t.TempDir(), gitHub)
+			state := stateCookie(t, send(board, setupLink, ""))
+			returned := make(chan int, 1)
+			go func() { returned <- returnFromGitHub(board, "a1b2c3", state.Value, state).Code }()
+			within(t, gitHub.arrived)
+			clicked := make(chan *httptest.ResponseRecorder, 1)
+
+			go func() { clicked <- send(board, setupLink, "") }()
+			time.Sleep(100 * time.Millisecond)
+			close(gitHub.release)
+
+			require.Equal(t, http.StatusOK, <-returned)
+			click := <-clicked
+			require.Equal(t, http.StatusConflict, click.Code)
+			require.Empty(t, formAddresses(click.Body.String()))
+		})
+		t.Run("a form of up to 4 KiB is read", func(t *testing.T) {
+			board, setupLink := startBoard(t, t.TempDir())
+
+			response := send(board, setupLink, strings.Repeat("a", 4000))
+
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Len(t, formAddresses(response.Body.String()), 1)
+		})
+
+		t.Run("a form larger than 4 KiB is refused, and nothing goes to GitHub", func(t *testing.T) {
+			board, setupLink := startBoard(t, t.TempDir())
+
+			response := send(board, setupLink, strings.Repeat("a", 4100))
+
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			require.Contains(t, response.Body.String(), "The server cannot read the form of the button")
+			require.Empty(t, formAddresses(response.Body.String()))
+			require.Empty(t, response.Result().Cookies())
+		})
+
+		t.Run("a click without the value of the setup link reads no form", func(t *testing.T) {
+			board, _ := startBoard(t, t.TempDir())
+			body := &countingReader{reader: strings.NewReader(url.Values{"organization": {"octo-org"}}.Encode())}
+			request := httptest.NewRequest(http.MethodPost, "/setup/AAAAAAAAAAAAAAAAAAAAAAAAAA", body)
+			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			response := httptest.NewRecorder()
+
+			board.ServeHTTP(response, request)
+
+			require.Equal(t, http.StatusForbidden, response.Code)
+			require.Zero(t, body.read)
+		})
+	})
+
+	t.Run("return from GitHub", func(t *testing.T) {
+		t.Run("a return with the state that the server gave this browser sends the code to GitHub and writes the credentials of the App to app.json in the data folder, with mode 0600", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, gitHub)
+			state := stateCookie(t, send(board, setupLink, ""))
+
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Equal(t, []string{"POST https://api.github.com/app-manifests/a1b2c3/conversions"}, gitHub.requests())
+			info, err := os.Stat(filepath.Join(dataFolder, "app.json"))
+			require.NoError(t, err)
+			require.Equal(t, os.FileMode(0o600), info.Mode())
+			require.Equal(t, map[string]any{
+				"id":             float64(1042117),
+				"slug":           "gh-pipeline-board-example-com",
+				"name":           "gh-pipeline board.example.com",
+				"owner":          "octo-org",
+				"client_id":      "Iv23liQx7pT2wZr9KmNa",
+				"client_secret":  "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f",
+				"webhook_secret": "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0",
+				"private_key":    "private key of the test App",
+			}, credentials(t, dataFolder))
+			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
+		})
+
+		t.Run("after the write the page of the return and the setup page show the name of the App, the account that owns it and the link that installs it, and have no button", func(t *testing.T) {
+			board, setupLink := startBoardWith(t, t.TempDir(), answerCode("a1b2c3", http.StatusCreated, appFromManifest))
+			state := stateCookie(t, send(board, setupLink, ""))
+
+			pages := []*httptest.ResponseRecorder{returnFromGitHub(board, "a1b2c3", state.Value, state), get(board, "/setup"), get(board, path(t, setupLink))}
+
+			for _, page := range pages {
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Contains(t, page.Body.String(), "gh-pipeline board.example.com")
+				require.Contains(t, page.Body.String(), "octo-org")
+				require.Contains(t, page.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
+				require.NotContains(t, page.Body.String(), "<button")
+			}
+		})
+
+		t.Run("no page and no log line holds the client secret, the webhook secret or the private key", func(t *testing.T) {
+			var log bytes.Buffer
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+			require.NoError(t, err)
+			setupLink := setupLinkInLog.FindStringSubmatch(log.String())[1]
+			state := stateCookie(t, send(board, setupLink, ""))
+
+			pages := returnFromGitHub(board, "a1b2c3", state.Value, state).Body.String() + get(board, "/setup").Body.String()
+
+			require.Contains(t, pages, "gh-pipeline board.example.com")
+			require.Contains(t, log.String(), "gh-pipeline board.example.com")
+			for _, secret := range []string{"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f", "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0", "private key of the test App"} {
+				require.NotContains(t, pages, secret)
+				require.NotContains(t, log.String(), secret)
+			}
+		})
+
+		t.Run("a browser that leaves during the call to GitHub still gets its App kept, because GitHub gives the credentials of a code only one time", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, appFromManifest))
+			state := stateCookie(t, send(board, setupLink, ""))
+			left, leave := context.WithCancel(context.Background())
+			leave()
+			request := httptest.NewRequestWithContext(left, http.MethodGet, "/setup/done?code=a1b2c3&state="+state.Value, nil)
+			request.AddCookie(state)
+
+			board.ServeHTTP(httptest.NewRecorder(), request)
+
+			require.FileExists(t, filepath.Join(dataFolder, "app.json"))
+		})
+
+		refused := []struct {
+			name  string
+			state func(issued *http.Cookie) (query string, cookie *http.Cookie)
+			code  string
+		}{
+			{
+				name:  "a return with no state",
+				state: func(issued *http.Cookie) (string, *http.Cookie) { return "", issued },
+				code:  "a1b2c3",
+			},
+			{
+				name: "a return with a state that the server did not give",
+				state: func(issued *http.Cookie) (string, *http.Cookie) {
+					return "QQQQQQQQQQQQQQQQQQQQQQQQQQ", &http.Cookie{Name: issued.Name, Value: "QQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+				},
+				code: "a1b2c3",
+			},
+			{
+				name:  "a return with the state that the server gave another browser",
+				state: func(issued *http.Cookie) (string, *http.Cookie) { return issued.Value, nil },
+				code:  "a1b2c3",
+			},
+			{
+				name: "a return whose browser holds another state",
+				state: func(issued *http.Cookie) (string, *http.Cookie) {
+					return issued.Value, &http.Cookie{Name: issued.Name, Value: "QQQQQQQQQQQQQQQQQQQQQQQQQQ"}
+				},
+				code: "a1b2c3",
+			},
+			{
+				name:  "a return with no code",
+				state: func(issued *http.Cookie) (string, *http.Cookie) { return issued.Value, issued },
+				code:  "",
+			},
+		}
+		for _, refusal := range refused {
+			t.Run(refusal.name+" changes no file, sends nothing to GitHub and shows a message", func(t *testing.T) {
+				gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+				dataFolder := t.TempDir()
+				board, setupLink := startBoardWith(t, dataFolder, gitHub)
+				state, cookie := refusal.state(stateCookie(t, send(board, setupLink, "")))
+
+				response := returnFromGitHub(board, refusal.code, state, cookie)
+
+				require.Equal(t, http.StatusBadRequest, response.Code)
+				require.Contains(t, response.Body.String(), "does not come from the button that this browser clicked in the last hour")
+				require.Contains(t, response.Body.String(), "start the setup again")
+				require.Empty(t, gitHub.requests())
+				require.Empty(t, fileNames(t, dataFolder))
+			})
+		}
+
+		t.Run("a return with a state that the server gave more than an hour ago changes no file and shows a message", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+				dataFolder := t.TempDir()
+				board, setupLink := startBoardWith(t, dataFolder, gitHub)
+				state := stateCookie(t, send(board, setupLink, ""))
+				time.Sleep(time.Hour + time.Second)
+
+				response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+				require.Equal(t, http.StatusBadRequest, response.Code)
+				require.Empty(t, gitHub.requests())
+				require.Empty(t, fileNames(t, dataFolder))
+			})
+		})
+
+		t.Run("a return with a state that the server gave exactly an hour ago sends the code to GitHub", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, appFromManifest))
+				state := stateCookie(t, send(board, setupLink, ""))
+				time.Sleep(time.Hour)
+
+				response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+				require.Equal(t, http.StatusOK, response.Code)
+				require.FileExists(t, filepath.Join(dataFolder, "app.json"))
+			})
+		})
+
+		t.Run("a state counts for one return only", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
+			board, setupLink := startBoardWith(t, t.TempDir(), gitHub)
+			state := stateCookie(t, send(board, setupLink, ""))
+			returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			require.Len(t, gitHub.requests(), 1)
+		})
+
+		t.Run("a return with the state but without its cookie leaves the state to the browser that holds the cookie", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, appFromManifest))
+			state := stateCookie(t, send(board, setupLink, ""))
+			refused := returnFromGitHub(board, "a1b2c3", state.Value, nil)
+
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			require.Equal(t, http.StatusBadRequest, refused.Code)
+			require.Equal(t, http.StatusOK, response.Code)
+			require.FileExists(t, filepath.Join(dataFolder, "app.json"))
+		})
+
+		t.Run("two returns at the same time send one code to GitHub, write one App, and the second says that the setup has ended", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+			gitHub.arrived, gitHub.release = make(chan struct{}, 2), make(chan struct{})
+			board, setupLink := startBoardWith(t, t.TempDir(), gitHub)
+			first := stateCookie(t, send(board, setupLink, ""))
+			second := stateCookie(t, send(board, setupLink, ""))
+			codes := make(chan int, 2)
+
+			for _, state := range []*http.Cookie{first, second} {
+				go func() { codes <- returnFromGitHub(board, "a1b2c3", state.Value, state).Code }()
+			}
+			within(t, gitHub.arrived)
+			time.Sleep(100 * time.Millisecond)
+			close(gitHub.release)
+
+			require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, []int{<-codes, <-codes})
+			require.Len(t, gitHub.requests(), 1)
+		})
+
+		t.Run("a GitHub that does not answer gets a message after 10 seconds, half of the grace of a stop, and writes no file", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+				gitHub.hang = true
+				dataFolder := t.TempDir()
+				board, setupLink := startBoardWith(t, dataFolder, gitHub)
+				state := stateCookie(t, send(board, setupLink, ""))
+				started := time.Now()
+
+				response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+				require.Equal(t, 10*time.Second, time.Since(started))
+				require.Equal(t, http.StatusBadGateway, response.Code)
+				require.Contains(t, response.Body.String(), "GitHub keeps the App that it created until you delete it")
+				require.Contains(t, response.Body.String(), "start the setup again")
+				require.Empty(t, fileNames(t, dataFolder))
+			})
+		})
+
+		t.Run("a code that GitHub refuses writes no file, and the message gives the status code and the message of GitHub and says to start the setup again", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, gitHub)
+			state := stateCookie(t, send(board, setupLink, ""))
+
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			require.Equal(t, http.StatusBadGateway, response.Code)
+			require.Contains(t, response.Body.String(), "github.com answered 404: Not Found")
+			require.Contains(t, response.Body.String(), "GitHub keeps the App that it created until you delete it")
+			require.Contains(t, response.Body.String(), "start the setup again")
+			require.NotContains(t, response.Body.String(), "repository")
+			require.Empty(t, fileNames(t, dataFolder))
+		})
+
+		t.Run("a return after the setup ended changes no file, and says that the setup has ended and that GitHub keeps the App of this return", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, gitHub)
+			first := stateCookie(t, send(board, setupLink, ""))
+			second := stateCookie(t, send(board, setupLink, ""))
+			returnFromGitHub(board, "a1b2c3", first.Value, first)
+			written, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
+			require.NoError(t, err)
+
+			response := returnFromGitHub(board, "d4e5f6", second.Value, second)
+
+			require.Equal(t, http.StatusConflict, response.Code)
+			require.Contains(t, response.Body.String(), "The setup of the board has ended")
+			require.Contains(t, response.Body.String(), "GitHub keeps the App that this return created until you delete it")
+			require.Len(t, gitHub.requests(), 1)
+			unchanged, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
+			require.NoError(t, err)
+			require.Equal(t, written, unchanged)
+		})
+
+		t.Run("a data folder that the server cannot write to shows a message that names the credentials file, and writes no file", func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root can write to a folder of any mode")
+			}
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, appFromManifest))
+			state := stateCookie(t, send(board, setupLink, ""))
+			require.NoError(t, os.Chmod(dataFolder, 0o500))
+			t.Cleanup(func() { _ = os.Chmod(dataFolder, 0o700) })
+
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			require.Equal(t, http.StatusInternalServerError, response.Code)
+			require.Contains(t, response.Body.String(), "the server cannot write the credentials file "+filepath.Join(dataFolder, "app.json"))
+			require.Empty(t, fileNames(t, dataFolder))
+		})
+
+		t.Run("a credentials file that the server cannot put in place leaves no other file in the data folder, and the setup does not end", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, appFromManifest))
+			state := stateCookie(t, send(board, setupLink, ""))
+			require.NoError(t, os.Mkdir(filepath.Join(dataFolder, "app.json"), 0o700))
+
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			require.Equal(t, http.StatusInternalServerError, response.Code)
+			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
+			require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
+		})
 	})
 }
 
 var (
 	setupLinkInLog = regexp.MustCompile(`setup_link=(\S+)`)
 	formAction     = regexp.MustCompile(`<form [^>]*action="([^"]*)"`)
-	manifestField  = regexp.MustCompile(`name="manifest" value="([^"]*)"`)
+	inputTag       = regexp.MustCompile(`<input [^>]*>`)
+	tagAttribute   = regexp.MustCompile(`([a-z-]+)="([^"]*)"`)
 )
 
 func startBoard(t *testing.T, dataFolder string) (*server.Server, string) {
@@ -175,7 +532,7 @@ func startBoard(t *testing.T, dataFolder string) (*server.Server, string) {
 
 func startBoardAt(t *testing.T, dataFolder, publicAddress string) (*server.Server, string) {
 	var log bytes.Buffer
-	board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil))})
+	board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 	require.NoError(t, err)
 
 	found := setupLinkInLog.FindStringSubmatch(log.String())
@@ -218,9 +575,148 @@ func stateCookie(t *testing.T, response *httptest.ResponseRecorder) *http.Cookie
 }
 
 func sentManifest(t *testing.T, page string) map[string]any {
-	found := manifestField.FindStringSubmatch(page)
-	require.Len(t, found, 2, page)
 	var manifest map[string]any
-	require.NoError(t, json.Unmarshal([]byte(html.UnescapeString(found[1])), &manifest))
+	require.NoError(t, json.Unmarshal([]byte(fieldValue(t, page, "manifest")), &manifest))
 	return manifest
+}
+
+func fieldValue(t *testing.T, page, name string) string {
+	for _, tag := range inputTag.FindAllString(page, -1) {
+		attributes := map[string]string{}
+		for _, found := range tagAttribute.FindAllStringSubmatch(tag, -1) {
+			attributes[found[1]] = html.UnescapeString(found[2])
+		}
+		if attributes["name"] == name {
+			return attributes["value"]
+		}
+	}
+	require.Fail(t, "the page has no field "+name, page)
+	return ""
+}
+
+const appFromManifest = `{
+	"id": 1042117,
+	"slug": "gh-pipeline-board-example-com",
+	"owner": {"login": "octo-org", "type": "Organization"},
+	"name": "gh-pipeline board.example.com",
+	"client_id": "Iv23liQx7pT2wZr9KmNa",
+	"client_secret": "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f",
+	"webhook_secret": "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0",
+	"pem": "private key of the test App"
+}`
+
+func startBoardWith(t *testing.T, dataFolder string, gitHub *fakeGitHub) (*server.Server, string) {
+	var log bytes.Buffer
+	board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+	require.NoError(t, err)
+
+	found := setupLinkInLog.FindStringSubmatch(log.String())
+	require.Len(t, found, 2, log.String())
+	return board, found[1]
+}
+
+func completedBoard(t *testing.T, dataFolder string) (*server.Server, string) {
+	board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, appFromManifest))
+	state := stateCookie(t, send(board, setupLink, ""))
+	response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	return board, setupLink
+}
+
+func returnFromGitHub(board *server.Server, code, state string, cookie *http.Cookie) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodGet, "/setup/done?"+url.Values{"code": {code}, "state": {state}}.Encode(), nil)
+	if cookie != nil {
+		request.AddCookie(cookie)
+	}
+	response := httptest.NewRecorder()
+	board.ServeHTTP(response, request)
+	return response
+}
+
+func credentials(t *testing.T, dataFolder string) map[string]any {
+	written, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(written, &decoded))
+	return decoded
+}
+
+func fileNames(t *testing.T, folder string) []string {
+	entries, err := os.ReadDir(folder)
+	require.NoError(t, err)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+type fakeGitHub struct {
+	code    string
+	status  int
+	body    string
+	arrived chan struct{}
+	release chan struct{}
+	hang    bool
+
+	mu       sync.Mutex
+	received []string
+}
+
+func answerCode(code string, status int, body string) *fakeGitHub {
+	return &fakeGitHub{code: code, status: status, body: body}
+}
+
+func (f *fakeGitHub) httpClient() *http.Client {
+	return &http.Client{Transport: f}
+}
+
+func (f *fakeGitHub) requests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.received
+}
+
+func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	f.received = append(f.received, r.Method+" "+r.URL.String())
+	f.mu.Unlock()
+	if f.release != nil {
+		f.arrived <- struct{}{}
+		select {
+		case <-f.release:
+		case <-r.Context().Done():
+		}
+	}
+	if f.hang {
+		<-r.Context().Done()
+	}
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+
+	recorder := httptest.NewRecorder()
+	recorder.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if r.Method != http.MethodPost || r.URL.String() != "https://api.github.com/app-manifests/"+f.code+"/conversions" {
+		recorder.WriteHeader(http.StatusNotFound)
+		_, _ = recorder.WriteString(`{"message":"Not Found","status":"404"}`)
+	} else {
+		recorder.WriteHeader(f.status)
+		_, _ = recorder.WriteString(f.body)
+	}
+
+	response := recorder.Result()
+	response.Request = r
+	return response, nil
+}
+
+type countingReader struct {
+	reader io.Reader
+	read   int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.reader.Read(p)
+	c.read += n
+	return n, err
 }

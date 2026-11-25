@@ -53,7 +53,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the credentials that GitHub sends back in a file that only the server's user can read",
       "language": "Go",
       "testable": true,

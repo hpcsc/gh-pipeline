@@ -42,6 +42,15 @@ func TestServer(t *testing.T) {
 			require.Empty(t, entries)
 		})
 
+		t.Run("a config with no HTTP client for GitHub stops the start", func(t *testing.T) {
+			withoutClient := config(t.TempDir(), "https://board.example.com")
+			withoutClient.HTTPClient = nil
+
+			_, err := server.New(withoutClient)
+
+			require.EqualError(t, err, "the server needs an HTTP client for GitHub")
+		})
+
 		t.Run("a data folder that the server cannot create stops the start with a message that names the folder", func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "file")
 			require.NoError(t, os.WriteFile(file, nil, 0o600))
@@ -95,7 +104,7 @@ func TestServer(t *testing.T) {
 	t.Run("run", func(t *testing.T) {
 		t.Run("answers HTTP on the listen address until its context ends, and then returns no error", func(t *testing.T) {
 			listen := freeAddress(t)
-			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: discardLog()})
+			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: discardLog(), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 			ctx, stop := context.WithCancel(context.Background())
 			stopped := make(chan error, 1)
@@ -120,7 +129,7 @@ func TestServer(t *testing.T) {
 			inUse, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = inUse.Close() })
-			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: inUse.Addr().String(), Log: discardLog()})
+			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: inUse.Addr().String(), Log: discardLog(), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 
 			err = board.Run(context.Background())
@@ -128,10 +137,58 @@ func TestServer(t *testing.T) {
 			require.ErrorContains(t, err, "the server cannot listen on "+inUse.Addr().String())
 		})
 
+		t.Run("a request in progress when the context ends gets its answer before Run returns", func(t *testing.T) {
+			listen := freeAddress(t)
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+			gitHub.arrived, gitHub.release = make(chan struct{}), make(chan struct{})
+			var log bytes.Buffer
+			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+			require.NoError(t, err)
+			state := stateCookie(t, send(board, setupLinkInLog.FindStringSubmatch(log.String())[1], ""))
+			ctx, stop := context.WithCancel(context.Background())
+			stopped := make(chan error, 1)
+			go func() { stopped <- board.Run(ctx) }()
+			require.Eventually(t, func() bool {
+				response, err := noRedirects.Get("http://" + listen + "/")
+				if err == nil {
+					_ = response.Body.Close()
+				}
+				return err == nil
+			}, 5*time.Second, 20*time.Millisecond)
+			answered := make(chan int, 1)
+			go func() {
+				request, _ := http.NewRequest(http.MethodGet, "http://"+listen+"/setup/done?code=a1b2c3&state="+state.Value, nil)
+				request.AddCookie(state)
+				response, err := noRedirects.Do(request)
+				if err != nil {
+					answered <- 0
+					return
+				}
+				_ = response.Body.Close()
+				answered <- response.StatusCode
+			}()
+			select {
+			case <-gitHub.arrived:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the request did not reach GitHub")
+			}
+
+			stop()
+
+			select {
+			case <-stopped:
+				t.Fatal("Run returned while a request was in progress")
+			case <-time.After(100 * time.Millisecond):
+			}
+			close(gitHub.release)
+			require.Equal(t, http.StatusOK, within(t, answered))
+			require.NoError(t, within(t, stopped))
+		})
+
 		t.Run("writes the address it listens on and the public address to its log", func(t *testing.T) {
 			listen := freeAddress(t)
 			var log bytes.Buffer
-			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil))})
+			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 			ctx, stop := context.WithCancel(context.Background())
 			stop()
@@ -177,7 +234,7 @@ var noRedirects = &http.Client{
 }
 
 func config(dataFolder, publicAddress string) server.Config {
-	return server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", Log: discardLog()}
+	return server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", Log: discardLog(), HTTPClient: &http.Client{}}
 }
 
 func discardLog() *slog.Logger {
@@ -190,4 +247,15 @@ func freeAddress(t *testing.T) string {
 	address := listener.Addr().String()
 	require.NoError(t, listener.Close())
 	return address
+}
+
+func within[T any](t *testing.T, result <-chan T) T {
+	select {
+	case value := <-result:
+		return value
+	case <-time.After(5 * time.Second):
+		t.Fatal("no result within 5 seconds")
+		var none T
+		return none
+	}
 }

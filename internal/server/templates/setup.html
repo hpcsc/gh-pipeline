@@ -16,6 +16,7 @@
   label { display: block; font-weight: 600; margin-top: 16px; }
   input { width: 100%; padding: 6px 8px; margin-top: 4px; font: inherit; border: 1px solid var(--line); border-radius: 6px; }
   .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  a { color: var(--accent); font-weight: 600; }
   button { margin-top: 16px; padding: 8px 16px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
 </style>
 </head>
@@ -52,4 +53,14 @@
   <button type="submit">Continue to GitHub</button>
 </form>
 <script>{{.Script}}</script>
+{{template "foot"}}{{end}}
+
+{{define "message"}}{{template "head"}}
+<p class="message" role="alert">{{.}}</p>
+{{template "foot"}}{{end}}
+
+{{define "app"}}{{template "head"}}
+{{with .Message}}<p class="message" role="alert">{{.}}</p>{{end}}
+<p>The board uses the GitHub App <strong>{{.Name}}</strong>, which the account <strong>{{.Owner}}</strong> owns.</p>
+<p><a href="{{.InstallAddress}}">Install the App on repositories</a></p>
 {{template "foot"}}{{end}}

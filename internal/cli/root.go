@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os/exec"
 	"strings"
 	"time"
@@ -146,6 +147,7 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		PublicAddress: cmd.String("public-address"),
 		Listen:        cmd.String("listen"),
 		Log:           slog.New(slog.NewTextHandler(cmd.Root().ErrWriter, nil)),
+		HTTPClient:    &http.Client{},
 	}
 	if config.DataFolder == "" {
 		return errors.New("gh-pipeline serve needs a data folder: give --data or set GH_PIPELINE_DATA")

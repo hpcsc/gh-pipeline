@@ -1,0 +1,129 @@
+//go:build unit
+
+package github_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/stretchr/testify/require"
+)
+
+func TestApp(t *testing.T) {
+	t.Run("complete manifest", func(t *testing.T) {
+		t.Run("sends the code to GitHub and gives the App with its owner and its credentials", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/app-manifests/a1b2c3/conversions", http.StatusCreated, "app_from_manifest.json", nil)
+
+			app, err := github.CompleteManifest(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+			require.NoError(t, err)
+			require.Equal(t, github.App{
+				ID:            1042117,
+				Slug:          "gh-pipeline-board-example-com",
+				Name:          "gh-pipeline board.example.com",
+				Owner:         "octo-org",
+				ClientID:      "Iv23liQx7pT2wZr9KmNa",
+				ClientSecret:  "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f",
+				WebhookSecret: "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0",
+				PrivateKey:    "private key of the test App",
+			}, app)
+		})
+
+		t.Run("a code with a slash or a question mark stays one part of the path of the request", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/app-manifests/a1%2Fb2%3Fc3/conversions", http.StatusCreated, "app_from_manifest.json", nil)
+
+			_, err := github.CompleteManifest(context.Background(), gitHub.httpClient(), "a1/b2?c3")
+
+			require.NoError(t, err)
+			require.Equal(t, []string{"https://api.github.com/app-manifests/a1%2Fb2%3Fc3/conversions"}, gitHub.requests)
+		})
+
+		refusals := []struct {
+			name    string
+			status  int
+			body    string
+			header  http.Header
+			message string
+		}{
+			{
+				name:    "a code that GitHub does not know, because it is used or older than an hour,",
+				status:  http.StatusNotFound,
+				body:    `{"message":"Not Found","documentation_url":"https://docs.github.com/rest/apps/apps#create-a-github-app-from-a-manifest","status":"404"}`,
+				message: "github.com answered 404: Not Found",
+			},
+			{
+				name:    "a refusal with no message",
+				status:  http.StatusBadGateway,
+				body:    "<html><body><h1>502 Bad Gateway</h1></body></html>",
+				message: "github.com answered 502: Bad Gateway",
+			},
+			{
+				name:    "a rate limit",
+				status:  http.StatusForbidden,
+				body:    `{"message":"API rate limit exceeded for 203.0.113.7.","status":"403"}`,
+				header:  http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}},
+				message: "github.com answered 403: API rate limit exceeded for 203.0.113.7.",
+			},
+			{
+				name:    "a secondary rate limit",
+				status:  http.StatusForbidden,
+				body:    `{"message":"You have exceeded a secondary rate limit.","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits","status":"403"}`,
+				header:  http.Header{"Retry-After": {"60"}},
+				message: "github.com answered 403: You have exceeded a secondary rate limit.",
+			},
+		}
+		for _, refusal := range refusals {
+			t.Run(refusal.name+" gives the status code and the message of GitHub, and not the error of a repository", func(t *testing.T) {
+				gitHub := newFakeGitHub(t)
+				gitHub.answers["https://api.github.com/app-manifests/a1b2c3/conversions"] = answer{status: refusal.status, body: []byte(refusal.body), header: refusal.header}
+
+				app, err := github.CompleteManifest(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+				require.EqualError(t, err, refusal.message)
+				require.Equal(t, github.App{}, app)
+			})
+		}
+
+		t.Run("a GitHub that the server cannot reach gives the error of the connection, without the code", func(t *testing.T) {
+			unreachable := &http.Client{Transport: failingTransport{err: errors.New("dial tcp: lookup api.github.com: no such host")}}
+
+			_, err := github.CompleteManifest(context.Background(), unreachable, "a1b2c3")
+
+			require.EqualError(t, err, "the server cannot reach github.com: dial tcp: lookup api.github.com: no such host")
+		})
+
+		t.Run("no http client gives an error", func(t *testing.T) {
+			_, err := github.CompleteManifest(context.Background(), nil, "a1b2c3")
+
+			require.ErrorContains(t, err, "make a client for the REST API of github.com")
+		})
+
+		t.Run("an answer that is not JSON gives the error of its decode", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers["https://api.github.com/app-manifests/a1b2c3/conversions"] = answer{status: http.StatusCreated, body: []byte("<html>")}
+
+			_, err := github.CompleteManifest(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+			require.ErrorContains(t, err, "invalid character '<'")
+		})
+	})
+
+	t.Run("install address", func(t *testing.T) {
+		t.Run("is the page of GitHub that installs the App on repositories, by its slug", func(t *testing.T) {
+			app := github.App{Slug: "gh-pipeline-board-example-com"}
+
+			require.Equal(t, "https://github.com/apps/gh-pipeline-board-example-com/installations/new", app.InstallAddress())
+		})
+	})
+}
+
+type failingTransport struct {
+	err error
+}
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, f.err
+}
