@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -786,6 +787,8 @@ type fakeGitHub struct {
 	t        *testing.T
 	answers  map[string]answer
 	requests []string
+	headers  []http.Header
+	forms    []url.Values
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
@@ -814,6 +817,8 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 		url += "?" + req.URL.RawQuery
 	}
 	f.requests = append(f.requests, url)
+	f.headers = append(f.headers, req.Header.Clone())
+	f.forms = append(f.forms, f.form(req))
 
 	found, ok := f.answers[url]
 	require.True(f.t, ok, "the fake GitHub has no answer for %s", url)
@@ -837,4 +842,15 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	response.Request = req
 	response.Body = io.NopCloser(strings.NewReader(recorder.Body.String()))
 	return response, nil
+}
+
+func (f *fakeGitHub) form(req *http.Request) url.Values {
+	if req.Body == nil {
+		return nil
+	}
+	body, err := io.ReadAll(req.Body)
+	require.NoError(f.t, err)
+	form, err := url.ParseQuery(string(body))
+	require.NoError(f.t, err)
+	return form
 }

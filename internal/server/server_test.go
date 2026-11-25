@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -286,6 +287,16 @@ func TestServer(t *testing.T) {
 			unchanged, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
 			require.NoError(t, err)
 			require.Equal(t, written, unchanged)
+		})
+
+		t.Run("after the setup, a GET with a sign-in cookie whose value is not the value of a sign-in goes to /signin", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+			signIn(t, board, "a1b2c3")
+
+			response := getAs(board, "/setup", &http.Cookie{Name: "gh_pipeline_signin", Value: "bm90LXRoZS12YWx1ZS1vZi1hLXNpZ24taW4tb2YtdGhpcy1ib2FyZA"})
+
+			require.Equal(t, http.StatusSeeOther, response.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2Fsetup", response.Header().Get("Location"))
 		})
 
 		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodHead} {

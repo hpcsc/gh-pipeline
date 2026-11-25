@@ -169,6 +169,22 @@ func TestSetup(t *testing.T) {
 			require.Empty(t, response.Result().Cookies())
 		})
 
+		t.Run("the button after the setup ended, for a signed-in viewer, sends nothing to GitHub and says that the setup has ended", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest).answerSignIn("d4e5f6", "ghu_octocat", "octocat")
+			board, setupLink := startBoardWith(t, t.TempDir(), gitHub)
+			state := stateCookie(t, send(board, setupLink, ""))
+			require.Equal(t, http.StatusOK, returnFromGitHub(board, "a1b2c3", state.Value, state).Code)
+			viewer := signIn(t, board, "d4e5f6")
+
+			response := sendAs(board, viewer, setupLink, "")
+
+			require.Equal(t, http.StatusConflict, response.Code)
+			require.Contains(t, response.Body.String(), "The setup of the board has ended")
+			require.Empty(t, formAddresses(response.Body.String()))
+			require.Empty(t, response.Result().Cookies())
+			require.Len(t, gitHub.requests(), 3)
+		})
+
 		t.Run("a click while a return from GitHub is in progress waits for the return, and then sends nothing to GitHub", func(t *testing.T) {
 			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
 			gitHub.arrived, gitHub.release = make(chan struct{}, 1), make(chan struct{})
@@ -264,15 +280,17 @@ func TestSetup(t *testing.T) {
 
 		t.Run("no page and no log line holds the client secret, the webhook secret or the private key", func(t *testing.T) {
 			var log bytes.Buffer
-			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest).answerSignIn("d4e5f6", "ghu_octocat", "octocat")
 			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
 			require.NoError(t, err)
 			setupLink := setupLinkInLog.FindStringSubmatch(log.String())[1]
 			state := stateCookie(t, send(board, setupLink, ""))
+			returned := returnFromGitHub(board, "a1b2c3", state.Value, state).Body.String()
 
-			pages := returnFromGitHub(board, "a1b2c3", state.Value, state).Body.String() + get(board, "/setup").Body.String()
+			setupPage := getAs(board, "/setup", signIn(t, board, "d4e5f6")).Body.String()
 
-			require.Contains(t, pages, "gh-pipeline board.example.com")
+			pages := returned + setupPage
+			require.Contains(t, setupPage, "gh-pipeline board.example.com")
 			require.Contains(t, log.String(), "gh-pipeline board.example.com")
 			for _, secret := range []string{"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f", "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0", "private key of the test App"} {
 				require.NotContains(t, pages, secret)
@@ -491,6 +509,28 @@ func TestSetup(t *testing.T) {
 			require.Equal(t, written, unchanged)
 		})
 
+		t.Run("a return after the setup ended, for a signed-in viewer, changes no file, and says that the setup has ended and that GitHub keeps the App of this return", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest).answerSignIn("g7h8i9", "ghu_octocat", "octocat")
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, gitHub)
+			first := stateCookie(t, send(board, setupLink, ""))
+			second := stateCookie(t, send(board, setupLink, ""))
+			returnFromGitHub(board, "a1b2c3", first.Value, first)
+			viewer := signIn(t, board, "g7h8i9")
+			written, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
+			require.NoError(t, err)
+
+			response := returnFromGitHub(board, "d4e5f6", second.Value, second, viewer)
+
+			require.Equal(t, http.StatusConflict, response.Code)
+			require.Contains(t, response.Body.String(), "The setup of the board has ended")
+			require.Contains(t, response.Body.String(), "GitHub keeps the App that this return created until you delete it")
+			require.NotContains(t, gitHub.requests(), "POST https://api.github.com/app-manifests/d4e5f6/conversions")
+			unchanged, err := os.ReadFile(filepath.Join(dataFolder, "app.json"))
+			require.NoError(t, err)
+			require.Equal(t, written, unchanged)
+		})
+
 		t.Run("a data folder that the server cannot write to shows a message that names the credentials file, and writes no file", func(t *testing.T) {
 			if os.Geteuid() == 0 {
 				t.Skip("root can write to a folder of any mode")
@@ -539,19 +579,37 @@ func TestSetup(t *testing.T) {
 	})
 
 	t.Run("restart", func(t *testing.T) {
+		t.Run("a server that starts on a data folder with app.json shows a signed-in viewer the name and the owner of the App from the file, and the link that installs it by its slug, with no button", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+
+			for _, page := range []string{"/setup", "/setup/QFA2NQIOXTOMHCLSBCVKNXKYVO"} {
+				response := getAs(board, page, viewer)
+
+				require.Equal(t, http.StatusOK, response.Code)
+				require.Contains(t, response.Body.String(), "gh-pipeline board.example.com")
+				require.Contains(t, response.Body.String(), "octo-org")
+				require.Contains(t, response.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
+				require.NotContains(t, response.Body.String(), "<button")
+			}
+		})
+
 		t.Run("a server that starts after the setup writes no setup link to its log, and the value of an old setup link opens no button and sends nothing to GitHub", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			_, oldSetupLink := completedBoard(t, dataFolder)
 			var log bytes.Buffer
 
-			board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+			board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: newFakeGitHub().answerSignIn("d4e5f6", "ghu_octocat", "octocat").httpClient()})
 
 			require.NoError(t, err)
 			require.NotContains(t, log.String(), "setup_link")
 			require.Contains(t, log.String(), "gh-pipeline board.example.com")
-			page := get(board, path(t, oldSetupLink))
+			viewer := signIn(t, board, "d4e5f6")
+			page := getAs(board, path(t, oldSetupLink), viewer)
+			require.Contains(t, page.Body.String(), "gh-pipeline board.example.com")
 			require.NotContains(t, page.Body.String(), "<button")
-			sent := send(board, oldSetupLink, "")
+			sent := sendAs(board, viewer, oldSetupLink, "")
+			require.Equal(t, http.StatusConflict, sent.Code)
 			require.Empty(t, formAddresses(sent.Body.String()))
 			require.Empty(t, sent.Result().Cookies())
 		})
@@ -600,8 +658,15 @@ func get(board *server.Server, target string) *httptest.ResponseRecorder {
 }
 
 func send(board *server.Server, setupLink, organization string) *httptest.ResponseRecorder {
+	return sendAs(board, nil, setupLink, organization)
+}
+
+func sendAs(board *server.Server, signIn *http.Cookie, setupLink, organization string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, setupLink, strings.NewReader(url.Values{"organization": {organization}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if signIn != nil {
+		request.AddCookie(signIn)
+	}
 	response := httptest.NewRecorder()
 	board.ServeHTTP(response, request)
 	return response
@@ -676,10 +741,12 @@ func completedBoard(t *testing.T, dataFolder string) (*server.Server, string) {
 	return board, setupLink
 }
 
-func returnFromGitHub(board *server.Server, code, state string, cookie *http.Cookie) *httptest.ResponseRecorder {
+func returnFromGitHub(board *server.Server, code, state string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodGet, "/setup/done?"+url.Values{"code": {code}, "state": {state}}.Encode(), nil)
-	if cookie != nil {
-		request.AddCookie(cookie)
+	for _, cookie := range cookies {
+		if cookie != nil {
+			request.AddCookie(cookie)
+		}
 	}
 	response := httptest.NewRecorder()
 	board.ServeHTTP(response, request)
@@ -705,9 +772,7 @@ func fileNames(t *testing.T, folder string) []string {
 }
 
 type fakeGitHub struct {
-	code    string
-	status  int
-	body    string
+	answers map[string]fakeAnswer
 	arrived chan struct{}
 	release chan struct{}
 	hang    bool
@@ -716,8 +781,28 @@ type fakeGitHub struct {
 	received []string
 }
 
+type fakeAnswer struct {
+	status int
+	body   string
+}
+
+func newFakeGitHub() *fakeGitHub {
+	return &fakeGitHub{answers: map[string]fakeAnswer{}}
+}
+
 func answerCode(code string, status int, body string) *fakeGitHub {
-	return &fakeGitHub{code: code, status: status, body: body}
+	return newFakeGitHub().answer("POST https://api.github.com/app-manifests/"+code+"/conversions", status, body)
+}
+
+func (f *fakeGitHub) answer(request string, status int, body string) *fakeGitHub {
+	f.answers[request] = fakeAnswer{status: status, body: body}
+	return f
+}
+
+func (f *fakeGitHub) answerSignIn(code, userToken, login string) *fakeGitHub {
+	return f.
+		answer("POST https://github.com/login/oauth/access_token code="+code, http.StatusOK, `{"access_token":"`+userToken+`","expires_in":28800,"scope":"","token_type":"bearer"}`).
+		answer("GET https://api.github.com/user Bearer "+userToken, http.StatusOK, `{"login":"`+login+`","type":"User"}`)
 }
 
 func (f *fakeGitHub) httpClient() *http.Client {
@@ -750,17 +835,35 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 
 	recorder := httptest.NewRecorder()
 	recorder.Header().Set("Content-Type", "application/json; charset=utf-8")
-	if r.Method != http.MethodPost || r.URL.String() != "https://api.github.com/app-manifests/"+f.code+"/conversions" {
+	if found, ok := f.answers[f.key(r)]; ok {
+		recorder.WriteHeader(found.status)
+		_, _ = recorder.WriteString(found.body)
+	} else {
 		recorder.WriteHeader(http.StatusNotFound)
 		_, _ = recorder.WriteString(`{"message":"Not Found","status":"404"}`)
-	} else {
-		recorder.WriteHeader(f.status)
-		_, _ = recorder.WriteString(f.body)
 	}
 
 	response := recorder.Result()
 	response.Request = r
 	return response, nil
+}
+
+func (f *fakeGitHub) key(r *http.Request) string {
+	key := r.Method + " " + r.URL.String()
+	if authorization := r.Header.Get("Authorization"); authorization != "" {
+		return key + " " + authorization
+	}
+	if r.Body == nil {
+		return key
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return key
+	}
+	if form, err := url.ParseQuery(string(body)); err == nil && form.Has("code") {
+		return key + " code=" + form.Get("code")
+	}
+	return key
 }
 
 type countingReader struct {

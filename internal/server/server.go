@@ -69,8 +69,9 @@ func New(config Config) (*Server, error) {
 		return nil, err
 	}
 	s.setup = setup
-	s.signIns = newSignIns(publicAddress, setup)
+	s.signIns = newSignIns(config, publicAddress, setup)
 	s.routes.HandleFunc("GET /signin", s.signIns.sendToGitHub)
+	s.routes.HandleFunc("GET /signin/done", s.signIns.complete)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
@@ -108,15 +109,17 @@ func (s *Server) Run(ctx context.Context) error {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.needsSignIn(r) {
-		s.signIns.ask(w, r)
-		return
+		if s.signIns.find(r) == nil {
+			s.signIns.ask(w, r)
+			return
+		}
 	}
 	s.routes.ServeHTTP(w, r)
 }
 
 func (s *Server) needsSignIn(r *http.Request) bool {
 	switch {
-	case r.URL.Path == "/signin":
+	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done":
 		return false
 	case r.URL.Path == "/setup" || strings.HasPrefix(r.URL.Path, "/setup/"):
 		_, ended := s.setup.gitHubApp()

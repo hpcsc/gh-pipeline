@@ -83,7 +83,7 @@ Story acceptance criteria that this change covers:
 which sends it to the authorize page of GitHub for the App of the board, with a random state.
 
 **Acceptance Criteria:**
-- [ ] After the setup, every page of the board needs a sign-in, also the setup page. The pages that need none are
+- [x] After the setup, every page of the board needs a sign-in, also the setup page. The pages that need none are
   `/signin` and `/signin/done`, and, before the setup ends, the setup pages.
 - [x] A `GET` of a page with no sign-in sends the browser to `/signin`, which keeps the path of the page asked for.
 - [x] Any other method on a page with no sign-in gets 401 and changes nothing.
@@ -121,16 +121,16 @@ with the client ID and the client secret of the App to GitHub, gets a user token
 and starts a sign-in under a new random value in a cookie. The browser goes back to the page that it asked for.
 
 **Acceptance Criteria:**
-- [ ] A return with the state of the cookie of that browser makes the server get a user token for the code and the
+- [x] A return with the state of the cookie of that browser makes the server get a user token for the code and the
   login of the viewer, and start a sign-in.
-- [ ] Each sign-in gets a new random value of at least 32 bytes, in a cookie that is `HttpOnly`, `Secure`,
+- [x] Each sign-in gets a new random value of at least 32 bytes, in a cookie that is `HttpOnly`, `Secure`,
   `SameSite=Lax`, for the path `/`. The state cookie ends.
-- [ ] The browser goes to the path that it asked for before the sign-in. A path that is not a path of the board,
+- [x] The browser goes to the path that it asked for before the sign-in. A path that is not a path of the board,
   for example one that names another host, sends it to `/`.
-- [ ] A return with no state, with a state that is not the one of the cookie, with an error from GitHub (for example
+- [x] A return with no state, with a state that is not the one of the cookie, with an error from GitHub (for example
   when the viewer cancels), or with a code that GitHub refuses starts no sign-in, and shows a message with a link to
   sign in again.
-- [ ] The user token stays in the memory of the server: no page, no log line and no file holds it.
+- [x] The user token stays in the memory of the server: no page, no log line and no file holds it.
 
 **Affected Files/Modules:**
 - `internal/github/app.go` — a user token and the viewer for a code of the sign-in.

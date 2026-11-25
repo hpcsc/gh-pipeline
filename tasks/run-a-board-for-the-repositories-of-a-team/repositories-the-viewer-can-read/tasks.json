@@ -27,7 +27,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Sign the viewer in when GitHub sends them back",
       "language": "Go",
       "testable": true,

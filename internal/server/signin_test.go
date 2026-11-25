@@ -3,34 +3,47 @@
 package server_test
 
 import (
+	"bytes"
+	"encoding/base64"
+	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/stretchr/testify/require"
 )
 
 func TestSignIn(t *testing.T) {
-	t.Run("start", func(t *testing.T) {
+	t.Run("send to GitHub", func(t *testing.T) {
 		t.Run("sends the browser to the authorize page of GitHub with the client ID of the App, the return address under the public address, and a random state that the server also puts in a cookie of that browser, for one hour, on the sign-in paths", func(t *testing.T) {
 			board := boardAfterSetupAt(t, "https://board.example.com:8443")
 
 			response := get(board, "/signin?page=%2Fsetup")
 
 			require.Equal(t, http.StatusSeeOther, response.Code)
-			state := stateCookie(t, response)
-			require.Regexp(t, `^[A-Z2-7]{26}$`, state.Value)
-			require.Equal(t, "https://github.com/login/oauth/authorize?client_id=Iv23liQx7pT2wZr9KmNa&redirect_uri=https%3A%2F%2Fboard.example.com%3A8443%2Fsignin%2Fdone&state="+state.Value, response.Header().Get("Location"))
-			require.Equal(t, http.Cookie{Name: "gh_pipeline_signin_state", Value: state.Value, Path: "/signin", MaxAge: 3600, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Raw: state.Raw}, *state)
+			location, err := url.Parse(response.Header().Get("Location"))
+			require.NoError(t, err)
+			state := location.Query().Get("state")
+			require.Regexp(t, `^[A-Z2-7]{26}$`, state)
+			require.Equal(t, "https://github.com/login/oauth/authorize?client_id=Iv23liQx7pT2wZr9KmNa&redirect_uri=https%3A%2F%2Fboard.example.com%3A8443%2Fsignin%2Fdone&state="+state, location.String())
+			cookie := stateCookie(t, response)
+			require.Equal(t, http.Cookie{Name: "gh_pipeline_signin_state", Value: cookie.Value, Path: "/signin", MaxAge: 3600, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Raw: cookie.Raw}, *cookie)
 		})
 
 		t.Run("each sign-in gets another state", func(t *testing.T) {
 			board := boardAfterSetupAt(t, "https://board.example.com")
 
-			first := stateCookie(t, get(board, "/signin"))
-			second := stateCookie(t, get(board, "/signin"))
+			first, _ := sendToGitHub(t, board, "")
+			second, _ := sendToGitHub(t, board, "")
 
-			require.NotEqual(t, first.Value, second.Value)
+			require.NotEqual(t, first, second)
 		})
 
 		t.Run("before the setup ends, sends the browser to the setup page and gives no state", func(t *testing.T) {
@@ -43,6 +56,247 @@ func TestSignIn(t *testing.T) {
 			require.Empty(t, response.Result().Cookies())
 		})
 	})
+
+	t.Run("return from GitHub", func(t *testing.T) {
+		t.Run("a return with the state of the cookie of this browser gets a user token for the code and the login of the viewer, and starts a sign-in that opens the pages of the board", func(t *testing.T) {
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat")
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			state, cookie := sendToGitHub(t, board, "/setup")
+
+			response := returnToSignIn(board, url.Values{"code": {"a1b2c3"}, "state": {state}}, cookie)
+
+			require.Equal(t, http.StatusSeeOther, response.Code)
+			require.Equal(t, []string{"POST https://github.com/login/oauth/access_token", "GET https://api.github.com/user"}, gitHub.requests())
+			page := getAs(board, "/setup", cookieNamed(t, response, "gh_pipeline_signin"))
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, page.Body.String(), "gh-pipeline board.example.com")
+		})
+
+		t.Run("each sign-in gets a new random value of at least 32 bytes, in a cookie that is HttpOnly, Secure and SameSite=Lax, for the path /", func(t *testing.T) {
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat")
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+
+			first := signIn(t, board, "a1b2c3")
+			second := signIn(t, board, "a1b2c3")
+
+			require.NotEqual(t, first.Value, second.Value)
+			value, err := base64.RawURLEncoding.DecodeString(first.Value)
+			require.NoError(t, err)
+			require.GreaterOrEqual(t, len(value), 32)
+			require.Equal(t, http.Cookie{Name: "gh_pipeline_signin", Value: first.Value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Raw: first.Raw}, *first)
+		})
+
+		t.Run("the return ends the state cookie", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+			state, cookie := sendToGitHub(t, board, "")
+
+			response := returnToSignIn(board, url.Values{"code": {"a1b2c3"}, "state": {state}}, cookie)
+
+			ended := cookieNamed(t, response, "gh_pipeline_signin_state")
+			require.Equal(t, http.Cookie{Name: "gh_pipeline_signin_state", Path: "/signin", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, Raw: ended.Raw}, *ended)
+		})
+
+		pages := []struct {
+			name     string
+			page     string
+			location string
+		}{
+			{name: "a path of the board", page: "/setup", location: "https://board.example.com/setup"},
+			{name: "a path with an escaped slash", page: "/repositories/octo-org/pay%2Fments", location: "https://board.example.com/repositories/octo-org/pay%2Fments"},
+			{name: "no path", page: "", location: "https://board.example.com/"},
+			{name: "an address of another host with no scheme", page: "//evil.example.com/setup", location: "https://board.example.com/"},
+			{name: "an address of another host", page: "https://evil.example.com/setup", location: "https://board.example.com/"},
+			{name: "a scheme with a path", page: "https:/setup", location: "https://board.example.com/"},
+			{name: "a path that does not start with a slash", page: "evil.example.com/setup", location: "https://board.example.com/"},
+			{name: "a path that does not parse", page: "/%zz", location: "https://board.example.com/"},
+		}
+		for _, page := range pages {
+			t.Run("after a sign-in that asked for "+page.name+", the browser goes to "+page.location, func(t *testing.T) {
+				board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+				state, cookie := sendToGitHub(t, board, page.page)
+
+				response := returnToSignIn(board, url.Values{"code": {"a1b2c3"}, "state": {state}}, cookie)
+
+				require.Equal(t, http.StatusSeeOther, response.Code)
+				require.Equal(t, page.location, response.Header().Get("Location"))
+			})
+		}
+
+		t.Run("a GET of a page with no sign-in comes back to that page after the sign-in", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+			asked := get(board, "/setup")
+			require.Equal(t, http.StatusSeeOther, asked.Code)
+			signInPage, err := url.Parse(asked.Header().Get("Location"))
+			require.NoError(t, err)
+			state, cookie := sendToGitHub(t, board, signInPage.Query().Get("page"))
+
+			response := returnToSignIn(board, url.Values{"code": {"a1b2c3"}, "state": {state}}, cookie)
+
+			require.Equal(t, "https://board.example.com/setup", response.Header().Get("Location"))
+		})
+
+		refused := []struct {
+			name     string
+			query    func(state string) url.Values
+			cookie   func(issued *http.Cookie) *http.Cookie
+			status   int
+			message  string
+			requests []string
+		}{
+			{
+				name:    "a return with no state",
+				query:   func(string) url.Values { return url.Values{"code": {"a1b2c3"}} },
+				cookie:  func(issued *http.Cookie) *http.Cookie { return issued },
+				status:  http.StatusBadRequest,
+				message: "does not come from a sign-in that this browser started in the last hour",
+			},
+			{
+				name:    "a return with a state that is not the one of the cookie",
+				query:   func(string) url.Values { return url.Values{"code": {"a1b2c3"}, "state": {"QQQQQQQQQQQQQQQQQQQQQQQQQQ"}} },
+				cookie:  func(issued *http.Cookie) *http.Cookie { return issued },
+				status:  http.StatusBadRequest,
+				message: "does not come from a sign-in that this browser started in the last hour",
+			},
+			{
+				name:    "a return with the state but no state cookie",
+				query:   func(state string) url.Values { return url.Values{"code": {"a1b2c3"}, "state": {state}} },
+				cookie:  func(*http.Cookie) *http.Cookie { return nil },
+				status:  http.StatusBadRequest,
+				message: "does not come from a sign-in that this browser started in the last hour",
+			},
+			{
+				name:    "a return with no state and a state cookie with no state",
+				query:   func(string) url.Values { return url.Values{"code": {"a1b2c3"}} },
+				cookie:  func(issued *http.Cookie) *http.Cookie { return &http.Cookie{Name: issued.Name, Value: ""} },
+				status:  http.StatusBadRequest,
+				message: "does not come from a sign-in that this browser started in the last hour",
+			},
+			{
+				name: "a return with an error from GitHub, because the viewer cancelled,",
+				query: func(state string) url.Values {
+					return url.Values{"error": {"access_denied"}, "error_description": {"The user has denied your application access."}, "state": {state}}
+				},
+				cookie:  func(issued *http.Cookie) *http.Cookie { return issued },
+				status:  http.StatusBadRequest,
+				message: "GitHub did not sign you in: The user has denied your application access.",
+			},
+			{
+				name:    "a return with no code",
+				query:   func(state string) url.Values { return url.Values{"state": {state}} },
+				cookie:  func(issued *http.Cookie) *http.Cookie { return issued },
+				status:  http.StatusBadRequest,
+				message: "This return from GitHub has no code",
+			},
+			{
+				name:     "a return whose code GitHub answers with another status than 200",
+				query:    func(state string) url.Values { return url.Values{"code": {"j1k2l3"}, "state": {state}} },
+				cookie:   func(issued *http.Cookie) *http.Cookie { return issued },
+				status:   http.StatusBadGateway,
+				message:  "GitHub did not sign you in: github.com answered 503: Service Unavailable",
+				requests: []string{"POST https://github.com/login/oauth/access_token"},
+			},
+			{
+				name:     "a return whose code GitHub answers without a user token",
+				query:    func(state string) url.Values { return url.Values{"code": {"m4n5o6"}, "state": {state}} },
+				cookie:   func(issued *http.Cookie) *http.Cookie { return issued },
+				status:   http.StatusBadGateway,
+				message:  "GitHub did not sign you in: github.com answered without a user token",
+				requests: []string{"POST https://github.com/login/oauth/access_token"},
+			},
+			{
+				name:     "a return whose user token GitHub refuses when the server reads the login",
+				query:    func(state string) url.Values { return url.Values{"code": {"p7q8r9"}, "state": {state}} },
+				cookie:   func(issued *http.Cookie) *http.Cookie { return issued },
+				status:   http.StatusBadGateway,
+				message:  "GitHub did not sign you in: github.com answered 401: Bad credentials",
+				requests: []string{"POST https://github.com/login/oauth/access_token", "GET https://api.github.com/user"},
+			},
+			{
+				name:     "a return with a code that GitHub refuses",
+				query:    func(state string) url.Values { return url.Values{"code": {"d4e5f6"}, "state": {state}} },
+				cookie:   func(issued *http.Cookie) *http.Cookie { return issued },
+				status:   http.StatusBadGateway,
+				message:  "GitHub did not sign you in: github.com refused the code of the sign-in: The code passed is incorrect or expired.",
+				requests: []string{"POST https://github.com/login/oauth/access_token"},
+			},
+		}
+		for _, refusal := range refused {
+			t.Run(refusal.name+" starts no sign-in, and shows a message with a link to sign in again", func(t *testing.T) {
+				gitHub := newFakeGitHub().
+					answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+					answer("POST https://github.com/login/oauth/access_token code=d4e5f6", http.StatusOK, `{"error":"bad_verification_code","error_description":"The code passed is incorrect or expired."}`).
+					answer("POST https://github.com/login/oauth/access_token code=j1k2l3", http.StatusServiceUnavailable, "<html><body><h1>503 Service Unavailable</h1></body></html>").
+					answer("POST https://github.com/login/oauth/access_token code=m4n5o6", http.StatusOK, `{"scope":"","token_type":"bearer"}`).
+					answer("POST https://github.com/login/oauth/access_token code=p7q8r9", http.StatusOK, `{"access_token":"ghu_refused","expires_in":28800,"scope":"","token_type":"bearer"}`).
+					answer("GET https://api.github.com/user Bearer ghu_refused", http.StatusUnauthorized, `{"message":"Bad credentials","status":"401"}`)
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				state, cookie := sendToGitHub(t, board, "/setup")
+
+				response := returnToSignIn(board, refusal.query(state), refusal.cookie(cookie))
+
+				require.Equal(t, refusal.status, response.Code)
+				require.Contains(t, response.Body.String(), refusal.message)
+				require.Contains(t, response.Body.String(), `href="https://board.example.com/signin"`)
+				require.Equal(t, refusal.requests, gitHub.requests())
+				require.NotContains(t, cookieNames(response), "gh_pipeline_signin")
+			})
+		}
+
+		t.Run("a page of a refused return asks the browser not to send its address to other sites, and not to show it in a frame", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+
+			response := returnToSignIn(board, url.Values{"code": {"a1b2c3"}})
+
+			require.Equal(t, "no-referrer", response.Header().Get("Referrer-Policy"))
+			require.Contains(t, response.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'")
+		})
+
+		t.Run("a GitHub that does not answer gets a message after 10 seconds, half of the grace of a stop, and starts no sign-in", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat")
+				gitHub.hang = true
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				state, cookie := sendToGitHub(t, board, "")
+				started := time.Now()
+
+				response := returnToSignIn(board, url.Values{"code": {"a1b2c3"}, "state": {state}}, cookie)
+
+				require.Equal(t, 10*time.Second, time.Since(started))
+				require.Equal(t, http.StatusBadGateway, response.Code)
+				require.Contains(t, response.Body.String(), "GitHub did not sign you in")
+				require.NotContains(t, cookieNames(response), "gh_pipeline_signin")
+			})
+		})
+
+		t.Run("before the setup ends, a return sends the browser to the setup page and starts no sign-in", func(t *testing.T) {
+			board, _ := startBoard(t, t.TempDir())
+
+			response := returnToSignIn(board, url.Values{"code": {"a1b2c3"}, "state": {"QFA2NQIOXTOMHCLSBCVKNXKYVO"}})
+
+			require.Equal(t, http.StatusSeeOther, response.Code)
+			require.Equal(t, "https://board.example.com/setup", response.Header().Get("Location"))
+			require.NotContains(t, cookieNames(response), "gh_pipeline_signin")
+		})
+
+		t.Run("no page, no log line and no file holds the user token", func(t *testing.T) {
+			var log bytes.Buffer
+			dataFolder := t.TempDir()
+			board := boardAfterSetupWith(t, dataFolder, newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), &log)
+			state, cookie := sendToGitHub(t, board, "/setup")
+			signedIn := returnToSignIn(board, url.Values{"code": {"a1b2c3"}, "state": {state}}, cookie)
+
+			pages := signedIn.Body.String() + signedIn.Header().Get("Location") + getAs(board, "/setup", cookieNamed(t, signedIn, "gh_pipeline_signin")).Body.String()
+
+			require.Contains(t, pages, "gh-pipeline board.example.com")
+			require.NotContains(t, pages, "ghu_octocat")
+			require.NotContains(t, log.String(), "ghu_octocat")
+			for _, name := range fileNames(t, dataFolder) {
+				content, err := os.ReadFile(filepath.Join(dataFolder, name))
+				require.NoError(t, err)
+				require.NotContains(t, string(content), "ghu_octocat")
+			}
+		})
+	})
 }
 
 func boardAfterSetupAt(t *testing.T, publicAddress string) *server.Server {
@@ -51,4 +305,68 @@ func boardAfterSetupAt(t *testing.T, publicAddress string) *server.Server {
 	board, err := server.New(config(dataFolder, publicAddress))
 	require.NoError(t, err)
 	return board
+}
+
+func boardAfterSetupWith(t *testing.T, dataFolder string, gitHub *fakeGitHub, log io.Writer) *server.Server {
+	writeCredentials(t, dataFolder, wholeCredentials, 0o600)
+	board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub.httpClient()})
+	require.NoError(t, err)
+	return board
+}
+
+func sendToGitHub(t *testing.T, board *server.Server, page string) (string, *http.Cookie) {
+	target := "/signin"
+	if page != "" {
+		target += "?" + url.Values{"page": {page}}.Encode()
+	}
+	response := get(board, target)
+	require.Equal(t, http.StatusSeeOther, response.Code)
+	authorize, err := url.Parse(response.Header().Get("Location"))
+	require.NoError(t, err)
+	return authorize.Query().Get("state"), stateCookie(t, response)
+}
+
+func returnToSignIn(board *server.Server, query url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodGet, "/signin/done?"+query.Encode(), nil)
+	for _, cookie := range cookies {
+		if cookie != nil {
+			request.AddCookie(cookie)
+		}
+	}
+	response := httptest.NewRecorder()
+	board.ServeHTTP(response, request)
+	return response
+}
+
+func signIn(t *testing.T, board *server.Server, code string) *http.Cookie {
+	state, cookie := sendToGitHub(t, board, "")
+	response := returnToSignIn(board, url.Values{"code": {code}, "state": {state}}, cookie)
+	require.Equal(t, http.StatusSeeOther, response.Code, response.Body.String())
+	return cookieNamed(t, response, "gh_pipeline_signin")
+}
+
+func getAs(board *server.Server, target string, signIn *http.Cookie) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodGet, target, nil)
+	request.AddCookie(signIn)
+	response := httptest.NewRecorder()
+	board.ServeHTTP(response, request)
+	return response
+}
+
+func cookieNamed(t *testing.T, response *httptest.ResponseRecorder, name string) *http.Cookie {
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == name {
+			return cookie
+		}
+	}
+	require.Fail(t, "the response sets no cookie "+name)
+	return nil
+}
+
+func cookieNames(response *httptest.ResponseRecorder) []string {
+	var names []string
+	for _, cookie := range response.Result().Cookies() {
+		names = append(names, cookie.Name)
+	}
+	return names
 }

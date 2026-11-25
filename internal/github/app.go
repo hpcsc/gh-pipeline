@@ -2,10 +2,13 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 
 	gogithub "github.com/google/go-github/v93/github"
 )
@@ -59,6 +62,50 @@ func (a App) InstallAddress() string {
 func (a App) SignInAddress(returnAddress, state string) string {
 	query := url.Values{"client_id": {a.ClientID}, "redirect_uri": {returnAddress}, "state": {state}}
 	return (&url.URL{Scheme: "https", Host: "github.com", Path: "/login/oauth/authorize", RawQuery: query.Encode()}).String()
+}
+
+func (a App) SignIn(ctx context.Context, httpClient *http.Client, code string) (*Viewer, error) {
+	form := url.Values{"client_id": {a.ClientID}, "client_secret": {a.ClientSecret}, "code": {code}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://github.com/login/oauth/access_token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("make the request for a user token: %w", err)
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Accept", "application/json")
+
+	response, err := httpClient.Do(request)
+	if err != nil {
+		if unreached, ok := errors.AsType[*url.Error](err); ok {
+			err = unreached.Err
+		}
+		return nil, fmt.Errorf("the server cannot reach github.com: %w", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("github.com answered %d: %s", response.StatusCode, http.StatusText(response.StatusCode))
+	}
+
+	var answer struct {
+		UserToken        string `json:"access_token"`
+		ExpiresIn        int64  `json:"expires_in"`
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&answer); err != nil {
+		return nil, fmt.Errorf("read the answer of github.com to the code of the sign-in: %w", err)
+	}
+	if answer.Error != "" {
+		return nil, fmt.Errorf("github.com refused the code of the sign-in: %s", answer.ErrorDescription)
+	}
+	if answer.UserToken == "" {
+		return nil, errors.New("github.com answered without a user token")
+	}
+
+	var expiresAt time.Time
+	if answer.ExpiresIn > 0 {
+		expiresAt = time.Now().Add(time.Duration(answer.ExpiresIn) * time.Second)
+	}
+	return newViewer(ctx, httpClient, answer.UserToken, expiresAt)
 }
 
 func explainCompleteManifest(err error) error {

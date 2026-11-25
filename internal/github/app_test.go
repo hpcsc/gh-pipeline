@@ -5,7 +5,10 @@ package github_test
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/stretchr/testify/require"
@@ -147,6 +150,129 @@ func TestApp(t *testing.T) {
 			app := github.App{Slug: "gh-pipeline-board-example-com"}
 
 			require.Equal(t, "https://github.com/apps/gh-pipeline-board-example-com/installations/new", app.InstallAddress())
+		})
+	})
+
+	t.Run("sign in", func(t *testing.T) {
+		const tokenURL = "https://github.com/login/oauth/access_token"
+		const userURL = "https://api.github.com/user"
+
+		t.Run("sends the code with the client ID and the client secret of the App to GitHub, and gives the viewer whose login GitHub gives for the user token, until the user token expires", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub(t).
+					answer(tokenURL, http.StatusOK, "user_token.json", nil).
+					answer(userURL, http.StatusOK, "user.json", nil)
+
+				viewer, err := wholeApp().SignIn(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+				require.NoError(t, err)
+				require.Equal(t, "octocat", viewer.Login)
+				require.Equal(t, time.Now().Add(8*time.Hour), viewer.ExpiresAt)
+				require.Equal(t, []string{tokenURL, userURL}, gitHub.requests)
+				require.Equal(t, url.Values{"client_id": {"Iv23liQx7pT2wZr9KmNa"}, "client_secret": {"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f"}, "code": {"a1b2c3"}}, gitHub.forms[0])
+				require.Equal(t, "application/x-www-form-urlencoded", gitHub.headers[0].Get("Content-Type"))
+				require.Equal(t, "application/json", gitHub.headers[0].Get("Accept"))
+				require.Empty(t, gitHub.headers[0].Get("Authorization"))
+				require.Equal(t, "Bearer ghu_16C7e42F292c6912E7710c838347Ae178B4a", gitHub.headers[1].Get("Authorization"))
+			})
+		})
+
+		t.Run("a user token that does not expire gives a viewer with no time of expiry", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(tokenURL, http.StatusOK, "user_token_without_expiry.json", nil).
+				answer(userURL, http.StatusOK, "user.json", nil)
+
+			viewer, err := wholeApp().SignIn(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+			require.NoError(t, err)
+			require.Equal(t, "octocat", viewer.Login)
+			require.True(t, viewer.ExpiresAt.IsZero())
+		})
+
+		refusals := []struct {
+			name     string
+			token    answer
+			user     *answer
+			message  string
+			requests []string
+		}{
+			{
+				name:     "a code that GitHub refuses, because it is used, or older than 10 minutes, or of another App,",
+				token:    answer{status: http.StatusOK, file: "bad_verification_code.json"},
+				message:  "github.com refused the code of the sign-in: The code passed is incorrect or expired.",
+				requests: []string{tokenURL},
+			},
+			{
+				name:     "an answer to the code with another status than 200",
+				token:    answer{status: http.StatusServiceUnavailable, body: []byte("<html><body><h1>503 Service Unavailable</h1></body></html>")},
+				message:  "github.com answered 503: Service Unavailable",
+				requests: []string{tokenURL},
+			},
+			{
+				name:     "an answer to the code without a user token",
+				token:    answer{status: http.StatusOK, body: []byte(`{"scope":"","token_type":"bearer"}`)},
+				message:  "github.com answered without a user token",
+				requests: []string{tokenURL},
+			},
+			{
+				name:     "a user token that GitHub refuses when the server reads the login",
+				token:    answer{status: http.StatusOK, file: "user_token.json"},
+				user:     &answer{status: http.StatusUnauthorized, file: "bad_credentials.json"},
+				message:  "github.com answered 401: Bad credentials",
+				requests: []string{tokenURL, userURL},
+			},
+			{
+				name:     "a refusal with no message when the server reads the login",
+				token:    answer{status: http.StatusOK, file: "user_token.json"},
+				user:     &answer{status: http.StatusBadGateway, body: []byte("<html><body><h1>502 Bad Gateway</h1></body></html>")},
+				message:  "github.com answered 502: Bad Gateway",
+				requests: []string{tokenURL, userURL},
+			},
+		}
+		for _, refusal := range refusals {
+			t.Run(refusal.name+" gives the error of GitHub and no viewer", func(t *testing.T) {
+				gitHub := newFakeGitHub(t)
+				gitHub.answers[tokenURL] = refusal.token
+				if refusal.user != nil {
+					gitHub.answers[userURL] = *refusal.user
+				}
+
+				viewer, err := wholeApp().SignIn(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+				require.EqualError(t, err, refusal.message)
+				require.Nil(t, viewer)
+				require.Equal(t, refusal.requests, gitHub.requests)
+			})
+		}
+
+		t.Run("a rate limit when the server reads the login gives the error of GitHub and no viewer", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(tokenURL, http.StatusOK, "user_token.json", nil).
+				answer(userURL, http.StatusForbidden, "rate_limit.json", http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
+
+			viewer, err := wholeApp().SignIn(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+			require.ErrorContains(t, err, "API rate limit exceeded for user ID 1234567")
+			require.Nil(t, viewer)
+		})
+
+		t.Run("an answer to the code that is not JSON gives the error of its decode", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers[tokenURL] = answer{status: http.StatusOK, body: []byte("access_token=ghu_16C7e42F292c6912E7710c838347Ae178B4a&token_type=bearer")}
+
+			viewer, err := wholeApp().SignIn(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+			require.ErrorContains(t, err, "read the answer of github.com to the code of the sign-in")
+			require.Nil(t, viewer)
+		})
+
+		t.Run("a GitHub that the server cannot reach gives the error of the connection, without the client secret", func(t *testing.T) {
+			unreachable := &http.Client{Transport: failedConnection{}}
+
+			viewer, err := wholeApp().SignIn(context.Background(), unreachable, "a1b2c3")
+
+			require.EqualError(t, err, "the server cannot reach github.com: dial tcp 140.82.112.6:443: connect: connection refused")
+			require.Nil(t, viewer)
 		})
 	})
 
