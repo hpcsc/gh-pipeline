@@ -235,6 +235,18 @@ with its webhook turned off.
 The store keeps only what GitHub sent. `pipeline` derives every link each time a page asks for a commit. Then a
 change to a rule applies to old data too.
 
+The store keeps the newest state of each run, job and deployment. It is not a log of events, for three reasons:
+
+- GitHub keeps the facts, and the board makes no decisions of its own. A log of events adds no record that GitHub
+  does not have.
+- The poll mode and the backfill read states from the REST API, not events. A log then holds events that the
+  worker derives from the difference between two states.
+- Webhooks come in no fixed order, and can come twice. A write that keeps the newer state handles both cases, as
+  [Webhooks](#webhooks) tells.
+
+The board can later record actions of its own users, for example a note on a run. Only the board knows those
+decisions, so an event log is then a good record for them.
+
 | Table | Key | Holds |
 | --- | --- | --- |
 | `installations` | installation ID | The account |
@@ -249,6 +261,9 @@ change to a rule applies to old data too.
 
 The database is SQLite in WAL mode, through `modernc.org/sqlite`. That driver needs no cgo, so the release
 binaries stay static. The server deletes runs older than 90 days. A flag changes that number.
+
+The server keeps each delivery for 14 days, and then deletes it. The deliveries help to debug a webhook, and to
+process the payloads again after a fix in the worker.
 
 ### Who Can See a Repository
 
