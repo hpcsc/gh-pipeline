@@ -652,6 +652,23 @@ func TestRun(t *testing.T) {
 			require.DirExists(t, dataFolder)
 		})
 
+		t.Run("closes the store of the board when the process stops, which leaves no file of SQLite beside it", func(t *testing.T) {
+			useServeEnv(t, nil)
+			dataFolder := filepath.Join(t.TempDir(), "data")
+			listen := freeAddress(t)
+
+			code, stderr := serveUntilAnswered(t, listen, "serve", "--data", dataFolder, "--public-address", "https://board.example.com", "--listen", listen)
+
+			require.Equal(t, 0, code, stderr)
+			entries, err := os.ReadDir(dataFolder)
+			require.NoError(t, err)
+			var names []string
+			for _, entry := range entries {
+				names = append(names, entry.Name())
+			}
+			require.Equal(t, []string{"board.db"}, names)
+		})
+
 		t.Run("writes the setup link of the board to the standard error", func(t *testing.T) {
 			useServeEnv(t, nil)
 			listen := freeAddress(t)
@@ -731,6 +748,14 @@ func TestRun(t *testing.T) {
 					require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "app.json"), []byte("{}"), 0o600))
 					require.NoError(t, os.Chmod(filepath.Join(dataFolder, "app.json"), 0o644))
 					return []string{"--data", dataFolder, "--public-address", "https://board.example.com"}, "the group or other users can open the credentials file " + filepath.Join(dataFolder, "app.json") + ": give it mode 0600"
+				},
+			},
+			{
+				name: "a store that the server cannot open",
+				refuse: func(t *testing.T) ([]string, string) {
+					dataFolder := t.TempDir()
+					require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "board.db"), []byte("the notes of an operator, which are not a database"), 0o600))
+					return []string{"--data", dataFolder, "--public-address", "https://board.example.com"}, "the server cannot open the store " + filepath.Join(dataFolder, "board.db")
 				},
 			},
 			{

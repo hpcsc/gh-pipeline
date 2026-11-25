@@ -88,14 +88,14 @@ Story acceptance criteria that this change covers:
 open creates the tables of installations, repositories and deliveries. A later open keeps their rows.
 
 **Acceptance Criteria:**
-- [ ] The server opens its database in the data folder, as a SQLite file in WAL mode, through `modernc.org/sqlite`.
-- [ ] The first open creates the tables of installations, repositories and deliveries. An open of the same file
+- [x] The server opens its database in the data folder, as a SQLite file in WAL mode, through `modernc.org/sqlite`.
+- [x] The first open creates the tables of installations, repositories and deliveries. An open of the same file
   keeps the rows that an earlier open wrote.
-- [ ] The database file and the files that SQLite adds beside it can be read only by the server's user.
-- [ ] The server closes the database when it stops.
-- [ ] A database that the server cannot open stops the start, with a message that names the file.
-- [ ] `go build ./...` with `CGO_ENABLED=0` passes for linux, darwin and windows, on amd64 and arm64.
-- [ ] `task test:unit`, which runs with `-race`, passes with the tests of the store.
+- [x] The database file and the files that SQLite adds beside it can be read only by the server's user.
+- [x] The server closes the database when it stops.
+- [x] A database that the server cannot open stops the start, with a message that names the file.
+- [x] `go build ./...` with `CGO_ENABLED=0` passes for linux, darwin and windows, on amd64 and arm64.
+- [x] `task test:unit`, which runs with `-race`, passes with the tests of the store.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — new: the database of the board.

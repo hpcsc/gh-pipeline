@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
 const (
@@ -48,6 +51,7 @@ type Server struct {
 	routes        *http.ServeMux
 	setup         *setup
 	signIns       *signIns
+	store         *store.Store
 }
 
 func New(config Config) (*Server, error) {
@@ -65,11 +69,18 @@ func New(config Config) (*Server, error) {
 		return nil, err
 	}
 
-	setup, err := newSetup(config, publicAddress)
+	s.store, err = store.Open(context.Background(), filepath.Join(config.DataFolder, "board.db"))
 	if err != nil {
 		return nil, err
 	}
+
+	setup, err := newSetup(config, publicAddress)
+	if err != nil {
+		_ = s.store.Close()
+		return nil, err
+	}
 	s.setup = setup
+
 	s.signIns = newSignIns(config, publicAddress, setup)
 	s.routes.HandleFunc("GET /signin", s.signIns.sendToGitHub)
 	s.routes.HandleFunc("GET /signin/done", s.signIns.complete)
@@ -108,6 +119,10 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 	return <-stopped
+}
+
+func (s *Server) Close() error {
+	return s.store.Close()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

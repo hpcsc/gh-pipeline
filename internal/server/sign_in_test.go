@@ -405,7 +405,7 @@ func TestSignIn(t *testing.T) {
 			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat")
 			first := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
 			viewer := signIn(t, first, "a1b2c3")
-			restarted, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.DiscardHandler), HTTPClient: gitHub.httpClient()})
+			restarted, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.DiscardHandler), HTTPClient: gitHub.httpClient()})
 			require.NoError(t, err)
 
 			page := getAs(restarted, "/setup", viewer)
@@ -419,14 +419,14 @@ func TestSignIn(t *testing.T) {
 func boardAfterSetupAt(t *testing.T, publicAddress string) *server.Server {
 	dataFolder := t.TempDir()
 	writeCredentials(t, dataFolder, wholeCredentials, 0o600)
-	board, err := server.New(config(dataFolder, publicAddress))
+	board, err := newBoard(t, config(dataFolder, publicAddress))
 	require.NoError(t, err)
 	return board
 }
 
 func boardAfterSetupWith(t *testing.T, dataFolder string, gitHub *fakeGitHub, log io.Writer) *server.Server {
 	writeCredentials(t, dataFolder, wholeCredentials, 0o600)
-	board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub.httpClient()})
+	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub.httpClient()})
 	require.NoError(t, err)
 	return board
 }

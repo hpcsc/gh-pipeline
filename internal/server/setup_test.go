@@ -34,7 +34,7 @@ func TestSetup(t *testing.T) {
 		t.Run("the server writes to its log the setup link: the setup page at the public address with a random value", func(t *testing.T) {
 			var log bytes.Buffer
 
-			_, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+			_, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 
 			require.NoError(t, err)
 			require.Regexp(t, `setup_link=https://board.example.com/setup/[A-Z2-7]{26}\n`, log.String())
@@ -264,7 +264,7 @@ func TestSetup(t *testing.T) {
 				"webhook_secret": "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0",
 				"private_key":    "private key of the test App",
 			}, credentials(t, dataFolder))
-			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
+			require.Equal(t, []string{"app.json"}, filesOtherThanTheStore(t, dataFolder))
 		})
 
 		t.Run("after the write the page of the return shows the name of the App, the account that owns it and the link that installs it, and has no button", func(t *testing.T) {
@@ -283,7 +283,7 @@ func TestSetup(t *testing.T) {
 		t.Run("no page and no log line holds the client secret, the webhook secret or the private key", func(t *testing.T) {
 			var log bytes.Buffer
 			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest).answerSignIn("d4e5f6", "ghu_octocat", "octocat")
-			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
 			require.NoError(t, err)
 			setupLink := setupLinkInLog.FindStringSubmatch(log.String())[1]
 			state := stateCookie(t, send(board, setupLink, ""))
@@ -362,7 +362,7 @@ func TestSetup(t *testing.T) {
 				require.Contains(t, response.Body.String(), "does not come from the button that this browser clicked in the last hour")
 				require.Contains(t, response.Body.String(), "start the setup again")
 				require.Empty(t, gitHub.requests())
-				require.Empty(t, fileNames(t, dataFolder))
+				require.Empty(t, filesOtherThanTheStore(t, dataFolder))
 			})
 		}
 
@@ -378,7 +378,7 @@ func TestSetup(t *testing.T) {
 
 				require.Equal(t, http.StatusBadRequest, response.Code)
 				require.Empty(t, gitHub.requests())
-				require.Empty(t, fileNames(t, dataFolder))
+				require.Empty(t, filesOtherThanTheStore(t, dataFolder))
 			})
 		})
 
@@ -458,7 +458,7 @@ func TestSetup(t *testing.T) {
 				require.Equal(t, http.StatusBadGateway, response.Code)
 				require.Contains(t, response.Body.String(), "GitHub keeps the App that it created until you delete it")
 				require.Contains(t, response.Body.String(), "start the setup again")
-				require.Empty(t, fileNames(t, dataFolder))
+				require.Empty(t, filesOtherThanTheStore(t, dataFolder))
 			})
 		})
 
@@ -471,7 +471,7 @@ func TestSetup(t *testing.T) {
 
 			require.Equal(t, http.StatusBadGateway, response.Code)
 			require.Contains(t, response.Body.String(), "github.com answered without all the credentials of the App")
-			require.Empty(t, fileNames(t, dataFolder))
+			require.Empty(t, filesOtherThanTheStore(t, dataFolder))
 			require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
 		})
 
@@ -488,7 +488,7 @@ func TestSetup(t *testing.T) {
 			require.Contains(t, response.Body.String(), "GitHub keeps the App that it created until you delete it")
 			require.Contains(t, response.Body.String(), "start the setup again")
 			require.NotContains(t, response.Body.String(), "repository")
-			require.Empty(t, fileNames(t, dataFolder))
+			require.Empty(t, filesOtherThanTheStore(t, dataFolder))
 		})
 
 		t.Run("a return after the setup ended, with no sign-in, goes to /signin, changes no file and sends nothing to GitHub", func(t *testing.T) {
@@ -547,7 +547,7 @@ func TestSetup(t *testing.T) {
 
 			require.Equal(t, http.StatusInternalServerError, response.Code)
 			require.Contains(t, response.Body.String(), "the server cannot write the credentials file "+filepath.Join(dataFolder, "app.json"))
-			require.Empty(t, fileNames(t, dataFolder))
+			require.Empty(t, filesOtherThanTheStore(t, dataFolder))
 		})
 
 		t.Run("a credentials file that the server cannot put in place leaves no other file in the data folder, and the setup does not end", func(t *testing.T) {
@@ -559,7 +559,7 @@ func TestSetup(t *testing.T) {
 			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
 
 			require.Equal(t, http.StatusInternalServerError, response.Code)
-			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
+			require.Equal(t, []string{"app.json"}, filesOtherThanTheStore(t, dataFolder))
 			require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
 		})
 		t.Run("a second server on the same data folder keeps the App of the first setup, and its own return replaces no file", func(t *testing.T) {
@@ -576,7 +576,7 @@ func TestSetup(t *testing.T) {
 			require.Equal(t, http.StatusInternalServerError, response.Code)
 			require.Contains(t, response.Body.String(), "GitHub keeps the App that it created until you delete it")
 			require.Equal(t, "gh-pipeline-board-example-com", credentials(t, dataFolder)["slug"])
-			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
+			require.Equal(t, []string{"app.json"}, filesOtherThanTheStore(t, dataFolder))
 		})
 	})
 
@@ -611,7 +611,7 @@ func TestSetup(t *testing.T) {
 			_, oldSetupLink := completedBoard(t, dataFolder)
 			var log bytes.Buffer
 
-			board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: newFakeGitHub().answerSignIn("d4e5f6", "ghu_octocat", "octocat").httpClient()})
+			board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: newFakeGitHub().answerSignIn("d4e5f6", "ghu_octocat", "octocat").httpClient()})
 
 			require.NoError(t, err)
 			require.NotContains(t, log.String(), "setup_link")
@@ -631,7 +631,7 @@ func TestSetup(t *testing.T) {
 			writeCredentials(t, dataFolder, wholeCredentials, 0o600)
 			var log bytes.Buffer
 
-			_, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+			_, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 
 			require.NoError(t, err)
 			require.Contains(t, log.String(), "octo-org")
@@ -655,7 +655,7 @@ func startBoard(t *testing.T, dataFolder string) (*server.Server, string) {
 
 func startBoardAt(t *testing.T, dataFolder, publicAddress string) (*server.Server, string) {
 	var log bytes.Buffer
-	board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 	require.NoError(t, err)
 
 	found := setupLinkInLog.FindStringSubmatch(log.String())
@@ -737,7 +737,7 @@ const appFromManifest = `{
 
 func startBoardWith(t *testing.T, dataFolder string, gitHub *fakeGitHub) (*server.Server, string) {
 	var log bytes.Buffer
-	board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
 	require.NoError(t, err)
 
 	found := setupLinkInLog.FindStringSubmatch(log.String())
@@ -771,6 +771,16 @@ func credentials(t *testing.T, dataFolder string) map[string]any {
 	var decoded map[string]any
 	require.NoError(t, json.Unmarshal(written, &decoded))
 	return decoded
+}
+
+func filesOtherThanTheStore(t *testing.T, dataFolder string) []string {
+	var names []string
+	for _, name := range fileNames(t, dataFolder) {
+		if !slices.Contains([]string{"board.db", "board.db-shm", "board.db-wal"}, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func fileNames(t *testing.T, folder string) []string {

@@ -163,7 +163,7 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	return board.Run(ctx)
+	return errors.Join(board.Run(ctx), board.Close())
 }
 
 func findRepository(selected string) (repository.Repository, error) {

@@ -26,7 +26,7 @@ func TestServer(t *testing.T) {
 		t.Run("a data folder that does not exist is created with mode 0700", func(t *testing.T) {
 			dataFolder := filepath.Join(t.TempDir(), "board", "data")
 
-			_, err := server.New(config(dataFolder, "https://board.example.com"))
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
 
 			require.NoError(t, err)
 			info, err := os.Stat(dataFolder)
@@ -34,22 +34,51 @@ func TestServer(t *testing.T) {
 			require.Equal(t, os.ModeDir|0o700, info.Mode())
 		})
 
-		t.Run("the check that the server can write to the data folder leaves no file in it", func(t *testing.T) {
+		t.Run("opens the store board.db in the data folder, and the check that the server can write to the data folder leaves no other file in it", func(t *testing.T) {
 			dataFolder := t.TempDir()
 
-			_, err := server.New(config(dataFolder, "https://board.example.com"))
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
 
 			require.NoError(t, err)
-			entries, err := os.ReadDir(dataFolder)
-			require.NoError(t, err)
-			require.Empty(t, entries)
+			require.Equal(t, []string{"board.db", "board.db-shm", "board.db-wal"}, fileNames(t, dataFolder))
+		})
+
+		t.Run("a store that the server cannot open stops the start with a message that names the file, and writes no setup link to the log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "board.db"), []byte("the notes of an operator, which are not a database"), 0o600))
+			var log bytes.Buffer
+
+			_, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+
+			require.ErrorContains(t, err, "the server cannot open the store "+filepath.Join(dataFolder, "board.db"))
+			require.NotContains(t, log.String(), "setup_link")
+		})
+
+		t.Run("a credentials file that stops the start leaves the store closed, with no file of SQLite beside it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			writeCredentials(t, dataFolder, wholeCredentials, 0o644)
+
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
+
+			require.Error(t, err)
+			require.Equal(t, []string{"app.json", "board.db"}, fileNames(t, dataFolder))
+		})
+
+		t.Run("a store that the group or other users can open stops the start with a message that names the file and says to give it mode 0600", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "board.db"), nil, 0o600))
+			require.NoError(t, os.Chmod(filepath.Join(dataFolder, "board.db"), 0o644))
+
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
+
+			require.ErrorContains(t, err, "the group or other users can open the store "+filepath.Join(dataFolder, "board.db")+": give it mode 0600")
 		})
 
 		t.Run("a config with no HTTP client for GitHub stops the start", func(t *testing.T) {
 			withoutClient := config(t.TempDir(), "https://board.example.com")
 			withoutClient.HTTPClient = nil
 
-			_, err := server.New(withoutClient)
+			_, err := newBoard(t, withoutClient)
 
 			require.EqualError(t, err, "the server needs an HTTP client for GitHub")
 		})
@@ -59,7 +88,7 @@ func TestServer(t *testing.T) {
 			require.NoError(t, os.WriteFile(file, nil, 0o600))
 			dataFolder := filepath.Join(file, "data")
 
-			_, err := server.New(config(dataFolder, "https://board.example.com"))
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
 
 			require.ErrorContains(t, err, "the server cannot create the data folder "+dataFolder)
 		})
@@ -72,7 +101,7 @@ func TestServer(t *testing.T) {
 			require.NoError(t, os.Chmod(dataFolder, 0o500))
 			t.Cleanup(func() { _ = os.Chmod(dataFolder, 0o700) })
 
-			_, err := server.New(config(dataFolder, "https://board.example.com"))
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
 
 			require.ErrorContains(t, err, "the server cannot write to the data folder "+dataFolder)
 		})
@@ -82,7 +111,7 @@ func TestServer(t *testing.T) {
 				dataFolder := t.TempDir()
 				writeCredentials(t, dataFolder, wholeCredentials, mode)
 
-				_, err := server.New(config(dataFolder, "https://board.example.com"))
+				_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
 
 				require.ErrorContains(t, err, "the group or other users can open the credentials file "+filepath.Join(dataFolder, "app.json")+": give it mode 0600")
 			})
@@ -99,7 +128,7 @@ func TestServer(t *testing.T) {
 				dataFolder := t.TempDir()
 				writeCredentials(t, dataFolder, content, 0o600)
 
-				_, err := server.New(config(dataFolder, "https://board.example.com"))
+				_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
 
 				require.ErrorContains(t, err, "the credentials file "+filepath.Join(dataFolder, "app.json")+" does not hold a whole set of credentials of a GitHub App")
 			})
@@ -109,7 +138,7 @@ func TestServer(t *testing.T) {
 			dataFolder := t.TempDir()
 			require.NoError(t, os.Symlink("app.json", filepath.Join(dataFolder, "app.json")))
 
-			_, err := server.New(config(dataFolder, "https://board.example.com"))
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
 
 			require.ErrorContains(t, err, "the server cannot read the credentials file "+filepath.Join(dataFolder, "app.json"))
 		})
@@ -118,7 +147,7 @@ func TestServer(t *testing.T) {
 			dataFolder := t.TempDir()
 			require.NoError(t, os.Mkdir(filepath.Join(dataFolder, "app.json"), 0o700))
 
-			_, err := server.New(config(dataFolder, "https://board.example.com"))
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
 
 			require.ErrorContains(t, err, "the server cannot read the credentials file "+filepath.Join(dataFolder, "app.json"))
 		})
@@ -142,7 +171,7 @@ func TestServer(t *testing.T) {
 			t.Run(address.name+" is refused with a message that names the address", func(t *testing.T) {
 				dataFolder := filepath.Join(t.TempDir(), "data")
 
-				_, err := server.New(config(dataFolder, address.address))
+				_, err := newBoard(t, config(dataFolder, address.address))
 
 				require.ErrorContains(t, err, `the public address "`+address.address+`" must be an https address`)
 				require.NoDirExists(t, dataFolder)
@@ -153,7 +182,7 @@ func TestServer(t *testing.T) {
 	t.Run("run", func(t *testing.T) {
 		t.Run("answers HTTP on the listen address until its context ends, and then returns no error", func(t *testing.T) {
 			listen := freeAddress(t)
-			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: discardLog(), HTTPClient: &http.Client{}})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: discardLog(), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 			ctx, stop := context.WithCancel(context.Background())
 			stopped := make(chan error, 1)
@@ -178,7 +207,7 @@ func TestServer(t *testing.T) {
 			inUse, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = inUse.Close() })
-			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: inUse.Addr().String(), Log: discardLog(), HTTPClient: &http.Client{}})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: inUse.Addr().String(), Log: discardLog(), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 
 			err = board.Run(context.Background())
@@ -191,7 +220,7 @@ func TestServer(t *testing.T) {
 			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest)
 			gitHub.arrived, gitHub.release = make(chan struct{}), make(chan struct{})
 			var log bytes.Buffer
-			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
 			require.NoError(t, err)
 			state := stateCookie(t, send(board, setupLinkInLog.FindStringSubmatch(log.String())[1], ""))
 			ctx, stop := context.WithCancel(context.Background())
@@ -237,7 +266,7 @@ func TestServer(t *testing.T) {
 		t.Run("writes the address it listens on and the public address to its log", func(t *testing.T) {
 			listen := freeAddress(t)
 			var log bytes.Buffer
-			board, err := server.New(server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: listen, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
 			require.NoError(t, err)
 			ctx, stop := context.WithCancel(context.Background())
 			stop()
@@ -246,6 +275,18 @@ func TestServer(t *testing.T) {
 
 			require.Contains(t, log.String(), "address="+listen)
 			require.Contains(t, log.String(), "public_address=https://board.example.com")
+		})
+	})
+
+	t.Run("close", func(t *testing.T) {
+		t.Run("closes the store, which leaves no file of SQLite beside it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, err := newBoard(t, config(dataFolder, "https://board.example.com"))
+			require.NoError(t, err)
+
+			require.NoError(t, board.Close())
+
+			require.Equal(t, []string{"board.db"}, fileNames(t, dataFolder))
 		})
 	})
 
@@ -343,7 +384,7 @@ func TestServer(t *testing.T) {
 
 	t.Run("addresses", func(t *testing.T) {
 		t.Run("before the setup ends, a visit to the board goes to the sign-in page at the public address, not at the host of the request", func(t *testing.T) {
-			board, err := server.New(config(t.TempDir(), "https://board.example.com"))
+			board, err := newBoard(t, config(t.TempDir(), "https://board.example.com"))
 			require.NoError(t, err)
 			request := httptest.NewRequest(http.MethodGet, "http://10.0.0.7:8080/", nil)
 			request.Host = "attacker.example.com"
@@ -356,7 +397,7 @@ func TestServer(t *testing.T) {
 		})
 
 		t.Run("a public address with a port and a trailing slash gives addresses with the port and one slash", func(t *testing.T) {
-			board, err := server.New(config(t.TempDir(), "https://board.example.com:8443/"))
+			board, err := newBoard(t, config(t.TempDir(), "https://board.example.com:8443/"))
 			require.NoError(t, err)
 			response := httptest.NewRecorder()
 
@@ -372,6 +413,14 @@ var noRedirects = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
+}
+
+func newBoard(t *testing.T, config server.Config) (*server.Server, error) {
+	board, err := server.New(config)
+	if err == nil {
+		t.Cleanup(func() { _ = board.Close() })
+	}
+	return board, err
 }
 
 func config(dataFolder, publicAddress string) server.Config {
