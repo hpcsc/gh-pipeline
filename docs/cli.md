@@ -37,6 +37,8 @@ $ gh pipeline 3f2a1c9
             ● email      12s
 ⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644
     ⊘ analyze (go)  40s
+○ Release  [workflow_dispatch]  queued  manual run by octocat  https://github.com/octo-org/payments/actions/runs/30433681
+    ○ release  queued
 ```
 
 - The first line is the commit line: the short SHA of 7 characters, two spaces, and the subject of the commit.
@@ -51,6 +53,9 @@ $ gh pipeline 3f2a1c9
   which GitHub created them.
 - GitHub does not record which run started a `workflow_run` run. The command finds the upstream run with a rule, so
   each run under another run has the mark `derived`. [The upstream run](#the-upstream-run) gives the rule.
+- A run with the event `workflow_dispatch` is a manual run: a person started it on the commit. Its run line has the
+  mark `manual run by <login>`, with the login of the person who started the run. When another person re-runs it,
+  the login stays that of the person who started the first attempt.
 - A run time under a minute shows seconds (`5s`). From a minute, it shows minutes and seconds (`6m 00s`). From an
   hour, it shows hours and minutes (`1h 07m`).
 - A run or a job in progress shows its run time so far, at the time when the command reads it. A skipped run or job
@@ -98,16 +103,33 @@ $ gh pipeline 7b8c9d0
             ✓ notify  7s
 ```
 
-- A `workflow_run` run with no upstream run on the commit shows at the top level, as a run of any other event does.
-  This is the case for a run whose workflow file is not at the commit or is not YAML, and for a run whose candidates
-  all ended after GitHub created it at attempt 1.
+A `workflow_run` run with no upstream run on the commit shows at the top level, with the mark
+`upstream run not found`. In this example, the workflow file of Deploy names CI as its upstream workflow, and CI has
+no completed run on the commit:
+
+```shell
+$ gh pipeline 5d6e7f8
+5d6e7f8  Bump the version of the payment client
+
+⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30450210
+    ⊘ analyze (go)  40s
+✗ Deploy  [workflow_run]  1h 07m  upstream run not found  https://github.com/octo-org/payments/actions/runs/30450236
+    ✓ gate            5s
+    ✓ staging     5m 22s
+    ✗ production  1h 01m
+```
+
+- A `workflow_run` run gets the mark `upstream run not found` when no completed run of its upstream workflows is on
+  the commit, when its workflow file is not at the commit or is not YAML, and when its candidates all ended after
+  GitHub created it at attempt 1. A run with another event does not get this mark.
 - While a person re-runs the upstream run, its last attempt is not completed, so it is not a candidate. The run that
-  an earlier attempt started shows at the top level until the re-run ends.
+  an earlier attempt started shows at the top level, with the mark `upstream run not found`, until the re-run ends.
 - The command reads the workflow files each time it runs. It keeps no copy of them.
 - A `workflow_run` run that a run of another commit started, for example a run of a pull request, has the SHA of the
   newest commit of the default branch. The command can then show it under a run of that commit, with the mark
-  `derived` or `earlier attempt`. The design gives a way to make the link exact: the text `after run <id>` in the run
-  name of the workflow ([the upstream run](design.md#the-upstream-run)). The command does not read that text yet.
+  `derived` or `earlier attempt`, or at the top level, with the mark `upstream run not found`. The design gives a way
+  to make the link exact: the text `after run <id>` in the run name of the workflow
+  ([the upstream run](design.md#the-upstream-run)). The command does not read that text yet.
 
 GitHub runs the workflows of a push for the newest commit of the push only. When a commit has no runs, the command
 prints why, and the exit status is 0. A commit that came in one push with a newer commit gets the commit line of that
@@ -167,6 +189,37 @@ gh pipeline                       # no ref: the commit at HEAD of the local clon
 - A failure prints a message to the standard error, and the exit status is 1. The message names the cause: a ref
   that names no commit, a repository that does not exist or that the token cannot read, a commit at `HEAD` that is
   not on GitHub yet, or a rate limit, with the time when the limit resets.
+
+### Other Runs on This SHA
+
+GitHub runs some events on the newest commit of the default branch, not on the commit that the event is about. For
+example, a comment on a pull request starts an `issue_comment` run with the SHA of the newest commit of the default
+branch. Such a run has the SHA of the commit, but the commit did not start it. The command prints these runs after
+the runs of the commit, in a list of their own:
+
+```shell
+$ gh pipeline 8e9f0a1
+8e9f0a1  Log the refund of the payment client
+
+✓ CI  [push]  5m 52s  https://github.com/octo-org/payments/actions/runs/30461305
+    ✓ build  2m 41s
+    ✓ test   1m 39s
+
+Other runs on this SHA
+GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.
+✓ Triage  [issue_comment]  12s  https://github.com/octo-org/payments/actions/runs/30461377
+    ✓ label  10s
+✗ Nightly  [schedule]  9m 00s  https://github.com/octo-org/payments/actions/runs/30461402
+    ✗ e2e  8m 51s
+```
+
+- The list holds the runs of the events `issue_comment`, `pull_request_review`, `pull_request_review_comment`,
+  `schedule` and `dynamic`. GitHub uses `dynamic` for Dependabot and for the default setup of code scanning.
+- The other runs are in the order in which GitHub created them, each with its jobs under it. A `workflow_run` run
+  whose upstream run is an other run shows under it, in this list.
+- A commit with no other runs prints no such list.
+- A commit whose only runs are other runs prints `GitHub has no workflow run for this commit yet.`, and then the
+  list. The command does not search for a newer commit of its push.
 
 ## Build
 

@@ -206,11 +206,11 @@ commit, with its own heading and a line that tells why, is the variation.
 found" and the list of other runs, and tells what each one means.
 
 **Acceptance Criteria:**
-- [ ] The example of the output shows a manual run with the login of the person who started it.
-- [ ] It shows a `workflow_run` run with the mark "upstream run not found", and says when a run gets that mark.
-- [ ] It shows the list "Other runs on this SHA" with its line that tells why, and names the events whose runs go
+- [x] The example of the output shows a manual run with the login of the person who started it.
+- [x] It shows a `workflow_run` run with the mark "upstream run not found", and says when a run gets that mark.
+- [x] It shows the list "Other runs on this SHA" with its line that tells why, and names the events whose runs go
   there.
-- [ ] It says that a commit whose only runs are other runs prints that GitHub has no workflow run for this commit
+- [x] It says that a commit whose only runs are other runs prints that GitHub has no workflow run for this commit
   yet, and then the other runs.
 
 **Affected Files/Modules:**

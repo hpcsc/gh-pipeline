@@ -81,7 +81,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Show the marks of the runs at the top level and the other runs in docs/cli.md",
       "language": "Markdown",
       "testable": false,
