@@ -242,3 +242,25 @@
 - Observed: task 4 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
 - Learning: The planned design gave the backfill and the hourly deletion to the worker, but the worker works deliveries one at a time and a criterion said that deliveries go on during a backfill of minutes. Each job became its own type (backfiller, deleter) run by a schedule.Loop, and the worker only signals the loop. A job that marks a repository done must also check that the rows it kept are still there, because the repository can leave and join the store again during the job and the cascade removes what it kept.
 - Apply when: Decomposing or designing a story that adds background work to internal/server, such as a repair of stuck runs, a poll mode or a read for each repository
+
+## Docker on this machine has buildx only inside the colima VM
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-container-image
+- Learning: The docker CLI on the Mac has no buildx plugin, and dockers_v2 of GoReleaser needs buildx. The colima VM (arm64, containerd store, QEMU for amd64) has docker with buildx v0.34.1 and mounts /Users/david.nguyen read-write. Run GoReleaser on the Mac with a shim first on PATH: a file named docker that runs exec colima ssh -- docker "$@" (colima ssh keeps the quoting of each argument and the working folder), and set TMPDIR to a folder under the home folder, because the VM cannot read /private/tmp. Run docker run and curl inside the VM with colima ssh. The auto mode refuses the download of a buildx binary into a scratch DOCKER_CONFIG.
+- Apply when: Building or running the container image of gh-pipeline on this machine, such as task release:local, goreleaser release --snapshot or a docker run of the image
+
+## The image gives /data to the user 65532 with a copy from a scratch stage
+- Type: pattern
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-container-image
+- Learning: The image is gcr.io/distroless/static-debian13:nonroot, which has no shell, so RUN mkdir cannot make /data. A FROM scratch stage with WORKDIR /data makes an empty folder, and COPY --from=<stage> --chown=65532:65532 --chmod=0700 /data /data gives it to the user with mode 0700. WORKDIR /data in the final stage gives mode 0755, and COPY --from without --chmod also gives 0755. Docker copies the owner and mode of /data into a new named volume, so the server can write to it; a host folder needs install -d -o 65532 -g 65532 -m 0700. The final stage has no RUN, so a build for the other platform needs no QEMU, and the release job has no QEMU step. Check the result with docker buildx build --output type=tar and tar -tv.
+- Apply when: Changing the Dockerfile of gh-pipeline, its base image, its user or its data folder
+
+
+## clerk audit accept --early needs one recorded audit round
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-container-image
+- Learning: The audit step says to accept a diff with no code without a round, but clerk audit accept --early refused with no audit round recorded. One round of clerk audit run --rounds 1 over a Dockerfile, .goreleaser.yaml, ci.yml and Markdown ran all its lenses, because the scope pass does not stop on a Dockerfile: 5.8 min, 3.78 USD, one low finding about the task record. Plan that round from the start, and do the checks by hand as well, because the lenses cannot run docker or goreleaser and report each runtime claim as a coverage gap.
+- Apply when: The audit step of an implement run in gh-pipeline whose diff has no Go code, such as a Dockerfile, the release config, CI or docs
