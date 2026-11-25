@@ -61,6 +61,9 @@ func runLine(run pipeline.Run, depth int, now time.Time) string {
 	if run.Rule == pipeline.EarlierAttempt {
 		fields = append(fields, "earlier attempt")
 	}
+	if run.UpstreamNotFound() {
+		fields = append(fields, "upstream run not found")
+	}
 	fields = append(fields, run.URL)
 
 	indent := ""

@@ -139,19 +139,42 @@ func TestRun(t *testing.T) {
 				"            – notify  skipped\n", stdout)
 		})
 
+		t.Run("a workflow_run run whose upstream workflows have no completed run on the commit prints at the top level with the mark upstream run not found", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":2,"workflow_runs":[`+
+					`{"id":30433650,"name":"Deploy","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"workflow_run","status":"completed","conclusion":"failure","path":".github/workflows/deploy.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433650","created_at":"2026-11-20T09:20:15Z","updated_at":"2026-11-20T10:38:35Z","run_started_at":"2026-11-20T09:31:02Z"},`+
+					`{"id":30433644,"name":"CodeQL","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"cancelled","path":".github/workflows/codeql.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433644","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:14:58Z","run_started_at":"2026-11-20T09:14:13Z"}`+
+					`]}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644\n"+
+				"    ⊘ analyze (go)  40s\n"+
+				"✗ Deploy  [workflow_run]  1h 07m  upstream run not found  https://github.com/octo-org/payments/actions/runs/30433650\n"+
+				"    ✓ gate            5s\n"+
+				"    ✓ staging     5m 22s\n"+
+				"    ✗ production  1h 01m\n", stdout)
+		})
+
 		t.Run("a run and a job in progress show their run times up to the time of the read", func(t *testing.T) {
 			runStarted := time.Now().Add(-3 * time.Minute).UTC().Format(time.RFC3339)
 			jobStarted := time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
 			newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
-				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":30433650,"name":"Deploy","run_attempt":1,"event":"workflow_run","status":"in_progress","html_url":"https://github.com/octo-org/payments/actions/runs/30433650","created_at":%[1]q,"updated_at":%[1]q,"run_started_at":%[1]q}]}`, runStarted), nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":30433650,"name":"Deploy","run_attempt":1,"event":"push","status":"in_progress","html_url":"https://github.com/octo-org/payments/actions/runs/30433650","created_at":%[1]q,"updated_at":%[1]q,"run_started_at":%[1]q}]}`, runStarted), nil).
 				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433650/jobs", http.StatusOK, fmt.Sprintf(`{"total_count":1,"jobs":[{"id":86201102,"run_id":30433650,"name":"staging","status":"in_progress","conclusion":null,"started_at":%q,"completed_at":null}]}`, jobStarted), nil)
 			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
 
 			code, stdout, stderr := run(t, "main")
 
 			require.Equal(t, 0, code, stderr)
-			require.Regexp(t, `\n● Deploy  \[workflow_run\]  3m 0\ds  https://github.com/octo-org/payments/actions/runs/30433650\n    ● staging  2m 0\ds\n$`, stdout)
+			require.Regexp(t, `\n● Deploy  \[push\]  3m 0\ds  https://github.com/octo-org/payments/actions/runs/30433650\n    ● staging  2m 0\ds\n$`, stdout)
 		})
 
 		t.Run("reads the runs of the full sha of the commit that the ref names", func(t *testing.T) {

@@ -47,3 +47,7 @@ func (r Run) hasStartedJob() bool {
 func (r Run) Skipped() bool {
 	return r.Conclusion == "skipped"
 }
+
+func (r Run) UpstreamNotFound() bool {
+	return r.Event == "workflow_run" && r.Rule == ""
+}

@@ -64,30 +64,30 @@ func TestWrite(t *testing.T) {
 		t.Run("a run with an attempt above 1 shows its attempt number, and a run at attempt 1 shows none", func(t *testing.T) {
 			var out bytes.Buffer
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
-			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second)}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second)}
 
 			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
 				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
-				"✓ Deploy  [workflow_run]  7m 33s  attempt 2  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"✓ Deploy  [push]  7m 33s  attempt 2  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
 			}, linesUnderCommitLine(out.String()))
 		})
 
 		t.Run("a run in progress shows its run time so far", func(t *testing.T) {
 			var out bytes.Buffer
-			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
 
 			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(95*time.Second))
 
 			require.NoError(t, err)
-			require.Equal(t, []string{"● Deploy  [workflow_run]  1m 35s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
+			require.Equal(t, []string{"● Deploy  [push]  1m 35s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
 		})
 
 		t.Run("a run that waits for an approval after a job of it started shows that it is in progress, and its run time so far", func(t *testing.T) {
 			var out bytes.Buffer
-			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "waiting", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, Jobs: []pipeline.Job{
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "waiting", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, Jobs: []pipeline.Job{
 				{Name: "staging", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute)},
 				{Name: "production", Status: "waiting", StartedAt: started.Add(time.Minute)},
 			}}
@@ -96,7 +96,7 @@ func TestWrite(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
-				"● Deploy  [workflow_run]  1m 35s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"● Deploy  [push]  1m 35s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
 				"    ✓ staging      1m 00s",
 				"    ○ production  waiting",
 			}, linesUnderCommitLine(out.String()))
@@ -104,22 +104,36 @@ func TestWrite(t *testing.T) {
 
 		t.Run("a skipped run shows skipped in place of a run time", func(t *testing.T) {
 			var out bytes.Buffer
-			notify := pipeline.Run{WorkflowName: "Notify", Event: "workflow_run", Status: "completed", Conclusion: "skipped", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(2 * time.Second)}
+			notify := pipeline.Run{WorkflowName: "Notify", Event: "push", Status: "completed", Conclusion: "skipped", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(2 * time.Second)}
 
 			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{notify}}, now)
 
 			require.NoError(t, err)
-			require.Equal(t, []string{"– Notify  [workflow_run]  skipped  https://github.com/hpcsc/gh-pipeline/actions/runs/30433677"}, linesUnderCommitLine(out.String()))
+			require.Equal(t, []string{"– Notify  [push]  skipped  https://github.com/hpcsc/gh-pipeline/actions/runs/30433677"}, linesUnderCommitLine(out.String()))
+		})
+
+		t.Run("a workflow_run run at the top level has the mark upstream run not found after its attempt number, and a run at the top level with another event has no such mark", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "failure", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second)}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"✗ Deploy  [workflow_run]  7m 33s  attempt 2  upstream run not found  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+			}, linesUnderCommitLine(out.String()))
 		})
 
 		t.Run("a run that has not started shows its status in place of a run time", func(t *testing.T) {
 			var out bytes.Buffer
-			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "waiting", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "waiting", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
 
 			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
 
 			require.NoError(t, err)
-			require.Equal(t, []string{"○ Deploy  [workflow_run]  waiting  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
+			require.Equal(t, []string{"○ Deploy  [push]  waiting  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
 		})
 
 		t.Run("leaves out the control characters of the workflow name", func(t *testing.T) {
@@ -239,7 +253,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second)},
 				{Name: "lint", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second)},
 			}}
-			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Jobs: []pipeline.Job{
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Jobs: []pipeline.Job{
 				{Name: "gate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second)},
 				{Name: "production", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 50*time.Second)},
 			}}
@@ -252,7 +266,7 @@ func TestWrite(t *testing.T) {
 				"    ✓ build  2m 49s",
 				"    ✗ test   1m 43s",
 				"    ✓ lint       5s",
-				"✓ Deploy  [workflow_run]  7m 33s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"✓ Deploy  [push]  7m 33s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
 				"    ✓ gate            5s",
 				"    ✓ production  5m 50s",
 			}, linesUnderCommitLine(out.String()))
@@ -387,12 +401,12 @@ func TestWrite(t *testing.T) {
 
 		t.Run("a run in progress that started after the local clock shows 0s", func(t *testing.T) {
 			var out bytes.Buffer
-			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
 
 			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(-3*time.Second))
 
 			require.NoError(t, err)
-			require.Equal(t, []string{"● Deploy  [workflow_run]  0s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
+			require.Equal(t, []string{"● Deploy  [push]  0s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
 		})
 	})
 }

@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Mark a workflow_run run with no upstream run on the commit \"upstream run not found\"",
       "language": "Go",
       "testable": true,
@@ -38,7 +38,9 @@
         "internal/github/client_test.go",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/client.go",
         "internal/github/client_test.go",
@@ -65,7 +67,9 @@
         "internal/cli/text/text.go",
         "docs/design.md:123-131"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/pipeline/pipeline.go",
         "internal/pipeline/pipeline_test.go",
@@ -86,7 +90,9 @@
       "patterns_to_follow": [
         "docs/cli.md"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/cli.md"
       ]

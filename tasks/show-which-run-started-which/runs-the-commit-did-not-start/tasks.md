@@ -48,7 +48,7 @@ Story acceptance criteria that this change covers:
 - `internal/pipeline` has no I/O, and takes and gives plain values (`docs/design.md:27`, `docs/design.md:33-34`).
   `pipeline.New` (`internal/pipeline/pipeline.go`) builds the `Pipeline` of a commit. Its runs are the runs with no
   upstream run on the commit, in the order in which GitHub created them. Each run with the event `workflow_run` that
-  has an upstream run is among the downstream runs of that run, with the rule that found the link (`derived` or
+  has an upstream run is among the downstream runs of that run, with the rule that found the link (`ended last` or
   `earlier attempt`). A `workflow_run` run with no upstream run on the commit stays at the top level, with no rule.
   Read `internal/pipeline/run.go` and `internal/pipeline/pipeline.go` for the names that the code uses.
 - `Run.Skipped` in `internal/pipeline/run.go` is a rule that a run answers from its own fields.
@@ -84,11 +84,11 @@ Story acceptance criteria that this change covers:
 its run line has the mark "upstream run not found".
 
 **Acceptance Criteria:**
-- [ ] A run with the event `workflow_run` and no upstream run on the commit has its upstream run not found.
-- [ ] Its run line, at the top level, has the mark "upstream run not found".
-- [ ] A run at the top level with another event has no such mark.
-- [ ] A run under its upstream run has no such mark.
-- [ ] `gh pipeline <ref>` prints the mark for a `workflow_run` run whose upstream workflows have no completed run on
+- [x] A run with the event `workflow_run` and no upstream run on the commit has its upstream run not found.
+- [x] Its run line, at the top level, has the mark "upstream run not found".
+- [x] A run at the top level with another event has no such mark.
+- [x] A run under its upstream run has no such mark.
+- [x] `gh pipeline <ref>` prints the mark for a `workflow_run` run whose upstream workflows have no completed run on
   the commit.
 
 **Affected Files/Modules:**

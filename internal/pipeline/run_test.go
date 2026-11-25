@@ -81,4 +81,32 @@ func TestRun(t *testing.T) {
 			}
 		})
 	})
+
+	t.Run("upstream run not found", func(t *testing.T) {
+		t.Run("a workflow_run run with no rule has its upstream run not found", func(t *testing.T) {
+			run := pipeline.Run{Event: "workflow_run", Status: "completed", Conclusion: "success"}
+
+			require.True(t, run.UpstreamNotFound())
+		})
+
+		t.Run("a workflow_run run that a rule linked to its upstream run has its upstream run found", func(t *testing.T) {
+			for _, rule := range []pipeline.Rule{pipeline.EndedLast, pipeline.EarlierAttempt} {
+				t.Run(string(rule), func(t *testing.T) {
+					run := pipeline.Run{Event: "workflow_run", Status: "completed", Conclusion: "success", Rule: rule}
+
+					require.False(t, run.UpstreamNotFound())
+				})
+			}
+		})
+
+		t.Run("a run with another event has no upstream run to find", func(t *testing.T) {
+			for _, event := range []string{"push", "pull_request", "workflow_dispatch", "schedule"} {
+				t.Run(event, func(t *testing.T) {
+					run := pipeline.Run{Event: event, Status: "completed", Conclusion: "success"}
+
+					require.False(t, run.UpstreamNotFound())
+				})
+			}
+		})
+	})
 }
