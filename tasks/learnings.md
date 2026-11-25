@@ -50,10 +50,9 @@
 ## GitHub answers of runs, compare and check suites, checked live
 - Type: constraint
 - Recorded: 2026-11-25
-- Observed: task 4 — list-every-run-and-job-of-a-commit-in-the-terminal-runs-of-the-commit
-- Learning: Checked on the API in 2026-11: a list of workflow runs filtered by branch or created gives empty pages after 1,000 runs, and its total_count is not the real count; a compare without a page size lists the newest 250 commits, and with per_page its page 1 holds the oldest; the check suite of a push run gives before, the tip of the branch before the push; a run has the status waiting when a later job waits for an approval, so its status alone does not say that it has not started.
-- Apply when: Reading workflow runs, a compare or check suites through internal/github
-
+- Observed: show-which-run-started-which-runs-under-their-upstream-run
+- Learning: Checked on the API in 2026-11: a list of workflow runs filtered by branch or created gives empty pages after 1,000 runs, and its total_count is not the real count; a compare without a page size lists the newest 250 commits, and with per_page its page 1 holds the oldest; the check suite of a push run gives before, the tip of the branch before the push; a run has the status waiting when a later job waits for an approval, so its status alone does not say that it has not started; a workflow_run run has the head_sha of its upstream run only when the upstream run is on the default branch: when a pull request run starts it, GitHub gives it head_branch main and the SHA of the newest commit of the default branch (facebook/react, run 45574414443), so a rule that links runs by SHA links it to a run of that commit; the path of a workflow_run run has no @ref suffix, and the contents endpoint reads it at the commit.
+- Apply when: Reading workflow runs, a compare or check suites through internal/github, or planning a rule that links runs by their head_sha
 ## clerk fixup refuses new files and does not fold amend commits
 - Type: constraint
 - Recorded: 2026-11-25
@@ -71,6 +70,20 @@
 ## The gh session on this machine cannot read hpcsc/gh-pipeline
 - Type: constraint
 - Recorded: 2026-11-25
-- Observed: task 2 — list-every-run-and-job-of-a-commit-in-the-terminal-runs-of-the-commit
-- Learning: task cli -- main in this clone fails with 'the repository hpcsc/gh-pipeline on github.com does not exist, or the token cannot read it', because the gh account of this machine has no access to the repository. A manual check of runs and jobs works with go run ./cmd/gh-pipeline -R cli/cli trunk, a public repository with many runs.
-- Apply when: A task's verification runs gh pipeline against this clone
+- Observed: show-which-run-started-which-runs-under-their-upstream-run
+- Learning: task cli -- main in this clone fails with 'the repository hpcsc/gh-pipeline on github.com does not exist, or the token cannot read it', because the gh account of this machine has no access to the repository. A manual check of runs and jobs works with go run ./cmd/gh-pipeline -R cli/cli trunk, a public repository with many runs; for workflow_run runs under their upstream run, use -R facebook/react main, where (Runtime) Build and Test starts (Runtime) Commit Artifacts for Meta WWW and fbsource V2 and (Runtime) Sizebot Comment.
+- Apply when: A task's verification runs gh pipeline against this clone, or needs a public repository with workflow_run runs
+
+## Name a pipeline value for its rule, not for the mark that shows it
+- Type: convention
+- Recorded: 2026-11-25
+- Observed: task 3,5 — show-which-run-started-which-runs-under-their-upstream-run
+- Learning: The planned design named the rule of step 2 of the upstream run 'derived' (pipeline.Derived), the same word as the mark that every linked run shows, also a run with the rule earlier attempt; the audit had it renamed to pipeline.EndedLast. In gh-pipeline the text package decides the marks, so a value of internal/pipeline takes the name of the rule that sets it, and a mark word that several values share names none of them.
+- Apply when: Planning or naming a type or constant in internal/pipeline whose values the CLI shows as a mark or a label
+
+## After gopls rename of a domain word, search the old word in test names and docs
+- Type: pattern
+- Recorded: 2026-11-25
+- Observed: task 5 — show-which-run-started-which-runs-under-their-upstream-run
+- Learning: gopls rename changes the identifiers only. After pipeline.Derived became pipeline.EndedLast, a t.Run name still said 'with the rule derived', and the fix after the audit acceptance sent the run back to the suite and a second clerk audit accept. Run rg for the old word over the t.Run names and docs before clerk audit accept.
+- Apply when: Renaming a Go identifier whose word also appears in the t.Run names or docs of gh-pipeline, above all as an audit fix
