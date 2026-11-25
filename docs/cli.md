@@ -13,6 +13,44 @@ gh pipeline version
 `gh` downloads the release asset for your platform, for example `gh-pipeline-darwin-arm64`. To install a
 prerelease or an older release, add `--pin <tag>` to `gh extension install`.
 
+## The Commit of a Ref
+
+```shell
+gh pipeline [ref] [-R [HOST/]OWNER/REPO]
+```
+
+The command prints the commit line of the commit that the ref names: the short SHA of 7 characters, two spaces,
+and the subject of the commit.
+
+```shell
+$ gh pipeline -R cli/cli v2.60.0
+44ee177  Merge pull request #9813 from cli/wm/update-acceptance-test-redaction
+```
+
+A ref is a full or a short SHA, a branch or a tag:
+
+```shell
+gh pipeline -R cli/cli 44ee177    # a short SHA
+gh pipeline -R cli/cli trunk      # a branch
+gh pipeline -R cli/cli v2.60.0    # a tag
+gh pipeline -R cli/cli            # no ref: the newest commit of the default branch of cli/cli
+gh pipeline main                  # a branch of the repository of the local clone
+gh pipeline                       # no ref: the commit at HEAD of the local clone
+```
+
+- The repository is that of the local clone, which the command finds as other `gh` commands do. `-R` (long form
+  `--repo`) or `GH_REPO` selects another repository. Outside a local clone, the command needs `-R` or `GH_REPO`.
+- Without a ref, the command uses the commit at `HEAD` of the local clone. With `-R` or `GH_REPO` and no ref, it
+  uses the newest commit of the default branch of that repository, because `HEAD` of the local clone is a commit of
+  another repository.
+- The command uses the host and the token of the `gh` session, so it works with GitHub Enterprise Server too.
+  `OWNER/REPO` takes the host of the session. `HOST/OWNER/REPO` takes that host, and the token that `gh` holds for
+  that host. Each request goes only to that host. When `gh` holds no token for the host, run
+  `gh auth login --hostname <host>`.
+- A failure prints a message to the standard error, and the exit status is 1. The message names the cause: a ref
+  that names no commit, a repository that does not exist or that the token cannot read, a commit at `HEAD` that is
+  not on GitHub yet, or a rate limit, with the time when the limit resets.
+
 ## Build
 
 ```shell

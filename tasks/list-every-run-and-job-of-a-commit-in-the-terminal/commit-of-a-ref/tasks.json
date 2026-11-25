@@ -100,7 +100,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Describe gh pipeline <ref> in the docs",
       "language": "Markdown",
       "testable": false,

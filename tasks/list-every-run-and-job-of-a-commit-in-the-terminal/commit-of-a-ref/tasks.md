@@ -246,11 +246,11 @@ newest commit of the default branch of cli/cli.
 layout lists the new packages.
 
 **Acceptance Criteria:**
-- [ ] `docs/cli.md` shows `gh pipeline [ref] [-R [HOST/]OWNER/REPO]`, the forms of a ref, the choice when no ref is
+- [x] `docs/cli.md` shows `gh pipeline [ref] [-R [HOST/]OWNER/REPO]`, the forms of a ref, the choice when no ref is
   given, and the commit line.
-- [ ] `docs/cli.md` says that the command uses the host and the token of the `gh` session, and works with GitHub
+- [x] `docs/cli.md` says that the command uses the host and the token of the `gh` session, and works with GitHub
   Enterprise Server.
-- [ ] The layout table of `README.md` lists `internal/pipeline`, `internal/github` and `internal/cli/text`, each with
+- [x] The layout table of `README.md` lists `internal/pipeline`, `internal/github` and `internal/cli/text`, each with
   its job.
 
 **Affected Files/Modules:**
