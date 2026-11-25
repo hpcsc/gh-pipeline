@@ -30,9 +30,9 @@
 ## A new GitHub dependency is not low certainty by itself
 - Type: recurring-finding
 - Recorded: 2026-11-25
-- Observed: task 2 — list-every-run-and-job-of-a-commit-in-the-terminal-runs-of-the-commit
-- Learning: Tasks rated low certainty only because they add go-github or go-gh, or read a list over many pages, went green in one attempt with a clean lint: go-github v93 takes options and an http.Client, go-gh gives the session client and a test seam through http_unix_socket, and go-github has a List...Iter method for each list endpoint that reads every page. Rate such a task by the GitHub behaviour it depends on, not by the import or the paging.
-- Apply when: Assessing the certainty of a task that adds or first uses go-github or go-gh, or reads a GitHub list over many pages, in gh-pipeline
+- Observed: run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
+- Learning: Tasks rated low certainty only because they add go-github or go-gh, or read a list over many pages, went green in one attempt with a clean lint: go-github v93 takes options and an http.Client, go-gh gives the session client and a test seam through http_unix_socket, and go-github has a List...Iter method for each list endpoint that reads every page. The first HTTP server, html/template page and GitHub App manifest flow of internal/server also went green in one attempt. Rate such a task by the GitHub behaviour it depends on, not by the import, the paging or the first page; the work of the setup page went to the audit (timeouts, locks, the App that GitHub keeps), not to the build.
+- Apply when: Assessing the certainty of a task that adds or first uses go-github or go-gh, reads a GitHub list over many pages, or adds the first page or GitHub flow of internal/server, in gh-pipeline
 ## Pass --integrate to the first clerk land
 - Type: constraint
 - Recorded: 2026-11-25
@@ -62,10 +62,9 @@
 ## Fold a fix that spans tasks onto the last commit, and name it there
 - Type: pattern
 - Recorded: 2026-11-25
-- Observed: list-every-run-and-job-of-a-commit-in-the-terminal-runs-of-the-commit
-- Learning: A fix that changes lines that several tasks added, such as a renamed test helper or a changed signature, conflicts when it folds onto the first of those tasks. Fold it onto the last commit that touched the file, and add a paragraph to that commit's message that names the fix; otherwise run-verifier warns that the history hides why the code changed.
-- Apply when: An audit fix in gh-pipeline touches lines of more than one task commit in one file
-
+- Observed: run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
+- Learning: A fix that changes lines that several tasks added, such as a renamed test helper or a changed signature, conflicts when it folds onto the first of those tasks. Fold it onto the last commit that touched the file, and add a paragraph to that commit message that names the fix; otherwise run-verifier warns that the history hides why the code changed. Before clerk fixup replay, dry-run the fold in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>): a conflicted replay leaves the fixup! commits on the branch. A fix next to lines that a later commit changed conflicts, and so does an edit of a const block whose alignment gofmt changed in a later commit.
+- Apply when: An audit fix in gh-pipeline touches lines of more than one task commit in one file, or lines next to code that a later commit of the branch moved
 ## The gh session on this machine cannot read hpcsc/gh-pipeline
 - Type: constraint
 - Recorded: 2026-11-25
@@ -107,3 +106,38 @@
 - Observed: task 3 — show-which-run-started-which-runs-the-commit-did-not-start
 - Learning: TestPipeline groups by operation, and its only operation is New. A new behaviour of New, such as the upstream run or the other runs, is a group nested under t.Run("new"), not a sibling of it; the audit flagged a sibling group as a second operation. text_test.go and root_test.go each test one operation, so their top-level groups can be behaviours.
 - Apply when: Adding scenarios of pipeline.New to internal/pipeline/pipeline_test.go
+
+## clerk mutants can leave a file that a mutant wrote in the package folder
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: task 3 — run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
+- Learning: clerk mutants runs the tests in the real package folder, so a mutant that empties a path, such as dataFolder of the setup, makes a test write app.json into internal/server. After each clerk mutants run, read git status and delete such a file before clerk finish or a commit.
+- Apply when: Running clerk mutants on code of internal/server that writes files under a configured folder
+
+## An empty GH_PIPELINE variable replaces the default of its flag
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: task 1 — run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
+- Learning: urfave/cli v3 applies an environment variable that is set but empty, so GH_PIPELINE_LISTEN= gave serve the listen address "" and a random port on all interfaces in place of :8080. serve refuses an empty value, and a test that must see the default unsets the variable with t.Setenv then os.Unsetenv, never t.Setenv(name, "").
+- Apply when: Adding a flag with a default and a GH_PIPELINE_* source to a command of internal/cli, or a test helper that clears those variables
+
+## A handler of internal/server that calls GitHub has a timeout below shutdownGrace
+- Type: convention
+- Recorded: 2026-11-25
+- Observed: task 3 — run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
+- Learning: The audit of the setup found four defects of one kind: a call to GitHub whose client timeout was longer than the 20 s grace of a stop, an http.Server with no read, write or idle timeout, a lock held while the server read a request body, and a failed return that did not say GitHub keeps the App it created. A handler that calls GitHub uses context.WithoutCancel with gitHubCallTimeout, reads its form with http.MaxBytesReader before it takes a lock, and tells the person what GitHub keeps after a failure.
+- Apply when: Adding a handler to internal/server that calls GitHub or reads a form, such as the sign-in return or the webhook receiver
+
+## A fake GitHub of internal/server returns the error of a cancelled request context
+- Type: recurring-finding
+- Recorded: 2026-11-25
+- Observed: task 3 — run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
+- Learning: A fake RoundTripper that ignores r.Context() lets a test of context.WithoutCancel or of a call timeout pass with the bug in place, and the audit raised it as a test that cannot fail. The fakeGitHub of setup_test.go returns r.Context().Err() before it answers, and waits on the context when it blocks.
+- Apply when: Writing a fake GitHub transport for a test of internal/server, or a test of a context, a timeout or a stop
+
+## Test main of cmd/gh-pipeline in a child process through TestMain
+- Type: pattern
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
+- Learning: cmd/gh-pipeline/main_test.go runs main() when GH_PIPELINE_TEST_RUN_MAIN=1 is set, so a test starts os.Args[0] with the args of the command and sends it signals. clerk mutants cannot see the coverage of the child, so it lists the lines of main as NOT COVERED; accept them with the name of the test that fails, after a check by hand.
+- Apply when: Changing cmd/gh-pipeline/main.go, its signal handling or its exit status
