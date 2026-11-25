@@ -12,5 +12,5 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	os.Exit(cli.Run(ctx))
+	os.Exit(cli.Run(ctx, os.Args, os.Stdout, os.Stderr))
 }

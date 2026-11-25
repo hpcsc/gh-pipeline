@@ -50,7 +50,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Print the commit line of a ref with gh pipeline, through the gh session",
       "language": "Go",
       "testable": true,

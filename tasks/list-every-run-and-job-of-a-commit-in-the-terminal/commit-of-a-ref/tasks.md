@@ -159,16 +159,16 @@ that `gh` holds for the host of that repository, and prints the commit line. A f
 standard error, and the exit status is 1.
 
 **Acceptance Criteria:**
-- [ ] `gh pipeline <ref>` prints one line: the short SHA, two spaces, and the subject of the commit.
-- [ ] The repository is the repository of the local clone, or the one that `GH_REPO` names, in the way that other
+- [x] `gh pipeline <ref>` prints one line: the short SHA, two spaces, and the subject of the commit.
+- [x] The repository is the repository of the local clone, or the one that `GH_REPO` names, in the way that other
   `gh` commands find it.
-- [ ] Each request carries the token that `gh` holds for the host of the repository, and goes only to that host.
-- [ ] When `gh` holds no token for the host, the command says to run `gh auth login` for that host, and the exit
+- [x] Each request carries the token that `gh` holds for the host of the repository, and goes only to that host.
+- [x] When `gh` holds no token for the host, the command says to run `gh auth login` for that host, and the exit
   status is 1.
-- [ ] Each error of task 2 prints its message to the standard error, and the exit status is 1. Nothing goes to the
+- [x] Each error of task 2 prints its message to the standard error, and the exit status is 1. Nothing goes to the
   standard output.
-- [ ] `gh pipeline version` prints the version as before.
-- [ ] `go build ./...` and `task test:vulnerabilities` pass with go-gh in `go.mod`.
+- [x] `gh pipeline version` prints the version as before.
+- [x] `go build ./...` and `task test:vulnerabilities` pass with go-gh in `go.mod`.
 
 **Affected Files/Modules:**
 - `internal/cli/root.go` — the root command takes a ref and prints the commit line; `Run` prints a failure to the
