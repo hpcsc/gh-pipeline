@@ -125,6 +125,104 @@ func TestWrite(t *testing.T) {
 		})
 	})
 
+	t.Run("jobs", func(t *testing.T) {
+		t.Run("under its run, each job shows a status icon, the name and the run time, indented, with the run times of the jobs of a run in one column", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second)},
+				{Name: "test", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second)},
+				{Name: "lint", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second)},
+			}}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Jobs: []pipeline.Job{
+				{Name: "gate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second)},
+				{Name: "production", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 50*time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✗ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    ✓ build  2m 49s",
+				"    ✗ test   1m 43s",
+				"    ✓ lint       5s",
+				"✓ Deploy  [workflow_run]  7m 33s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"    ✓ gate            5s",
+				"    ✓ production  5m 50s",
+			}, runLines(out.String()))
+		})
+
+		t.Run("a skipped job shows skipped in place of a run time", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(time.Minute), Jobs: []pipeline.Job{
+				{Name: "gate", Status: "completed", Conclusion: "skipped", StartedAt: started, EndedAt: started.Add(time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "    – gate  skipped", runLines(out.String())[1])
+		})
+
+		t.Run("a job in progress shows its run time so far", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, Jobs: []pipeline.Job{
+				{Name: "staging", Status: "in_progress", StartedAt: started.Add(5 * time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(100*time.Second))
+
+			require.NoError(t, err)
+			require.Equal(t, "    ● staging  1m 35s", runLines(out.String())[1])
+		})
+
+		t.Run("a job that has not started shows its status in place of a run time", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, Jobs: []pipeline.Job{
+				{Name: "production", Status: "waiting", StartedAt: started.Add(5 * time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "    ○ production  waiting", runLines(out.String())[1])
+		})
+
+		t.Run("leaves out the control characters of the job name, and lines up the run times without them", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "build\r\x1b[2K", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second)},
+				{Name: "test (ünit)", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    ✓ build[2K     2m 49s",
+				"    ✓ test (ünit)  1m 43s",
+			}, runLines(out.String()))
+		})
+
+		t.Run("lines up the run times of jobs whose names hold characters two columns wide", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "🚀 deploy", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second)},
+				{Name: "test", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    ✓ 🚀 deploy  2m 49s",
+				"    ✓ test       1m 43s",
+			}, runLines(out.String()))
+		})
+	})
+
 	t.Run("status icon", func(t *testing.T) {
 		icons := []struct {
 			status     string

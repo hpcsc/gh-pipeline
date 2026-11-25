@@ -1,0 +1,14 @@
+{
+  "total_count": 1,
+  "jobs": [
+    {
+      "id": 86200960,
+      "run_id": 30433644,
+      "name": "analyze (go)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "started_at": "2026-11-20T09:14:16Z",
+      "completed_at": "2026-11-20T09:14:56Z"
+    }
+  ]
+}

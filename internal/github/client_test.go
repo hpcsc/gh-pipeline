@@ -5,6 +5,7 @@ package github_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -203,7 +204,10 @@ func TestClient(t *testing.T) {
 				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", http.Header{
 					"Link": {`<https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="last"`},
 				}).
-				answer(runsURL+"&page=2&per_page=100", http.StatusOK, "runs_page_2.json", nil)
+				answer(runsURL+"&page=2&per_page=100", http.StatusOK, "runs_page_2.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil).
+				answer(jobsURL(30433677), http.StatusOK, "no_jobs.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -244,21 +248,72 @@ func TestClient(t *testing.T) {
 					StartedAt:    time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
 				},
 			}, runs)
-			require.Equal(t, []string{runsURL + "&per_page=100", runsURL + "&page=2&per_page=100"}, gitHub.requests)
+			require.ElementsMatch(t, []string{runsURL + "&per_page=100", runsURL + "&page=2&per_page=100", jobsURL(30433650), jobsURL(30433642), jobsURL(30433677)}, gitHub.requests)
 		})
 
-		t.Run("a run that ended ends at the time of its last update, and a run that has not ended has no end time", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil)
+		t.Run("gives each run the jobs of its last attempt, over every page of the answer", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
+					"Link": {`<https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="last"`},
+				}).
+				answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100", http.StatusOK, "jobs_30433650_page_2.json", nil).
+				answer(jobsURL(30433642), http.StatusOK, "jobs_30433642.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
 			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
 
 			require.NoError(t, err)
-			require.Equal(t, map[string]time.Time{
-				"Deploy": {},
-				"CI":     time.Date(2026, 11, 20, 9, 20, 12, 0, time.UTC),
-			}, endTimes(runs))
+			require.Equal(t, map[string][]pipeline.Job{
+				"Deploy": {
+					{
+						Name:       "gate",
+						Status:     "completed",
+						Conclusion: "success",
+						StartedAt:  time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC),
+						EndedAt:    time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC),
+					},
+					{
+						Name:      "staging",
+						Status:    "in_progress",
+						StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC),
+					},
+					{
+						Name:      "production",
+						Status:    "queued",
+						StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC),
+					},
+				},
+				"CI": {
+					{
+						Name:       "build",
+						Status:     "completed",
+						Conclusion: "success",
+						StartedAt:  time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC),
+						EndedAt:    time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC),
+					},
+				},
+			}, jobsOfRuns(runs))
+		})
+
+		t.Run("a refusal for the rate limit while the client reads the jobs tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
+				answer(jobsURL(30433650), http.StatusForbidden, "rate_limit.json", http.Header{
+					"X-Ratelimit-Limit":     {"5000"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {"1795588200"},
+				})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.Empty(t, runs)
+			require.ErrorContains(t, err, "rate limit")
+			require.ErrorContains(t, err, "17:30:00 AEDT")
 		})
 
 		t.Run("a refusal for the rate limit tells when the limit resets", func(t *testing.T) {
@@ -288,12 +343,16 @@ func TestClient(t *testing.T) {
 	})
 }
 
-func endTimes(runs []pipeline.Run) map[string]time.Time {
-	ends := map[string]time.Time{}
+func jobsURL(runID int) string {
+	return fmt.Sprintf("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/%d/jobs?filter=latest&per_page=100", runID)
+}
+
+func jobsOfRuns(runs []pipeline.Run) map[string][]pipeline.Job {
+	jobs := map[string][]pipeline.Job{}
 	for _, run := range runs {
-		ends[run.WorkflowName] = run.EndedAt
+		jobs[run.WorkflowName] = run.Jobs
 	}
-	return ends
+	return jobs
 }
 
 func useTimeZone(t *testing.T, zone *time.Location) {

@@ -6,8 +6,10 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/rivo/uniseg"
 )
 
 func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
@@ -18,6 +20,7 @@ func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 	}
 	for _, run := range p.Runs {
 		out.WriteString(runLine(run, now))
+		out.WriteString(jobLines(run.Jobs, now))
 	}
 
 	_, err := io.WriteString(w, out.String())
@@ -37,6 +40,26 @@ func runLine(run pipeline.Run, now time.Time) string {
 	fields = append(fields, run.URL)
 
 	return strings.Join(fields, "  ") + "\n"
+}
+
+func jobLines(jobs []pipeline.Job, now time.Time) string {
+	names := make([]string, len(jobs))
+	runTimes := make([]string, len(jobs))
+	var nameWidth, runTimeWidth int
+	for i, job := range jobs {
+		runTime, started := job.RunTime(now)
+		names[i] = withoutControlCharacters(job.Name)
+		runTimes[i] = runTimeOrStatus(job.Skipped(), runTime, started, job.Status)
+		nameWidth = max(nameWidth, uniseg.StringWidth(names[i]))
+		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTimes[i]))
+	}
+
+	var lines strings.Builder
+	for i, job := range jobs {
+		padding := strings.Repeat(" ", nameWidth-uniseg.StringWidth(names[i]))
+		fmt.Fprintf(&lines, "    %s %s%s  %*s\n", statusIcon(job.Status, job.Conclusion), names[i], padding, runTimeWidth, runTimes[i])
+	}
+	return lines.String()
 }
 
 func statusIcon(status, conclusion string) string {

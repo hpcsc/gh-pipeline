@@ -162,13 +162,13 @@ commit of `main`.
 shows a status icon, the name of the job and its run time.
 
 **Acceptance Criteria:**
-- [ ] The client reads the jobs of the last attempt of each run, over every page of the answer.
-- [ ] Each job line is indented under its run, and shows a status icon, the name and the run time. The run times of
+- [x] The client reads the jobs of the last attempt of each run, over every page of the answer.
+- [x] Each job line is indented under its run, and shows a status icon, the name and the run time. The run times of
   the jobs of a run are in one column, as in `docs/proposal.md:55-57`.
-- [ ] A skipped job shows "skipped" in place of a run time.
-- [ ] A job in progress shows its run time so far.
-- [ ] A job that has not started shows its status in place of a run time.
-- [ ] A rate limit while the client reads the jobs gives the message that tells when the limit resets.
+- [x] A skipped job shows "skipped" in place of a run time.
+- [x] A job in progress shows its run time so far.
+- [x] A job that has not started shows its status in place of a run time.
+- [x] A rate limit while the client reads the jobs gives the message that tells when the limit resets.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — the read of the jobs of each run, over every page.

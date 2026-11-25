@@ -71,7 +71,34 @@ func (c *Client) Runs(ctx context.Context, sha string) ([]pipeline.Run, error) {
 		runs = append(runs, c.run(run))
 	}
 
+	for i := range runs {
+		jobs, err := c.jobs(ctx, runs[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		runs[i].Jobs = jobs
+	}
+
 	return runs, nil
+}
+
+func (c *Client) jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) {
+	var jobs []pipeline.Job
+	options := &gogithub.ListWorkflowJobsOptions{Filter: "latest", PerPage: 100}
+	for job, err := range c.rest.Actions.ListWorkflowJobsIter(ctx, c.owner, c.name, runID, options) {
+		if err != nil {
+			return nil, c.explain(err)
+		}
+		jobs = append(jobs, pipeline.Job{
+			Name:       job.GetName(),
+			Status:     job.GetStatus(),
+			Conclusion: job.GetConclusion(),
+			StartedAt:  job.GetStartedAt().Time,
+			EndedAt:    job.GetCompletedAt().Time,
+		})
+	}
+
+	return jobs, nil
 }
 
 func (c *Client) run(run *gogithub.WorkflowRun) pipeline.Run {

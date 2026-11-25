@@ -88,7 +88,7 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("runs", func(t *testing.T) {
-		t.Run("prints a line for each run of the commit under the commit line, in the order in which GitHub created them", func(t *testing.T) {
+		t.Run("prints a line for each run of the commit under the commit line, in the order in which GitHub created them, and the jobs of each run under it", func(t *testing.T) {
 			newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
 				answerRuns("api.github.com", "/repos/octo-org/payments")
@@ -100,23 +100,33 @@ func TestRun(t *testing.T) {
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
 				"\n"+
 				"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"+
+				"    ✓ build  2m 49s\n"+
+				"    ✓ test   1m 43s\n"+
 				"⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644\n"+
+				"    ⊘ analyze (go)  40s\n"+
 				"✗ Deploy  [workflow_run]  1h 07m  attempt 2  https://github.com/octo-org/payments/actions/runs/30433650\n"+
+				"    ✓ gate            5s\n"+
+				"    ✓ staging     5m 22s\n"+
+				"    ✗ production  1h 01m\n"+
 				"– Notify  [workflow_run]  skipped  https://github.com/octo-org/payments/actions/runs/30433677\n"+
-				"○ Release  [workflow_dispatch]  queued  https://github.com/octo-org/payments/actions/runs/30433681\n", stdout)
+				"    – notify  skipped\n"+
+				"○ Release  [workflow_dispatch]  queued  https://github.com/octo-org/payments/actions/runs/30433681\n"+
+				"    ○ release  queued\n", stdout)
 		})
 
-		t.Run("a run in progress shows its run time up to the time of the read", func(t *testing.T) {
-			started := time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
+		t.Run("a run and a job in progress show their run times up to the time of the read", func(t *testing.T) {
+			runStarted := time.Now().Add(-3 * time.Minute).UTC().Format(time.RFC3339)
+			jobStarted := time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
 			newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
-				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":30433650,"name":"Deploy","run_attempt":1,"event":"workflow_run","status":"in_progress","html_url":"https://github.com/octo-org/payments/actions/runs/30433650","created_at":%[1]q,"updated_at":%[1]q,"run_started_at":%[1]q}]}`, started), nil)
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":30433650,"name":"Deploy","run_attempt":1,"event":"workflow_run","status":"in_progress","html_url":"https://github.com/octo-org/payments/actions/runs/30433650","created_at":%[1]q,"updated_at":%[1]q,"run_started_at":%[1]q}]}`, runStarted), nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433650/jobs", http.StatusOK, fmt.Sprintf(`{"total_count":1,"jobs":[{"id":86201102,"run_id":30433650,"name":"staging","status":"in_progress","conclusion":null,"started_at":%q,"completed_at":null}]}`, jobStarted), nil)
 			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
 
 			code, stdout, stderr := run(t, "main")
 
 			require.Equal(t, 0, code, stderr)
-			require.Regexp(t, `\n● Deploy  \[workflow_run\]  2m 0\ds  https://github.com/octo-org/payments/actions/runs/30433650\n`, stdout)
+			require.Regexp(t, `\n● Deploy  \[workflow_run\]  3m 0\ds  https://github.com/octo-org/payments/actions/runs/30433650\n    ● staging  2m 0\ds\n$`, stdout)
 		})
 
 		t.Run("reads the runs of the full sha of the commit that the ref names", func(t *testing.T) {
@@ -135,6 +145,20 @@ func TestRun(t *testing.T) {
 			newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
 				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
+		})
+
+		t.Run("a rate limit while the command reads the jobs prints when the limit resets, nothing to the standard output, and exits with 1", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433650/jobs", http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
 			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
 
 			code, stdout, stderr := run(t, "main")
@@ -557,7 +581,15 @@ func (f *fakeGitHub) answer(host, path string, status int, body string, header h
 }
 
 func (f *fakeGitHub) answerRuns(host, repositoryPath string) *fakeGitHub {
-	return f.answer(host, repositoryPath+"/actions/runs", http.StatusOK, readBody(f.t, "runs.json"), nil)
+	f.answer(host, repositoryPath+"/actions/runs", http.StatusOK, readBody(f.t, "runs.json"), nil)
+
+	jobsFiles, err := filepath.Glob(filepath.Join(testdata, "jobs", "*.json"))
+	require.NoError(f.t, err)
+	for _, file := range jobsFiles {
+		runID := strings.TrimSuffix(filepath.Base(file), ".json")
+		f.answer(host, repositoryPath+"/actions/runs/"+runID+"/jobs", http.StatusOK, readBody(f.t, filepath.Join("jobs", filepath.Base(file))), nil)
+	}
+	return f
 }
 
 func (f *fakeGitHub) requests() []request {

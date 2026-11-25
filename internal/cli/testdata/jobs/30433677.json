@@ -1,0 +1,14 @@
+{
+  "total_count": 1,
+  "jobs": [
+    {
+      "id": 86201200,
+      "run_id": 30433677,
+      "name": "notify",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-11-20T10:00:37Z",
+      "completed_at": "2026-11-20T10:00:37Z"
+    }
+  ]
+}
