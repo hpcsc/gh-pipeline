@@ -122,14 +122,14 @@ the repository does not exist or the token cannot read it; the ref names no comm
 used up a rate limit, and the limit resets at a given time.
 
 **Acceptance Criteria:**
-- [ ] A repository that does not exist, or that the token cannot read, gives an error that names the repository and
+- [x] A repository that does not exist, or that the token cannot read, gives an error that names the repository and
   says both causes. It is not the error of an unknown ref.
-- [ ] A ref that GitHub cannot resolve gives an error that names the ref and the repository.
-- [ ] A refusal for the primary rate limit gives an error whose message tells the time when the limit resets, in the
+- [x] A ref that GitHub cannot resolve gives an error that names the ref and the repository.
+- [x] A refusal for the primary rate limit gives an error whose message tells the time when the limit resets, in the
   local time zone.
-- [ ] A refusal for the secondary rate limit gives the same kind of error, with the time after the wait that GitHub
+- [x] A refusal for the secondary rate limit gives the same kind of error, with the time after the wait that GitHub
   asks for.
-- [ ] Any other refusal gives the status code and the message of GitHub.
+- [x] Any other refusal gives the status code and the message of GitHub.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — the errors of the read of a commit.

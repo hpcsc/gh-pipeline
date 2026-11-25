@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Give a clear error for a repository the token cannot read, an unknown ref, or a rate limit",
       "language": "Go",
       "testable": true,
