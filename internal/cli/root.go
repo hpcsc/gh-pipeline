@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/repository"
@@ -29,7 +30,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func newCommand(stdout, stderr io.Writer) *cli.Command {
 	return &cli.Command{
 		Name:                  "gh-pipeline",
-		Usage:                 "print the commit that a ref names",
+		Usage:                 "print the pipeline of the commit that a ref names",
 		Version:               version.Current(),
 		EnableShellCompletion: true,
 		Writer:                stdout,
@@ -45,7 +46,7 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 		Arguments: []cli.Argument{
 			&cli.StringArg{Name: "ref"},
 		},
-		Action: printCommitLine,
+		Action: printPipeline,
 		Commands: []*cli.Command{
 			newVersionCommand(),
 		},
@@ -63,7 +64,7 @@ func newVersionCommand() *cli.Command {
 	}
 }
 
-func printCommitLine(ctx context.Context, cmd *cli.Command) error {
+func printPipeline(ctx context.Context, cmd *cli.Command) error {
 	selected := cmd.String("repo")
 	repo, err := findRepository(selected)
 	if err != nil {
@@ -94,7 +95,12 @@ func printCommitLine(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	return text.Write(cmd.Root().Writer, commit)
+	runs, err := client.Runs(ctx, commit.SHA)
+	if err != nil {
+		return err
+	}
+
+	return text.Write(cmd.Root().Writer, pipeline.New(commit, runs), time.Now())
 }
 
 func findRepository(selected string) (repository.Repository, error) {

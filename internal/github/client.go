@@ -61,6 +61,40 @@ func (c *Client) DefaultBranch(ctx context.Context) (string, error) {
 	return repository.GetDefaultBranch(), nil
 }
 
+func (c *Client) Runs(ctx context.Context, sha string) ([]pipeline.Run, error) {
+	var runs []pipeline.Run
+	options := &gogithub.ListWorkflowRunsOptions{HeadSHA: sha, PerPage: 100}
+	for run, err := range c.rest.Actions.ListRepositoryWorkflowRunsIter(ctx, c.owner, c.name, options) {
+		if err != nil {
+			return nil, c.explain(err)
+		}
+		runs = append(runs, c.run(run))
+	}
+
+	return runs, nil
+}
+
+func (c *Client) run(run *gogithub.WorkflowRun) pipeline.Run {
+	var ended time.Time
+	if run.GetStatus() == "completed" {
+		// the REST API gives a run no end time, and a run that ended was last updated when it ended
+		ended = run.GetUpdatedAt().Time
+	}
+
+	return pipeline.Run{
+		ID:           run.GetID(),
+		WorkflowName: run.GetName(),
+		Event:        run.GetEvent(),
+		Status:       run.GetStatus(),
+		Conclusion:   run.GetConclusion(),
+		Attempt:      run.GetRunAttempt(),
+		URL:          run.GetHTMLURL(),
+		CreatedAt:    run.GetCreatedAt().Time,
+		StartedAt:    run.GetRunStartedAt().Time,
+		EndedAt:      ended,
+	}
+}
+
 func (c *Client) explain(err error) error {
 	if primary, ok := errors.AsType[*gogithub.RateLimitError](err); ok {
 		return c.rateLimited(primary.Rate.Reset.Time)

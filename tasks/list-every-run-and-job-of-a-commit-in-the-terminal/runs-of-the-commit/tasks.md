@@ -119,17 +119,17 @@ created them. Each run line shows a status icon, the workflow name, the event, t
 and the attempt number when the attempt is above 1.
 
 **Acceptance Criteria:**
-- [ ] The client reads every run whose head SHA is the commit, over every page of the answer.
-- [ ] A run that ended ends at the time of its last update.
-- [ ] Each run line shows a status icon, the workflow name, the event, the run time and the URL.
-- [ ] A run with an attempt above 1 shows its attempt number. A run at attempt 1 shows none.
-- [ ] A run in progress shows its run time so far. A skipped run shows "skipped" in place of a run time. A run that
+- [x] The client reads every run whose head SHA is the commit, over every page of the answer.
+- [x] A run that ended ends at the time of its last update.
+- [x] Each run line shows a status icon, the workflow name, the event, the run time and the URL.
+- [x] A run with an attempt above 1 shows its attempt number. A run at attempt 1 shows none.
+- [x] A run in progress shows its run time so far. A skipped run shows "skipped" in place of a run time. A run that
   has not started shows its status in place of a run time.
-- [ ] The status icons follow `docs/proposal.md:55-62` for success and skipped. Failure, cancelled, in progress and
+- [x] The status icons follow `docs/proposal.md:55-62` for success and skipped. Failure, cancelled, in progress and
   queued each have their own icon.
-- [ ] A run time under a minute shows seconds (`5s`). From a minute, it shows minutes and seconds with two digits
+- [x] A run time under a minute shows seconds (`5s`). From a minute, it shows minutes and seconds with two digits
   (`6m 00s`). From an hour, it shows hours and minutes with two digits.
-- [ ] A rate limit while the client reads the runs gives the message that tells when the limit resets.
+- [x] A rate limit while the client reads the runs gives the message that tells when the limit resets.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — the read of the runs of a commit, over every page.

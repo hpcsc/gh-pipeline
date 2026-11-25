@@ -27,7 +27,7 @@ func TestClient(t *testing.T) {
 		t.Run("a branch, a full sha, a short sha and a tag each give the commit that api.github.com resolves them to, with the first line of its message as the subject", func(t *testing.T) {
 			for _, ref := range []string{"main", "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "3f2a1c9", "v1.4.0"} {
 				t.Run(ref, func(t *testing.T) {
-					gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/"+ref, http.StatusOK, "commit.json", nil)
+					gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/"+ref+"?per_page=1", http.StatusOK, "commit.json", nil)
 					client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 					require.NoError(t, err)
 
@@ -35,13 +35,13 @@ func TestClient(t *testing.T) {
 
 					require.NoError(t, err)
 					require.Equal(t, retryCommit, commit)
-					require.Equal(t, []string{"https://api.github.com/repos/hpcsc/gh-pipeline/commits/" + ref}, gitHub.requests)
+					require.Equal(t, []string{"https://api.github.com/repos/hpcsc/gh-pipeline/commits/" + ref + "?per_page=1"}, gitHub.requests)
 				})
 			}
 		})
 
 		t.Run("a ref with a slash or a character that a URL reserves stays one part of the path", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/feature%2Fretry%232", http.StatusOK, "commit.json", nil)
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/feature%2Fretry%232?per_page=1", http.StatusOK, "commit.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -52,18 +52,18 @@ func TestClient(t *testing.T) {
 		})
 
 		t.Run("for any other host the client calls the REST API of a GitHub Enterprise Server on that host", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, "commit.json", nil)
+			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/repos/hpcsc/gh-pipeline/commits/main?per_page=1", http.StatusOK, "commit.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "ghe.example.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
 			_, err = client.Commit(context.Background(), "main")
 
 			require.NoError(t, err)
-			require.Equal(t, []string{"https://ghe.example.com/api/v3/repos/hpcsc/gh-pipeline/commits/main"}, gitHub.requests)
+			require.Equal(t, []string{"https://ghe.example.com/api/v3/repos/hpcsc/gh-pipeline/commits/main?per_page=1"}, gitHub.requests)
 		})
 
 		t.Run("a repository that does not exist or that the token cannot read gives an error that names the repository and both causes", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/repos/hpcsc/gh-pipeline/commits/main", http.StatusNotFound, "not_found.json", nil)
+			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/repos/hpcsc/gh-pipeline/commits/main?per_page=1", http.StatusNotFound, "not_found.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "ghe.example.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -76,7 +76,7 @@ func TestClient(t *testing.T) {
 		})
 
 		t.Run("a ref that GitHub cannot resolve gives an error that names the ref and the repository", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/nosuch", http.StatusUnprocessableEntity, "unknown_ref.json", nil)
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/nosuch?per_page=1", http.StatusUnprocessableEntity, "unknown_ref.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -90,7 +90,7 @@ func TestClient(t *testing.T) {
 
 		t.Run("a refusal for the primary rate limit tells when the limit resets, in the local time zone", func(t *testing.T) {
 			useTimeZone(t, sydney)
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main", http.StatusForbidden, "rate_limit.json", http.Header{
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main?per_page=1", http.StatusForbidden, "rate_limit.json", http.Header{
 				"X-Ratelimit-Limit":     {"5000"},
 				"X-Ratelimit-Remaining": {"0"},
 				"X-Ratelimit-Reset":     {"1795588200"},
@@ -107,7 +107,7 @@ func TestClient(t *testing.T) {
 
 		t.Run("a refusal for the secondary rate limit tells the time after the wait that GitHub asks for", func(t *testing.T) {
 			useTimeZone(t, sydney)
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main", http.StatusForbidden, "secondary_rate_limit.json", http.Header{
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main?per_page=1", http.StatusForbidden, "secondary_rate_limit.json", http.Header{
 				"Retry-After": {"3600"},
 			})
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
@@ -124,7 +124,7 @@ func TestClient(t *testing.T) {
 
 		t.Run("a refusal for the secondary rate limit with no wait from GitHub tells the time one minute later", func(t *testing.T) {
 			useTimeZone(t, sydney)
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main", http.StatusForbidden, "secondary_rate_limit.json", nil)
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main?per_page=1", http.StatusForbidden, "secondary_rate_limit.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -138,7 +138,7 @@ func TestClient(t *testing.T) {
 		})
 
 		t.Run("any other refusal gives the status code and the message of GitHub", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main", http.StatusInternalServerError, "server_error.json", nil)
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main?per_page=1", http.StatusInternalServerError, "server_error.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -149,7 +149,7 @@ func TestClient(t *testing.T) {
 		})
 
 		t.Run("a refusal with an empty answer gives the status code and its text", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main", http.StatusBadGateway, "", nil)
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main?per_page=1", http.StatusBadGateway, "", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -195,6 +195,90 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("runs", func(t *testing.T) {
+		runsURL := "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+
+		t.Run("gives every run whose head sha is the commit, over every page of the answer", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", http.Header{
+					"Link": {`<https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="last"`},
+				}).
+				answer(runsURL+"&page=2&per_page=100", http.StatusOK, "runs_page_2.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{
+				{
+					ID:           30433650,
+					WorkflowName: "Deploy",
+					Event:        "workflow_run",
+					Status:       "in_progress",
+					Attempt:      2,
+					URL:          "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+					CreatedAt:    time.Date(2026, 11, 20, 9, 20, 15, 0, time.UTC),
+					StartedAt:    time.Date(2026, 11, 20, 9, 31, 2, 0, time.UTC),
+				},
+				{
+					ID:           30433642,
+					WorkflowName: "CI",
+					Event:        "push",
+					Status:       "completed",
+					Conclusion:   "success",
+					Attempt:      1,
+					URL:          "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+					CreatedAt:    time.Date(2026, 11, 20, 9, 14, 10, 0, time.UTC),
+					StartedAt:    time.Date(2026, 11, 20, 9, 14, 12, 0, time.UTC),
+					EndedAt:      time.Date(2026, 11, 20, 9, 20, 12, 0, time.UTC),
+				},
+				{
+					ID:           30433677,
+					WorkflowName: "Notify",
+					Event:        "workflow_run",
+					Status:       "queued",
+					Attempt:      1,
+					URL:          "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677",
+					CreatedAt:    time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
+					StartedAt:    time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
+				},
+			}, runs)
+			require.Equal(t, []string{runsURL + "&per_page=100", runsURL + "&page=2&per_page=100"}, gitHub.requests)
+		})
+
+		t.Run("a run that ended ends at the time of its last update, and a run that has not ended has no end time", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Equal(t, map[string]time.Time{
+				"Deploy": {},
+				"CI":     time.Date(2026, 11, 20, 9, 20, 12, 0, time.UTC),
+			}, endTimes(runs))
+		})
+
+		t.Run("a refusal for the rate limit tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(runsURL+"&per_page=100", http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, err := client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.Empty(t, runs)
+			require.ErrorContains(t, err, "rate limit")
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+	})
+
 	t.Run("new client", func(t *testing.T) {
 		t.Run("a host that is not a host name gives an error that names the host", func(t *testing.T) {
 			_, err := github.NewClient(newFakeGitHub(t).httpClient(), "ghe example.com", "hpcsc", "gh-pipeline")
@@ -202,6 +286,14 @@ func TestClient(t *testing.T) {
 			require.ErrorContains(t, err, "ghe example.com")
 		})
 	})
+}
+
+func endTimes(runs []pipeline.Run) map[string]time.Time {
+	ends := map[string]time.Time{}
+	for _, run := range runs {
+		ends[run.WorkflowName] = run.EndedAt
+	}
+	return ends
 }
 
 func useTimeZone(t *testing.T, zone *time.Location) {
@@ -252,6 +344,9 @@ func (f *fakeGitHub) httpClient() *http.Client {
 
 func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	url := req.URL.Scheme + "://" + req.URL.Host + req.URL.EscapedPath()
+	if req.URL.RawQuery != "" {
+		url += "?" + req.URL.RawQuery
+	}
 	f.requests = append(f.requests, url)
 
 	found, ok := f.answers[url]

@@ -27,7 +27,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "List the runs of the commit under the commit line",
       "language": "Go",
       "testable": true,
