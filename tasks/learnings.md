@@ -207,3 +207,38 @@
 - Observed: task 1 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
 - Learning: The breakdown called the first store task low certainty because the repository had no database. modernc.org/sqlite built for the six release targets with CGO_ENABLED=0 and passed -race at the first try, and the task needed no second attempt. The work that took several attempts and audit rounds was the worker and its retries.
 - Apply when: Assessing the certainty of a task of gh-pipeline that adds a table, a query or a method of store.Store over modernc.org/sqlite
+
+## A test of internal/server cannot move the clock, so hourly timing lives in internal/schedule
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
+- Learning: Server.Run serves on a real TCP listener, so synctest cannot advance the clock of a running board, and a server test that waits for 'every hour' cannot run. Work at start, on a signal and every hour goes through schedule.Loop, whose own synctest tests check the interval; the server tests check only the work at start and after a signal, and that no second pass comes at once.
+- Apply when: Planning or testing work of internal/server that runs on a timer, such as the backfill, the deletion of old rows, or a retry every N minutes
+
+## A store transaction that reads before it writes ignores busy_timeout
+- Type: recurring-finding
+- Recorded: 2026-11-25
+- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
+- Learning: In SQLite a deferred transaction that runs a SELECT before its first write gets SQLITE_BUSY at once when another connection holds the write lock, because the busy handler does not run for the upgrade from a read. The audit reproduced it on store.MarkBackfilled; a transaction of internal/store writes first, then reads to check, and returns an error so that the deferred Rollback undoes the write.
+- Apply when: Adding a transaction to store.Store that checks rows and then writes, or any count-then-insert in internal/store
+
+## A number of days from a flag needs an upper bound before it becomes a time.Duration
+- Type: recurring-finding
+- Recorded: 2026-11-25
+- Observed: task 5 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
+- Learning: time.Duration(days) * 24 * time.Hour overflows int64 above 106,751 days and wraps to a positive duration, so --keep-runs-days 1000000 made the server delete every run. The owner of the rule (server.New, with server.ErrKeepRunsDays) refuses a number outside 1 to 36500, and the CLI only adds the names of the flag and the variable to that error.
+- Apply when: Adding a flag, a variable or a config field of gh-pipeline that a person sets in days, hours or minutes and that the code turns into a time.Duration
+
+## Wrap ghinstallation and send the installation token only to api.github.com
+- Type: pattern
+- Recorded: 2026-11-25
+- Observed: task 2 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
+- Learning: ghinstallation.Transport adds its token to every request it carries, also to a request that GitHub redirects to another host or to http, and it leaves open the body of an answer that refuses a token. internal/github takes the token with Transport.Token in installationTokenTransport, adds it only for https://api.github.com, and closes the body of an ghinstallation.HTTPError.
+- Apply when: Reading GitHub with an installation token of the App, or adding another token transport to internal/github
+
+## A background job of internal/server gets its own type and loop, not the worker
+- Type: pattern
+- Recorded: 2026-11-25
+- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
+- Learning: The planned design gave the backfill and the hourly deletion to the worker, but the worker works deliveries one at a time and a criterion said that deliveries go on during a backfill of minutes. Each job became its own type (backfiller, deleter) run by a schedule.Loop, and the worker only signals the loop. A job that marks a repository done must also check that the rows it kept are still there, because the repository can leave and join the store again during the job and the cascade removes what it kept.
+- Apply when: Decomposing or designing a story that adds background work to internal/server, such as a repair of stuck runs, a poll mode or a read for each repository
