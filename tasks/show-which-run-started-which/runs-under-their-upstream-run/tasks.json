@@ -120,7 +120,7 @@
     },
     {
       "n": 6,
-      "done": false,
+      "done": true,
       "title": "Show the tree of runs in docs/cli.md",
       "language": "Markdown",
       "testable": false,

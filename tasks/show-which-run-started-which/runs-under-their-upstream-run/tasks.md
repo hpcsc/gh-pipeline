@@ -299,12 +299,12 @@ rule, with the time of creation in place of the time of the end.
 command finds the upstream run of a run.
 
 **Acceptance Criteria:**
-- [ ] The example of the output shows a tree three levels deep, with the mark "derived", and a run with the mark
+- [x] The example of the output shows a tree three levels deep, with the mark "derived", and a run with the mark
   "earlier attempt".
-- [ ] It says that a run with the event `workflow_run` shows under its upstream run, and that the mark "derived"
+- [x] It says that a run with the event `workflow_run` shows under its upstream run, and that the mark "derived"
   means that GitHub does not record that link.
-- [ ] It gives the rule for the upstream run in a few sentences, with a link to `docs/design.md#the-upstream-run`.
-- [ ] It says that the upstream workflows come from the workflow file of the run at the commit, and that a run with
+- [x] It gives the rule for the upstream run in a few sentences, with a link to `docs/design.md#the-upstream-run`.
+- [x] It says that the upstream workflows come from the workflow file of the run at the commit, and that a run with
   no upstream run on the commit shows at the top level.
 
 **Affected Files/Modules:**

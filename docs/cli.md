@@ -28,13 +28,15 @@ $ gh pipeline 3f2a1c9
 ✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642
     ✓ build  2m 49s
     ✓ test   1m 43s
-✗ Deploy  [workflow_run]  1h 07m  attempt 2  https://github.com/octo-org/payments/actions/runs/30433650
-    ✓ gate            5s
-    ✓ staging     5m 22s
-    ✗ production  1h 01m
-● Notify  [workflow_run]  12s  https://github.com/octo-org/payments/actions/runs/30433677
-    – slack  skipped
-    ● email      12s
+  └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/octo-org/payments/actions/runs/30433650
+        ✓ gate            5s
+        ✓ staging     5m 22s
+        ✓ production  1m 50s
+      └ ● Notify  [workflow_run]  12s  derived  https://github.com/octo-org/payments/actions/runs/30433677
+            – slack  skipped
+            ● email      12s
+⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644
+    ⊘ analyze (go)  40s
 ```
 
 - The first line is the commit line: the short SHA of 7 characters, two spaces, and the subject of the commit.
@@ -43,6 +45,12 @@ $ gh pipeline 3f2a1c9
   attempt above 1 also shows its attempt number. The run shows only its last attempt.
 - The jobs of the last attempt of a run are under the run. A job line shows the status icon, the name of the job and
   its run time. The run times of the jobs of one run are in one column.
+- A run with the event `workflow_run` shows under its upstream run, the run whose end started it. It comes after the
+  jobs of its upstream run, one level further in, with `└` before its status icon, and its own jobs are under it. A
+  chain of runs, such as CI, then Deploy, then Notify, shows as a tree. The runs under one run are in the order in
+  which GitHub created them.
+- GitHub does not record which run started a `workflow_run` run. The command finds the upstream run with a rule, so
+  each run under another run has the mark `derived`. [The upstream run](#the-upstream-run) gives the rule.
 - A run time under a minute shows seconds (`5s`). From a minute, it shows minutes and seconds (`6m 00s`). From an
   hour, it shows hours and minutes (`1h 07m`).
 - A run or a job in progress shows its run time so far, at the time when the command reads it. A skipped run or job
@@ -57,6 +65,49 @@ $ gh pipeline 3f2a1c9
 | `–` | Skipped, or neutral |
 | `●` | In progress, also a run that waits for an approval after one of its jobs started or ended |
 | `○` | Not started: queued, waiting, requested or pending |
+
+### The Upstream Run
+
+For each `workflow_run` run, the command reads the workflow file of the run at the commit. The workflows in its
+`on.workflow_run.workflows` list are the upstream workflows of the run. Then the command finds the upstream run with
+the rule in [the design](design.md#the-upstream-run):
+
+1. The candidates are the completed runs of the commit whose workflow is an upstream workflow of the run.
+2. The upstream run is the candidate that ended last, at or before the time when GitHub created the run.
+3. When no candidate ended by then, a person re-ran the upstream run, and GitHub shows only its last attempt. The
+   upstream run is then the candidate with an attempt above 1 that GitHub created last before the run. The run line
+   also has the mark `earlier attempt`.
+
+In this example, the first attempt of Deploy failed, and its end started a Notify run, which skipped its job. A
+person re-ran Deploy. The second attempt passed and started a second Notify run:
+
+```shell
+$ gh pipeline 7b8c9d0
+7b8c9d0  Raise the timeout of the payment client
+
+✓ CI  [push]  5m 48s  https://github.com/octo-org/payments/actions/runs/30440101
+    ✓ build  2m 37s
+    ✓ test   1m 51s
+  └ ✓ Deploy  [workflow_run]  6m 20s  attempt 2  derived  https://github.com/octo-org/payments/actions/runs/30440120
+        ✓ gate            4s
+        ✓ staging     2m 10s
+        ✓ production  3m 58s
+      └ – Notify  [workflow_run]  skipped  derived  earlier attempt  https://github.com/octo-org/payments/actions/runs/30440187
+            – notify  skipped
+      └ ✓ Notify  [workflow_run]  9s  derived  https://github.com/octo-org/payments/actions/runs/30440263
+            ✓ notify  7s
+```
+
+- A `workflow_run` run with no upstream run on the commit shows at the top level, as a run of any other event does.
+  This is the case for a run whose workflow file is not at the commit or is not YAML, and for a run whose candidates
+  all ended after GitHub created it at attempt 1.
+- While a person re-runs the upstream run, its last attempt is not completed, so it is not a candidate. The run that
+  an earlier attempt started shows at the top level until the re-run ends.
+- The command reads the workflow files each time it runs. It keeps no copy of them.
+- A `workflow_run` run that a run of another commit started, for example a run of a pull request, has the SHA of the
+  newest commit of the default branch. The command can then show it under a run of that commit, with the mark
+  `derived` or `earlier attempt`. The design gives a way to make the link exact: the text `after run <id>` in the run
+  name of the workflow ([the upstream run](design.md#the-upstream-run)). The command does not read that text yet.
 
 GitHub runs the workflows of a push for the newest commit of the push only. When a commit has no runs, the command
 prints why, and the exit status is 0. A commit that came in one push with a newer commit gets the commit line of that

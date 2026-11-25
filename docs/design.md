@@ -99,8 +99,11 @@ A run with the event `workflow_run` has an upstream run, but GitHub does not rec
 4. When there is no candidate, the run has no upstream run on this commit. The graph puts it at the start, with
    the label "upstream run not found".
 
-In the runs that we checked, a `workflow_run` run has the `head_sha` of its upstream run. The tests on the demo
-repository must confirm this, also when the default branch gets a newer commit during the upstream run.
+A `workflow_run` run has the `head_sha` of its upstream run when the upstream run is on the default branch. When the
+upstream run is on another branch, for example the run of a pull request, GitHub gives the `workflow_run` run the SHA
+of the newest commit of the default branch. The rule can then link the run to a run of that commit, which did not
+start it. The tests on the demo repository must check the case where the default branch gets a newer commit during
+the upstream run.
 
 The rule fails when two candidates end in the same few seconds. A repository can make the link exact with the
 `run-name` of the workflow. GitHub keeps the run name as `display_title`, and `pipeline` reads the ID of the
