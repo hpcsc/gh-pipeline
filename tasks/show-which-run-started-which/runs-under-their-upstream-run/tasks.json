@@ -1,0 +1,132 @@
+{
+  "story": "gh pipeline shows each workflow_run run under its upstream run",
+  "story_id": "gh-pipeline/US-002",
+  "tasks_file": "tasks/show-which-run-started-which/runs-under-their-upstream-run/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the upstream workflows of a workflow file",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/version/version.go:23-50",
+        "internal/cli/version/version_test.go:13-58"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/workflow/workflow.go",
+        "internal/workflow/workflow_test.go",
+        "go.mod",
+        "go.sum"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Give each workflow_run run the upstream workflows of its workflow file at the commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:64-83",
+        "internal/github/client.go:125-140",
+        "internal/github/client_test.go:199-335",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/",
+        "internal/pipeline/run.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Hold each workflow_run run under the upstream run that ended last before GitHub created it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pipeline.go:14-21",
+        "internal/pipeline/pipeline_test.go:13-38",
+        "docs/design.md:88-104"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/pipeline/pipeline.go",
+        "internal/pipeline/pipeline_test.go",
+        "internal/pipeline/run.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Print each run under its upstream run, with the mark \"derived\"",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:15-74",
+        "internal/cli/text/text_test.go:49-134",
+        "internal/cli/root_test.go:91-117",
+        "docs/proposal.md:51-63",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go",
+        "internal/cli/testdata/"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Link a run to the upstream run whose earlier attempt started it, with the mark \"earlier attempt\"",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:3",
+        "task:4",
+        "internal/cli/text/text.go:46-48"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "internal/pipeline/pipeline.go",
+        "internal/pipeline/pipeline_test.go",
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Show the tree of runs in docs/cli.md",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:16-50",
+        "docs/proposal.md:51-63"
+      ],
+      "depends_on": [5],
+      "affected_files": [
+        "docs/cli.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/show-which-run-started-which/runs-under-their-upstream-run/design.yaml"
+}

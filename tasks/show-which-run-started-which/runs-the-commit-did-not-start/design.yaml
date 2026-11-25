@@ -1,0 +1,44 @@
+design: planned
+types:
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: the last attempt of one execution of a workflow, with its jobs
+    owns:
+      - a run with the event workflow_dispatch is a manual run
+      - a run with the event workflow_run and no rule has its upstream run not found on the commit
+      - the actor of a run is the login of the person who started the run, not of the person who started its last attempt
+    fields: [Actor]
+    methods: [Manual, UpstreamNotFound]
+  - name: Pipeline
+    package: internal/pipeline
+    change: changed
+    does: the runs that one commit started, each under its upstream run
+    owns:
+      - the runs of the events issue_comment, pull_request_review, pull_request_review_comment, schedule and dynamic are other runs, not runs of the commit
+      - the other runs are in the order in which GitHub created them
+      - a run whose upstream run is an other run stays under it
+    fields: [OtherRuns]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository from the REST API of its host
+    owns:
+      - each run has the login of the person who started it
+    fields: []
+    methods: [Runs]
+functions:
+  - text.Write(w, pipeline, now) error
+words:
+  - concept: a run that a person started with the event workflow_dispatch
+    word: manual run
+    not: [dispatched run, on-demand run, triggered run]
+  - concept: the login of the person who started a run
+    word: actor
+    not: [user, author, triggerer, owner]
+  - concept: the runs that have the SHA of the commit, but whose event GitHub runs on the newest commit of the default branch
+    word: other runs
+    not: [unrelated runs, foreign runs, extra runs, ignored runs]
+dependencies:
+  - internal/github -> internal/pipeline
+  - internal/cli/text -> internal/pipeline

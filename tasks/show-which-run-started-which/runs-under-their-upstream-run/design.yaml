@@ -1,0 +1,82 @@
+design: planned
+types:
+  - name: Workflow
+    package: internal/workflow
+    change: new
+    does: one workflow file, as actionlint reads it
+    owns:
+      - the upstream workflows of a workflow are the names in its on.workflow_run.workflows list, in the order of the file
+      - a workflow that does not start on workflow_run has no upstream workflows
+      - a key that actionlint does not know does not hide the upstream workflows
+      - content that is not YAML is an error
+    fields: [UpstreamWorkflows]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository from the REST API of its host
+    owns:
+      - a run with the event workflow_run has the upstream workflows of its workflow file at the commit
+      - the client reads each workflow file once for the runs of one commit
+      - the client reads no workflow file for a run with another event
+      - a workflow file that is not at the commit, or that is not YAML, gives its runs no upstream workflows and is not an error
+    fields: []
+    methods: [Commit, DefaultBranch, Runs, PushedWith]
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: the last attempt of one execution of a workflow, with its jobs
+    owns:
+      - the downstream runs of a run are the runs whose upstream run it is, in the order in which GitHub created them
+      - a run under another run has the rule that found the link to it
+    fields: [ID, WorkflowName, Event, Status, Conclusion, Attempt, URL, CreatedAt, StartedAt, EndedAt, Jobs, UpstreamWorkflows, Rule, Downstream]
+    methods: [RunTime, Skipped]
+  - name: Rule
+    package: internal/pipeline
+    change: new
+    does: the rule that found the link from a run to its upstream run
+    owns:
+      - derived means that the upstream run ended last, of the candidates, at or before GitHub created the run
+      - earlier attempt means that no candidate ended by then, and the upstream run is the re-run candidate that GitHub created last before the run
+    fields: []
+  - name: Pipeline
+    package: internal/pipeline
+    change: changed
+    does: the runs that one commit started, each under its upstream run
+    owns:
+      - the candidates for the upstream run of a workflow_run run are the completed runs of the commit whose workflow name is in its upstream workflows
+      - the upstream run is the candidate that ended last at or before GitHub created the run, with the rule derived
+      - when no candidate ended by then, the upstream run is the candidate with an attempt above 1 that GitHub created last before the run, with the rule earlier attempt
+      - only a run with the event workflow_run has an upstream run
+      - the runs of the pipeline are the runs with no upstream run on the commit, in the order in which GitHub created them
+      - each run is in the pipeline once
+      - the choice between two candidates that ended at the same time does not depend on the order of the runs given
+    fields: [Commit, Runs, PushedWith]
+functions:
+  - workflow.Parse(content) (Workflow, error)
+  - pipeline.New(commit, runs, pushedWith) Pipeline
+  - text.Write(w, pipeline, now) error
+words:
+  - concept: the run whose end started a workflow_run run
+    word: upstream run
+    not: [parent run, trigger run, source run, previous run]
+  - concept: the workflows in the on.workflow_run.workflows list of a workflow, whose runs can start its runs
+    word: upstream workflows
+    not: [triggers, trigger workflows, source workflows, parent workflows]
+  - concept: the runs whose upstream run a run is
+    word: downstream runs
+    not: [children, child runs, started runs, triggered runs]
+  - concept: the rule that found the link from a run to its upstream run, derived or earlier attempt
+    word: rule
+    not: [kind, method, source, reason, link type]
+  - concept: the text on a run line that tells how the run links to its upstream run
+    word: mark
+    not: [label, tag, badge, annotation]
+  - concept: a completed run whose workflow is in the upstream workflows of a run
+    word: candidate
+    not: [option, match, possible upstream]
+dependencies:
+  - internal/github -> internal/workflow
+  - internal/github -> internal/pipeline
+  - internal/cli/text -> internal/pipeline
+  - internal/cli -> internal/github
+  - internal/cli -> internal/cli/text

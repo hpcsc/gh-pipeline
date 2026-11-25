@@ -1,0 +1,96 @@
+{
+  "story": "gh pipeline marks each run that the commit did not start",
+  "story_id": "gh-pipeline/US-002",
+  "tasks_file": "tasks/show-which-run-started-which/runs-the-commit-did-not-start/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Mark a workflow_run run with no upstream run on the commit \"upstream run not found\"",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go",
+        "internal/cli/text/text.go"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go",
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Show a manual run with the login of the person who started it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/",
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go",
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go",
+        "internal/cli/testdata/runs.json"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "List the runs that GitHub runs on the newest commit of the default branch under \"Other runs on this SHA\"",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pipeline.go",
+        "internal/pipeline/pipeline_test.go",
+        "internal/cli/text/text.go",
+        "docs/design.md:123-131"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/pipeline/pipeline.go",
+        "internal/pipeline/pipeline_test.go",
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go",
+        "internal/cli/testdata/"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show the marks of the runs at the top level and the other runs in docs/cli.md",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/cli.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/show-which-run-started-which/runs-the-commit-did-not-start/design.yaml"
+}
