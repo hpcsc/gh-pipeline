@@ -100,7 +100,15 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	return text.Write(cmd.Root().Writer, pipeline.New(commit, runs, nil), time.Now())
+	var pushedWith *pipeline.Commit
+	if len(runs) == 0 {
+		pushedWith, err = client.PushedWith(ctx, commit.SHA)
+		if err != nil {
+			return err
+		}
+	}
+
+	return text.Write(cmd.Root().Writer, pipeline.New(commit, runs, pushedWith), time.Now())
 }
 
 func findRepository(selected string) (repository.Repository, error) {

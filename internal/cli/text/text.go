@@ -14,23 +14,32 @@ import (
 
 func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 	var out strings.Builder
-	fmt.Fprintf(&out, "%s  %s\n", p.Commit.ShortSHA(), withoutControlCharacters(p.Commit.Subject))
-	if len(p.Runs) > 0 {
-		out.WriteString("\n")
-	}
-	for _, run := range p.Runs {
-		out.WriteString(runLine(run, now))
-		out.WriteString(jobLines(run.Jobs, now))
+	out.WriteString(commitLine(p.Commit) + "\n")
+	switch {
+	case len(p.Runs) > 0:
+		for _, run := range p.Runs {
+			out.WriteString(runLine(run, now))
+			out.WriteString(jobLines(run.Jobs, now))
+		}
+	case p.PushedWith != nil:
+		out.WriteString("This commit came in one push with a newer commit. GitHub ran the workflows of the push for the newer commit:\n")
+		out.WriteString(commitLine(*p.PushedWith))
+	default:
+		out.WriteString("GitHub has no workflow run for this commit yet.\n")
 	}
 
 	_, err := io.WriteString(w, out.String())
 	return err
 }
 
+func commitLine(commit pipeline.Commit) string {
+	return commit.ShortSHA() + "  " + withoutControlCharacters(commit.Subject) + "\n"
+}
+
 func runLine(run pipeline.Run, now time.Time) string {
 	runTime, started := run.RunTime(now)
 	fields := []string{
-		statusIcon(run.Status, run.Conclusion) + " " + withoutControlCharacters(run.WorkflowName),
+		statusIcon(run.Conclusion, started) + " " + withoutControlCharacters(run.WorkflowName),
 		"[" + run.Event + "]",
 		runTimeOrStatus(run.Skipped(), runTime, started, run.Status),
 	}
@@ -43,11 +52,13 @@ func runLine(run pipeline.Run, now time.Time) string {
 }
 
 func jobLines(jobs []pipeline.Job, now time.Time) string {
+	icons := make([]string, len(jobs))
 	names := make([]string, len(jobs))
 	runTimes := make([]string, len(jobs))
 	var nameWidth, runTimeWidth int
 	for i, job := range jobs {
 		runTime, started := job.RunTime(now)
+		icons[i] = statusIcon(job.Conclusion, started)
 		names[i] = withoutControlCharacters(job.Name)
 		runTimes[i] = runTimeOrStatus(job.Skipped(), runTime, started, job.Status)
 		nameWidth = max(nameWidth, uniseg.StringWidth(names[i]))
@@ -55,18 +66,18 @@ func jobLines(jobs []pipeline.Job, now time.Time) string {
 	}
 
 	var lines strings.Builder
-	for i, job := range jobs {
+	for i := range jobs {
 		padding := strings.Repeat(" ", nameWidth-uniseg.StringWidth(names[i]))
-		fmt.Fprintf(&lines, "    %s %s%s  %*s\n", statusIcon(job.Status, job.Conclusion), names[i], padding, runTimeWidth, runTimes[i])
+		fmt.Fprintf(&lines, "    %s %s%s  %*s\n", icons[i], names[i], padding, runTimeWidth, runTimes[i])
 	}
 	return lines.String()
 }
 
-func statusIcon(status, conclusion string) string {
-	if status == "in_progress" {
+func statusIcon(conclusion string, started bool) string {
+	switch {
+	case conclusion == "" && started:
 		return "●"
-	}
-	if status != "completed" {
+	case conclusion == "":
 		return "○"
 	}
 

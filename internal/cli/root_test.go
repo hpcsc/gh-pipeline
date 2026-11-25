@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,7 +139,7 @@ func TestRun(t *testing.T) {
 			code, _, stderr := run(t, "main")
 
 			require.Equal(t, 0, code, stderr)
-			require.Contains(t, gitHub.requests(), request{host: "api.github.com", path: "/repos/octo-org/payments/actions/runs", query: "head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&per_page=100", authorization: "token gho_github_token"})
+			require.Equal(t, []string{"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}, headSHAsOfRunsRequests(t, gitHub.requests(), "/repos/octo-org/payments/actions/runs"))
 		})
 
 		t.Run("a rate limit while the command reads the runs prints when the limit resets, nothing to the standard output, and exits with 1", func(t *testing.T) {
@@ -166,6 +167,76 @@ func TestRun(t *testing.T) {
 			require.Equal(t, 1, code)
 			require.Empty(t, stdout)
 			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
+		})
+	})
+
+	t.Run("no runs", func(t *testing.T) {
+		logRetryBody := `{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d","commit":{"message":"Log the retry of the payment client"}}`
+		noRunsPath := "/repos/octo-org/payments/actions/runs?head_sha=2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"
+		comparePath := "/repos/octo-org/payments/compare/2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d...trunk"
+		logRetryCommitted := `"base_commit":{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d","commit":{"message":"Log the retry of the payment client","committer":{"date":"2026-11-20T09:12:30Z"}}}`
+
+		t.Run("a commit with no runs and a newer commit of its push prints the short sha and the subject of the newer commit, and exits with 0", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, logRetryBody, nil).
+				answer("api.github.com", noRunsPath, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", comparePath, http.StatusOK, `{"status":"ahead",`+logRetryCommitted+`,"commits":[{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","commit":{"message":"Add a retry to the payment client\n\nThe payment client gave up after the first timeout.","committer":{"date":"2026-11-20T09:14:03Z"}},"parents":[{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"}]}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433642,"head_branch":"trunk","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","event":"push","check_suite_id":41000001}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/check-suites/41000001", http.StatusOK, `{"id":41000001,"head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","before":"0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6","after":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "2c3d4e5  Log the retry of the payment client\n"+
+				"\n"+
+				"This commit came in one push with a newer commit. GitHub ran the workflows of the push for the newer commit:\n"+
+				"3f2a1c9  Add a retry to the payment client\n", stdout)
+		})
+
+		t.Run("a commit with no runs and no newer commit of its push prints that GitHub has no workflow run for this commit yet, and exits with 0", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, logRetryBody, nil).
+				answer("api.github.com", noRunsPath, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", comparePath, http.StatusOK, `{"status":"identical",`+logRetryCommitted+`,"commits":[]}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "2c3d4e5  Log the retry of the payment client\n"+
+				"\n"+
+				"GitHub has no workflow run for this commit yet.\n", stdout)
+		})
+
+		t.Run("a rate limit while the command searches for the newer commit of the push prints when the limit resets, nothing to the standard output, and exits with 1", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, logRetryBody, nil).
+				answer("api.github.com", noRunsPath, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", comparePath, http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
+		})
+
+		t.Run("a commit with runs does not search for a newer commit of its push", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments")
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, "✓ CI  [push]  6m 00s")
+			require.NotContains(t, paths(gitHub.requests()), "/repos/octo-org/payments")
 		})
 	})
 
@@ -529,6 +600,36 @@ func firstLine(out string) string {
 	return line
 }
 
+func headSHAsOfRunsRequests(t *testing.T, requests []request, runsPath string) []string {
+	var headSHAs []string
+	for _, r := range requests {
+		if r.path != runsPath {
+			continue
+		}
+		query, err := url.ParseQuery(r.query)
+		require.NoError(t, err)
+		headSHAs = append(headSHAs, query.Get("head_sha"))
+	}
+	return headSHAs
+}
+
+func hasEveryValue(query, wanted url.Values) bool {
+	for name := range wanted {
+		if query.Get(name) != wanted.Get(name) {
+			return false
+		}
+	}
+	return true
+}
+
+func paths(requests []request) []string {
+	var read []string
+	for _, r := range requests {
+		read = append(read, r.path)
+	}
+	return read
+}
+
 func hostsAndTokens(requests []request) []string {
 	var pairs []string
 	for _, r := range requests {
@@ -598,10 +699,27 @@ func (f *fakeGitHub) requests() []request {
 	return f.received
 }
 
+func (f *fakeGitHub) find(r *http.Request) (answer, bool) {
+	for key, found := range f.answers {
+		path, query, hasQuery := strings.Cut(key, "?")
+		if !hasQuery || path != r.Host+r.URL.EscapedPath() {
+			continue
+		}
+		wanted, err := url.ParseQuery(query)
+		require.NoError(f.t, err)
+		if hasEveryValue(r.URL.Query(), wanted) {
+			return found, true
+		}
+	}
+
+	found, ok := f.answers[r.Host+r.URL.EscapedPath()]
+	return found, ok
+}
+
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.received = append(f.received, request{host: r.Host, path: r.URL.EscapedPath(), query: r.URL.RawQuery, authorization: r.Header.Get("Authorization")})
-	found, ok := f.answers[r.Host+r.URL.EscapedPath()]
+	found, ok := f.find(r)
 	f.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

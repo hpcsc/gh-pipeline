@@ -240,11 +240,11 @@ that commit. When there is no such commit, it says that GitHub has no workflow r
 status is 0 in both cases.
 
 **Acceptance Criteria:**
-- [ ] A commit with no runs and a newer commit of its push prints the short SHA and the subject of that newer commit.
-- [ ] A commit with no runs and no newer commit of its push prints that GitHub has no workflow run for this commit
+- [x] A commit with no runs and a newer commit of its push prints the short SHA and the subject of that newer commit.
+- [x] A commit with no runs and no newer commit of its push prints that GitHub has no workflow run for this commit
   yet.
-- [ ] The exit status is 0 in both cases.
-- [ ] A commit with runs does not search for a newer commit.
+- [x] The exit status is 0 in both cases.
+- [x] A commit with runs does not search for a newer commit.
 
 **Affected Files/Modules:**
 - `internal/cli/text/text.go` — the two messages for a commit with no runs.
