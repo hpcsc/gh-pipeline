@@ -5,9 +5,12 @@ import (
 	"slices"
 )
 
+var otherRunEvents = []string{"issue_comment", "pull_request_review", "pull_request_review_comment", "schedule", "dynamic"}
+
 type Pipeline struct {
 	Commit     Commit
 	Runs       []Run
+	OtherRuns  []Run
 	PushedWith *Commit
 }
 
@@ -38,12 +41,17 @@ func New(commit Commit, runs []Run, pushedWith *Commit) Pipeline {
 		return run
 	}
 
-	var pipelineRuns []Run
+	var pipelineRuns, otherRuns []Run
 	for _, i := range topLevel {
-		pipelineRuns = append(pipelineRuns, withDownstream(i))
+		run := withDownstream(i)
+		if slices.Contains(otherRunEvents, run.Event) {
+			otherRuns = append(otherRuns, run)
+			continue
+		}
+		pipelineRuns = append(pipelineRuns, run)
 	}
 
-	return Pipeline{Commit: commit, Runs: pipelineRuns, PushedWith: pushedWith}
+	return Pipeline{Commit: commit, Runs: pipelineRuns, OtherRuns: otherRuns, PushedWith: pushedWith}
 }
 
 func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {
@@ -52,12 +60,12 @@ func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {
 	}
 
 	var candidates, endedBefore []int
-	for i, other := range createdBefore {
-		if other.Status != "completed" || !slices.Contains(run.UpstreamWorkflows, other.WorkflowName) {
+	for i, earlier := range createdBefore {
+		if earlier.Status != "completed" || !slices.Contains(run.UpstreamWorkflows, earlier.WorkflowName) {
 			continue
 		}
 		candidates = append(candidates, i)
-		if !other.EndedAt.After(run.CreatedAt) {
+		if !earlier.EndedAt.After(run.CreatedAt) {
 			endedBefore = append(endedBefore, i)
 		}
 	}

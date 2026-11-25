@@ -162,16 +162,16 @@ commit, under the line "Other runs on this SHA", with one line that tells why: G
 newest commit of the default branch, not on the commit that the event is about.
 
 **Acceptance Criteria:**
-- [ ] The runs of the events `issue_comment`, `pull_request_review`, `pull_request_review_comment`, `schedule` and
+- [x] The runs of the events `issue_comment`, `pull_request_review`, `pull_request_review_comment`, `schedule` and
   `dynamic` are other runs, apart from the runs of the commit.
-- [ ] The other runs are in the order in which GitHub created them. A run whose upstream run is an other run stays
+- [x] The other runs are in the order in which GitHub created them. A run whose upstream run is an other run stays
   under it.
-- [ ] After the runs of the commit, the output prints the line "Other runs on this SHA", one line that tells why,
+- [x] After the runs of the commit, the output prints the line "Other runs on this SHA", one line that tells why,
   and then each other run with its jobs.
-- [ ] A commit with no other runs prints no such list.
-- [ ] A commit whose only runs are other runs prints that GitHub has no workflow run for this commit yet, and then
+- [x] A commit with no other runs prints no such list.
+- [x] A commit whose only runs are other runs prints that GitHub has no workflow run for this commit yet, and then
   the list of other runs.
-- [ ] `gh pipeline <ref>` prints an `issue_comment` run in the list of other runs, and not among the runs of the
+- [x] `gh pipeline <ref>` prints an `issue_comment` run in the list of other runs, and not among the runs of the
   commit.
 
 **Affected Files/Modules:**

@@ -287,6 +287,54 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("other runs", func(t *testing.T) {
+		triageRun := `{"id":30433702,"name":"Triage","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"issue_comment","status":"completed","conclusion":"success","path":".github/workflows/triage.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433702","created_at":"2026-11-20T11:05:00Z","updated_at":"2026-11-20T11:05:14Z","run_started_at":"2026-11-20T11:05:02Z","actor":{"login":"octocat"},"triggering_actor":{"login":"octocat"}}`
+
+		t.Run("prints an issue_comment run in the list of other runs after the runs of the commit, and not among them", func(t *testing.T) {
+			ciRun := `{"id":30433642,"name":"CI","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/ci.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433642","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z","actor":{"login":"mona"},"triggering_actor":{"login":"mona"}}`
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":2,"workflow_runs":[`+triageRun+`,`+ciRun+`]}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"+
+				"    ✓ build  2m 49s\n"+
+				"    ✓ test   1m 43s\n"+
+				"\n"+
+				"Other runs on this SHA\n"+
+				"GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n"+
+				"✓ Triage  [issue_comment]  12s  https://github.com/octo-org/payments/actions/runs/30433702\n"+
+				"    ✓ label  10s\n", stdout)
+		})
+
+		t.Run("a commit whose only runs are other runs prints that GitHub has no workflow run for this commit yet, then the other runs, and does not search for a newer commit of its push", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[`+triageRun+`]}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"GitHub has no workflow run for this commit yet.\n"+
+				"\n"+
+				"Other runs on this SHA\n"+
+				"GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n"+
+				"✓ Triage  [issue_comment]  12s  https://github.com/octo-org/payments/actions/runs/30433702\n"+
+				"    ✓ label  10s\n", stdout)
+			require.NotContains(t, paths(gitHub.requests()), "/repos/octo-org/payments")
+		})
+	})
+
 	t.Run("repository", func(t *testing.T) {
 		t.Run("reads the repository of the local clone", func(t *testing.T) {
 			newFakeGitHub(t).

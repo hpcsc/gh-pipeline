@@ -207,6 +207,65 @@ func TestPipeline(t *testing.T) {
 				})
 			}
 		})
+
+		t.Run("other runs", func(t *testing.T) {
+			t.Run("a run of an event that GitHub runs on the newest commit of the default branch is an other run, apart from the runs of the commit", func(t *testing.T) {
+				for _, event := range []string{"issue_comment", "pull_request_review", "pull_request_review_comment", "schedule", "dynamic"} {
+					t.Run(event, func(t *testing.T) {
+						ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+						other := pipeline.Run{ID: 31, WorkflowName: "Triage", Event: event, Status: "completed", CreatedAt: pushed.Add(time.Hour), EndedAt: pushed.Add(time.Hour + time.Minute)}
+
+						built := pipeline.New(commit, []pipeline.Run{other, ci}, nil)
+
+						require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}, OtherRuns: []pipeline.Run{other}}, built)
+					})
+				}
+			})
+
+			t.Run("a run of another event stays with the runs of the commit", func(t *testing.T) {
+				for _, event := range []string{"push", "pull_request", "merge_group", "workflow_dispatch", "repository_dispatch", "workflow_run"} {
+					t.Run(event, func(t *testing.T) {
+						run := pipeline.Run{ID: 31, WorkflowName: "Triage", Event: event, Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(time.Minute)}
+
+						built := pipeline.New(commit, []pipeline.Run{run}, nil)
+
+						require.Equal(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, built)
+					})
+				}
+			})
+
+			t.Run("the other runs come out in the order in which GitHub created them", func(t *testing.T) {
+				nightly := pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", CreatedAt: pushed.Add(time.Hour), EndedAt: pushed.Add(time.Hour + 9*time.Minute)}
+				triage := pipeline.Run{ID: 31, WorkflowName: "Triage", Event: "issue_comment", Status: "completed", CreatedAt: pushed.Add(2 * time.Hour), EndedAt: pushed.Add(2*time.Hour + time.Minute)}
+				review := pipeline.Run{ID: 35, WorkflowName: "Review", Event: "pull_request_review", Status: "completed", CreatedAt: pushed.Add(3 * time.Hour), EndedAt: pushed.Add(3*time.Hour + time.Minute)}
+
+				built := pipeline.New(commit, []pipeline.Run{review, nightly, triage}, nil)
+
+				require.Equal(t, []pipeline.Run{nightly, triage, review}, built.OtherRuns)
+			})
+
+			t.Run("a workflow_run run whose upstream run is an other run stays under it, in the other runs", func(t *testing.T) {
+				ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+				nightly := pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", CreatedAt: pushed.Add(time.Hour), EndedAt: pushed.Add(time.Hour + 9*time.Minute)}
+				report := pipeline.Run{ID: 41, WorkflowName: "Report", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(time.Hour + 9*time.Minute), UpstreamWorkflows: []string{"Nightly"}}
+
+				built := pipeline.New(commit, []pipeline.Run{report, nightly, ci}, nil)
+
+				require.Equal(t, pipeline.Pipeline{
+					Commit:    commit,
+					Runs:      []pipeline.Run{ci},
+					OtherRuns: []pipeline.Run{withDownstream(nightly, withRule(report, pipeline.EndedLast))},
+				}, built)
+			})
+
+			t.Run("a commit whose only runs are other runs has no runs of the commit", func(t *testing.T) {
+				triage := pipeline.Run{ID: 31, WorkflowName: "Triage", Event: "issue_comment", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(time.Minute)}
+
+				built := pipeline.New(commit, []pipeline.Run{triage}, nil)
+
+				require.Equal(t, pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{triage}}, built)
+			})
+		})
 	})
 }
 

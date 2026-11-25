@@ -26,6 +26,13 @@ func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 	default:
 		out.WriteString("GitHub has no workflow run for this commit yet.\n")
 	}
+	if len(p.OtherRuns) > 0 {
+		out.WriteString("\nOther runs on this SHA\n")
+		out.WriteString("GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n")
+		for _, run := range p.OtherRuns {
+			out.WriteString(runLines(run, 0, now))
+		}
+	}
 
 	_, err := io.WriteString(w, out.String())
 	return err

@@ -259,6 +259,51 @@ func TestWrite(t *testing.T) {
 		})
 	})
 
+	t.Run("other runs", func(t *testing.T) {
+		t.Run("after the runs of the commit and a blank line, the line Other runs on this SHA and a line that tells why come before each other run, with its jobs and its downstream runs under it", func(t *testing.T) {
+			var out bytes.Buffer
+			triage := pipeline.Run{WorkflowName: "Triage", Event: "issue_comment", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433702", StartedAt: started, EndedAt: started.Add(12 * time.Second), Jobs: []pipeline.Job{
+				{Name: "label", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(10 * time.Second)},
+			}}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
+			report := pipeline.Run{WorkflowName: "Report", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433711", Rule: pipeline.EndedLast}
+			nightly := pipeline.Run{WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433709", StartedAt: started, EndedAt: started.Add(9 * time.Minute), Downstream: []pipeline.Run{report}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}, OtherRuns: []pipeline.Run{triage, nightly}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642\n"+
+				"\n"+
+				"Other runs on this SHA\n"+
+				"GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n"+
+				"✓ Triage  [issue_comment]  12s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433702\n"+
+				"    ✓ label  10s\n"+
+				"✗ Nightly  [schedule]  9m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433709\n"+
+				"  └ ○ Report  [workflow_run]  queued  derived  https://github.com/hpcsc/gh-pipeline/actions/runs/30433711\n", out.String())
+		})
+
+		t.Run("a commit whose only runs are other runs says that GitHub has no workflow run for this commit yet, then lists the other runs", func(t *testing.T) {
+			var out bytes.Buffer
+			triage := pipeline.Run{WorkflowName: "Triage", Event: "issue_comment", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433702", StartedAt: started, EndedAt: started.Add(12 * time.Second), Jobs: []pipeline.Job{
+				{Name: "label", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(10 * time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{triage}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"GitHub has no workflow run for this commit yet.\n"+
+				"\n"+
+				"Other runs on this SHA\n"+
+				"GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n"+
+				"✓ Triage  [issue_comment]  12s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433702\n"+
+				"    ✓ label  10s\n", out.String())
+		})
+	})
+
 	t.Run("jobs", func(t *testing.T) {
 		t.Run("under its run, each job shows a status icon, the name and the run time, indented, with the run times of the jobs of a run in one column", func(t *testing.T) {
 			var out bytes.Buffer
