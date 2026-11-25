@@ -242,7 +242,7 @@ change to a rule applies to old data too.
 | `commits` | repository, SHA | The subject, the author, the time |
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
 | `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, `display_title`, actor |
-| `jobs` | job ID | The run and attempt, the name, the YAML key, the matrix values, status, conclusion, times |
+| `jobs` | job ID | The run and attempt, the name, status, conclusion, times |
 | `deployments` | deployment ID | The environment, the SHA, the job, the last status, times |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
 
