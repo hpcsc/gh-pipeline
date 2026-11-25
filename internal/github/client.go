@@ -157,6 +157,7 @@ func (c *Client) run(run *gogithub.WorkflowRun) pipeline.Run {
 		ID:           run.GetID(),
 		WorkflowName: run.GetName(),
 		Event:        run.GetEvent(),
+		Actor:        run.GetActor().GetLogin(),
 		Status:       run.GetStatus(),
 		Conclusion:   run.GetConclusion(),
 		Attempt:      run.GetRunAttempt(),

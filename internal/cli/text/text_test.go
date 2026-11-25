@@ -126,6 +126,20 @@ func TestWrite(t *testing.T) {
 			}, linesUnderCommitLine(out.String()))
 		})
 
+		t.Run("a workflow_dispatch run at the top level says that it is a manual run, with the login of the person who started it, and a run with another event shows no login", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
+			release := pipeline.Run{WorkflowName: "Release", Event: "workflow_dispatch", Actor: "octocat", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433681"}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, release}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"○ Release  [workflow_dispatch]  queued  manual run by octocat  https://github.com/hpcsc/gh-pipeline/actions/runs/30433681",
+			}, linesUnderCommitLine(out.String()))
+		})
+
 		t.Run("a run that has not started shows its status in place of a run time", func(t *testing.T) {
 			var out bytes.Buffer
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "waiting", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}

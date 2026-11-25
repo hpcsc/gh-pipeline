@@ -27,7 +27,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Show a manual run with the login of the person who started it",
       "language": "Go",
       "testable": true,

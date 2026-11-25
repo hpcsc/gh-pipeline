@@ -121,11 +121,11 @@ and the attempt number in `runLine` of `internal/cli/text/text.go` a field that 
 gives that login.
 
 **Acceptance Criteria:**
-- [ ] The client gives each run the login of the person who started it.
-- [ ] A run with the event `workflow_dispatch` is a manual run.
-- [ ] The run line of a manual run says that it is a manual run, and gives the login of the person who started it.
-- [ ] A run with another event shows no login.
-- [ ] `gh pipeline <ref>` prints a manual run at the top level with the login of the person who started it.
+- [x] The client gives each run the login of the person who started it.
+- [x] A run with the event `workflow_dispatch` is a manual run.
+- [x] The run line of a manual run says that it is a manual run, and gives the login of the person who started it.
+- [x] A run with another event shows no login.
+- [x] `gh pipeline <ref>` prints a manual run at the top level with the login of the person who started it.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — the login of the person who started each run.

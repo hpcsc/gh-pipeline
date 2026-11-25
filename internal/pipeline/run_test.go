@@ -82,6 +82,24 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("manual", func(t *testing.T) {
+		t.Run("a run with the event workflow_dispatch is a manual run", func(t *testing.T) {
+			run := pipeline.Run{Event: "workflow_dispatch", Actor: "octocat", Status: "queued"}
+
+			require.True(t, run.Manual())
+		})
+
+		t.Run("a run with another event is not a manual run", func(t *testing.T) {
+			for _, event := range []string{"push", "workflow_run", "repository_dispatch", "schedule"} {
+				t.Run(event, func(t *testing.T) {
+					run := pipeline.Run{Event: event, Actor: "octocat", Status: "queued"}
+
+					require.False(t, run.Manual())
+				})
+			}
+		})
+	})
+
 	t.Run("upstream run not found", func(t *testing.T) {
 		t.Run("a workflow_run run with no rule has its upstream run not found", func(t *testing.T) {
 			run := pipeline.Run{Event: "workflow_run", Status: "completed", Conclusion: "success"}

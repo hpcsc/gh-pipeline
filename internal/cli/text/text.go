@@ -64,6 +64,9 @@ func runLine(run pipeline.Run, depth int, now time.Time) string {
 	if run.UpstreamNotFound() {
 		fields = append(fields, "upstream run not found")
 	}
+	if run.Manual() {
+		fields = append(fields, "manual run by "+run.Actor)
+	}
 	fields = append(fields, run.URL)
 
 	indent := ""

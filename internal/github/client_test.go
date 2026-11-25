@@ -205,7 +205,7 @@ func TestClient(t *testing.T) {
 		deployWorkflow := "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"
 		notifyWorkflow := "name: Notify\non:\n  workflow_run:\n    workflows: [CI, Deploy]\n    types: [completed]\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./notify\n"
 
-		t.Run("gives every run whose head sha is the commit, over every page of the answer", func(t *testing.T) {
+		t.Run("gives every run whose head sha is the commit, over every page of the answer, with the login of the person who started the run, not of the person who started its last attempt", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", http.Header{
 					"Link": {`<https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="last"`},
@@ -227,6 +227,7 @@ func TestClient(t *testing.T) {
 					ID:                30433650,
 					WorkflowName:      "Deploy",
 					Event:             "workflow_run",
+					Actor:             "octocat",
 					Status:            "in_progress",
 					Attempt:           2,
 					URL:               "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
@@ -238,6 +239,7 @@ func TestClient(t *testing.T) {
 					ID:           30433642,
 					WorkflowName: "CI",
 					Event:        "push",
+					Actor:        "mona",
 					Status:       "completed",
 					Conclusion:   "success",
 					Attempt:      1,
@@ -250,6 +252,7 @@ func TestClient(t *testing.T) {
 					ID:                30433677,
 					WorkflowName:      "Notify",
 					Event:             "workflow_run",
+					Actor:             "octocat",
 					Status:            "queued",
 					Attempt:           1,
 					URL:               "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677",

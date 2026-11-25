@@ -90,7 +90,7 @@ func TestRun(t *testing.T) {
 	})
 
 	t.Run("runs", func(t *testing.T) {
-		t.Run("prints a line for each run of the commit under the commit line, in the order in which GitHub created them, each workflow_run run under its upstream run, and the jobs of each run under it", func(t *testing.T) {
+		t.Run("prints a line for each run of the commit under the commit line, in the order in which GitHub created them, each workflow_run run under its upstream run, a manual run with the login of the person who started it, and the jobs of each run under it", func(t *testing.T) {
 			newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
 				answerRuns("api.github.com", "/repos/octo-org/payments")
@@ -112,7 +112,7 @@ func TestRun(t *testing.T) {
 				"            – notify  skipped\n"+
 				"⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644\n"+
 				"    ⊘ analyze (go)  40s\n"+
-				"○ Release  [workflow_dispatch]  queued  https://github.com/octo-org/payments/actions/runs/30433681\n"+
+				"○ Release  [workflow_dispatch]  queued  manual run by octocat  https://github.com/octo-org/payments/actions/runs/30433681\n"+
 				"    ○ release  queued\n", stdout)
 		})
 

@@ -16,6 +16,7 @@ type Run struct {
 	ID                int64
 	WorkflowName      string
 	Event             string
+	Actor             string
 	Status            string
 	Conclusion        string
 	Attempt           int
@@ -46,6 +47,10 @@ func (r Run) hasStartedJob() bool {
 
 func (r Run) Skipped() bool {
 	return r.Conclusion == "skipped"
+}
+
+func (r Run) Manual() bool {
+	return r.Event == "workflow_dispatch"
 }
 
 func (r Run) UpstreamNotFound() bool {
