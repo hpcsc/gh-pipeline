@@ -54,7 +54,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "List the installed repositories that the viewer can read",
       "language": "Go",
       "testable": true,

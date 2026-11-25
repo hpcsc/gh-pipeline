@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"html"
 	"io"
 	"log/slog"
@@ -784,6 +785,12 @@ type fakeGitHub struct {
 type fakeAnswer struct {
 	status int
 	body   string
+	header http.Header
+}
+
+type installed struct {
+	id           int64
+	repositories []string
 }
 
 func newFakeGitHub() *fakeGitHub {
@@ -797,6 +804,33 @@ func answerCode(code string, status int, body string) *fakeGitHub {
 func (f *fakeGitHub) answer(request string, status int, body string) *fakeGitHub {
 	f.answers[request] = fakeAnswer{status: status, body: body}
 	return f
+}
+
+func (f *fakeGitHub) answerWithHeader(request string, status int, body string, header http.Header) *fakeGitHub {
+	f.answers[request] = fakeAnswer{status: status, body: body, header: header}
+	return f
+}
+
+func (f *fakeGitHub) answerInstallations(userToken string, installations ...installed) *fakeGitHub {
+	var listed []map[string]any
+	for _, installation := range installations {
+		listed = append(listed, map[string]any{"id": installation.id})
+		var repositories []map[string]any
+		for n, fullName := range installation.repositories {
+			owner, name, _ := strings.Cut(fullName, "/")
+			repositories = append(repositories, map[string]any{"id": installation.id*100 + int64(n), "name": name, "full_name": fullName, "owner": map[string]any{"login": owner}})
+		}
+		f.answer(fmt.Sprintf("GET https://api.github.com/user/installations/%d/repositories?per_page=100 Bearer %s", installation.id, userToken), http.StatusOK, mustJSON(map[string]any{"total_count": len(repositories), "repositories": repositories}))
+	}
+	return f.answer("GET https://api.github.com/user/installations?per_page=100 Bearer "+userToken, http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "installations": listed}))
+}
+
+func mustJSON(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded)
 }
 
 func (f *fakeGitHub) answerSignIn(code, userToken, login string) *fakeGitHub {
@@ -836,6 +870,9 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 	recorder := httptest.NewRecorder()
 	recorder.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if found, ok := f.answers[f.key(r)]; ok {
+		for name, values := range found.header {
+			recorder.Header()[name] = values
+		}
 		recorder.WriteHeader(found.status)
 		_, _ = recorder.WriteString(found.body)
 	} else {

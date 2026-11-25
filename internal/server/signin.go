@@ -28,6 +28,12 @@ type signIn struct {
 	viewer *github.Viewer
 }
 
+func (in *signIn) repositories(ctx context.Context) ([]github.Repository, error) {
+	return in.viewer.Repositories(ctx)
+}
+
+type signInKey struct{}
+
 type signIns struct {
 	publicAddress *url.URL
 	setup         *setup
@@ -48,15 +54,24 @@ func newSignIns(config Config, publicAddress *url.URL, setup *setup) *signIns {
 	}
 }
 
-func (s *signIns) find(r *http.Request) *signIn {
+func (s *signIns) attach(r *http.Request) (*http.Request, bool) {
 	cookie, err := r.Cookie(signInCookie)
 	if err != nil {
-		return nil
+		return r, false
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.byValue[cookie.Value]
+	in, found := s.byValue[cookie.Value]
+	s.mu.Unlock()
+	if !found {
+		return r, false
+	}
+	return r.WithContext(context.WithValue(r.Context(), signInKey{}, in)), true
+}
+
+func (s *signIns) attached(r *http.Request) *signIn {
+	in, _ := r.Context().Value(signInKey{}).(*signIn)
+	return in
 }
 
 func (s *signIns) ask(w http.ResponseWriter, r *http.Request) {

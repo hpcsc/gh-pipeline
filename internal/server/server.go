@@ -72,6 +72,7 @@ func New(config Config) (*Server, error) {
 	s.signIns = newSignIns(config, publicAddress, setup)
 	s.routes.HandleFunc("GET /signin", s.signIns.sendToGitHub)
 	s.routes.HandleFunc("GET /signin/done", s.signIns.complete)
+	s.routes.HandleFunc("GET /{$}", newRepositoriesView(publicAddress, setup, s.signIns).show)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
@@ -109,10 +110,12 @@ func (s *Server) Run(ctx context.Context) error {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.needsSignIn(r) {
-		if s.signIns.find(r) == nil {
+		signedIn, found := s.signIns.attach(r)
+		if !found {
 			s.signIns.ask(w, r)
 			return
 		}
+		r = signedIn
 	}
 	s.routes.ServeHTTP(w, r)
 }

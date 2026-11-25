@@ -1,0 +1,27 @@
+{
+  "total_count": 1,
+  "repository_selection": "selected",
+  "repositories": [
+    {
+      "id": 70002001,
+      "node_id": "R_kgDO70002001",
+      "name": "dotfiles",
+      "full_name": "octocat/dotfiles",
+      "private": false,
+      "owner": {
+        "login": "octocat",
+        "id": 583231,
+        "type": "User"
+      },
+      "html_url": "https://github.com/octocat/dotfiles",
+      "default_branch": "main",
+      "permissions": {
+        "admin": false,
+        "maintain": false,
+        "push": true,
+        "triage": true,
+        "pull": true
+      }
+    }
+  ]
+}

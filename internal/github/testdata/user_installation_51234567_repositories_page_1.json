@@ -1,0 +1,48 @@
+{
+  "total_count": 3,
+  "repository_selection": "selected",
+  "repositories": [
+    {
+      "id": 70001234,
+      "node_id": "R_kgDO70001234",
+      "name": "payments",
+      "full_name": "octo-org/payments",
+      "private": true,
+      "owner": {
+        "login": "octo-org",
+        "id": 9919,
+        "type": "Organization"
+      },
+      "html_url": "https://github.com/octo-org/payments",
+      "default_branch": "main",
+      "permissions": {
+        "admin": false,
+        "maintain": false,
+        "push": true,
+        "triage": true,
+        "pull": true
+      }
+    },
+    {
+      "id": 70001240,
+      "node_id": "R_kgDO70001240",
+      "name": "Web",
+      "full_name": "octo-org/Web",
+      "private": true,
+      "owner": {
+        "login": "octo-org",
+        "id": 9919,
+        "type": "Organization"
+      },
+      "html_url": "https://github.com/octo-org/Web",
+      "default_branch": "main",
+      "permissions": {
+        "admin": false,
+        "maintain": false,
+        "push": true,
+        "triage": true,
+        "pull": true
+      }
+    }
+  ]
+}

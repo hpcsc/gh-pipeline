@@ -1,0 +1,27 @@
+{
+  "total_count": 3,
+  "repository_selection": "selected",
+  "repositories": [
+    {
+      "id": 70001251,
+      "node_id": "R_kgDO70001251",
+      "name": "api",
+      "full_name": "octo-org/api",
+      "private": true,
+      "owner": {
+        "login": "octo-org",
+        "id": 9919,
+        "type": "Organization"
+      },
+      "html_url": "https://github.com/octo-org/api",
+      "default_branch": "main",
+      "permissions": {
+        "admin": false,
+        "maintain": false,
+        "push": true,
+        "triage": true,
+        "pull": true
+      }
+    }
+  ]
+}

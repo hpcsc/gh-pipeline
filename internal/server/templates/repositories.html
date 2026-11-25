@@ -1,0 +1,44 @@
+{{define "repositories"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gh-pipeline</title>
+<style>
+  :root { --ink: #1f2328; --muted: #59636e; --line: #d1d9e0; --accent: #1f6feb; --alert: #cf222e; --page: #f6f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--page); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px; }
+  header h1 { margin: 0; font-size: 16px; }
+  .viewer { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+  .viewer form { margin: 0; }
+  main { max-width: 640px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  h2 { margin-top: 0; font-size: 20px; }
+  .message { padding: 8px 12px; border-left: 3px solid var(--alert); background: #fff5f5; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 8px 0; border-bottom: 1px solid var(--line); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+  li:last-child { border-bottom: 0; }
+  a { color: var(--accent); font-weight: 600; }
+  button { padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>gh-pipeline</h1>
+  <div class="viewer">
+    <span>{{.Login}}</span>
+    <form method="post" action="{{.SignOutAddress}}"><button type="submit">Sign out</button></form>
+  </div>
+</header>
+<main>
+<h2>Repositories</h2>
+{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
+{{else if .Repositories}}<ul>
+{{range .Repositories}}  <li>{{.}}</li>
+{{end}}</ul>
+{{else}}<p>The board has no repository that you can read.</p>
+<p><a href="{{.InstallAddress}}">Install the App on repositories</a></p>
+{{end}}</main>
+</body>
+</html>
+{{end}}

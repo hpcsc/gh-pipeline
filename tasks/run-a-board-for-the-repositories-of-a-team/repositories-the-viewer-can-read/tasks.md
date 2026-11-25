@@ -165,16 +165,16 @@ token comes in.
 the user token of the viewer. Each page shows the login of the viewer and a button to sign out.
 
 **Acceptance Criteria:**
-- [ ] `/` lists the repositories of every installation of the App that GitHub lists for the user token of the
+- [x] `/` lists the repositories of every installation of the App that GitHub lists for the user token of the
   viewer, each as `owner/name`, sorted by that name, over every page of both lists of GitHub.
-- [ ] Two viewers who can read different repositories of one installation each see only their own.
-- [ ] An installation that GitHub refuses to list for the viewer adds no repository, and the page still shows the
+- [x] Two viewers who can read different repositories of one installation each see only their own.
+- [x] An installation that GitHub refuses to list for the viewer adds no repository, and the page still shows the
   others.
-- [ ] A viewer with no repository in the list sees that the board has no repository that they can read, and the
+- [x] A viewer with no repository in the list sees that the board has no repository that they can read, and the
   install link of the App.
-- [ ] A rate limit or another refusal of GitHub shows a message on the page, and no repository. The message of a
+- [x] A rate limit or another refusal of GitHub shows a message on the page, and no repository. The message of a
   rate limit tells when the limit resets.
-- [ ] Each page shows the login of the viewer and a button to sign out.
+- [x] Each page shows the login of the viewer and a button to sign out.
 
 **Affected Files/Modules:**
 - `internal/github/viewer.go` — the repositories that the viewer can read in the installations of the App.

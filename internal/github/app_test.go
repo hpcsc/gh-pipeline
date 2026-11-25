@@ -252,7 +252,7 @@ func TestApp(t *testing.T) {
 
 			viewer, err := wholeApp().SignIn(context.Background(), gitHub.httpClient(), "a1b2c3")
 
-			require.ErrorContains(t, err, "API rate limit exceeded for user ID 1234567")
+			require.EqualError(t, err, "the user token used up a rate limit of GitHub, which resets at 06:30:00 UTC")
 			require.Nil(t, viewer)
 		})
 

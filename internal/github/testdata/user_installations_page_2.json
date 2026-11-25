@@ -1,0 +1,27 @@
+{
+  "total_count": 2,
+  "installations": [
+    {
+      "id": 51234590,
+      "account": {
+        "login": "octocat",
+        "id": 583231,
+        "type": "User"
+      },
+      "app_id": 1042117,
+      "app_slug": "gh-pipeline-board-example-com",
+      "target_id": 583231,
+      "target_type": "User",
+      "repository_selection": "selected",
+      "permissions": {
+        "actions": "read",
+        "contents": "read",
+        "deployments": "read",
+        "metadata": "read",
+        "pull_requests": "read"
+      },
+      "created_at": "2026-11-25T09:40:12Z",
+      "updated_at": "2026-11-25T09:40:12Z"
+    }
+  ]
+}
