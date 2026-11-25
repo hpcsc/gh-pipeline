@@ -166,14 +166,14 @@ its installations, repositories and deliveries, and every repository then needs 
 version of the server made is refused.
 
 **Acceptance Criteria:**
-- [ ] A new store records the version of its tables.
-- [ ] A store with the tables that the server made before this change, with rows in each table, opens with its
+- [x] A new store records the version of its tables.
+- [x] A store with the tables that the server made before this change, with rows in each table, opens with its
   installations, repositories and deliveries as they were, no commit, run, job or backfill, and every repository among
   the repositories to backfill.
-- [ ] A store of the current version keeps every row at open, also its commits, runs and backfills.
-- [ ] A store whose version is above the version of the server is refused with a message that names the file, and
+- [x] A store of the current version keeps every row at open, also its commits, runs and backfills.
+- [x] A store whose version is above the version of the server is refused with a message that names the file, and
   the open changes nothing in it.
-- [ ] A rebuild that fails leaves the store as it was, and the open gives an error that names the file.
+- [x] A rebuild that fails leaves the store as it was, and the open gives an error that names the file.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the open and the schema.

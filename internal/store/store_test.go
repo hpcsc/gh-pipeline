@@ -50,20 +50,134 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []string{"backfills", "commits", "deliveries", "installations", "jobs", "repositories", "runs"}, tables)
 		})
 
-		t.Run("an open of a store keeps the rows that were in it", func(t *testing.T) {
+		t.Run("a store of the current version keeps every row at open, also its commits, runs and backfills", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			first, err := store.Open(context.Background(), path)
 			require.NoError(t, err)
+			installRepositories(t, first, payments, ledger)
+			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}))
+			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
 			require.NoError(t, first.Close())
-			operator := asOperator(t, path)
-			_, err = operator.Exec(`INSERT INTO installations (id, account) VALUES (52817394, 'octo-org')`)
+
+			opened := openStore(t, path)
+
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+			require.Len(t, keptDeliveries(t, path), 1)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, []github.Repository{ledger}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a store with the tables of the server before the version of its tables opens with its installations, repositories and deliveries as they were, no commit, run, job or backfill, and every repository to backfill", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			makeStoreWithoutVersion(t, path)
+
+			opened := openStore(t, path)
+
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+			require.Equal(t, []keptDelivery{
+				{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "installation", Payload: `{"action":"created"}`, ReceivedAt: "2026-11-25T09:41:07.000000000Z"},
+			}, keptDeliveries(t, path))
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
+			require.Equal(t, 1, versionOf(t, path))
+		})
+
+		t.Run("a store with the tables of the server before the version of its tables keeps a commit with its author, its time and its parents after the open", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			makeStoreWithoutVersion(t, path)
+			opened := openStore(t, path)
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()})
+
 			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
 
-			openStore(t, path)
+		t.Run("an open of a store whose tables need a rebuild waits while another connection holds the write lock of the store, and then rebuilds them", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			makeStoreWithoutVersion(t, path)
+			writer, err := asOperator(t, path).Conn(context.Background())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = writer.Close() })
+			_, err = writer.ExecContext(context.Background(), `BEGIN IMMEDIATE`)
+			require.NoError(t, err)
+			_, err = writer.ExecContext(context.Background(), `INSERT INTO installations (id, account) VALUES (61029384, 'octocat')`)
+			require.NoError(t, err)
+			committed := make(chan error, 1)
+			go func() {
+				time.Sleep(300 * time.Millisecond)
+				_, err := writer.ExecContext(context.Background(), `COMMIT`)
+				committed <- err
+			}()
 
-			var account string
-			require.NoError(t, operator.QueryRow(`SELECT account FROM installations WHERE id = 52817394`).Scan(&account))
-			require.Equal(t, "octo-org", account)
+			opened, err := store.Open(context.Background(), path)
+
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = opened.Close() })
+			require.NoError(t, <-committed)
+			require.Equal(t, map[int64]string{52817394: "octo-org", 61029384: "octocat"}, installationsIn(t, path))
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a store whose version is above the version of the server is refused with a message that names the file, and the open changes nothing in it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments)
+			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}))
+			require.NoError(t, first.Close())
+			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 1000`)
+			require.NoError(t, err)
+			tables := tablesOf(t, path)
+
+			_, err = store.Open(context.Background(), path)
+
+			require.ErrorContains(t, err, "the server cannot open the store "+path)
+			require.ErrorContains(t, err, "version 1000")
+			require.Equal(t, tables, tablesOf(t, path))
+			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 2}, rowsOfCommits(t, path))
+			require.Equal(t, 1000, versionOf(t, path))
+		})
+
+		failedRebuilds := []struct {
+			name   string
+			change string
+		}{
+			{name: "a table of the operator that refers to a commit, which stops the drop of the commits", change: `CREATE TABLE notes (repository_id INTEGER, sha TEXT, FOREIGN KEY (repository_id, sha) REFERENCES commits (repository_id, sha));
+				INSERT INTO notes (repository_id, sha) VALUES (718302541, '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b')`},
+			{name: "a table of the operator with the name of an index of the store, which stops the creation of the index", change: `DROP INDEX jobs_of_run; CREATE TABLE jobs_of_run (note TEXT)`},
+		}
+		for _, failed := range failedRebuilds {
+			t.Run("a rebuild that fails on "+failed.name+" leaves the store as it was, and the open gives an error that names the file", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				makeStoreWithoutVersion(t, path)
+				_, err := asOperator(t, path).Exec(failed.change)
+				require.NoError(t, err)
+				tables := tablesOf(t, path)
+
+				_, err = store.Open(context.Background(), path)
+
+				require.ErrorContains(t, err, "the server cannot open the store "+path)
+				require.Equal(t, tables, tablesOf(t, path))
+				require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 1}, rowsOfCommits(t, path))
+				require.Equal(t, 1, rowsIn(t, path, "backfills"))
+				require.Equal(t, 0, versionOf(t, path))
+			})
+		}
+
+		t.Run("an open with a context that is cancelled gives an error that names the file", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			cancelled, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			_, err := store.Open(cancelled, path)
+
+			require.ErrorContains(t, err, "the server cannot open the store "+path)
+			require.ErrorIs(t, err, context.Canceled)
 		})
 
 		t.Run("a file that is not a SQLite database is refused with a message that names the file", func(t *testing.T) {
@@ -1045,6 +1159,106 @@ func rowsIn(t *testing.T, path string, table string) int {
 	var rows int
 	require.NoError(t, asOperator(t, path).QueryRow(`SELECT count(*) FROM `+table).Scan(&rows))
 	return rows
+}
+
+func makeStoreWithoutVersion(t *testing.T, path string) {
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	_, err := asOperator(t, path).Exec(`
+		PRAGMA journal_mode = WAL;
+		CREATE TABLE installations (
+			id INTEGER PRIMARY KEY,
+			account TEXT NOT NULL
+		);
+		CREATE TABLE repositories (
+			id INTEGER PRIMARY KEY,
+			installation_id INTEGER NOT NULL,
+			owner TEXT NOT NULL,
+			name TEXT NOT NULL
+		);
+		CREATE TABLE deliveries (
+			sequence INTEGER PRIMARY KEY,
+			id TEXT NOT NULL UNIQUE,
+			event TEXT NOT NULL,
+			payload BLOB NOT NULL,
+			received_at TEXT NOT NULL,
+			worked_at TEXT
+		);
+		CREATE INDEX deliveries_to_work ON deliveries (sequence) WHERE worked_at IS NULL;
+		CREATE INDEX deliveries_by_receipt ON deliveries (received_at);
+		CREATE TABLE commits (
+			repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+			sha TEXT NOT NULL,
+			subject TEXT NOT NULL,
+			PRIMARY KEY (repository_id, sha)
+		);
+		CREATE TABLE runs (
+			id INTEGER NOT NULL,
+			attempt INTEGER NOT NULL,
+			repository_id INTEGER NOT NULL,
+			head_sha TEXT NOT NULL,
+			workflow_name TEXT NOT NULL,
+			event TEXT NOT NULL,
+			actor TEXT NOT NULL,
+			status TEXT NOT NULL,
+			conclusion TEXT NOT NULL,
+			url TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			started_at TEXT NOT NULL,
+			ended_at TEXT NOT NULL,
+			PRIMARY KEY (id, attempt),
+			FOREIGN KEY (repository_id, head_sha) REFERENCES commits (repository_id, sha) ON DELETE CASCADE
+		);
+		CREATE INDEX runs_of_commit ON runs (repository_id, head_sha);
+		CREATE TABLE jobs (
+			id INTEGER PRIMARY KEY,
+			run_id INTEGER NOT NULL,
+			run_attempt INTEGER NOT NULL,
+			position INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			status TEXT NOT NULL,
+			conclusion TEXT NOT NULL,
+			started_at TEXT NOT NULL,
+			ended_at TEXT NOT NULL,
+			FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
+		);
+		CREATE INDEX jobs_of_run ON jobs (run_id, run_attempt);
+		CREATE TABLE backfills (
+			repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
+			finished_at TEXT NOT NULL
+		);
+		INSERT INTO installations (id, account) VALUES (52817394, 'octo-org');
+		INSERT INTO repositories (id, installation_id, owner, name) VALUES (718302541, 52817394, 'octo-org', 'payments'), (718302588, 52817394, 'octo-org', 'ledger');
+		INSERT INTO deliveries (id, event, payload, received_at, worked_at)
+			VALUES ('72d3162e-cc78-11e3-81ab-4c9367dc0958', 'installation', '{"action":"created"}', '2026-11-25T09:41:07.000000000Z', '2026-11-25T09:41:08.000000000Z');
+		INSERT INTO commits (repository_id, sha, subject) VALUES (718302541, '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b', 'Add a retry to the payment client');
+		INSERT INTO runs (id, attempt, repository_id, head_sha, workflow_name, event, actor, status, conclusion, url, created_at, started_at, ended_at)
+			VALUES (30433642, 1, 718302541, '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b', 'CI', 'push', 'mona', 'completed', 'success', 'https://github.com/octo-org/payments/actions/runs/30433642',
+				'2026-11-20T09:14:10.000000000Z', '2026-11-20T09:14:12.000000000Z', '2026-11-20T09:20:12.000000000Z');
+		INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, started_at, ended_at)
+			VALUES (86200950, 30433642, 1, 0, 'build', 'completed', 'success', '2026-11-20T09:14:15.000000000Z', '2026-11-20T09:17:04.000000000Z');
+		INSERT INTO backfills (repository_id, finished_at) VALUES (718302541, '2026-11-25T10:00:00.000000000Z');
+	`)
+	require.NoError(t, err)
+}
+
+func versionOf(t *testing.T, path string) int {
+	var version int
+	require.NoError(t, asOperator(t, path).QueryRow(`PRAGMA user_version`).Scan(&version))
+	return version
+}
+
+func tablesOf(t *testing.T, path string) []string {
+	rows, err := asOperator(t, path).Query(`SELECT type, name, sql FROM sqlite_master ORDER BY type, name`)
+	require.NoError(t, err)
+	var tables []string
+	for rows.Next() {
+		var kind, name string
+		var definition sql.NullString
+		require.NoError(t, rows.Scan(&kind, &name, &definition))
+		tables = append(tables, kind+" "+name+": "+definition.String)
+	}
+	require.NoError(t, rows.Err())
+	return tables
 }
 
 func keepDeliveries(t *testing.T, opened *store.Store, ids ...string) {

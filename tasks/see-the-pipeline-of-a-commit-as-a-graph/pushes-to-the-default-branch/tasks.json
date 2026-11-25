@@ -47,7 +47,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Rebuild the tables of the backfill when the store holds an older version of them",
       "language": "Go",
       "testable": true,

@@ -18,6 +18,10 @@ import (
 
 const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
+const version = 1
+
+var backfillTables = []string{"jobs", "runs", "commits", "backfills"}
+
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
 		id INTEGER PRIMARY KEY,
@@ -114,7 +118,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 
 	s := &Store{db: db}
-	if err := s.createSchema(ctx); err != nil {
+	if err := s.rebuildOlderTables(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("the server cannot open the store %s: %w", path, err)
 	}
@@ -461,9 +465,44 @@ func (s *Store) timeOf(text string) (time.Time, error) {
 	return time.Parse(timeLayout, text)
 }
 
-func (s *Store) createSchema(ctx context.Context) error {
-	for _, statement := range schema {
-		if _, err := s.db.ExecContext(ctx, statement); err != nil {
+func (s *Store) rebuildOlderTables(ctx context.Context) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	if err := s.rebuildOlderTablesIn(ctx, conn); err != nil {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `ROLLBACK`)
+		return err
+	}
+	_, err = conn.ExecContext(ctx, `COMMIT`)
+	return err
+}
+
+func (s *Store) rebuildOlderTablesIn(ctx context.Context, conn *sql.Conn) error {
+	var stored int
+	if err := conn.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&stored); err != nil {
+		return err
+	}
+	if stored > version {
+		return fmt.Errorf("a newer server made its tables, of version %d, and this server knows the tables up to version %d", stored, version)
+	}
+	if stored == version {
+		return nil
+	}
+
+	var statements []string
+	for _, table := range backfillTables {
+		statements = append(statements, `DROP TABLE IF EXISTS `+table)
+	}
+	statements = append(statements, schema...)
+	statements = append(statements, fmt.Sprintf(`PRAGMA user_version = %d`, version))
+	for _, statement := range statements {
+		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			return err
 		}
 	}
