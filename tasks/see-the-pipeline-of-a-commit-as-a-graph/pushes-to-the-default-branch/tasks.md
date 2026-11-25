@@ -100,10 +100,10 @@ Story acceptance criteria that this change covers:
 its parents, for a commit that it reads alone and for the commits of a branch.
 
 **Acceptance Criteria:**
-- [ ] Each commit of a branch, and a commit read alone, carries the name of the author in the commit, the time of the
+- [x] Each commit of a branch, and a commit read alone, carries the name of the author in the commit, the time of the
   committer, and the SHA of each parent in the order of the commit.
-- [ ] A commit with no parent, the first commit of a repository, has no parents.
-- [ ] The subject stays the first line of the message, and `gh pipeline` prints the same lines as before.
+- [x] A commit with no parent, the first commit of a repository, has no parents.
+- [x] The subject stays the first line of the message, and `gh pipeline` prints the same lines as before.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — the map of a commit.

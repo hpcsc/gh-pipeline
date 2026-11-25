@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the author, the time and the parents of each commit",
       "language": "Go",
       "testable": true,
@@ -37,7 +37,9 @@
         "internal/store/store.go:432-438",
         "internal/store/store_test.go:395-539"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go"
@@ -57,7 +59,9 @@
         "internal/store/store_test.go:36-67",
         "internal/store/store_test.go:69-76"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go"
@@ -77,7 +81,9 @@
         "internal/pipeline/pipeline.go:17-55",
         "internal/pipeline/pipeline_test.go:13-40"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/pipeline/push.go",
         "internal/pipeline/push_test.go"
@@ -125,7 +131,11 @@
         "task:4",
         "task:5"
       ],
-      "depends_on": [2, 4, 5],
+      "depends_on": [
+        2,
+        4,
+        5
+      ],
       "affected_files": [
         "internal/server/commits_view.go",
         "internal/server/commits_view_test.go",
@@ -145,7 +155,10 @@
         "docs/server.md:285-306",
         "docs/server.md:378-382"
       ],
-      "depends_on": [3, 6],
+      "depends_on": [
+        3,
+        6
+      ],
       "affected_files": [
         "docs/server.md"
       ]

@@ -307,7 +307,18 @@ func (c *Client) oldestRunsSince(ctx context.Context, branch string, since time.
 
 func (c *Client) commit(commit *gogithub.RepositoryCommit) pipeline.Commit {
 	subject, _, _ := strings.Cut(commit.GetCommit().GetMessage(), "\n")
-	return pipeline.Commit{SHA: commit.GetSHA(), Subject: subject}
+	var parents []string
+	for _, parent := range commit.Parents {
+		parents = append(parents, parent.GetSHA())
+	}
+
+	return pipeline.Commit{
+		SHA:         commit.GetSHA(),
+		Subject:     subject,
+		Author:      commit.GetCommit().GetAuthor().GetName(),
+		CommittedAt: commit.GetCommit().GetCommitter().GetDate().Time,
+		Parents:     parents,
+	}
 }
 
 func (c *Client) explain(err error) error {

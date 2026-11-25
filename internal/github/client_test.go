@@ -24,11 +24,17 @@ import (
 )
 
 func TestClient(t *testing.T) {
-	retryCommit := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
+	retryCommit := pipeline.Commit{
+		SHA:         "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+		Subject:     "Add a retry to the payment client",
+		Author:      "Ada Lovelace",
+		CommittedAt: time.Date(2026, 11, 20, 9, 14, 3, 0, time.UTC),
+		Parents:     []string{"1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"},
+	}
 	sydney := time.FixedZone("AEDT", 11*60*60)
 
 	t.Run("commit", func(t *testing.T) {
-		t.Run("a branch, a full sha, a short sha and a tag each give the commit that api.github.com resolves them to, with the first line of its message as the subject", func(t *testing.T) {
+		t.Run("a branch, a full sha, a short sha and a tag each give the commit that api.github.com resolves them to, with the first line of its message as the subject, the name of its author, the time of its committer and its parents", func(t *testing.T) {
 			for _, ref := range []string{"main", "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "3f2a1c9", "v1.4.0"} {
 				t.Run(ref, func(t *testing.T) {
 					gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/"+ref+"?per_page=1", http.StatusOK, "commit.json", nil)
@@ -42,6 +48,30 @@ func TestClient(t *testing.T) {
 					require.Equal(t, []string{"https://api.github.com/repos/hpcsc/gh-pipeline/commits/" + ref + "?per_page=1"}, gitHub.requests)
 				})
 			}
+		})
+
+		t.Run("the first commit of a repository, which has no parent, has no parents", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main?per_page=1", map[string]any{
+				"sha": "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6",
+				"commit": map[string]any{
+					"message":   "Start the repository",
+					"author":    map[string]any{"name": "Ada Lovelace", "date": "2026-11-19T08:00:00Z"},
+					"committer": map[string]any{"name": "Ada Lovelace", "date": "2026-11-19T08:00:00Z"},
+				},
+				"parents": []any{},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			commit, err := client.Commit(context.Background(), "main")
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.Commit{
+				SHA:         "0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6",
+				Subject:     "Start the repository",
+				Author:      "Ada Lovelace",
+				CommittedAt: time.Date(2026, 11, 19, 8, 0, 0, 0, time.UTC),
+			}, commit)
 		})
 
 		t.Run("a ref with a slash or a character that a URL reserves stays one part of the path", func(t *testing.T) {
@@ -201,10 +231,22 @@ func TestClient(t *testing.T) {
 
 	t.Run("commits", func(t *testing.T) {
 		commitsURL := "https://api.github.com/repos/octo-org/payments/commits"
-		mergeCommit := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}
-		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
+		mergeCommit := pipeline.Commit{
+			SHA:         "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+			Subject:     "Merge pull request #54 from octo-org/retry",
+			Author:      "Grace Hopper",
+			CommittedAt: time.Date(2026, 11, 20, 9, 20, 0, 0, time.UTC),
+			Parents:     []string{"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"},
+		}
+		logRetry := pipeline.Commit{
+			SHA:         "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+			Subject:     "Log the retry of the payment client",
+			Author:      "Ada Lovelace",
+			CommittedAt: time.Date(2026, 11, 20, 9, 16, 40, 0, time.UTC),
+			Parents:     []string{"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"},
+		}
 
-		t.Run("gives the commits of the branch newest first, with the first line of each message as its subject, and reads no page after the number asked for", func(t *testing.T) {
+		t.Run("gives the commits of the branch newest first, each with the first line of its message as its subject, the name of its author, the time of its committer and its parents in the order of the commit, and reads no page after the number asked for", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer(commitsURL+"?per_page=3&sha=trunk", http.StatusOK, "commits_of_trunk.json", http.Header{
 				"Link": {`<https://api.github.com/repositories/2020202/commits?sha=trunk&page=2&per_page=3>; rel="next"`},
 			})
@@ -623,7 +665,18 @@ func TestClient(t *testing.T) {
 		compareURL := repositoryURL + "/compare/" + noRuns + "...trunk?per_page=100"
 		runsOfTrunkURL := repositoryURL + "/actions/runs?branch=trunk&created=%3E%3D2026-11-20T09%3A12%3A30Z"
 		checkSuiteURL := repositoryURL + "/check-suites/41000001"
-		logRetry := &pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
+		addRetry := &pipeline.Commit{
+			SHA:         "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+			Subject:     "Add a retry to the payment client",
+			CommittedAt: time.Date(2026, 11, 20, 9, 14, 3, 0, time.UTC),
+			Parents:     []string{"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"},
+		}
+		logRetry := &pipeline.Commit{
+			SHA:         "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+			Subject:     "Log the retry of the payment client",
+			CommittedAt: time.Date(2026, 11, 20, 9, 12, 30, 0, time.UTC),
+			Parents:     []string{"1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"},
+		}
 
 		t.Run("a commit followed on the default branch by commits of which some have push runs gives the oldest of those, read from the commit date of the oldest commit that descends from it", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
@@ -637,7 +690,7 @@ func TestClient(t *testing.T) {
 			pushedWith, err := client.PushedWith(context.Background(), noRuns)
 
 			require.NoError(t, err)
-			require.Equal(t, &retryCommit, pushedWith)
+			require.Equal(t, addRetry, pushedWith)
 			require.Equal(t, []string{repositoryURL, compareURL, runsOfTrunkURL + "&per_page=100", checkSuiteURL}, gitHub.requests)
 		})
 
@@ -653,7 +706,7 @@ func TestClient(t *testing.T) {
 			pushedWith, err := client.PushedWith(context.Background(), noRuns)
 
 			require.NoError(t, err)
-			require.Equal(t, &retryCommit, pushedWith)
+			require.Equal(t, addRetry, pushedWith)
 		})
 
 		t.Run("a newer commit whose push started at the commit, or at a commit after it, did not come in one push with the commit, so the search gives none", func(t *testing.T) {
@@ -723,7 +776,12 @@ func TestClient(t *testing.T) {
 			pushedWith, err := client.PushedWith(context.Background(), noRuns)
 
 			require.NoError(t, err)
-			require.Equal(t, &pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry"}, pushedWith)
+			require.Equal(t, &pipeline.Commit{
+				SHA:         "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+				Subject:     "Merge pull request #54 from octo-org/retry",
+				CommittedAt: time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC),
+				Parents:     []string{"6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"},
+			}, pushedWith)
 		})
 
 		t.Run("a comparison whose first page holds no commit that descends from the commit gives none, and the search reads no runs", func(t *testing.T) {
@@ -761,7 +819,7 @@ func TestClient(t *testing.T) {
 				checkSuiteID string
 				pushedWith   *pipeline.Commit
 			}{
-				{runs: "101", checkSuite: "check_suite_of_the_push.json", checkSuiteID: "41000001", pushedWith: &retryCommit},
+				{runs: "101", checkSuite: "check_suite_of_the_push.json", checkSuiteID: "41000001", pushedWith: addRetry},
 				{runs: "200", checkSuite: "check_suite_of_the_oldest_descendant.json", checkSuiteID: "41000002", pushedWith: logRetry},
 			}
 			for _, total := range totals {
