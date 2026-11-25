@@ -207,15 +207,16 @@ also on a GitHub Enterprise Server. Without a ref, the command uses the commit a
 local clone is a commit of another repository.
 
 **Acceptance Criteria:**
-- [ ] `-R OWNER/REPO` reads the commit from that repository, on the host of the `gh` session.
-- [ ] `-R HOST/OWNER/REPO` reads the commit from that repository on that host, with the token that `gh` holds for
+- [x] `-R OWNER/REPO` reads the commit from that repository, on the host of the `gh` session.
+- [x] `-R HOST/OWNER/REPO` reads the commit from that repository on that host, with the token that `gh` holds for
   that host.
-- [ ] Without a ref and without `-R`, the command prints the commit line of the commit at `HEAD` of the local clone.
-- [ ] Without a ref and with `-R`, the command prints the commit line of the newest commit of the default branch of
+- [x] Without a ref and without `-R`, the command prints the commit line of the commit at `HEAD` of the local clone.
+- [x] Without a ref and with `-R`, the command prints the commit line of the newest commit of the default branch of
   that repository.
-- [ ] Without a ref, outside a local clone and without `-R`, the command says that it needs a ref or a local clone,
+- [x] Outside a local clone, and without `-R` or `GH_REPO`, the command says to run it in a clone or to give `-R`,
   and the exit status is 1.
-- [ ] A commit at `HEAD` that GitHub does not have gives the error of an unknown ref.
+- [x] Without a ref and without `-R`, a commit at `HEAD` that GitHub does not have gives a message that the commit
+  at `HEAD`, by its short SHA, is not on GitHub, and asks to push it. The exit status is 1.
 
 **Affected Files/Modules:**
 - `internal/cli/root.go` — the `-R` flag, the optional ref, and the choice of repository and ref.

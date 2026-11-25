@@ -13,6 +13,8 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 )
 
+var ErrUnknownRef = errors.New("names no commit")
+
 type Client struct {
 	rest  *gogithub.Client
 	host  string
@@ -40,19 +42,28 @@ func (c *Client) Commit(ctx context.Context, ref string) (pipeline.Commit, error
 	onlyOneFile := &gogithub.ListOptions{PerPage: 1}
 	commit, _, err := c.rest.Repositories.GetCommit(ctx, c.owner, c.name, url.PathEscape(ref), onlyOneFile)
 	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusUnprocessableEntity {
-		return pipeline.Commit{}, fmt.Errorf("the ref %q names no commit in the repository %s/%s", ref, c.owner, c.name)
+		return pipeline.Commit{}, fmt.Errorf("the ref %q %w in the repository %s/%s", ref, ErrUnknownRef, c.owner, c.name)
 	}
 	if err != nil {
-		return pipeline.Commit{}, c.refused(err)
+		return pipeline.Commit{}, c.explain(err)
 	}
 
 	subject, _, _ := strings.Cut(commit.GetCommit().GetMessage(), "\n")
 	return pipeline.Commit{SHA: commit.GetSHA(), Subject: subject}, nil
 }
 
-func (c *Client) refused(err error) error {
+func (c *Client) DefaultBranch(ctx context.Context) (string, error) {
+	repository, _, err := c.rest.Repositories.Get(ctx, c.owner, c.name)
+	if err != nil {
+		return "", c.explain(err)
+	}
+
+	return repository.GetDefaultBranch(), nil
+}
+
+func (c *Client) explain(err error) error {
 	if primary, ok := errors.AsType[*gogithub.RateLimitError](err); ok {
-		return rateLimitError{reset: primary.Rate.Reset.Time}
+		return c.rateLimited(primary.Rate.Reset.Time)
 	}
 
 	if secondary, ok := errors.AsType[*gogithub.AbuseRateLimitError](err); ok {
@@ -61,7 +72,7 @@ func (c *Client) refused(err error) error {
 		if secondary.RetryAfter != nil {
 			wait = *secondary.RetryAfter
 		}
-		return rateLimitError{reset: time.Now().Add(wait)}
+		return c.rateLimited(time.Now().Add(wait))
 	}
 
 	refusal, ok := errors.AsType[*gogithub.ErrorResponse](err)
@@ -71,5 +82,13 @@ func (c *Client) refused(err error) error {
 	if refusal.Response.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("the repository %s/%s on %s does not exist, or the token cannot read it", c.owner, c.name, c.host)
 	}
-	return fmt.Errorf("%s answered %d: %s", c.host, refusal.Response.StatusCode, refusal.Message)
+	message := refusal.Message
+	if message == "" {
+		message = http.StatusText(refusal.Response.StatusCode)
+	}
+	return fmt.Errorf("%s answered %d: %s", c.host, refusal.Response.StatusCode, message)
+}
+
+func (c *Client) rateLimited(reset time.Time) error {
+	return fmt.Errorf("the token used up a rate limit of GitHub, which resets at %s", reset.Local().Format("15:04:05 MST"))
 }

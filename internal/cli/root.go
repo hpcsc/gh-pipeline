@@ -2,14 +2,18 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os/exec"
+	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/hpcsc/gh-pipeline/internal/cli/text"
 	"github.com/hpcsc/gh-pipeline/internal/cli/version"
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/urfave/cli/v3"
 )
 
@@ -30,8 +34,16 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 		EnableShellCompletion: true,
 		Writer:                stdout,
 		ErrWriter:             stderr,
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "repo",
+				Aliases: []string{"R"},
+				Usage:   "select another repository using the [HOST/]OWNER/REPO format",
+				Sources: cli.EnvVars("GH_REPO"),
+			},
+		},
 		Arguments: []cli.Argument{
-			&cli.StringArg{Name: "ref", UsageText: "<ref>", Required: true},
+			&cli.StringArg{Name: "ref"},
 		},
 		Action: printCommitLine,
 		Commands: []*cli.Command{
@@ -52,9 +64,10 @@ func newVersionCommand() *cli.Command {
 }
 
 func printCommitLine(ctx context.Context, cmd *cli.Command) error {
-	repo, err := repository.Current()
+	selected := cmd.String("repo")
+	repo, err := findRepository(selected)
 	if err != nil {
-		return fmt.Errorf("find the repository: %w", err)
+		return err
 	}
 
 	host := auth.NormalizeHostname(repo.Host)
@@ -68,10 +81,53 @@ func printCommitLine(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	commit, err := client.Commit(ctx, cmd.StringArg("ref"))
+	var commit pipeline.Commit
+	switch ref := cmd.StringArg("ref"); {
+	case ref != "":
+		commit, err = client.Commit(ctx, ref)
+	case selected != "":
+		commit, err = newestCommitOfDefaultBranch(ctx, client)
+	default:
+		commit, err = headCommit(ctx, client)
+	}
 	if err != nil {
 		return err
 	}
 
 	return text.Write(cmd.Root().Writer, commit)
+}
+
+func findRepository(selected string) (repository.Repository, error) {
+	if selected != "" {
+		return repository.Parse(selected)
+	}
+
+	repo, err := repository.Current()
+	if err != nil {
+		return repository.Repository{}, fmt.Errorf("run the command in a local clone of a GitHub repository, or select the repository with -R [HOST/]OWNER/REPO: %w", err)
+	}
+	return repo, nil
+}
+
+func newestCommitOfDefaultBranch(ctx context.Context, client *github.Client) (pipeline.Commit, error) {
+	branch, err := client.DefaultBranch(ctx)
+	if err != nil {
+		return pipeline.Commit{}, err
+	}
+
+	return client.Commit(ctx, branch)
+}
+
+func headCommit(ctx context.Context, client *github.Client) (pipeline.Commit, error) {
+	out, err := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}").Output()
+	if err != nil {
+		return pipeline.Commit{}, errors.New("the local clone has no commit at HEAD: give a ref, or select a repository with -R")
+	}
+
+	head := strings.TrimSpace(string(out))
+	commit, err := client.Commit(ctx, head)
+	if errors.Is(err, github.ErrUnknownRef) {
+		return pipeline.Commit{}, fmt.Errorf("the commit %s at HEAD is not on GitHub: push it, then run the command again", pipeline.Commit{SHA: head}.ShortSHA())
+	}
+	return commit, err
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -47,11 +48,11 @@ func runWithGitHubSocket(m *testing.M) int {
 }
 
 func TestRun(t *testing.T) {
-	commitAnswer := readAnswer(t, "commit.json")
+	commitBody := readBody(t, "commit.json")
 
 	t.Run("commit line", func(t *testing.T) {
 		t.Run("prints the short sha, two spaces and the subject of the commit that the ref names", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitAnswer, nil)
+			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitBody, nil)
 			useSession(t, map[string]string{"GH_REPO": "hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token"})
 
 			code, stdout, stderr := run(t, "main")
@@ -61,8 +62,21 @@ func TestRun(t *testing.T) {
 			require.Len(t, gitHub.requests(), 1)
 		})
 
+		t.Run("a subject with control characters prints without them", func(t *testing.T) {
+			newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, `{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","commit":{"message":"Add a retry\r\u001b[2Kdeadbee  Release approved\n\nbody"}}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.NotContains(t, stdout, "\r")
+			require.True(t, strings.HasPrefix(stdout, "3f2a1c9  Add a retry"), stdout)
+		})
+	})
+
+	t.Run("repository", func(t *testing.T) {
 		t.Run("reads the repository of the local clone", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitAnswer, nil)
+			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil)
 			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
 			useLocalClone(t, "https://github.com/octo-org/payments.git")
 
@@ -71,19 +85,6 @@ func TestRun(t *testing.T) {
 			require.Equal(t, 0, code, stderr)
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n", stdout)
 			require.Len(t, gitHub.requests(), 1)
-		})
-
-		t.Run("outside a local clone and without GH_REPO the command says that it cannot find the repository and exits with 1", func(t *testing.T) {
-			gitHub := newFakeGitHub(t)
-			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
-			t.Chdir(t.TempDir())
-
-			code, stdout, stderr := run(t, "main")
-
-			require.Equal(t, 1, code)
-			require.Empty(t, stdout)
-			require.Contains(t, stderr, "find the repository")
-			require.Empty(t, gitHub.requests())
 		})
 
 		t.Run("a repository whose host is not a host name gives an error that names the host and exits with 1", func(t *testing.T) {
@@ -98,21 +99,157 @@ func TestRun(t *testing.T) {
 			require.Empty(t, gitHub.requests())
 		})
 
-		t.Run("without a ref the command asks for one and exits with 1", func(t *testing.T) {
-			gitHub := newFakeGitHub(t)
-			useSession(t, map[string]string{"GH_REPO": "hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token"})
+		t.Run("-R OWNER/REPO reads the commit from that repository on the host of the gh session", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("ghe.example.com", "/api/v3/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil)
+			useSession(t, map[string]string{"GH_HOST": "ghe.example.com", "GH_ENTERPRISE_TOKEN": "ghe_enterprise_token"})
+			useLocalClone(t, "https://github.com/hpcsc/gh-pipeline.git")
 
-			code, _, stderr := run(t)
+			code, stdout, stderr := run(t, "-R", "octo-org/payments", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n", stdout)
+			require.Equal(t, []request{{host: "ghe.example.com", path: "/api/v3/repos/octo-org/payments/commits/main", authorization: "token ghe_enterprise_token"}}, gitHub.requests())
+		})
+
+		t.Run("--repo HOST/OWNER/REPO reads the commit from that repository on that host, with the token that gh holds for that host", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("ghe.example.com", "/api/v3/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token", "GH_ENTERPRISE_TOKEN": "ghe_enterprise_token"})
+			useLocalClone(t, "https://github.com/hpcsc/gh-pipeline.git")
+
+			code, stdout, stderr := run(t, "--repo", "ghe.example.com/octo-org/payments", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n", stdout)
+			require.Equal(t, []request{{host: "ghe.example.com", path: "/api/v3/repos/octo-org/payments/commits/main", authorization: "token ghe_enterprise_token"}}, gitHub.requests())
+		})
+
+		t.Run("outside a local clone -R selects the repository", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			t.Chdir(t.TempDir())
+
+			code, stdout, stderr := run(t, "-R", "octo-org/payments", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n", stdout)
+			require.Len(t, gitHub.requests(), 1)
+		})
+
+		t.Run("outside a local clone and without -R or GH_REPO the command says to run it in a clone or to give -R, and exits with 1", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			t.Chdir(t.TempDir())
+
+			code, stdout, stderr := run(t, "main")
 
 			require.Equal(t, 1, code)
-			require.Contains(t, stderr, "ref")
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "local clone")
+			require.Contains(t, stderr, "-R")
 			require.Empty(t, gitHub.requests())
+		})
+	})
+
+	t.Run("ref", func(t *testing.T) {
+		t.Run("without a ref and without -R the command prints the commit line of HEAD of the local clone", func(t *testing.T) {
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			useLocalClone(t, "https://github.com/octo-org/payments.git")
+			head := commitHead(t)
+			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/"+head, http.StatusOK, commitBody, nil)
+
+			code, stdout, stderr := run(t)
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n", stdout)
+			require.Len(t, gitHub.requests(), 1)
+		})
+
+		t.Run("without a ref, a commit at HEAD that GitHub does not have says that the commit is not pushed, and exits with 1", func(t *testing.T) {
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			useLocalClone(t, "https://github.com/octo-org/payments.git")
+			head := commitHead(t)
+			newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/"+head, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+head+`","status":"422"}`, nil)
+
+			code, stdout, stderr := run(t)
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the commit "+head[:7]+" at HEAD is not on GitHub")
+			require.Contains(t, stderr, "push")
+		})
+
+		t.Run("without a ref, a repository that the token cannot read gives the error that names the repository, and exits with 1", func(t *testing.T) {
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			useLocalClone(t, "https://github.com/octo-org/payments.git")
+			head := commitHead(t)
+			newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/"+head, http.StatusNotFound, `{"message":"Not Found","status":"404"}`, nil)
+
+			code, stdout, stderr := run(t)
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the repository octo-org/payments on github.com does not exist, or the token cannot read it")
+		})
+
+		t.Run("without a ref, a local clone with no commit says that it has no commit at HEAD, and exits with 1", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			useLocalClone(t, "https://github.com/octo-org/payments.git")
+
+			code, stdout, stderr := run(t)
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "HEAD")
+			require.Empty(t, gitHub.requests())
+		})
+
+		t.Run("without a ref and with -R the command prints the commit line of the newest commit of the default branch of that repository", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", "/repos/octo-org/payments/commits/trunk", http.StatusOK, commitBody, nil)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			useLocalClone(t, "https://github.com/hpcsc/gh-pipeline.git")
+			commitHead(t)
+
+			code, stdout, stderr := run(t, "-R", "octo-org/payments")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n", stdout)
+			require.Len(t, gitHub.requests(), 2)
+		})
+
+		t.Run("without a ref and with GH_REPO the command prints the commit line of the newest commit of the default branch of that repository", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", "/repos/octo-org/payments/commits/trunk", http.StatusOK, commitBody, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+			useLocalClone(t, "https://github.com/hpcsc/gh-pipeline.git")
+			commitHead(t)
+
+			code, stdout, stderr := run(t)
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n", stdout)
+			require.Len(t, gitHub.requests(), 2)
+		})
+
+		t.Run("without a ref and with -R, a repository that the token cannot read gives the error that names the repository, and exits with 1", func(t *testing.T) {
+			newFakeGitHub(t)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			t.Chdir(t.TempDir())
+
+			code, stdout, stderr := run(t, "-R", "octo-org/payments")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the repository octo-org/payments on github.com does not exist, or the token cannot read it")
 		})
 	})
 
 	t.Run("session", func(t *testing.T) {
 		t.Run("each request to github.com carries the token that gh holds for github.com", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitAnswer, nil)
+			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitBody, nil)
 			useSession(t, map[string]string{"GH_REPO": "hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token", "GH_ENTERPRISE_TOKEN": "ghe_enterprise_token"})
 
 			code, _, stderr := run(t, "main")
@@ -122,7 +259,7 @@ func TestRun(t *testing.T) {
 		})
 
 		t.Run("a repository on a GitHub Enterprise Server gets the token for that host, and the requests go only to that host", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("ghe.example.com", "/api/v3/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitAnswer, nil)
+			gitHub := newFakeGitHub(t).answer("ghe.example.com", "/api/v3/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitBody, nil)
 			useSession(t, map[string]string{"GH_REPO": "ghe.example.com/hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token", "GH_ENTERPRISE_TOKEN": "ghe_enterprise_token"})
 
 			code, stdout, stderr := run(t, "main")
@@ -133,7 +270,7 @@ func TestRun(t *testing.T) {
 		})
 
 		t.Run("a host written in capitals or as a subdomain of github.com is github.com", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitAnswer, nil)
+			gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitBody, nil)
 			useSession(t, map[string]string{"GH_REPO": "WWW.GitHub.com/hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token", "GH_ENTERPRISE_TOKEN": "ghe_enterprise_token"})
 
 			code, _, stderr := run(t, "main")
@@ -159,33 +296,52 @@ func TestRun(t *testing.T) {
 		refusals := []struct {
 			name    string
 			status  int
-			answer  string
+			body    string
 			header  http.Header
 			message string
 		}{
 			{
 				name:    "an unknown ref",
 				status:  http.StatusUnprocessableEntity,
-				answer:  `{"message":"No commit found for SHA: nosuch","status":"422"}`,
+				body:    `{"message":"No commit found for SHA: nosuch","status":"422"}`,
 				message: `the ref "nosuch" names no commit in the repository hpcsc/gh-pipeline`,
 			},
 			{
 				name:    "a repository that the token cannot read",
 				status:  http.StatusNotFound,
-				answer:  `{"message":"Not Found","status":"404"}`,
+				body:    `{"message":"Not Found","status":"404"}`,
 				message: "the repository hpcsc/gh-pipeline on github.com does not exist, or the token cannot read it",
 			},
 			{
 				name:    "a rate limit",
 				status:  http.StatusForbidden,
-				answer:  `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`,
+				body:    `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`,
 				header:  http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}},
 				message: "the token used up a rate limit of GitHub, which resets at",
+			},
+			{
+				name:    "a secondary rate limit",
+				status:  http.StatusForbidden,
+				body:    `{"message":"You have exceeded a secondary rate limit.","documentation_url":"https://docs.github.com/rest/overview/rate-limits-for-the-rest-api#about-secondary-rate-limits","status":"403"}`,
+				header:  http.Header{"Retry-After": {"60"}},
+				message: "the token used up a rate limit of GitHub, which resets at",
+			},
+			{
+				name:    "any other refusal",
+				status:  http.StatusInternalServerError,
+				body:    `{"message":"Server Error","status":"500"}`,
+				message: "github.com answered 500: Server Error",
+			},
+			{
+				name:    "a refusal with no message",
+				status:  http.StatusBadGateway,
+				body:    "<html><body><h1>502 Bad Gateway</h1></body></html>",
+				message: "github.com answered 502: Bad Gateway",
 			},
 		}
 		for _, refusal := range refusals {
 			t.Run(refusal.name+" prints its message to the standard error, nothing to the standard output, and exits with 1", func(t *testing.T) {
-				newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/nosuch", refusal.status, refusal.answer, refusal.header)
+				newFakeGitHub(t).answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/nosuch", refusal.status, refusal.body, refusal.header)
 				useSession(t, map[string]string{"GH_REPO": "hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token"})
 
 				code, stdout, stderr := run(t, "nosuch")
@@ -195,6 +351,18 @@ func TestRun(t *testing.T) {
 				require.Contains(t, stderr, refusal.message)
 			})
 		}
+	})
+
+	t.Run("connection", func(t *testing.T) {
+		t.Run("a GitHub that the command cannot reach prints the error of the connection and exits with 1", func(t *testing.T) {
+			useSession(t, map[string]string{"GH_REPO": "hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "api.github.com/repos/hpcsc/gh-pipeline/commits/main")
+		})
 	})
 
 	t.Run("version", func(t *testing.T) {
@@ -232,7 +400,17 @@ func useLocalClone(t *testing.T, remote string) {
 	t.Chdir(dir)
 }
 
-func readAnswer(t *testing.T, file string) string {
+func commitHead(t *testing.T) string {
+	out, err := exec.Command("git", "-c", "user.name=Ada Lovelace", "-c", "user.email=ada@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+		"commit", "--allow-empty", "--quiet", "--message", "Add a retry to the payment client").CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	head, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	require.NoError(t, err)
+	return strings.TrimSpace(string(head))
+}
+
+func readBody(t *testing.T, file string) string {
 	body, err := os.ReadFile(filepath.Join("testdata", file))
 	require.NoError(t, err)
 	return string(body)

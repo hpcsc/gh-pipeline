@@ -78,7 +78,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Select the repository with -R, and take HEAD of the local clone when no ref is given",
       "language": "Go",
       "testable": true,

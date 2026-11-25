@@ -24,19 +24,8 @@ func TestClient(t *testing.T) {
 	sydney := time.FixedZone("AEDT", 11*60*60)
 
 	t.Run("commit", func(t *testing.T) {
-		t.Run("a branch gives the commit that GitHub resolves it to, with the first line of its message as the subject", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, "commit.json", nil)
-			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
-			require.NoError(t, err)
-
-			commit, err := client.Commit(context.Background(), "main")
-
-			require.NoError(t, err)
-			require.Equal(t, retryCommit, commit)
-		})
-
-		t.Run("a full sha, a short sha and a tag each give the commit that they name", func(t *testing.T) {
-			for _, ref := range []string{"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "3f2a1c9", "v1.4.0"} {
+		t.Run("a branch, a full sha, a short sha and a tag each give the commit that api.github.com resolves them to, with the first line of its message as the subject", func(t *testing.T) {
+			for _, ref := range []string{"main", "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "3f2a1c9", "v1.4.0"} {
 				t.Run(ref, func(t *testing.T) {
 					gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/"+ref, http.StatusOK, "commit.json", nil)
 					client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
@@ -46,6 +35,7 @@ func TestClient(t *testing.T) {
 
 					require.NoError(t, err)
 					require.Equal(t, retryCommit, commit)
+					require.Equal(t, []string{"https://api.github.com/repos/hpcsc/gh-pipeline/commits/" + ref}, gitHub.requests)
 				})
 			}
 		})
@@ -59,17 +49,6 @@ func TestClient(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, retryCommit, commit)
-		})
-
-		t.Run("for github.com the client calls api.github.com", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, "commit.json", nil)
-			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
-			require.NoError(t, err)
-
-			_, err = client.Commit(context.Background(), "main")
-
-			require.NoError(t, err)
-			require.Equal(t, []string{"https://api.github.com/repos/hpcsc/gh-pipeline/commits/main"}, gitHub.requests)
 		})
 
 		t.Run("for any other host the client calls the REST API of a GitHub Enterprise Server on that host", func(t *testing.T) {
@@ -91,6 +70,7 @@ func TestClient(t *testing.T) {
 			commit, err := client.Commit(context.Background(), "main")
 
 			require.Equal(t, pipeline.Commit{}, commit)
+			require.NotErrorIs(t, err, github.ErrUnknownRef)
 			require.ErrorContains(t, err, "hpcsc/gh-pipeline on ghe.example.com does not exist")
 			require.ErrorContains(t, err, "the token cannot read it")
 		})
@@ -103,6 +83,7 @@ func TestClient(t *testing.T) {
 			commit, err := client.Commit(context.Background(), "nosuch")
 
 			require.Equal(t, pipeline.Commit{}, commit)
+			require.ErrorIs(t, err, github.ErrUnknownRef)
 			require.ErrorContains(t, err, `"nosuch" names no commit`)
 			require.ErrorContains(t, err, "hpcsc/gh-pipeline")
 		})
@@ -167,6 +148,17 @@ func TestClient(t *testing.T) {
 			require.ErrorContains(t, err, "500: Server Error")
 		})
 
+		t.Run("a refusal with an empty answer gives the status code and its text", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/main", http.StatusBadGateway, "", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			commit, err := client.Commit(context.Background(), "main")
+
+			require.Equal(t, pipeline.Commit{}, commit)
+			require.ErrorContains(t, err, "github.com answered 502: Bad Gateway")
+		})
+
 		t.Run("a request that does not reach GitHub gives the error of the connection", func(t *testing.T) {
 			unreachable := &http.Client{Transport: failedConnection{}}
 			client, err := github.NewClient(unreachable, "github.com", "hpcsc", "gh-pipeline")
@@ -176,6 +168,30 @@ func TestClient(t *testing.T) {
 
 			require.Equal(t, pipeline.Commit{}, commit)
 			require.ErrorContains(t, err, "connection refused")
+		})
+	})
+
+	t.Run("default branch", func(t *testing.T) {
+		t.Run("is the branch that GitHub names as the default branch of the repository", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/payments", http.StatusOK, "repository.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branch, err := client.DefaultBranch(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, "trunk", branch)
+		})
+
+		t.Run("a repository that does not exist or that the token cannot read gives an error that names the repository", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/payments", http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branch, err := client.DefaultBranch(context.Background())
+
+			require.Empty(t, branch)
+			require.ErrorContains(t, err, "octo-org/payments on github.com does not exist")
 		})
 	})
 
@@ -241,8 +257,12 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	found, ok := f.answers[url]
 	require.True(f.t, ok, "the fake GitHub has no answer for %s", url)
 
-	body, err := os.ReadFile(filepath.Join("testdata", found.file))
-	require.NoError(f.t, err)
+	var body []byte
+	if found.file != "" {
+		var err error
+		body, err = os.ReadFile(filepath.Join("testdata", found.file))
+		require.NoError(f.t, err)
+	}
 
 	recorder := httptest.NewRecorder()
 	recorder.Header().Set("Content-Type", "application/json; charset=utf-8")
