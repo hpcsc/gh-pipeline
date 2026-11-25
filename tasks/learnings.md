@@ -1,12 +1,5 @@
 # Implementation learnings
 
-## Run clerk mutants and clerk audit through mise exec
-- Type: constraint
-- Recorded: 2026-11-25
-- Observed: task 1 — list-every-run-and-job-of-a-commit-in-the-terminal-commit-of-a-ref
-- Learning: On this machine the shell exports GOROOT for Go 1.27.1, while mise gives go 1.27.4 on the PATH, so a Go build that clerk starts fails with 'compile: version go1.27.1 does not match go tool version go1.27.4'. clerk lets the shell variables win over mutants_env, so run 'mise exec -- clerk mutants' and 'mise exec -- clerk audit run'.
-- Apply when: Running clerk mutants, clerk audit run, or any Go command that clerk starts, in gh-pipeline
-
 ## Test a command of internal/cli through the gh socket
 - Type: pattern
 - Recorded: 2026-11-25
@@ -27,12 +20,6 @@
 - Learning: Every read and every error mapping of github.Client lands in internal/github/client.go and client_test.go, and the CLI tests of every command land in internal/cli/root_test.go. A breakdown that puts a read and its errors in two tasks makes both touch the same files, so an audit fix there can fold only into the last task that touched them (clerk fixup mark came back ambiguous twice).
 - Apply when: Decomposing a story that adds a read to github.Client or a command to internal/cli
 
-## A new GitHub dependency is not low certainty by itself
-- Type: recurring-finding
-- Recorded: 2026-11-25
-- Observed: run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
-- Learning: Tasks rated low certainty only because they add go-github or go-gh, or read a list over many pages, went green in one attempt with a clean lint: go-github v93 takes options and an http.Client, go-gh gives the session client and a test seam through http_unix_socket, and go-github has a List...Iter method for each list endpoint that reads every page. The first HTTP server, html/template page and GitHub App manifest flow of internal/server also went green in one attempt. Rate such a task by the GitHub behaviour it depends on, not by the import, the paging or the first page; the work of the setup page went to the audit (timeouts, locks, the App that GitHub keeps), not to the build.
-- Apply when: Assessing the certainty of a task that adds or first uses go-github or go-gh, reads a GitHub list over many pages, or adds the first page or GitHub flow of internal/server, in gh-pipeline
 ## Pass --integrate to the first clerk land
 - Type: constraint
 - Recorded: 2026-11-25
@@ -53,12 +40,6 @@
 - Observed: show-which-run-started-which-runs-under-their-upstream-run
 - Learning: Checked on the API in 2026-11: a list of workflow runs filtered by branch or created gives empty pages after 1,000 runs, and its total_count is not the real count; a compare without a page size lists the newest 250 commits, and with per_page its page 1 holds the oldest; the check suite of a push run gives before, the tip of the branch before the push; a run has the status waiting when a later job waits for an approval, so its status alone does not say that it has not started; a workflow_run run has the head_sha of its upstream run only when the upstream run is on the default branch: when a pull request run starts it, GitHub gives it head_branch main and the SHA of the newest commit of the default branch (facebook/react, run 45574414443), so a rule that links runs by SHA links it to a run of that commit; the path of a workflow_run run has no @ref suffix, and the contents endpoint reads it at the commit.
 - Apply when: Reading workflow runs, a compare or check suites through internal/github, or planning a rule that links runs by their head_sha
-## clerk fixup refuses new files and does not fold amend commits
-- Type: constraint
-- Recorded: 2026-11-25
-- Observed: show-which-run-started-which-runs-the-commit-did-not-start
-- Learning: clerk fixup mark refuses a file that no commit in range touches, such as a new test data file: stage the new files with git add first, then mark the tracked files with --onto, and the fixup commit takes both. clerk fixup replay folds only fixup! commits: a reword made with git commit --fixup=reword:<sha> needs GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base>. To add a paragraph to a task commit's message after the replay, run git rebase -i <base> with GIT_SEQUENCE_EDITOR="/opt/homebrew/bin/gsed -i 's/^pick <sha>/reword <sha>/'" and GIT_EDITOR set to a script that appends the paragraph: git runs the editor through /bin/sh, where sed is the BSD sed, which refuses -i with no suffix. In zsh, write the paths out, because an unquoted variable reaches clerk as one argument, and write >| to overwrite a file, because noclobber refuses >.
-- Apply when: Folding an audit fix that adds a file, or correcting the message of a task commit after its fixes, with clerk fixup
 ## Fold a fix that spans tasks onto the last commit, and name it there
 - Type: pattern
 - Recorded: 2026-11-25
@@ -141,3 +122,45 @@
 - Observed: run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
 - Learning: cmd/gh-pipeline/main_test.go runs main() when GH_PIPELINE_TEST_RUN_MAIN=1 is set, so a test starts os.Args[0] with the args of the command and sends it signals. clerk mutants cannot see the coverage of the child, so it lists the lines of main as NOT COVERED; accept them with the name of the test that fails, after a check by hand.
 - Apply when: Changing cmd/gh-pipeline/main.go, its signal handling or its exit status
+
+## Run clerk and the test suite through mise exec
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-repositories-the-viewer-can-read
+- Learning: On this machine the shell exports GOROOT for Go 1.27.1, while mise gives go 1.27.4 on the PATH, so a Go build that does not go through mise fails with 'compile: version go1.27.1 does not match go tool version go1.27.4'. clerk lets the shell variables win over mutants_env. Run 'mise exec -- clerk mutants', 'mise exec -- clerk audit run' and 'mise exec -- task test:unit'; the suite step of the run repositories-the-viewer-can-read failed with 0 tests until it ran through mise exec.
+- Apply when: Running clerk mutants, clerk audit run, task test:unit, or any Go command in gh-pipeline, above all at the suite step of a run
+
+## A new GitHub dependency is not low certainty by itself
+- Type: recurring-finding
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-repositories-the-viewer-can-read
+- Learning: Tasks rated low certainty only because they add go-github or go-gh, or read a list over many pages, went green in one attempt with a clean lint: go-github v93 takes options and an http.Client, go-gh gives the session client and a test seam through http_unix_socket, and go-github has a List...Iter method for each list endpoint that reads every page. The first HTTP server, html/template page and GitHub App manifest flow of internal/server went green in one attempt, and so did the OAuth web flow of the App (the code exchange with net/http, the user token with gogithub.WithAuthToken, and the lists /user/installations). Rate such a task by the GitHub behaviour it depends on, not by the import, the paging or the first page; the work of both deliverables went to the audit (timeouts, locks, cookies, the browser), not to the build.
+- Apply when: Assessing the certainty of a task that adds or first uses go-github or go-gh, reads a GitHub list over many pages, or adds a page, a sign-in or a GitHub flow of internal/server, in gh-pipeline
+
+## clerk fixup refuses new files and does not fold amend commits
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-repositories-the-viewer-can-read
+- Learning: clerk fixup mark refuses a file that no commit in range touches, such as a new test data file or a test of another package that the branch broke: stage the new files with git add first, then mark the tracked files with --onto, and the fixup commit takes both. When no file of the fix is touched in range, --onto refuses too; make the commit with git commit --fixup=<sha> and run clerk fixup replay, which folds every fixup! commit. clerk fixup replay folds only fixup! commits: a reword made with git commit --fixup=reword:<sha> needs GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base>. To add a paragraph to a task commit's message after the replay, run git rebase -i <base> with GIT_SEQUENCE_EDITOR="/opt/homebrew/bin/gsed -i 's/^pick <sha>/reword <sha>/'" and GIT_EDITOR set to a script that appends the paragraph: git runs the editor through /bin/sh, where sed is the BSD sed, which refuses -i with no suffix. In zsh, write the paths out, because an unquoted variable reaches clerk as one argument, and write >| to overwrite a file, because noclobber refuses >.
+- Apply when: Folding an audit fix or a suite fix that adds a file or changes a file no commit of the branch touches, or correcting the message of a task commit after its fixes, with clerk fixup
+
+## A change to / or /signin of internal/server breaks the serve tests of internal/cli
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-repositories-the-viewer-can-read
+- Learning: serveUntilAnswered in internal/cli/root_test.go waits until GET /signin of the started board sends the browser to https://board.example.com/setup. clerk mutants runs only the tests of the package of a mutant, so no task of internal/server saw that these tests broke when / began to go to /signin; only the full suite at the suite step did, and the fix had to fold into the first task commit. Run the tests of internal/cli in the task that changes what a path of the board answers before the setup.
+- Apply when: Changing the route, the redirect or the sign-in rule of a path of internal/server, above all / and /signin
+
+## The audit of a browser flow of internal/server finds what tests of one request miss
+- Type: recurring-finding
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-repositories-the-viewer-can-read
+- Learning: The build of the sign-in went green with tests that send one request at a time, and three audit rounds then found defects that only a browser shows: one fixed state cookie made two sign-ins in one browser fail (fix: a cookie named with its state), a page with private data had no Cache-Control: no-store (the Back button after sign-out), a new sign-in left the earlier sign-in of the same browser valid, and the test of the overlap passed with the bug because it chose by hand which cookies to send. Plan these as criteria of the flow, and test a flow over several requests with a net/http/cookiejar jar, as the browser type of sign_in_test.go does.
+- Apply when: Decomposing or building a flow of internal/server that sets a cookie or shows private data, such as a sign-in, a setup step or a page of a repository
+
+## In internal/server, board names the whole server, and a type for one screen is a view
+- Type: convention
+- Recorded: 2026-11-25
+- Observed: run-a-board-for-the-repositories-of-a-team-repositories-the-viewer-can-read
+- Learning: The log lines, the page text and the test helpers of internal/server call the whole server the board (boardAfterSetupWith returns *server.Server). A type named board for the page / took that word, and the design check renamed it repositoriesView, after the word view that docs/design.md uses for one screen of the board (Commits, Environments, Setup).
+- Apply when: Naming a type, a file or a test of internal/server that serves one page of the board, such as the page of a repository or the environments view
