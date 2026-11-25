@@ -40,12 +40,6 @@
 - Observed: show-which-run-started-which-runs-under-their-upstream-run
 - Learning: Checked on the API in 2026-11: a list of workflow runs filtered by branch or created gives empty pages after 1,000 runs, and its total_count is not the real count; a compare without a page size lists the newest 250 commits, and with per_page its page 1 holds the oldest; the check suite of a push run gives before, the tip of the branch before the push; a run has the status waiting when a later job waits for an approval, so its status alone does not say that it has not started; a workflow_run run has the head_sha of its upstream run only when the upstream run is on the default branch: when a pull request run starts it, GitHub gives it head_branch main and the SHA of the newest commit of the default branch (facebook/react, run 45574414443), so a rule that links runs by SHA links it to a run of that commit; the path of a workflow_run run has no @ref suffix, and the contents endpoint reads it at the commit.
 - Apply when: Reading workflow runs, a compare or check suites through internal/github, or planning a rule that links runs by their head_sha
-## Fold a fix that spans tasks onto the last commit, and name it there
-- Type: pattern
-- Recorded: 2026-11-25
-- Observed: run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
-- Learning: A fix that changes lines that several tasks added, such as a renamed test helper or a changed signature, conflicts when it folds onto the first of those tasks. Fold it onto the last commit that touched the file, and add a paragraph to that commit message that names the fix; otherwise run-verifier warns that the history hides why the code changed. Before clerk fixup replay, dry-run the fold in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>): a conflicted replay leaves the fixup! commits on the branch. A fix next to lines that a later commit changed conflicts, and so does an edit of a const block whose alignment gofmt changed in a later commit.
-- Apply when: An audit fix in gh-pipeline touches lines of more than one task commit in one file, or lines next to code that a later commit of the branch moved
 ## The gh session on this machine cannot read hpcsc/gh-pipeline
 - Type: constraint
 - Recorded: 2026-11-25
@@ -164,3 +158,52 @@
 - Observed: run-a-board-for-the-repositories-of-a-team-repositories-the-viewer-can-read
 - Learning: The log lines, the page text and the test helpers of internal/server call the whole server the board (boardAfterSetupWith returns *server.Server). A type named board for the page / took that word, and the design check renamed it repositoriesView, after the word view that docs/design.md uses for one screen of the board (Commits, Environments, Setup).
 - Apply when: Naming a type, a file or a test of internal/server that serves one page of the board, such as the page of a repository or the environments view
+
+## Fold each hunk of a fix that spans tasks onto the commit that added its lines
+- Type: pattern
+- Recorded: 2026-11-25
+- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
+- Learning: A fix that changes lines of several task commits belongs, hunk by hunk, to the commit that added each line. A rename that a later commit also uses folds onto the first commit: git takes the same rename from both sides, so the later commit replays clean except next to a removed line. Fold onto the last commit only a hunk whose dry run conflicts, and name it in that message. Dry-run the fold in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>), and run go vet -tags=unit on each commit after the replay: a test folded onto task 3 once used a name that only task 4 added.
+- Apply when: An audit fix in gh-pipeline touches lines of more than one task commit in one file, or renames a name that a later task commit also uses
+
+## Make the store fail in a test with a SQLite trigger or a renamed table
+- Type: pattern
+- Recorded: 2026-11-25
+- Observed: task 3 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
+- Learning: A test of internal/store or internal/server makes the store refuse a write with a trigger on a second connection to board.db, for example CREATE TRIGGER refuse BEFORE INSERT ON installations BEGIN SELECT RAISE(ABORT, 'refused'); END, and makes the read of DeliveryToWork fail with ALTER TABLE deliveries RENAME TO deliveries_aside. The run first accepted the error branches of markWorked and of the worker as rows that no test can cause, and the audit proved that reason false.
+- Apply when: Closing a clerk mutants row on an error branch of internal/store, or of the worker or the receiver that call it
+
+## A delivery posted to a board before Run leaves a signal for the worker
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
+- Learning: postDelivery to a server.Server before Run keeps the delivery and leaves a signal in the buffered channel of the worker, so at start the worker works the store and then once more at once. A test that times the first wait after a store error keeps the delivery with store.KeepDelivery, which sends no signal. A test that the worker works the deliveries at start with no new request posts nothing to the restarted board.
+- Apply when: Writing a test of internal/server that times the retries of the worker, or that checks what the worker does at start or after a restart
+
+## A test that reads the log of a running board uses runningLog
+- Type: convention
+- Recorded: 2026-11-25
+- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
+- Learning: Server.Run and the worker write log lines from their own goroutines, so a bytes.Buffer that a test reads while the board runs is a data race under -race. internal/server/worker_test.go declares runningLog, a buffer with a lock, for the log of a board that Run serves.
+- Apply when: Writing a test of internal/server that calls Run or runningBoard and reads the log
+
+## Name the error path of a background worker as criteria
+- Type: recurring-finding
+- Recorded: 2026-11-25
+- Observed: task 3 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
+- Learning: The breakdown named no criterion for a store error in the worker of internal/server, and the audit found a runtime defect there in two rounds: no retry after an error, then a wait that did not go back to 1 second after the worker worked a delivery. Give a task that adds a worker criteria for the retry after an error, the length of each wait and its reset, and the work at start with no new request.
+- Apply when: Decomposing a story of gh-pipeline that adds a goroutine that works a queue, such as the worker of internal/server or a backfill
+
+## The ping at the creation of the App comes before the server has the webhook secret
+- Type: constraint
+- Recorded: 2026-11-25
+- Observed: task 2 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
+- Learning: GitHub creates the App, and the ping of its webhook, before it sends the browser back to /setup/done, and the server gets the webhook secret only from that return. So the creation ping gets 401, and only a ping after the setup can get 202. A breakdown criterion said that the creation ping gets 202, and the audit found that no test could meet it. This comes from the manifest flow; nobody watched a real creation.
+- Apply when: Planning or testing what POST /webhooks answers during or after the setup of the GitHub App
+
+## A store over modernc.org/sqlite is not low certainty by itself
+- Type: recurring-finding
+- Recorded: 2026-11-25
+- Observed: task 1 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
+- Learning: The breakdown called the first store task low certainty because the repository had no database. modernc.org/sqlite built for the six release targets with CGO_ENABLED=0 and passed -race at the first try, and the task needed no second attempt. The work that took several attempts and audit rounds was the worker and its retries.
+- Apply when: Assessing the certainty of a task of gh-pipeline that adds a table, a query or a method of store.Store over modernc.org/sqlite
