@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Start gh-pipeline serve with a data folder and a public HTTPS address",
       "language": "Go",
       "testable": true,
@@ -39,7 +39,9 @@
         "docs/prototype/board.html:295-305",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/app.go",
         "internal/github/app_test.go",
@@ -63,7 +65,9 @@
         "internal/github/client_test.go:785-840",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/github/app.go",
         "internal/github/app_test.go",
@@ -83,7 +87,9 @@
       "patterns_to_follow": [
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/server/server.go",
         "internal/server/setup.go",
@@ -102,7 +108,9 @@
       "patterns_to_follow": [
         "docs/cli.md"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

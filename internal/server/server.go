@@ -1,0 +1,111 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+)
+
+const shutdownGrace = 20 * time.Second
+
+type Config struct {
+	DataFolder    string
+	PublicAddress string
+	Listen        string
+	Log           *slog.Logger
+}
+
+func (c Config) publicAddress() (*url.URL, error) {
+	address, err := url.Parse(c.PublicAddress)
+	if err != nil ||
+		address.Scheme != "https" ||
+		address.Hostname() == "" ||
+		address.User != nil ||
+		(address.Path != "" && address.Path != "/") ||
+		address.RawQuery != "" || address.ForceQuery ||
+		address.Fragment != "" {
+		return nil, fmt.Errorf("the public address %q must be an https address with a host and no path, query or fragment, for example https://board.example.com", c.PublicAddress)
+	}
+
+	return &url.URL{Scheme: "https", Host: address.Host}, nil
+}
+
+type Server struct {
+	config        Config
+	publicAddress *url.URL
+	routes        *http.ServeMux
+}
+
+func New(config Config) (*Server, error) {
+	publicAddress, err := config.publicAddress()
+	if err != nil {
+		return nil, err
+	}
+
+	s := &Server{config: config, publicAddress: publicAddress, routes: http.NewServeMux()}
+	if err := s.prepareDataFolder(); err != nil {
+		return nil, err
+	}
+
+	s.routes.HandleFunc("GET /{$}", s.home)
+	return s, nil
+}
+
+func (s *Server) Run(ctx context.Context) error {
+	listener, err := net.Listen("tcp", s.config.Listen)
+	if err != nil {
+		return fmt.Errorf("the server cannot listen on %s: %w", s.config.Listen, err)
+	}
+
+	server := &http.Server{
+		Handler:           s,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	stopped := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		grace, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+		defer cancel()
+		stopped <- server.Shutdown(grace)
+	}()
+
+	s.config.Log.Info("the board listens", "address", listener.Addr().String(), "public_address", s.publicAddress.String())
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return <-stopped
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.routes.ServeHTTP(w, r)
+}
+
+func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, s.address("/setup"), http.StatusSeeOther)
+}
+
+func (s *Server) address(path string) string {
+	return s.publicAddress.JoinPath(path).String()
+}
+
+func (s *Server) prepareDataFolder() error {
+	if err := os.MkdirAll(s.config.DataFolder, 0o700); err != nil {
+		return fmt.Errorf("the server cannot create the data folder %s: %w", s.config.DataFolder, err)
+	}
+
+	probe, err := os.CreateTemp(s.config.DataFolder, ".write-check-")
+	if err != nil {
+		return fmt.Errorf("the server cannot write to the data folder %s: %w", s.config.DataFolder, err)
+	}
+	_ = probe.Close()
+	return os.Remove(probe.Name())
+}

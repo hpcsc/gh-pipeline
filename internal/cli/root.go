@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os/exec"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/cli/version"
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/urfave/cli/v3"
 )
 
@@ -48,8 +50,35 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 		},
 		Action: printPipeline,
 		Commands: []*cli.Command{
+			newServeCommand(),
 			newVersionCommand(),
 		},
+	}
+}
+
+func newServeCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "serve",
+		Usage: "start the board, the server that shows the pipelines of the repositories of a team",
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "data",
+				Usage:   "the folder that holds the credentials of the GitHub App of the board",
+				Sources: cli.EnvVars("GH_PIPELINE_DATA"),
+			},
+			&cli.StringFlag{
+				Name:    "public-address",
+				Usage:   "the https address at which GitHub and the browsers reach the board, for example https://board.example.com",
+				Sources: cli.EnvVars("GH_PIPELINE_PUBLIC_ADDRESS"),
+			},
+			&cli.StringFlag{
+				Name:    "listen",
+				Usage:   "the address on which the server answers HTTP",
+				Value:   ":8080",
+				Sources: cli.EnvVars("GH_PIPELINE_LISTEN"),
+			},
+		},
+		Action: serve,
 	}
 }
 
@@ -109,6 +138,27 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	return text.Write(cmd.Root().Writer, pipeline.New(commit, runs, pushedWith), time.Now())
+}
+
+func serve(ctx context.Context, cmd *cli.Command) error {
+	config := server.Config{
+		DataFolder:    cmd.String("data"),
+		PublicAddress: cmd.String("public-address"),
+		Listen:        cmd.String("listen"),
+		Log:           slog.New(slog.NewTextHandler(cmd.Root().ErrWriter, nil)),
+	}
+	if config.DataFolder == "" {
+		return errors.New("gh-pipeline serve needs a data folder: give --data or set GH_PIPELINE_DATA")
+	}
+	if config.PublicAddress == "" {
+		return errors.New("gh-pipeline serve needs a public address: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS")
+	}
+
+	board, err := server.New(config)
+	if err != nil {
+		return err
+	}
+	return board.Run(ctx)
 }
 
 func findRepository(selected string) (repository.Repository, error) {

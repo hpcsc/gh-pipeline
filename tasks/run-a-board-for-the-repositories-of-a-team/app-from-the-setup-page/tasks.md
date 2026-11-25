@@ -99,21 +99,21 @@ public HTTPS address. It refuses a missing or a wrong value with a message, and 
 interrupt or a terminate signal.
 
 **Acceptance Criteria:**
-- [ ] `gh-pipeline serve --data <folder> --public-address https://board.example.com` starts a server that answers
+- [x] `gh-pipeline serve --data <folder> --public-address https://board.example.com` starts a server that answers
   HTTP on the listen address, `:8080` unless `--listen` gives another.
-- [ ] `GH_PIPELINE_DATA`, `GH_PIPELINE_PUBLIC_ADDRESS` and `GH_PIPELINE_LISTEN` give the same values as the flags.
-- [ ] Without a data folder or without a public address, the command names the value that is missing, and exits
+- [x] `GH_PIPELINE_DATA`, `GH_PIPELINE_PUBLIC_ADDRESS` and `GH_PIPELINE_LISTEN` give the same values as the flags.
+- [x] Without a data folder or without a public address, the command names the value that is missing, and exits
   with 1.
-- [ ] A public address that is not `https`, that has no host, or that has a path, a query or a fragment is refused
+- [x] A public address that is not `https`, that has no host, or that has a path, a query or a fragment is refused
   with a message that names the address, and the command exits with 1.
-- [ ] A data folder that does not exist is created with mode `0700`. A data folder that the server cannot create or
+- [x] A data folder that does not exist is created with mode `0700`. A data folder that the server cannot create or
   write to stops the start, with a message that names the folder.
-- [ ] A listen address that is in use stops the start with a message that names it.
+- [x] A listen address that is in use stops the start with a message that names it.
 - [ ] An interrupt or a terminate signal stops the server after the requests in progress end, and the command exits
   with 0.
-- [ ] Each address that the server sends to a browser or to GitHub starts with the public address, never with the
+- [x] Each address that the server sends to a browser or to GitHub starts with the public address, never with the
   host of the request.
-- [ ] `gh pipeline <ref>` and `gh pipeline version` work as before.
+- [x] `gh pipeline <ref>` and `gh pipeline version` work as before.
 
 **Affected Files/Modules:**
 - `cmd/gh-pipeline/main.go` — stop on a terminate signal as on an interrupt.

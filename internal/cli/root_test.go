@@ -639,6 +639,94 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("serve", func(t *testing.T) {
+		t.Run("starts the board with the data folder, the public address and the listen address of the flags, and exits with 0 when the process stops", func(t *testing.T) {
+			useServeEnv(t, nil)
+			dataFolder := filepath.Join(t.TempDir(), "data")
+			listen := freeAddress(t)
+
+			code, stderr := serveUntilAnswered(t, listen, "serve", "--data", dataFolder, "--public-address", "https://board.example.com", "--listen", listen)
+
+			require.Equal(t, 0, code, stderr)
+			require.DirExists(t, dataFolder)
+		})
+
+		t.Run("starts the board with the values of GH_PIPELINE_DATA, GH_PIPELINE_PUBLIC_ADDRESS and GH_PIPELINE_LISTEN", func(t *testing.T) {
+			dataFolder := filepath.Join(t.TempDir(), "data")
+			listen := freeAddress(t)
+			useServeEnv(t, map[string]string{"GH_PIPELINE_DATA": dataFolder, "GH_PIPELINE_PUBLIC_ADDRESS": "https://board.example.com", "GH_PIPELINE_LISTEN": listen})
+
+			code, stderr := serveUntilAnswered(t, listen, "serve")
+
+			require.Equal(t, 0, code, stderr)
+			require.DirExists(t, dataFolder)
+		})
+
+		t.Run("--help lists each flag with its environment variable, and :8080 as the default listen address", func(t *testing.T) {
+			useServeEnv(t, nil)
+
+			code, stdout, stderr := run(t, "serve", "--help")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, "--data string")
+			require.Contains(t, stdout, "$GH_PIPELINE_DATA")
+			require.Contains(t, stdout, "--public-address string")
+			require.Contains(t, stdout, "$GH_PIPELINE_PUBLIC_ADDRESS")
+			require.Contains(t, stdout, `--listen string`)
+			require.Contains(t, stdout, `(default: ":8080")`)
+			require.Contains(t, stdout, "$GH_PIPELINE_LISTEN")
+		})
+
+		inUse, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = inUse.Close() })
+		notAFolder := filepath.Join(t.TempDir(), "file")
+		require.NoError(t, os.WriteFile(notAFolder, nil, 0o600))
+
+		refusals := []struct {
+			name    string
+			args    []string
+			message string
+		}{
+			{
+				name:    "no data folder",
+				args:    []string{"--public-address", "https://board.example.com"},
+				message: "gh-pipeline serve needs a data folder: give --data or set GH_PIPELINE_DATA",
+			},
+			{
+				name:    "no public address",
+				args:    []string{"--data", "data"},
+				message: "gh-pipeline serve needs a public address: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS",
+			},
+			{
+				name:    "a public address that is not https",
+				args:    []string{"--data", "data", "--public-address", "http://board.example.com"},
+				message: `the public address "http://board.example.com" must be an https address with a host and no path, query or fragment`,
+			},
+			{
+				name:    "a data folder that the server cannot create",
+				args:    []string{"--data", filepath.Join(notAFolder, "data"), "--public-address", "https://board.example.com"},
+				message: "the server cannot create the data folder " + filepath.Join(notAFolder, "data"),
+			},
+			{
+				name:    "a listen address in use",
+				args:    []string{"--data", "data", "--public-address", "https://board.example.com", "--listen", inUse.Addr().String()},
+				message: "the server cannot listen on " + inUse.Addr().String(),
+			},
+		}
+		for _, refusal := range refusals {
+			t.Run(refusal.name+" prints its message to the standard error and exits with 1", func(t *testing.T) {
+				useServeEnv(t, nil)
+				t.Chdir(t.TempDir())
+
+				code, _, stderr := run(t, append([]string{"serve"}, refusal.args...)...)
+
+				require.Equal(t, 1, code)
+				require.Contains(t, stderr, refusal.message)
+			})
+		}
+	})
+
 	t.Run("version", func(t *testing.T) {
 		t.Run("prints the version of the build", func(t *testing.T) {
 			code, stdout, stderr := run(t, "version")
@@ -653,6 +741,50 @@ func run(t *testing.T, args ...string) (int, string, string) {
 	var stdout, stderr bytes.Buffer
 	code := cli.Run(context.Background(), append([]string{"gh-pipeline"}, args...), &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
+}
+
+func serveUntilAnswered(t *testing.T, listen string, args ...string) (int, string) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	var stdout, stderr bytes.Buffer
+	exited := make(chan int, 1)
+	go func() {
+		exited <- cli.Run(ctx, append([]string{"gh-pipeline"}, args...), &stdout, &stderr)
+	}()
+
+	noRedirects := &http.Client{
+		Timeout:       time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	require.Eventually(t, func() bool {
+		response, err := noRedirects.Get("http://" + listen + "/")
+		if err != nil {
+			return false
+		}
+		_ = response.Body.Close()
+		return response.Header.Get("Location") == "https://board.example.com/setup"
+	}, 5*time.Second, 20*time.Millisecond)
+
+	stop()
+	code := <-exited
+	return code, stderr.String()
+}
+
+func useServeEnv(t *testing.T, env map[string]string) {
+	for _, name := range []string{"GH_PIPELINE_DATA", "GH_PIPELINE_PUBLIC_ADDRESS", "GH_PIPELINE_LISTEN"} {
+		t.Setenv(name, "")
+	}
+	for name, value := range env {
+		t.Setenv(name, value)
+	}
+}
+
+func freeAddress(t *testing.T) string {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	address := listener.Addr().String()
+	require.NoError(t, listener.Close())
+	return address
 }
 
 func useSession(t *testing.T, env map[string]string) {
