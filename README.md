@@ -8,6 +8,7 @@ and release the CLI.
 
 [docs/proposal.md](docs/proposal.md) tells why the tool exists and what it shows. [docs/design.md](docs/design.md)
 tells how it finds the links between runs, and how the CLI and the board work.
+[docs/prototype/board.html](docs/prototype/board.html) is a prototype of the board, with made-up data.
 
 ## Requirements
 

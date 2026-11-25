@@ -240,6 +240,9 @@ The server makes the pages as HTML with `html/template`. htmx changes the parts 
 and the server sends the updates as server-sent events. About 100 lines of plain JavaScript do the zoom of the
 graph and show times in the time zone of the viewer. The board has no build step for the frontend.
 
+[prototype/board.html](prototype/board.html) is a prototype of the board, with made-up data for an example
+repository. Open the file in a browser to try the views.
+
 | View | Contents |
 | --- | --- |
 | Commits | The commits of the default branch and the open pull requests. For one commit: the graph, the timeline, and the details of a run or a job. |
