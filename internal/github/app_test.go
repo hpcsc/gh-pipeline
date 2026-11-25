@@ -4,8 +4,18 @@ package github_test
 
 import (
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -282,6 +292,156 @@ func TestApp(t *testing.T) {
 		})
 	})
 
+	t.Run("client", func(t *testing.T) {
+		const tokenURL = "https://api.github.com/app/installations/51234567/access_tokens"
+		const repositoryURL = "https://api.github.com/repos/octo-org/payments"
+		payments := github.Repository{ID: 2020202, InstallationID: 51234567, Owner: "octo-org", Name: "payments"}
+
+		t.Run("each read of a repository carries an installation token that GitHub gave the App for the installation of that repository", func(t *testing.T) {
+			app, _ := appWithPrivateKey(t)
+			gitHub := newFakeGitHub(t).answer(repositoryURL, http.StatusOK, "repository.json", nil)
+			gitHub.answers[tokenURL] = installationToken(t, "ghs_16C7e42F292c6912E7710c838347Ae178B4a", time.Now().Add(time.Hour))
+			client, err := app.Client(gitHub.httpClient(), payments)
+			require.NoError(t, err)
+
+			branch, err := client.DefaultBranch(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, "trunk", branch)
+			require.Equal(t, []string{tokenURL, repositoryURL}, gitHub.requests)
+			require.Equal(t, "Bearer ghs_16C7e42F292c6912E7710c838347Ae178B4a", gitHub.headers[1].Get("Authorization"))
+		})
+
+		t.Run("the App asks GitHub for the installation token with a token that its private key signed and that names the App", func(t *testing.T) {
+			app, publicKey := appWithPrivateKey(t)
+			gitHub := newFakeGitHub(t).answer(repositoryURL, http.StatusOK, "repository.json", nil)
+			gitHub.answers[tokenURL] = installationToken(t, "ghs_16C7e42F292c6912E7710c838347Ae178B4a", time.Now().Add(time.Hour))
+			client, err := app.Client(gitHub.httpClient(), payments)
+			require.NoError(t, err)
+
+			_, err = client.DefaultBranch(context.Background())
+
+			require.NoError(t, err)
+			signed, found := strings.CutPrefix(gitHub.headers[0].Get("Authorization"), "Bearer ")
+			require.True(t, found)
+			require.Equal(t, "1042117", issuerOfSignedToken(t, signed, publicKey))
+		})
+
+		t.Run("one installation token serves every read until a minute before it expires, and then the App gets a new one", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				app, _ := appWithPrivateKey(t)
+				gitHub := newFakeGitHub(t).answer(repositoryURL, http.StatusOK, "repository.json", nil)
+				gitHub.answers[tokenURL] = installationToken(t, "ghs_first", time.Now().Add(time.Hour))
+				client, err := app.Client(gitHub.httpClient(), payments)
+				require.NoError(t, err)
+
+				_, err = client.DefaultBranch(context.Background())
+				require.NoError(t, err)
+				_, err = client.DefaultBranch(context.Background())
+				require.NoError(t, err)
+				time.Sleep(59 * time.Minute)
+				_, err = client.DefaultBranch(context.Background())
+				require.NoError(t, err)
+				time.Sleep(time.Second)
+				gitHub.answers[tokenURL] = installationToken(t, "ghs_second", time.Now().Add(time.Hour))
+				_, err = client.DefaultBranch(context.Background())
+				require.NoError(t, err)
+
+				require.Equal(t, []string{tokenURL, repositoryURL, repositoryURL, repositoryURL, tokenURL, repositoryURL}, gitHub.requests)
+				var tokens []string
+				for _, header := range gitHub.headers {
+					tokens = append(tokens, header.Get("Authorization"))
+				}
+				require.Equal(t, []string{"Bearer ghs_first", "Bearer ghs_first", "Bearer ghs_first", "Bearer ghs_second"}, []string{tokens[1], tokens[2], tokens[3], tokens[5]})
+			})
+		})
+
+		t.Run("a read that GitHub sends on to another host, or to an address that is not https, carries no installation token", func(t *testing.T) {
+			for _, elsewhere := range []string{"https://codeload.github.com/octo-org/payments", "http://api.github.com/repos/octo-org/payments"} {
+				t.Run(elsewhere, func(t *testing.T) {
+					app, _ := appWithPrivateKey(t)
+					gitHub := newFakeGitHub(t).
+						answer(repositoryURL, http.StatusFound, "", http.Header{"Location": {elsewhere}}).
+						answer(elsewhere, http.StatusOK, "repository.json", nil)
+					gitHub.answers[tokenURL] = installationToken(t, "ghs_16C7e42F292c6912E7710c838347Ae178B4a", time.Now().Add(time.Hour))
+					client, err := app.Client(gitHub.httpClient(), payments)
+					require.NoError(t, err)
+
+					branch, err := client.DefaultBranch(context.Background())
+
+					require.NoError(t, err)
+					require.Equal(t, "trunk", branch)
+					require.Equal(t, []string{tokenURL, repositoryURL, elsewhere}, gitHub.requests)
+					require.Equal(t, "Bearer ghs_16C7e42F292c6912E7710c838347Ae178B4a", gitHub.headers[1].Get("Authorization"))
+					require.Empty(t, gitHub.headers[2].Get("Authorization"))
+				})
+			}
+		})
+
+		t.Run("an HTTP client with no transport of its own sends the reads and the request for the token through the default transport of Go", func(t *testing.T) {
+			app, _ := appWithPrivateKey(t)
+			gitHub := newFakeGitHub(t).answer(repositoryURL, http.StatusOK, "repository.json", nil)
+			gitHub.answers[tokenURL] = installationToken(t, "ghs_16C7e42F292c6912E7710c838347Ae178B4a", time.Now().Add(time.Hour))
+			defaultTransport := http.DefaultTransport
+			http.DefaultTransport = gitHub
+			t.Cleanup(func() { http.DefaultTransport = defaultTransport })
+			client, err := app.Client(&http.Client{}, payments)
+			require.NoError(t, err)
+
+			branch, err := client.DefaultBranch(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, "trunk", branch)
+			require.Equal(t, []string{tokenURL, repositoryURL}, gitHub.requests)
+		})
+
+		t.Run("a private key that does not parse gives an error that says so, without the key", func(t *testing.T) {
+			app := wholeApp()
+			app.PrivateKey = "-----BEGIN RSA PRIVATE KEY-----\nbm90IGEga2V5IG9mIHRoZSBBcHA=\n-----END RSA PRIVATE KEY-----\n"
+			gitHub := newFakeGitHub(t)
+
+			client, err := app.Client(gitHub.httpClient(), payments)
+
+			require.Nil(t, client)
+			require.ErrorContains(t, err, "the private key of the App 1042117 does not parse")
+			require.NotContains(t, err.Error(), "bm90IGEga2V5IG9mIHRoZSBBcHA")
+			require.Empty(t, gitHub.requests)
+		})
+
+		failures := map[string]answer{
+			"a refusal of GitHub, for example for an installation that was removed,": {status: http.StatusNotFound, file: "not_found.json"},
+			"a request that does not reach GitHub":                                   {err: errors.New("dial tcp 140.82.112.6:443: connect: connection refused")},
+			"an answer that is not JSON":                                             {status: http.StatusCreated, body: []byte("<html>")},
+		}
+		for name, failure := range failures {
+			t.Run(name+" for an installation token gives an error that names the installation, and the client reads nothing", func(t *testing.T) {
+				app, _ := appWithPrivateKey(t)
+				gitHub := newFakeGitHub(t)
+				gitHub.answers[tokenURL] = failure
+				client, err := app.Client(gitHub.httpClient(), payments)
+				require.NoError(t, err)
+
+				branch, err := client.DefaultBranch(context.Background())
+
+				require.Empty(t, branch)
+				require.ErrorContains(t, err, "the App cannot get an installation token for the installation 51234567")
+				require.Equal(t, []string{tokenURL}, gitHub.requests)
+			})
+		}
+
+		t.Run("a refusal of GitHub to give an installation token leaves no answer of GitHub open", func(t *testing.T) {
+			app, _ := appWithPrivateKey(t)
+			gitHub := newFakeGitHub(t).answer(tokenURL, http.StatusForbidden, "rate_limit.json", http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
+			client, err := app.Client(gitHub.httpClient(), payments)
+			require.NoError(t, err)
+
+			_, err = client.DefaultBranch(context.Background())
+
+			require.Error(t, err)
+			require.Zero(t, gitHub.openAnswers())
+		})
+	})
+
 	t.Run("sign-in address", func(t *testing.T) {
 		t.Run("is the authorize page of GitHub with the client ID of the App, the return address and the state", func(t *testing.T) {
 			app := github.App{ClientID: "Iv23liQx7pT2wZr9KmNa"}
@@ -295,4 +455,35 @@ func TestApp(t *testing.T) {
 
 func wholeApp() github.App {
 	return github.App{ID: 1042117, ClientID: "Iv23liQx7pT2wZr9KmNa", ClientSecret: "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f", WebhookSecret: "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0", PrivateKey: "private key of the test App"}
+}
+
+func appWithPrivateKey(t *testing.T) (github.App, *rsa.PublicKey) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	app := wholeApp()
+	app.PrivateKey = string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+	return app, &key.PublicKey
+}
+
+func installationToken(t *testing.T, token string, expiresAt time.Time) answer {
+	body, err := json.Marshal(map[string]string{"token": token, "expires_at": expiresAt.UTC().Format(time.RFC3339)})
+	require.NoError(t, err)
+	return answer{status: http.StatusCreated, body: body}
+}
+
+func issuerOfSignedToken(t *testing.T, signed string, publicKey *rsa.PublicKey) string {
+	parts := strings.Split(signed, ".")
+	require.Len(t, parts, 3)
+	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	require.NoError(t, err)
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	require.NoError(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, digest[:], signature), "the private key of the App did not sign the token")
+
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	require.NoError(t, err)
+	var claims struct {
+		Issuer string `json:"iss"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &claims))
+	return claims.Issuer
 }

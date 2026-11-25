@@ -123,14 +123,14 @@ token with each read. The App gets the token from GitHub with its ID and private
 expires.
 
 **Acceptance Criteria:**
-- [ ] The client of a repository of an installation sends, with each read, an installation token that GitHub gave
+- [x] The client of a repository of an installation sends, with each read, an installation token that GitHub gave
   the App for that installation.
-- [ ] The App asks GitHub for the token with a token that its private key signed, and asks for no token of another
+- [x] The App asks GitHub for the token with a token that its private key signed, and asks for no token of another
   installation.
-- [ ] One installation token serves every read until shortly before it expires, and then the App gets a new one.
-- [ ] The installation token and the token that the private key signed go only to api.github.com.
-- [ ] A private key that does not parse gives an error that says so, without the key.
-- [ ] A refusal of GitHub to give a token, for example for an installation that was removed, gives an error that
+- [x] One installation token serves every read until shortly before it expires, and then the App gets a new one.
+- [x] The installation token and the token that the private key signed go only to api.github.com.
+- [x] A private key that does not parse gives an error that says so, without the key.
+- [x] A refusal of GitHub to give a token, for example for an installation that was removed, gives an error that
   names the installation.
 
 **Affected Files/Modules:**

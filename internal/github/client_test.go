@@ -905,6 +905,7 @@ type fakeGitHub struct {
 	requests []string
 	headers  []http.Header
 	forms    []url.Values
+	bodies   []*answerBody
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
@@ -966,8 +967,20 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	response := recorder.Result()
 	response.Request = req
-	response.Body = io.NopCloser(strings.NewReader(recorder.Body.String()))
+	answered := &answerBody{Reader: strings.NewReader(recorder.Body.String())}
+	f.bodies = append(f.bodies, answered)
+	response.Body = answered
 	return response, nil
+}
+
+func (f *fakeGitHub) openAnswers() int {
+	open := 0
+	for _, body := range f.bodies {
+		if !body.closed {
+			open++
+		}
+	}
+	return open
 }
 
 func (f *fakeGitHub) form(req *http.Request) url.Values {
@@ -979,4 +992,14 @@ func (f *fakeGitHub) form(req *http.Request) url.Values {
 	form, err := url.ParseQuery(string(body))
 	require.NoError(f.t, err)
 	return form
+}
+
+type answerBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *answerBody) Close() error {
+	b.closed = true
+	return nil
 }

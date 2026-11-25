@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bradleyfalzon/ghinstallation/v2"
 	gogithub "github.com/google/go-github/v93/github"
 )
 
@@ -106,6 +107,22 @@ func (a App) SignIn(ctx context.Context, httpClient *http.Client, code string) (
 		expiresAt = time.Now().Add(time.Duration(answer.ExpiresIn) * time.Second)
 	}
 	return newViewer(ctx, httpClient, answer.UserToken, expiresAt)
+}
+
+func (a App) Client(httpClient *http.Client, repository Repository) (*Client, error) {
+	base := httpClient.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+
+	tokens, err := ghinstallation.New(base, a.ID, repository.InstallationID, []byte(a.PrivateKey))
+	if err != nil {
+		return nil, fmt.Errorf("the private key of the App %d does not parse: %w", a.ID, err)
+	}
+
+	withTokens := *httpClient
+	withTokens.Transport = installationTokenTransport{base: base, tokens: tokens}
+	return NewClient(&withTokens, "github.com", repository.Owner, repository.Name)
 }
 
 func explainCompleteManifest(err error) error {
