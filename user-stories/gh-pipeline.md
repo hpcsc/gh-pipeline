@@ -103,10 +103,11 @@ each run.
 
 **Acceptance Criteria:**
 - [ ] `gh pipeline <ref>` takes a full or short SHA, a branch or a tag. Without a ref, it uses `HEAD` of the local
-  clone. `-R owner/repo` selects another repository.
-- [ ] The first line shows the short SHA and the subject of the commit.
-- [ ] Each run shows its workflow name, event, status, run time and URL. A run with an attempt above 1 also shows its
-  attempt number. The runs are in the order in which GitHub created them.
+  clone. `-R owner/repo` selects another repository. Outside a clone, the command needs `-R`.
+- [ ] The output starts with the short SHA and the subject of the commit. Then each run shows its workflow name,
+  event, status, run time and URL. A run with an attempt above 1 also shows its attempt number. The runs are in the
+  order in which GitHub created them.
+- [ ] When `HEAD` is a local commit that is not on GitHub yet, the command says that the commit is not pushed.
 - [ ] Under each run, each job shows its status and its run time. A skipped job shows "skipped". A job in progress
   shows its run time so far.
 - [ ] A commit can have no runs because it came in one push with a newer commit. The output then names that newer
@@ -176,10 +177,15 @@ run and the result.
 
 **Acceptance Criteria:**
 - [ ] `--watch` shows the pipeline again every 15 seconds. In a terminal, each refresh replaces the output before it.
+  Outside a terminal, for example in a CI log, the watch prints the pipeline only when it ends.
+- [ ] When the commit has no run yet, for example right after a push, the watch waits up to 5 minutes for the first
+  run.
 - [ ] A run that starts after the watch starts, for example a deploy after CI, shows at the next refresh.
-- [ ] The watch stops after three refreshes in a row with no run queued or in progress. It then prints the result of
-  the pipeline, and the time from the first queued run to the end of the last job.
-- [ ] The exit status is 0 when every run passed or was skipped. It is 1 when a run failed or was cancelled.
+- [ ] The watch stops after three refreshes in a row with no run queued or in progress. When every run ended more
+  than one minute before, it stops at once. It then prints the result of the pipeline, and the time from the first
+  queued run to the end of the last job.
+- [ ] The exit status is 0 when every run passed or was skipped. It is 1 when a run failed or was cancelled. A run
+  that the commit did not start, for example a run from a comment on a pull request, does not count.
 - [ ] When one refresh cannot reach GitHub, the output says so, and the next refresh tries again.
 
 **Depends on:** US-001
@@ -193,7 +199,7 @@ script can wait for a deploy.
 
 **Acceptance Criteria:**
 - [ ] `--json` prints one JSON document with the commit, its runs, their jobs and the links. It prints nothing else
-  to the standard output.
+  to the standard output. The runs that the commit did not start are in a separate list.
 - [ ] Each run has its ID, workflow name, file path, event, status, conclusion, attempt, URL, and times of creation,
   start and end. A run with an upstream run has the ID of that run. It also has the rule that found the link:
   `derived`, `earlier attempt` or `exact`.
@@ -233,13 +239,13 @@ the time went.
 
 **Acceptance Criteria:**
 - [ ] Each job shows its wait for a runner apart from its run time, when the wait is 2 seconds or more.
-- [ ] A job that names an environment shows the name of the environment. A job that calls a reusable workflow shows
-  the environment that the caller job sends as an input.
+- [ ] A job that names an environment is a deploy job, and shows the name of the environment. A job that calls a
+  reusable workflow shows the environment that the caller job sends as an input.
 - [ ] A matrix job shows its matrix value next to the environment, for example `workers · invoices`.
 - [ ] A line "Live after" lists each environment that a job of the pipeline deployed to with success. Each entry
   gives the time from the first queued run to the end of that job.
-- [ ] When every run ended and no job deployed to an environment, the output says that the commit did not reach an
-  environment.
+- [ ] A pipeline can have deploy jobs that all failed or were skipped. The output then says that the commit did not
+  reach an environment. A pipeline with no deploy job, for example that of a pull request, shows no such line.
 
 **Context:** A reusable workflow often names its environment from an input, for example
 `environment: ${{ inputs.environment }}`. The value is then in the `with` of the caller job.
@@ -299,11 +305,12 @@ where it stopped.
 - [ ] A selected commit shows its SHA, subject, author, pull request, overall status, and number of runs and jobs.
   It also shows the time from the first queued run to the last job.
 - [ ] The graph starts at the push or the pull request. Each run that it started is a box, with its jobs in columns
-  in the order of `needs`, and a line for each `needs`.
+  in the order of `needs`, and a line for each `needs`. The jobs of one matrix share one box, with the number of
+  jobs and the status of each.
 - [ ] A `workflow_run` run shows to the right of its upstream run, with a dashed line between them.
 - [ ] A manual run starts from its own start point, with the person who started it. Runs that have the SHA but that
   the commit did not start show in a list under the graph.
-- [ ] The jobs of one matrix share one box, with the number of jobs and the status of each.
+- [ ] Each run and each job links to its page on GitHub, where the logs are.
 - [ ] The graph fits the width of the page. The viewer can zoom in and out, and scroll a large graph.
 
 **Depends on:** US-002, US-007
