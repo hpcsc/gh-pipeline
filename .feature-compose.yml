@@ -1,0 +1,9 @@
+version: v0.1.0
+starter: go
+name: gh-pipeline
+options:
+  go-version: 1.27.4
+  module: github.com/hpcsc/gh-pipeline
+features:
+  cli: {}
+requested: [cli]

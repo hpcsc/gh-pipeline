@@ -1,0 +1,17 @@
+version: '3'
+
+tasks:
+  build:
+    cmds:
+      - mkdir -p ./bin
+      - go build -o ./bin/gh-pipeline ./cmd/gh-pipeline
+    env:
+      CGO_ENABLED: '0'
+
+  cli:
+    cmds:
+      - go run ./cmd/gh-pipeline {{.CLI_ARGS}}
+
+  release:local:
+    cmds:
+      - goreleaser release --snapshot --clean

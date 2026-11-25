@@ -1,0 +1,40 @@
+version: 2
+project_name: gh-pipeline
+before:
+  hooks:
+    - go mod tidy
+builds:
+  - env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    main: ./cmd/gh-pipeline
+    ldflags:
+      - -s -w -X github.com/hpcsc/gh-pipeline/internal/cli/version.releaseTag={{ .Tag }}
+archives:
+  # gh extension install takes the asset whose name ends with <os>-<arch> (.exe on Windows) as the binary itself, so the
+  # asset must be the bare binary and not an archive
+  - formats:
+      - binary
+    name_template: '{{ .ProjectName }}-{{ .Os }}-{{ .Arch }}'
+checksum:
+  name_template: 'checksums.txt'
+snapshot:
+  version_template: '{{ incpatch .Version }}-next'
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+release:
+  # a tag with a prerelease part, such as v0.2.0-rc.1, gives a prerelease
+  prerelease: auto
+  github:
+    owner: hpcsc
+    name: gh-pipeline

@@ -1,0 +1,48 @@
+# gh-pipeline
+
+A [GitHub CLI](https://cli.github.com/) extension that shows the pipeline of a commit: every GitHub Actions run
+that the commit started, in every workflow, and which run started which.
+
+Install it with `gh extension install hpcsc/gh-pipeline`. [docs/cli.md](docs/cli.md) tells how to install, build
+and release the CLI.
+
+## Requirements
+
+[mise](https://mise.jdx.dev/) installs Go and the tools that the tasks use: Task, gotestsum, ShellCheck,
+govulncheck and GoReleaser. `mise.toml` gives their versions.
+
+```sh
+mise install
+```
+
+## Test
+
+```sh
+task test:unit              # the unit tests, with the race detector and coverage
+task test:shellcheck        # the shell scripts and the hooks
+task test:vulnerabilities   # the known vulnerabilities of the module and of its dependencies
+```
+
+The unit tests have the `unit` build tag, so `go test ./...` without `-tags unit` runs none of them.
+
+## Set Up the Hook
+
+```sh
+task hook:setup
+```
+
+Before a push, the hook `hooks/pre-push` runs `task test:shellcheck` when the push changes a shell script or a
+hook, and `task hook:validate-go-changes` when the push changes a Go file. For a new branch, it compares the branch
+with the main branch. Set `SKIP_PREPUSH_HOOK=true` to skip the hook for one push.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `cmd/gh-pipeline` | The entry point of the CLI. |
+| `internal/cli` | The commands. |
+| `internal/cli/version` | The version of a build, and its unit tests. |
+| `hooks/pre-push`, `scripts/libs/git-hook-prepush.sh` | The pre-push hook. |
+| `.github/workflows/ci.yml` | The CI workflow. On each push, it checks the shell scripts, builds the module, and runs the unit tests and the check for vulnerabilities. On a tag, it publishes a release. |
+| `.goreleaser.yaml` | The release build. |
+| `Taskfile.yml`, `Taskfile.test.yml`, `Taskfile.cli.yml` | The tasks. |
