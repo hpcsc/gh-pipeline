@@ -4,7 +4,7 @@
 server is the same binary as the CLI, `gh-pipeline`. [The design](design.md#the-server) tells how the server works.
 
 The server runs on Linux and macOS. It does not run on Windows, because it checks the Unix mode of its credentials
-file.
+file and of its store.
 
 ## Start the Board
 
@@ -14,7 +14,7 @@ gh-pipeline serve --data /var/lib/gh-pipeline --public-address https://board.exa
 
 | Flag | Variable | Default | Value |
 | --- | --- | --- | --- |
-| `--data` | `GH_PIPELINE_DATA` | None. The command needs it. | The data folder. It holds the credentials file of the GitHub App of the board. |
+| `--data` | `GH_PIPELINE_DATA` | None. The command needs it. | The data folder. It holds the credentials file of the GitHub App and the store of the board, as [The Data Folder](#the-data-folder) tells. |
 | `--public-address` | `GH_PIPELINE_PUBLIC_ADDRESS` | None. The command needs it. | The https address at which GitHub and the browsers of the team reach the board, for example `https://board.example.com`. |
 | `--listen` | `GH_PIPELINE_LISTEN` | `:8080` | The address on which the server answers HTTP. |
 
@@ -29,8 +29,8 @@ start: unset it to get the default.
 - The start stops with a message when a value is missing or wrong, or when another process uses the listen
   address. The command then exits with 1.
 - An interrupt (`Ctrl-C`) or a terminate signal (`SIGTERM`) stops the server. The server first lets the requests in
-  progress end, for up to 20 seconds. The command then exits with 0, or with 1 when a request is still in progress
-  after the 20 seconds.
+  progress end, for up to 20 seconds, and then closes the store. The command then exits with 0, or with 1 when a
+  request is still in progress after the 20 seconds.
 
 ### The Proxy in Front of the Server
 
@@ -93,7 +93,8 @@ anything on GitHub:
 | Metadata | Read |
 
 GitHub sends the webhooks `workflow_run`, `workflow_job`, `push`, `deployment_status` and `pull_request` to
-`/webhooks` at the public address. GitHub sends a browser back to these addresses at the public address:
+`/webhooks` at the public address. GitHub also sends `installation` and `installation_repositories` to every App.
+[Webhooks](#webhooks) tells what the server does with them. GitHub sends a browser back to these addresses at the public address:
 
 | Address | When |
 | --- | --- |
@@ -113,7 +114,19 @@ for the answer of GitHub. When GitHub refuses the code or does not answer, the p
 before it sends your browser back, so after a return that fails, GitHub keeps an App that the board does not use.
 Delete it as [Start the Setup Again](#start-the-setup-again) tells, then open the setup link again.
 
-## The Credentials File
+## The Data Folder
+
+| File | Holds |
+| --- | --- |
+| `app.json` | The credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
+| `board.db` | The store: the installations of the App, their repositories, and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
+
+The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
+has mode `0700` when the server creates it. The credentials file and the store stay after a restart, as
+[After a Restart](#after-a-restart) tells.
+
+### The Credentials File
 
 The server writes the credentials of the App to `app.json` in the data folder, with mode `0600`: only the user of
 the server can read it. The file holds the ID, the slug, the name and the owner of the App, its client ID, its
@@ -121,17 +134,46 @@ client secret, its webhook secret and its private key. The server writes the fil
 write leaves no file or the whole file. No page and no log line of the server holds the client secret, the webhook
 secret or the private key.
 
+### The Store
+
+The store is a SQLite database in WAL mode, in the file `board.db`. The server creates it at the first start. It has
+these tables:
+
+| Table | Key | Holds |
+| --- | --- | --- |
+| `installations` | `id`, the installation ID | `account`, the login of the account of the installation |
+| `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
+| `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
+
+The server keeps every delivery, and deletes none. The store has one version of its tables: a later version of the
+server can need a new store.
+
+To look at the deliveries, for example to find why a webhook changed nothing, read the store with `sqlite3`:
+
+```shell
+sqlite3 /var/lib/gh-pipeline/board.db 'SELECT id, event, received_at, worked_at FROM deliveries ORDER BY sequence'
+```
+
+Do not change the store while the server runs. When the server stops, `board.db` holds all of the data, so a copy
+of the data folder after a stop is a whole backup.
+
 ## After a Restart
 
 At each start, the server reads `app.json`. When the file is there, the setup stays: the server writes no setup
 link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
 sign-ins do not stay: after a restart, each viewer signs in again.
 
+The store stays: the installations, the repositories and the deliveries. At start, the worker works each delivery
+that it did not work before the stop, in the order received, before the deliveries that come in after the start. A
+delivery that the worker worked before the stop is not worked again. A stop while the worker works a delivery
+leaves that delivery not worked, or worked with all of its changes.
+
 The start stops with a message that names the file when:
 
-- The group or other users can open the file. Give it mode `0600`, for example with
+- The group or other users can open `app.json` or `board.db`. Give the file mode `0600`, for example with
   `chmod 600 /var/lib/gh-pipeline/app.json`.
-- The file does not hold a whole set of credentials. Start the setup again.
+- `app.json` does not hold a whole set of credentials. Start the setup again.
+- The server cannot open `board.db`, for example because the file is not a SQLite database.
 
 ## Start the Setup Again
 
@@ -196,6 +238,8 @@ The server asks GitHub for this list with the user token of the viewer, and keep
 change on GitHub, for example a new install of the App or a new permission of the viewer, shows on the page within
 10 minutes. Each sign-in keeps its own list. The server keeps no list of repositories of its own for the page.
 
+The page does not use the repositories that the store keeps from webhooks.
+
 A viewer sees only the repositories that GitHub lists for them. The list shows fewer repositories than the viewer
 can read on GitHub, never more:
 
@@ -206,3 +250,73 @@ can read on GitHub, never more:
 A viewer with no repository in the list sees that the board has no repository that they can read, and the link that
 installs the App. When GitHub refuses the list, the page shows why and no repository. For a rate limit of GitHub,
 the page tells the time in UTC at which the limit resets.
+
+## Webhooks
+
+GitHub sends the webhooks of the App to `POST /webhooks` at the public address. This address needs no sign-in. The
+server keeps each delivery of a webhook in the store, and a worker in the server then works the deliveries, one at a
+time.
+
+### The Signature
+
+GitHub signs each delivery with the webhook secret of the App, and sends the signature in the header
+`X-Hub-Signature-256`. The server keeps a delivery only when that header holds the SHA-256 signature of the body
+with the webhook secret. These requests get 401, and the store keeps nothing:
+
+- A request with no `X-Hub-Signature-256`, or with only the SHA-1 signature in `X-Hub-Signature`.
+- A request with the signature of another secret, or of another body.
+- Each request before the setup ends, because the server has no webhook secret then.
+
+GitHub sends a `ping` when it creates the App. When the ping comes in before the setup ends, the server refuses it,
+and GitHub shows it as a failed delivery. A ping changes nothing, so the board loses nothing.
+
+The other answers are:
+
+| Answer | When |
+| --- | --- |
+| 202 | The store keeps the delivery. A delivery whose ID, the value of `X-GitHub-Delivery`, the store holds already gets 202 too, and the store keeps it one time. |
+| 400 | A signed request has no `X-GitHub-Delivery` or no `X-GitHub-Event`. |
+| 413 | The payload is above 25 MB, the most that GitHub sends. |
+| 500 | The store cannot keep the delivery. GitHub shows a failed delivery. |
+
+The server does not ask GitHub to send a failed delivery again. To send it again, open the settings of the App on
+GitHub, then **Advanced**, then **Recent Deliveries**, and click **Redeliver** on the delivery.
+
+After the setup, the log names the delivery ID of each request that the server refuses. No log line holds the
+webhook secret or the payload of a delivery.
+
+### The Work of a Delivery
+
+The worker works the deliveries in the order received. It works a delivery within a few seconds after the store
+keeps it. When the store gives an error, the worker logs it and tries the delivery again: first after 1 second, then
+after twice the time of the last wait, up to 1 minute, until the store works again. After the worker works a delivery,
+the first wait after the next error is 1 second again. A delivery that comes in during a wait ends the wait, and the
+worker tries at once. These deliveries change the repositories that the store keeps for each installation of the App:
+
+| Event | Action | Change |
+| --- | --- | --- |
+| `installation` | `created` | Keeps the installation, with its account, and each of its repositories, with its ID and its full name. |
+| `installation` | `deleted` | Removes the installation and its repositories. |
+| `installation_repositories` | `added` | Keeps the repositories that the delivery adds. The other repositories of the installation stay. |
+| `installation_repositories` | `removed` | Removes the repositories that the delivery removes. The other repositories stay. |
+
+A delivery of another event, for example `workflow_run`, `workflow_job`, `push`, `deployment_status`,
+`pull_request` or `ping`, changes nothing, and so does another action, for example `suspend`. The worker counts the
+delivery as worked. A delivery that the worker cannot read counts as worked too, and the log names its delivery ID.
+
+The log names each installation that changes, its account, and the number of repositories that it added and
+removed:
+
+```
+level=INFO msg="an installation of the App changed" installation=52817394 account=octo-org added=2 removed=0
+```
+
+The store keeps a repository by its ID, with the name of the delivery that added it. A repository that changes its
+name on GitHub keeps its old name in the store.
+
+### A Repository That Is Not in the Store
+
+The repositories in the store come only from deliveries. The server does not ask GitHub for the installations of
+the App or their repositories. When GitHub fails to deliver an `installation` or `installation_repositories`
+webhook, for example while the server is stopped, the store does not hold those repositories. Send the failed
+delivery again from **Recent Deliveries**, as [The Signature](#the-signature) tells.

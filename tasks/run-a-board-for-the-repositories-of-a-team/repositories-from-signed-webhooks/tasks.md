@@ -250,11 +250,11 @@ other.
 **Behavior:** `docs/server.md` tells how the server takes webhooks and what its data folder holds.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` tells that the server refuses a webhook with no valid signature, keeps each delivery, and
+- [x] `docs/server.md` tells that the server refuses a webhook with no valid signature, keeps each delivery, and
   works the installation deliveries to know the repositories of each installation.
-- [ ] `docs/server.md` lists what the data folder holds, and tells that the database and the setup stay after a
+- [x] `docs/server.md` lists what the data folder holds, and tells that the database and the setup stay after a
   restart.
-- [ ] `docs/server.md` tells that a repository whose `installation` webhook GitHub failed to deliver is not in the
+- [x] `docs/server.md` tells that a repository whose `installation` webhook GitHub failed to deliver is not in the
   store.
 
 **Affected Files/Modules:**
