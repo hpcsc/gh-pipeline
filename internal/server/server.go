@@ -61,7 +61,10 @@ func New(config Config) (*Server, error) {
 		return nil, err
 	}
 
-	setup := newSetup(config, publicAddress)
+	setup, err := newSetup(config, publicAddress)
+	if err != nil {
+		return nil, err
+	}
 	s.routes.HandleFunc("GET /{$}", s.home)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)

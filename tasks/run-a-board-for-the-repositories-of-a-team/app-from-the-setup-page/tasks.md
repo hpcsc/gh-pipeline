@@ -246,12 +246,12 @@ setup page shows the App and its install link, and the server writes no setup li
 that another user can read, or that does not read, stops the start.
 
 **Acceptance Criteria:**
-- [ ] A server that starts on a data folder with `app.json` shows the setup page with the name and the owner of the
+- [x] A server that starts on a data folder with `app.json` shows the setup page with the name and the owner of the
   App from the file, and the install link with its slug. The page has no button.
-- [ ] That server writes no setup link to its log, and a value of an old setup link opens no button.
-- [ ] A credentials file with a mode that lets the group or other users read it stops the start. The message names
+- [x] That server writes no setup link to its log, and a value of an old setup link opens no button.
+- [x] A credentials file with a mode that lets the group or other users read it stops the start. The message names
   the file and says to give it mode `0600`.
-- [ ] A credentials file that is not a whole set of credentials stops the start, with a message that names the
+- [x] A credentials file that is not a whole set of credentials stops the start, with a message that names the
   file.
 
 **Affected Files/Modules:**

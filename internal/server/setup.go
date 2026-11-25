@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -48,7 +49,7 @@ type setup struct {
 	app    *github.App
 }
 
-func newSetup(config Config, publicAddress *url.URL) *setup {
+func newSetup(config Config, publicAddress *url.URL) (*setup, error) {
 	submitHash := sha256.Sum256([]byte(submitScript))
 	s := &setup{
 		publicAddress: publicAddress,
@@ -60,8 +61,19 @@ func newSetup(config Config, publicAddress *url.URL) *setup {
 		policy:        "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(submitHash[:]) + "'; frame-ancestors 'none'; base-uri 'none'",
 		states:        map[string]time.Time{},
 	}
+
+	app, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	if app != nil {
+		s.app = app
+		s.log.Info("the board uses the GitHub App of its credentials file", "app", app.Name, "owner", app.Owner)
+		return s, nil
+	}
+
 	s.log.Info("open the setup link to create the GitHub App of the board", "setup_link", s.setupLink())
-	return s
+	return s, nil
 }
 
 func (s *setup) show(w http.ResponseWriter, r *http.Request) {
@@ -169,6 +181,30 @@ func (s *setup) takeState(r *http.Request) bool {
 	issued, ok := s.states[state]
 	delete(s.states, state)
 	return ok && time.Since(issued) <= stateLifetime
+}
+
+func (s *setup) read() (*github.App, error) {
+	path := filepath.Join(s.dataFolder, credentialsFile)
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the credentials file %s: %w", path, err)
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("the group or other users can open the credentials file %s: give it mode 0600, for example with chmod 600 %s", path, path)
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the credentials file %s: %w", path, err)
+	}
+	var app github.App
+	if err := json.Unmarshal(content, &app); err != nil || !app.HasAllCredentials() {
+		return nil, fmt.Errorf("the credentials file %s does not hold a whole set of credentials of a GitHub App: delete the file and the App on GitHub, and start the setup again", path)
+	}
+	return &app, nil
 }
 
 func (s *setup) write(app github.App) error {

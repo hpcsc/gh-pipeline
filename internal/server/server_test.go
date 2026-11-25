@@ -5,6 +5,7 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -72,6 +73,51 @@ func TestServer(t *testing.T) {
 			_, err := server.New(config(dataFolder, "https://board.example.com"))
 
 			require.ErrorContains(t, err, "the server cannot write to the data folder "+dataFolder)
+		})
+
+		for _, mode := range []os.FileMode{0o644, 0o640, 0o604, 0o620, 0o601} {
+			t.Run(fmt.Sprintf("a credentials file with mode %#o, which the group or other users can open, stops the start with a message that names the file and says to give it mode 0600", mode), func(t *testing.T) {
+				dataFolder := t.TempDir()
+				writeCredentials(t, dataFolder, wholeCredentials, mode)
+
+				_, err := server.New(config(dataFolder, "https://board.example.com"))
+
+				require.ErrorContains(t, err, "the group or other users can open the credentials file "+filepath.Join(dataFolder, "app.json")+": give it mode 0600")
+			})
+		}
+
+		notWhole := map[string]string{
+			"a credentials file without a private key":      `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":"octo-org","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0"}`,
+			"a credentials file that is not JSON":           `{"id":1042117,"slug":"gh-pipeline-bo`,
+			"a credentials file with a number as the owner": `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":9919,"client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","private_key":"private key of the test App"}`,
+		}
+		for name, content := range notWhole {
+			t.Run(name+" stops the start with a message that names the file", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				writeCredentials(t, dataFolder, content, 0o600)
+
+				_, err := server.New(config(dataFolder, "https://board.example.com"))
+
+				require.ErrorContains(t, err, "the credentials file "+filepath.Join(dataFolder, "app.json")+" does not hold a whole set of credentials of a GitHub App")
+			})
+		}
+
+		t.Run("a credentials file that is a link to itself stops the start with a message that names the file", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			require.NoError(t, os.Symlink("app.json", filepath.Join(dataFolder, "app.json")))
+
+			_, err := server.New(config(dataFolder, "https://board.example.com"))
+
+			require.ErrorContains(t, err, "the server cannot read the credentials file "+filepath.Join(dataFolder, "app.json"))
+		})
+
+		t.Run("a credentials file that the server cannot read stops the start with a message that names the file", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(dataFolder, "app.json"), 0o700))
+
+			_, err := server.New(config(dataFolder, "https://board.example.com"))
+
+			require.ErrorContains(t, err, "the server cannot read the credentials file "+filepath.Join(dataFolder, "app.json"))
 		})
 
 		refused := []struct {
@@ -258,4 +304,12 @@ func within[T any](t *testing.T, result <-chan T) T {
 		var none T
 		return none
 	}
+}
+
+const wholeCredentials = `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":"octo-org","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","private_key":"private key of the test App"}`
+
+func writeCredentials(t *testing.T, dataFolder, content string, mode os.FileMode) {
+	path := filepath.Join(dataFolder, "app.json")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	require.NoError(t, os.Chmod(path, mode))
 }

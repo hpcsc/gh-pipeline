@@ -32,7 +32,7 @@ func CompleteManifest(ctx context.Context, httpClient *http.Client, code string)
 		return App{}, explainCompleteManifest(err)
 	}
 
-	return App{
+	app := App{
 		ID:            created.GetID(),
 		Slug:          created.GetSlug(),
 		Name:          created.GetName(),
@@ -41,7 +41,15 @@ func CompleteManifest(ctx context.Context, httpClient *http.Client, code string)
 		ClientSecret:  created.GetClientSecret(),
 		WebhookSecret: created.GetWebhookSecret(),
 		PrivateKey:    created.GetPEM(),
-	}, nil
+	}
+	if !app.HasAllCredentials() {
+		return App{}, errors.New("github.com answered without all the credentials of the App")
+	}
+	return app, nil
+}
+
+func (a App) HasAllCredentials() bool {
+	return a.ID != 0 && a.ClientID != "" && a.ClientSecret != "" && a.WebhookSecret != "" && a.PrivateKey != ""
 }
 
 func (a App) InstallAddress() string {

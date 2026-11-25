@@ -155,6 +155,9 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 	if config.PublicAddress == "" {
 		return errors.New("gh-pipeline serve needs a public address: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS")
 	}
+	if config.Listen == "" {
+		return errors.New("gh-pipeline serve needs a listen address: give --listen or set GH_PIPELINE_LISTEN, or unset GH_PIPELINE_LISTEN for :8080")
+	}
 
 	board, err := server.New(config)
 	if err != nil {

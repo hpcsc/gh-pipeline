@@ -450,6 +450,19 @@ func TestSetup(t *testing.T) {
 			})
 		})
 
+		t.Run("an answer of GitHub without all the credentials of the App writes no file, and the setup does not end", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":{"login":"octo-org"},"client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","pem":"private key of the test App"}`))
+			state := stateCookie(t, send(board, setupLink, ""))
+
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			require.Equal(t, http.StatusBadGateway, response.Code)
+			require.Contains(t, response.Body.String(), "github.com answered without all the credentials of the App")
+			require.Empty(t, fileNames(t, dataFolder))
+			require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
+		})
+
 		t.Run("a code that GitHub refuses writes no file, and the message gives the status code and the message of GitHub and says to start the setup again", func(t *testing.T) {
 			gitHub := answerCode("a1b2c3", http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
 			dataFolder := t.TempDir()
@@ -515,6 +528,56 @@ func TestSetup(t *testing.T) {
 			require.Equal(t, http.StatusInternalServerError, response.Code)
 			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
 			require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
+		})
+	})
+
+	t.Run("restart", func(t *testing.T) {
+		t.Run("a server that starts on a data folder with app.json shows the name and the owner of the App from the file, and the link that installs it by its slug, with no button", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			writeCredentials(t, dataFolder, wholeCredentials, 0o600)
+			board, err := server.New(config(dataFolder, "https://board.example.com"))
+			require.NoError(t, err)
+
+			response := get(board, "/setup")
+
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Contains(t, response.Body.String(), "gh-pipeline board.example.com")
+			require.Contains(t, response.Body.String(), "octo-org")
+			require.Contains(t, response.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
+			require.NotContains(t, response.Body.String(), "<button")
+		})
+
+		t.Run("a server that starts after the setup writes no setup link to its log, and the value of an old setup link opens no button and sends nothing to GitHub", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			_, oldSetupLink := completedBoard(t, dataFolder)
+			var log bytes.Buffer
+
+			board, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+
+			require.NoError(t, err)
+			require.NotContains(t, log.String(), "setup_link")
+			require.Contains(t, log.String(), "gh-pipeline board.example.com")
+			page := get(board, path(t, oldSetupLink))
+			require.Contains(t, page.Body.String(), "gh-pipeline board.example.com")
+			require.NotContains(t, page.Body.String(), "<button")
+			sent := send(board, oldSetupLink, "")
+			require.Equal(t, http.StatusConflict, sent.Code)
+			require.Empty(t, formAddresses(sent.Body.String()))
+			require.Empty(t, sent.Result().Cookies())
+		})
+
+		t.Run("a server that starts after the setup writes no secret of the credentials file to its log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			writeCredentials(t, dataFolder, wholeCredentials, 0o600)
+			var log bytes.Buffer
+
+			_, err := server.New(server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}})
+
+			require.NoError(t, err)
+			require.Contains(t, log.String(), "octo-org")
+			for _, secret := range []string{"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f", "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0", "private key of the test App"} {
+				require.NotContains(t, log.String(), secret)
+			}
 		})
 	})
 }

@@ -78,7 +78,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Keep the setup after a restart",
       "language": "Go",
       "testable": true,
