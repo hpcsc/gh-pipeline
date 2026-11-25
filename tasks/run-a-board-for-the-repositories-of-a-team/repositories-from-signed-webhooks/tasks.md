@@ -219,11 +219,11 @@ list of a viewer comes from GitHub.
 A delivery is worked once, also across a restart.
 
 **Acceptance Criteria:**
-- [ ] A server that starts on a database with deliveries that were not worked works them, in the order received,
+- [x] A server that starts on a database with deliveries that were not worked works them, in the order received,
   before the deliveries that come in after the start.
-- [ ] A delivery that was worked before a stop is not worked again after the restart.
-- [ ] The installations and the repositories that the store holds stay after a restart.
-- [ ] A stop while the worker works a delivery leaves that delivery not worked, or worked with all of its changes.
+- [x] A delivery that was worked before a stop is not worked again after the restart.
+- [x] The installations and the repositories that the store holds stay after a restart.
+- [x] A stop while the worker works a delivery leaves that delivery not worked, or worked with all of its changes.
 
 **Affected Files/Modules:**
 - `internal/server/worker.go` — the work at start.

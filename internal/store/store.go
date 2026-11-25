@@ -138,17 +138,17 @@ func (s *Store) markWorked(ctx context.Context, deliveryID string, statements []
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	for _, statement := range statements {
+		if _, err := tx.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+			return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
+		}
+	}
 	marked, err := tx.ExecContext(ctx, `UPDATE deliveries SET worked_at = ? WHERE id = ? AND worked_at IS NULL`, time.Now().UTC().Format(timeLayout), deliveryID)
 	if err != nil {
 		return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
 	}
 	if count, _ := marked.RowsAffected(); count != 1 {
 		return fmt.Errorf("the store holds no delivery %s that is not worked", deliveryID)
-	}
-	for _, statement := range statements {
-		if _, err := tx.ExecContext(ctx, statement.sql, statement.args...); err != nil {
-			return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("the server cannot mark the delivery %s worked: %w", deliveryID, err)

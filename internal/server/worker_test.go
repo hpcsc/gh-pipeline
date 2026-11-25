@@ -243,6 +243,57 @@ func TestWorker(t *testing.T) {
 		})
 	})
 
+	t.Run("restart", func(t *testing.T) {
+		t.Run("a server that starts on a store with deliveries that were not worked works them in the order received, with no new delivery", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
+			postRecorded(t, first, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "installation", "installation_created.json")
+			postRecorded(t, first, "c1d2e3f4-cb5e-11f0-8a4b-1c2d3e4f5a6b", "installation_repositories", "installation_repositories_removed.json")
+			require.NoError(t, first.Close())
+
+			runningBoard(t, dataFolder, io.Discard)
+
+			requireNoDeliveryToWork(t, dataFolder)
+			requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+		})
+
+		t.Run("after a restart, the deliveries that were not worked before the stop are worked before a delivery that comes in after the restart", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
+			postRecorded(t, first, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "installation", "installation_created.json")
+			postRecorded(t, first, "c1d2e3f4-cb5e-11f0-8a4b-1c2d3e4f5a6b", "installation_repositories", "installation_repositories_removed.json")
+			require.NoError(t, first.Close())
+			restarted := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
+			postRecorded(t, restarted, "0e7d6c5b-cb5e-11f0-9e8f-4a5b6c7d8e9f", "installation", "installation_deleted.json")
+
+			run(t, restarted)
+
+			requireNoDeliveryToWork(t, dataFolder)
+			requireRepositories(t, dataFolder, nil)
+		})
+
+		t.Run("a delivery that was worked before a stop is not worked again after the restart, and the installations and the repositories stay", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			firstLog := &runningLog{}
+			first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), firstLog)
+			stopFirst := runUntilStopped(t, first)
+			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
+			requireNoDeliveryToWork(t, dataFolder)
+			stopFirst()
+			require.NoError(t, first.Close())
+			require.Contains(t, firstLog.String(), "installation=52817394")
+			restartLog := &runningLog{}
+
+			restarted := runningBoard(t, dataFolder, restartLog)
+
+			requireAccepted(t, postDelivery(restarted, "delivery-2", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload)))
+			requireNoDeliveryToWork(t, dataFolder)
+			require.NotContains(t, restartLog.String(), "installation=52817394")
+			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, dataFolder))
+		})
+	})
+
 	t.Run("log", func(t *testing.T) {
 		t.Run("names each installation that changed, its account, and the number of repositories that it added and removed", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -312,13 +363,17 @@ func runningBoard(t *testing.T, dataFolder string, log io.Writer) *server.Server
 }
 
 func run(t *testing.T, board *server.Server) {
+	t.Cleanup(runUntilStopped(t, board))
+}
+
+func runUntilStopped(t *testing.T, board *server.Server) func() {
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
 	go func() { stopped <- board.Run(ctx) }()
-	t.Cleanup(func() {
+	return func() {
 		stop()
 		require.NoError(t, within(t, stopped))
-	})
+	}
 }
 
 func recordedPayload(t *testing.T, file string) string {

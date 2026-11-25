@@ -313,6 +313,47 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []github.Repository{renamed}, repositoriesIn(t, opened))
 		})
 
+		t.Run("a delivery that the store does not hold gives an error, and the store keeps none of the changes of the installation and can work the next delivery", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			keepDeliveries(t, opened, "delivery-1")
+
+			err := opened.MarkWorkedWith(context.Background(), "delivery-not-kept", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments, ledger}})
+
+			require.EqualError(t, err, "the store holds no delivery delivery-not-kept that is not worked")
+			require.Empty(t, repositoriesIn(t, opened))
+			require.Empty(t, installationsIn(t, path))
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{invoices}}))
+			require.Equal(t, []github.Repository{invoices}, repositoriesIn(t, opened))
+		})
+
+		refusals := []struct {
+			name    string
+			trigger string
+		}{
+			{name: "a statement of the change", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON repositories BEGIN SELECT RAISE(ABORT, 'the store refuses repositories'); END`},
+			{name: "the mark", trigger: `CREATE TRIGGER refuse BEFORE UPDATE ON deliveries BEGIN SELECT RAISE(ABORT, 'the store refuses the mark'); END`},
+		}
+		for _, refusal := range refusals {
+			t.Run(refusal.name+" that the store refuses gives an error that names the delivery, the store keeps none of the changes, and the delivery stays to work", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				keepDeliveries(t, opened, "delivery-1")
+				_, err := asOperator(t, path).Exec(refusal.trigger)
+				require.NoError(t, err)
+
+				err = opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments}})
+
+				require.ErrorContains(t, err, "the server cannot mark the delivery delivery-1 worked")
+				require.Empty(t, repositoriesIn(t, opened))
+				require.Empty(t, installationsIn(t, path))
+				delivery, found, err := opened.DeliveryToWork(context.Background())
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Equal(t, "delivery-1", delivery.ID)
+			})
+		}
+
 		t.Run("marks the delivery worked", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			keepDeliveries(t, opened, "delivery-1")

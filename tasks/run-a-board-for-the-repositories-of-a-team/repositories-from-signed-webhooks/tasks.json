@@ -79,7 +79,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Work after a restart the deliveries that the server kept and did not work",
       "language": "Go",
       "testable": true,
