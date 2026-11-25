@@ -144,7 +144,7 @@
     },
     {
       "n": 7,
-      "done": false,
+      "done": true,
       "title": "Document the page of a repository and the version of the store",
       "language": "Markdown",
       "testable": false,

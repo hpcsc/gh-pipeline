@@ -339,13 +339,13 @@ the rule of a push with its limits, the new columns of the commits, and what the
 version.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` names the address of the page of a repository, the viewers who can open it, and what each row
+- [x] `docs/server.md` names the address of the page of a repository, the viewers who can open it, and what each row
   shows.
-- [ ] `docs/server.md` tells the rule of a push and its limits: a commit pushed alone with no run, a commit whose runs
+- [x] `docs/server.md` tells the rule of a push and its limits: a commit pushed alone with no run, a commit whose runs
   the server deleted, and the commits of a side branch that a merge commit brought in.
-- [ ] The table of the store lists the author, the time and the parents of a commit, the order of the commits is
+- [x] The table of the store lists the author, the time and the parents of a commit, the order of the commits is
   newest first, and the store section tells what a store of an older or a newer version does at the start.
-- [ ] No sentence of `docs/server.md` still says that no page shows a commit, or that a later version of the server
+- [x] No sentence of `docs/server.md` still says that no page shows a commit, or that a later version of the server
   can need a new store.
 
 **Affected Files/Modules:**

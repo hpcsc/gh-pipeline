@@ -190,16 +190,28 @@ these tables:
 | `installations` | `id`, the installation ID | `account`, the login of the account of the installation |
 | `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
-| `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit |
+| `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; and `parents`, the SHAs of the parents of the commit in their order, as a JSON list |
 | `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `workflow_name`, `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `started_at` and `ended_at` |
 | `backfills` | `repository_id` | `finished_at`, the time in UTC when the backfill of the repository finished |
 
-A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. A
-repository that leaves the store takes its commits, their runs, the jobs of those runs and its backfill with it. The
-store keeps a delivery for 14 days, and a run for the days to keep runs, as
-[Old Runs and Deliveries](#old-runs-and-deliveries) tells. The store has one version of its tables: a later version
-of the server can need a new store.
+A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. The
+store gives the commits of a repository newest first by `committed_at`, and commits with the same time in the order
+that it kept them. A repository that leaves the store takes its commits, their runs, the jobs of those runs and its
+backfill with it. The store keeps a delivery for 14 days, and a run for the days to keep runs, as
+[Old Runs and Deliveries](#old-runs-and-deliveries) tells.
+
+The store records the version of its tables in the `user_version` of SQLite. At start, the server compares it with
+the version of the tables that the server makes:
+
+- A store of the same version keeps all of its rows.
+- A store that an earlier version of the server made drops and creates again the tables that the backfill fills:
+  `commits`, `runs`, `jobs` and `backfills`. The store keeps its installations, repositories and deliveries, and the
+  backfill reads each repository again, as [The Backfill](#the-backfill) tells. The server makes this change in one
+  step, so an error during the change leaves the store as it was, and the start stops with a message that names the
+  file.
+- A store that a newer version of the server made stops the start with a message that names the file, and the server
+  changes nothing in it. Start that newer version of the server again.
 
 To look at the deliveries, for example to find why a webhook changed nothing, read the store with `sqlite3`:
 
@@ -216,10 +228,11 @@ At each start, the server reads `app.json`. When the file is there, the setup st
 link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
 sign-ins do not stay: after a restart, each viewer signs in again.
 
-The store stays: the installations, the repositories, the commits, runs and jobs, the backfills that finished, and
-the deliveries. A repository whose backfill finished is not read again. At start, the worker works each delivery
-that it did not work before the stop, in the order received, before the deliveries that come in after the start. A
-delivery that the worker worked before the stop is not worked again. A stop while the worker works a delivery
+The store stays: the installations, the repositories, the commits, runs and jobs, the backfills that finished, and the
+deliveries. A repository whose backfill finished is not read again. The first start of a server that makes a newer
+version of the tables reads every repository again, as [The Store](#the-store) tells. At start, the worker works each
+delivery that it did not work before the stop, in the order received, before the deliveries that come in after the
+start. A delivery that the worker worked before the stop is not worked again. A stop while the worker works a delivery
 leaves that delivery not worked, or worked with all of its changes.
 
 The start stops with a message that names the file when:
@@ -228,6 +241,7 @@ The start stops with a message that names the file when:
   `chmod 600 /var/lib/gh-pipeline/app.json`.
 - `app.json` does not hold a whole set of credentials. Start the setup again.
 - The server cannot open `board.db`, for example because the file is not a SQLite database.
+- A newer version of the server made the tables of `board.db`.
 
 ## Start the Setup Again
 
@@ -285,8 +299,9 @@ A sign-in ends:
 ## The Repositories on the Board
 
 The page `/` lists the repositories of the installations of the App that GitHub lists for the user token of the
-viewer, as `owner/name`, sorted by that name. The page also shows the login of the viewer and a button that signs
-out.
+viewer, as `owner/name`, sorted by that name. Each name links to the page of its repository, as
+[The Page of a Repository](#the-page-of-a-repository) tells. The page also shows the login of the viewer and a button
+that signs out.
 
 The server asks GitHub for this list with the user token of the viewer, and keeps the answer for 10 minutes. A
 change on GitHub, for example a new install of the App or a new permission of the viewer, shows on the page within
@@ -304,6 +319,68 @@ can read on GitHub, never more:
 A viewer with no repository in the list sees that the board has no repository that they can read, and the link that
 installs the App. When GitHub refuses the list, the page shows why and no repository. For a rate limit of GitHub,
 the page tells the time in UTC at which the limit resets.
+
+## The Page of a Repository
+
+The page `/repositories/{owner}/{name}`, for example `https://board.example.com/repositories/octo-org/payments`, shows
+the pushes to the default branch of one repository. Only a signed-in viewer whose list from GitHub holds the
+repository can open it: the list of [The Repositories on the Board](#the-repositories-on-the-board), which the
+sign-in keeps for 10 minutes. The owner and the name match the list with no regard to case. Any other viewer gets
+the answer 404 with no data of the repository, also when the store holds commits of it. A repository that does not
+exist gets the same answer. The repositories that the store keeps from webhooks do not decide who can open the page.
+
+The page reads the commits and runs from the store by the repository ID in the list of the viewer. A repository that
+changes its name on GitHub opens under its new name, with the commits that the store keeps under its old name. The
+page calls GitHub only to read the list of the viewer. When GitHub refuses that list, the page shows why, as the page
+`/` does.
+
+The page lists the pushes to the default branch that the store holds, newest first. Each row shows:
+
+- The short SHA, the time in UTC and the subject of the newest commit of the push.
+- One icon for each run of the pipeline of that commit, with the name of the workflow and the state as its text:
+  ✓ success, ✗ failure, ⊘ cancelled, – skipped, ● in progress and ○ queued, the icons of `gh pipeline`. A run that
+  has not completed is in progress when it or one of its jobs started, and queued when neither started. The other
+  runs on the SHA, for example a `schedule` run, get no icon. A commit with only other runs shows "Only other runs
+  on this SHA", and a commit with no run shows "No runs".
+- "+N in push" when N older commits came in the same push.
+
+A repository with no commit in the store shows that the board holds no commit of it yet. The page shows what the
+backfill read: a push after the backfill does not show, a run keeps the state that the backfill read, and the page
+does not change while it is open.
+
+### The Pushes
+
+The page keeps no record of which commits came in one push: it does not read the `push` deliveries that the store
+keeps, and the App has no Checks permission for the check suites. The page finds the pushes from the runs and the
+parents of the commits that the store holds:
+
+- Only a commit on the first-parent chain of the default branch can be the newest commit of a push. The chain starts
+  at the commit that no other commit of the store has as a parent, and follows the first parent of each commit.
+- A commit on that chain with a run of an event other than `pull_request` and `pull_request_target` is the newest
+  commit of a push. GitHub runs the workflows of a push on its newest commit.
+- Every other commit belongs to the push whose newest commit is the oldest of the newest commits that have it as an
+  ancestor. The walk to the ancestors stops at the newest commit of another push. So the commits of a side branch
+  that a merge commit brought in belong to the push of the merge commit, whatever their runs, also when they have
+  runs of a pull request or of a push to their branch.
+- A commit of the chain that no newest commit has as an ancestor is the newest commit of a push of its own, for
+  example the newest commit before GitHub creates its runs. Its push takes the commits that it brought in through a
+  merge. A commit outside the chain that no newest commit has as an ancestor is a push of its own.
+
+The rule has these limits:
+
+- A commit pushed alone with no run counts as an older commit of the next push. With no record of the push, the rule
+  cannot tell them apart.
+- The server deletes each run that GitHub created before the days to keep runs, as
+  [Old Runs and Deliveries](#old-runs-and-deliveries) tells. A commit on the first-parent chain with no run from
+  before that time is a push of its own, because the server can have deleted its runs.
+- A branch that comes to the default branch with no merge commit, for example a fast-forward, puts its commits on
+  the first-parent chain. A commit of that branch with a `push` run from a push to the branch is the newest commit of
+  a push of its own.
+- A merge commit whose first parent is not the default branch, for example from `git pull` with a merge, puts the
+  earlier newest commit of the default branch on a later parent. That commit and its push then belong to the push of
+  the merge commit.
+- The store holds the last 50 commits of the default branch. The parents of the oldest of them are not in the store,
+  so the rule does not look past them.
 
 ## Webhooks
 
@@ -378,8 +455,8 @@ delivery again from **Recent Deliveries**, as [The Signature](#the-signature) te
 ## The Backfill
 
 The backfill of a repository is the read of the last 50 commits of its default branch, and of the runs of each of
-those commits, with their jobs. The board does not show them yet: no page shows a commit, a run or the state of a
-backfill, and the log of the server tells the backfill of each repository.
+those commits, with their jobs. [The Page of a Repository](#the-page-of-a-repository) shows them. No page shows the
+state of a backfill: the log of the server tells the backfill of each repository.
 
 The server reads a repository through an installation token of the App: a token that GitHub gives the App for one
 installation, and that lasts one hour. The App asks GitHub for the token with a token that its private key signs, and
@@ -396,10 +473,11 @@ The server reads each repository of the store whose backfill did not finish:
 It reads one repository at a time, with one request at a time, and the worker works the deliveries during a
 backfill. Each request to GitHub has a timeout of 30 seconds. Before the setup ends, the server reads no repository.
 
-For each repository, the backfill reads the default branch and its last 50 commits, newest first. For each commit,
-it reads the runs of the commit, and for each run the jobs of its last attempt. The store keeps each commit with its
-runs and their jobs in one step. The backfill keeps no run that GitHub created before the days to keep runs, and it
-does not read the jobs of such a run. An empty repository, and a commit with no runs, finish their backfill too.
+For each repository, the backfill reads the default branch and its last 50 commits, newest first. For each commit, it
+reads the runs of the commit, and for each run the jobs of its last attempt. The store keeps each commit, with its
+author, its time and its parents, and its runs and their jobs in one step. The backfill keeps no run that GitHub created
+before the days to keep runs, and it does not read the jobs of such a run. An empty repository, and a commit with no
+runs, finish their backfill too.
 
 The server reads a repository once. A run that changes on GitHub after the backfill keeps the state that the backfill
 read. The store keeps the last attempt of each run, as the list of runs of GitHub gives it, and no workflow file. A
