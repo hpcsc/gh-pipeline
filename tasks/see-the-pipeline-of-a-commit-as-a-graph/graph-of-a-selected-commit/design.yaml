@@ -1,0 +1,86 @@
+design: planned
+types:
+  - name: Pipeline
+    package: internal/pipeline
+    change: changed
+    does: all the runs that one commit started, their jobs, and the links between them
+    owns:
+      - the runs of a pipeline are its runs and their downstream runs at every depth, and not the other runs on the SHA
+      - the status is queued, in progress or completed, in the words of GitHub, over every run of the pipeline
+      - the conclusion of a completed pipeline is failure, cancelled, skipped or success, in that order of precedence
+      - the duration runs from the first creation of a run to the last end of a job, or to now while a run works
+    fields: [Commit, Runs, OtherRuns, PushedWith]
+    methods: [Status, Conclusion, RunCount, JobCount, Duration]
+  - name: Graph
+    package: internal/layout
+    change: new
+    does: the places of the start points, boxes and lines of the graph of one pipeline, and its size
+    owns:
+      - the graph is a function of the pipeline alone, with no I/O
+      - the start point of the commit is at the left, with a line to the box of each run of the pipeline
+      - no two boxes stand over each other, and the size holds every box with a margin
+      - the other runs on the SHA get no box
+    fields: [Width, Height, StartPoints, Runs, Lines]
+    methods: []
+  - name: StartPoint
+    package: internal/layout
+    change: new
+    does: the place where the graph starts, for the push or the pull request of the commit
+    owns: []
+    fields: [X, Y, Width, Height]
+    methods: []
+  - name: RunBox
+    package: internal/layout
+    change: new
+    does: the place of one run on the graph, with the places of its jobs
+    owns:
+      - a box of a run is tall enough for the boxes of its jobs
+    fields: [Run, X, Y, Width, Height, Jobs]
+    methods: []
+  - name: JobBox
+    package: internal/layout
+    change: new
+    does: the place of the jobs of one box inside the box of their run
+    owns: []
+    fields: [Jobs, X, Y, Width, Height]
+    methods: []
+  - name: Line
+    package: internal/layout
+    change: new
+    does: a line on the graph from one place to another
+    owns:
+      - a line goes from the start point to the box of each run
+    fields: [FromX, FromY, ToX, ToY]
+    methods: []
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: the page of one repository that the viewer can read, with its pushes, its open pull requests and a selected commit
+    owns:
+      - the page of a commit opens only for a commit of the repository in its path, which the viewer's list holds
+      - the page of a repository selects its newest push
+      - the pull request of a commit is the open one whose head commit it is, or the merged one whose merge commit it is
+      - each run links to its address on GitHub, and each job to the address of its run with /job/ and its ID
+    fields: []
+    methods: [show]
+functions:
+  - "layout.Place(p pipeline.Pipeline) Graph"
+words:
+  - concept: the place where the graph of a commit starts, for its push, its pull request or a manual run
+    word: start point
+    not: [root, origin, source node, trigger]
+  - concept: the place of a run, or of the jobs of a run, on the graph
+    word: box
+    not: [node, card, group, tile]
+  - concept: a mark on the graph from a start point or a box to another box
+    word: line
+    not: [edge, arrow, link, connector]
+  - concept: the status and conclusion of the whole pipeline of a commit
+    word: overall status
+    not: [aggregate state, summary status, health]
+  - concept: the time from the first queued run of a pipeline to the end of its last job
+    word: duration
+    not: [lead time, elapsed, span, total time]
+dependencies:
+  - internal/layout -> internal/pipeline
+  - internal/server -> internal/layout

@@ -1,0 +1,107 @@
+{
+  "story": "The page of a repository lists its open pull requests",
+  "story_id": "gh-pipeline/US-008",
+  "tasks_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/open-pull-requests/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the open pull requests and the merged pull requests of a repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:65-83",
+        "internal/github/client.go:313-330",
+        "internal/github/client_test.go:202-315"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/",
+        "internal/pipeline/pull_request.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the pull requests of a repository with the runs of each open one",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/store.go:209-225",
+        "internal/store/store.go:408-430",
+        "internal/store/store.go:174-207",
+        "internal/store/store_test.go:395-539"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the pull requests of a repository in its backfill",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:65-94",
+        "internal/server/backfiller_test.go:36-56",
+        "internal/server/backfiller_test.go:120-133",
+        "internal/server/setup_test.go:874-911"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "List the open pull requests on the page of a repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/prototype/board.html:705-721",
+        "internal/server/repositories_view.go:30-61",
+        "internal/server/templates/repositories.html"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go",
+        "internal/server/templates/commits.html"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the pull requests on the board",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:183-211",
+        "docs/server.md:378-455"
+      ],
+      "depends_on": [3, 4],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/open-pull-requests/design.yaml"
+}

@@ -1,0 +1,155 @@
+{
+  "story": "The page of a repository lists the pushes to its default branch from newest to oldest",
+  "story_id": "gh-pipeline/US-008",
+  "tasks_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/pushes-to-the-default-branch/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the author, the time and the parents of each commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:308-311",
+        "internal/github/client_test.go:202-315",
+        "internal/github/client_test.go:30-45"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the author, the time and the parents of each commit, and give the commits newest first",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/store.go:408-430",
+        "internal/store/store.go:227-246",
+        "internal/store/store.go:432-438",
+        "internal/store/store_test.go:395-539"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Rebuild the tables of the backfill when the store holds an older version of them",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:89-119",
+        "internal/store/store.go:440-447",
+        "internal/store/store_test.go:36-67",
+        "internal/store/store_test.go:69-76"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Group the commits of one push under its newest commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:261-275",
+        "docs/prototype/board.html:684-692",
+        "internal/pipeline/pipeline.go:17-55",
+        "internal/pipeline/pipeline_test.go:13-40"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/pipeline/push.go",
+        "internal/pipeline/push_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Open the page of a repository that the viewer can read, from the list of /",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/server/repositories_view.go:30-61",
+        "internal/server/sign_in.go:38-55",
+        "internal/server/server.go:100-112",
+        "internal/server/repositories_view_test.go:18-28",
+        "internal/server/repositories_view_test.go:113-177",
+        "internal/server/deleter_test.go:85-88"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go",
+        "internal/server/templates/commits.html",
+        "internal/server/templates/repositories.html",
+        "internal/server/repositories_view_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "List the pushes to the default branch on the page of a repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:109-127",
+        "docs/prototype/board.html:490-507",
+        "docs/prototype/board.html:705-721",
+        "internal/store/store.go:248-260",
+        "task:4",
+        "task:5"
+      ],
+      "depends_on": [2, 4, 5],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go",
+        "internal/server/templates/commits.html"
+      ]
+    },
+    {
+      "n": 7,
+      "done": false,
+      "title": "Document the page of a repository and the version of the store",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:183-211",
+        "docs/server.md:285-306",
+        "docs/server.md:378-382"
+      ],
+      "depends_on": [3, 6],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/pushes-to-the-default-branch/design.yaml"
+}

@@ -1,0 +1,106 @@
+{
+  "story": "The jobs of each run sit in the columns of their needs on a graph that the viewer can zoom",
+  "story_id": "gh-pipeline/US-008",
+  "tasks_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/jobs-in-the-order-of-needs/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Find the YAML key, the needs and the matrix values of a job from its name",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/workflow/workflow.go:13-30",
+        "internal/workflow/workflow_test.go:12-79",
+        "docs/prototype/board.html:546-554",
+        "docs/design.md:71-86"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/workflow/workflow.go",
+        "internal/workflow/workflow_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Put the jobs of a run in columns by their needs, with one box for the jobs of one YAML key",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/prototype/board.html:572-602",
+        "docs/prototype/board.html:633-640",
+        "internal/pipeline/job.go:5-12"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/job.go",
+        "internal/layout/layout.go",
+        "internal/layout/layout_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Show the jobs of each run by their needs on the graph of a commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/prototype/board.html:823-927",
+        "docs/prototype/board.html:546-554",
+        "task:1",
+        "task:2"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go",
+        "internal/server/templates/commits.html"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Zoom the graph in and out, and scroll a large graph",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/prototype/board.html:785-809",
+        "docs/prototype/board.html:135",
+        "internal/server/server.go:25"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the YAML key of a job and the zoom of the graph",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/design.md:71-86",
+        "docs/design.md:285-310"
+      ],
+      "depends_on": [3, 4],
+      "affected_files": [
+        "docs/design.md",
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/jobs-in-the-order-of-needs/design.yaml"
+}

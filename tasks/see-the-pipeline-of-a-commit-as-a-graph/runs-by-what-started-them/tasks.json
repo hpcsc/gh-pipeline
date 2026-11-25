@@ -1,0 +1,127 @@
+{
+  "story": "The graph places each run by what started it",
+  "story_id": "gh-pipeline/US-008",
+  "tasks_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/runs-by-what-started-them/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give the workflow path of each run, and read a workflow file at a commit with its SHA",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:128-151",
+        "internal/github/client.go:173-193",
+        "internal/github/client_test.go:401-531"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/",
+        "internal/pipeline/run.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the workflow file of each run by its path and SHA",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/store.go:209-225",
+        "internal/store/store.go:408-430",
+        "internal/store/store_test.go:395-512"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the workflow file of each run in the backfill",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:65-94",
+        "internal/server/backfiller_test.go:36-56",
+        "internal/server/setup_test.go:888-911"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Place each run by what started it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/prototype/board.html:633-680",
+        "docs/prototype/board.html:604-629",
+        "internal/pipeline/pipeline.go:17-55"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/layout/layout.go",
+        "internal/layout/layout_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Show each run by what started it on the graph of a commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:109-120",
+        "internal/cli/text/text.go:29-35",
+        "docs/prototype/board.html:823-927",
+        "docs/prototype/board.html:1015-1020",
+        "task:2",
+        "task:4"
+      ],
+      "depends_on": [2, 4],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go",
+        "internal/server/templates/commits.html"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Document the workflow files and the place of each run",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:183-211",
+        "docs/server.md:420-439"
+      ],
+      "depends_on": [3, 5],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/runs-by-what-started-them/design.yaml"
+}

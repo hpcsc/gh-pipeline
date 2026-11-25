@@ -1,0 +1,82 @@
+design: planned
+types:
+  - name: Commit
+    package: internal/pipeline
+    change: changed
+    does: one commit, by its SHA
+    owns:
+      - the subject is the first line of the message
+      - the author is the name of the author in the commit
+      - the time of a commit is the time of its committer
+      - the parents are the SHAs of the commits that the commit follows, in the order of the commit
+    fields: [SHA, Subject, Author, CommittedAt, Parents]
+    methods: [ShortSHA]
+  - name: Push
+    package: internal/pipeline
+    change: new
+    does: the commits that came to the default branch at one time, as their runs and parents show it
+    owns:
+      - the newest commit of a push has a run of an event other than pull_request and pull_request_target
+      - a commit with no such run belongs to the push of the oldest newer commit with such a run that has it as an ancestor
+      - a commit with no such run that no newer commit with such a run has as an ancestor is a push of its own
+      - a commit with no run from before the oldest run that the store keeps is a push of its own
+      - pushes come newest first, and the older commits of a push come newest first
+    fields: [Newest, Older]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository from the REST API of its host
+    owns:
+      - each commit that the client reads has its author, its time and its parents
+    fields: []
+    methods: [Commit, DefaultBranch, Commits, Runs, PushedWith]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of one board, in its data folder
+    owns:
+      - the commits of a repository come newest first by their time, then in the order kept
+      - the store records the version of its tables
+      - at open, a store of an older version drops and creates again the tables of the backfill, and keeps its installations, repositories and deliveries
+      - a store of a newer version is refused, and the open changes nothing in it
+    fields: []
+    methods: [Close, KeepDelivery, DeliveryToWork, MarkWorked, MarkWorkedWith, Repositories, RepositoriesToBackfill, MarkBackfilled, KeepCommit, Commits, Runs, DeleteRunsCreatedBefore, DeleteDeliveriesReceivedBefore]
+  - name: commitsView
+    package: internal/server
+    change: new
+    does: the page of one repository that the viewer can read, with the pushes to its default branch
+    owns:
+      - the page opens only for a repository in the viewer's list from GitHub, matched by owner and name with no regard to case
+      - the page reads the commits and runs of the repository from the store by the ID in the viewer's list
+      - each push shows one status icon for each run of the pipeline of its newest commit, and none for the other runs on the SHA
+    fields: []
+    methods: [show]
+  - name: repositoriesView
+    package: internal/server
+    change: changed
+    does: the page / with the repositories that the viewer can read
+    owns:
+      - each repository of the list links to its page
+    fields: []
+    methods: [show]
+functions:
+  - "pipeline.Pushes(commits []Commit, runs map[string][]Run, oldestRunKept time.Time) []Push"
+words:
+  - concept: the commits that came to the default branch at one time, of which GitHub runs the workflows on the newest
+    word: push
+    not: [batch, changeset, group, merge]
+  - concept: the commit of a push that GitHub runs the workflows of the push on
+    word: newest commit
+    not: [head, tip, head commit]
+  - concept: the page of one repository, with its pushes and, for a selected commit, its pipeline
+    word: commits view
+    not: [repository page, dashboard, board view]
+  - concept: the number that the store records for the form of its tables
+    word: version
+    not: [migration, schema number, revision]
+  - concept: the tables that the backfill fills from GitHub and can fill again
+    word: tables of the backfill
+    not: [cache tables, derived tables]
+dependencies:
+  - internal/server -> internal/pipeline

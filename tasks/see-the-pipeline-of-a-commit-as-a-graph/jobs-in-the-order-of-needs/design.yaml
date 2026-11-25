@@ -1,0 +1,73 @@
+design: planned
+types:
+  - name: Workflow
+    package: internal/workflow
+    change: changed
+    does: one workflow file, as actionlint reads it
+    owns:
+      - the jobs of a workflow come in the order of the file, each with its key and its needs
+      - the YAML key of a job is the first job in the order of the file whose pattern matches the full name of the job
+      - the pattern of a job is its name, or its key, with each expression as a wildcard; a job that calls a reusable workflow also matches its name with a slash and any name; a job of a matrix whose name has no expression also matches its name with its values in brackets
+      - the wildcards of the name give the matrix values, and the raw name of a skipped matrix job gives none
+    fields: [UpstreamWorkflows, Jobs]
+    methods: [JobNamed]
+  - name: Job
+    package: internal/workflow
+    change: new
+    does: one job of a workflow file, under its key
+    owns: []
+    fields: [Key, Needs]
+    methods: []
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of the last attempt of a run
+    owns:
+      - a job carries the YAML key, the needs and the matrix values that the workflow file of its run gives its name, and none when the name matches no job
+    fields: [ID, Name, Status, Conclusion, StartedAt, EndedAt, YAMLKey, Needs, MatrixValues]
+    methods: [RunTime, Skipped]
+  - name: Graph
+    package: internal/layout
+    change: changed
+    does: the places of the start points, boxes and lines of the graph of one pipeline, and its size
+    owns:
+      - the jobs of a run with the same YAML key share one box, and a job with no YAML key has a box of its own
+      - a box of jobs stands in the column of its depth of needs, with a line from each box that it needs
+      - the box of a run holds its columns, and the runs and bands make room for it
+    fields: [Width, Height, StartPoints, Runs, Lines]
+    methods: []
+  - name: RunBox
+    package: internal/layout
+    change: changed
+    does: the place of one run on the graph, with the places of its boxes of jobs and the lines between them
+    owns:
+      - a line goes from each box of jobs that a box needs to that box
+    fields: [Run, X, Y, Width, Height, Jobs, Lines]
+    methods: []
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: the page of one repository that the viewer can read, with its pushes, its open pull requests and a selected commit
+    owns:
+      - each job gets its YAML key, needs and matrix values from the stored workflow file of its run before the layout places it
+      - a box with more than one job shows their number and a status icon for each, each linking to its job on GitHub
+      - the graph opens fitted to the page, and controls with no script set its zoom
+    fields: []
+    methods: [show]
+functions: []
+words:
+  - concept: the key of a job under jobs in the workflow file
+    word: YAML key
+    not: [job ID, job key, identifier]
+  - concept: the values that the wildcards of the name of a job take, such as the value of a matrix
+    word: matrix values
+    not: [matrix entry, combination, variant]
+  - concept: the jobs of one depth of needs inside the box of a run
+    word: column
+    not: [stage, level, tier, rank]
+  - concept: the size at which the viewer sees the graph
+    word: zoom
+    not: [scale, magnification]
+dependencies:
+  - internal/layout -> internal/pipeline
+  - internal/server -> internal/workflow

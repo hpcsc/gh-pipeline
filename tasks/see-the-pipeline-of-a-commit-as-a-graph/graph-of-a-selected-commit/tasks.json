@@ -1,0 +1,107 @@
+{
+  "story": "A selected commit shows its pipeline as a graph of runs linked to GitHub",
+  "story_id": "gh-pipeline/US-008",
+  "tasks_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/graph-of-a-selected-commit/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give the overall status, the counts and the duration of a pipeline",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/run.go:33-42",
+        "internal/pipeline/job.go:14-23",
+        "docs/prototype/board.html:499-507",
+        "docs/prototype/board.html:604-629",
+        "internal/pipeline/pipeline_test.go:13-40"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/pipeline.go",
+        "internal/pipeline/pipeline_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Place the start point of a commit and a box for each run with its jobs",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/prototype/board.html:633-680",
+        "internal/pipeline/pipeline.go:17-55",
+        "internal/pipeline/pipeline_test.go:13-40"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/layout/layout.go",
+        "internal/layout/layout_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Show a selected commit with its header",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/server/repositories_view.go:30-61",
+        "internal/server/server.go:100-112",
+        "internal/server/server_test.go:313-387",
+        "docs/prototype/board.html:723-783"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go",
+        "internal/server/templates/commits.html"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Draw the graph of the selected commit, with a link to GitHub on each run and job",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/prototype/board.html:823-927",
+        "internal/cli/text/text.go:45-84",
+        "task:2",
+        "task:3"
+      ],
+      "depends_on": [2, 3],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go",
+        "internal/server/templates/commits.html"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the page of a commit",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:285-306"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-pipeline-of-a-commit-as-a-graph/graph-of-a-selected-commit/design.yaml"
+}

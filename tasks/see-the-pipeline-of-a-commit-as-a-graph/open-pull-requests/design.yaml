@@ -1,0 +1,63 @@
+design: planned
+types:
+  - name: PullRequest
+    package: internal/pipeline
+    change: new
+    does: one pull request of a repository, open or merged
+    owns:
+      - an open pull request runs its pull_request workflows on its head commit, and has no merge commit
+      - a merged pull request names the merge commit that its merge put on the base branch
+    fields: [Number, Title, URL, HeadSHA, MergeCommitSHA]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository from the REST API of its host
+    owns:
+      - the open pull requests come as GitHub updated them last, at most the number asked for
+      - the merged pull requests are those that GitHub merged among the closed ones it updated last, each with its merge commit
+    fields: []
+    methods: [Commit, DefaultBranch, Commits, Runs, PushedWith, OpenPullRequests, MergedPullRequests]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of one board, in its data folder
+    owns:
+      - an open pull request is kept with its head commit and the runs and jobs of that commit in one step
+      - the head commit of a pull request is not a commit of the default branch unless the backfill kept it there too
+      - the open pull requests of a repository come by number, newest first
+      - a repository that leaves the store takes its pull requests with it
+      - the version of the tables goes up, so an older store rebuilds the tables of the backfill
+    fields: []
+    methods: [Close, KeepDelivery, DeliveryToWork, MarkWorked, MarkWorkedWith, Repositories, RepositoriesToBackfill, MarkBackfilled, KeepCommit, Commits, Runs, KeepPullRequest, KeepMergedPullRequests, PullRequests, DeleteRunsCreatedBefore, DeleteDeliveriesReceivedBefore]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the commits, runs and pull requests of each repository that has no finished backfill
+    owns:
+      - the backfill reads the open pull requests, the head commit and runs of each, and then the merged pull requests
+      - after a backfill that finishes, the store holds only the pull requests that it read
+    fields: []
+    methods: [backfillEach]
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: the page of one repository that the viewer can read, with its pushes and its open pull requests
+    owns:
+      - the open pull requests show under the pushes, newest number first, each with the number in place of the time
+    fields: []
+    methods: [show]
+functions: []
+words:
+  - concept: the newest commit of the branch of a pull request, which its pull_request runs run on
+    word: head commit
+    not: [tip, source commit, latest commit]
+  - concept: the commit that the merge of a pull request put on its base branch
+    word: merge commit
+    not: [landed commit, squash commit, result commit]
+  - concept: a pull request that GitHub has not closed
+    word: open pull request
+    not: [active PR, pending PR]
+dependencies:
+  - internal/store -> internal/pipeline
+  - internal/server -> internal/store

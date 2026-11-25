@@ -1,0 +1,99 @@
+design: planned
+types:
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one execution of a workflow, at its last attempt
+    owns:
+      - a run carries the path of its workflow file as GitHub gives it
+    fields: [ID, WorkflowName, WorkflowPath, Event, Actor, Status, Conclusion, Attempt, URL, CreatedAt, StartedAt, EndedAt, Jobs, UpstreamWorkflows, Rule, Downstream]
+    methods: [RunTime, Skipped, Manual, UpstreamNotFound]
+  - name: WorkflowFile
+    package: internal/github
+    change: new
+    does: one workflow file at a commit, as the contents endpoint of GitHub gives it
+    owns:
+      - a file has the SHA that GitHub gives it, so two commits with the same file have the same SHA
+    fields: [Path, SHA, Content]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository from the REST API of its host
+    owns:
+      - each run has the path of its workflow file
+      - a workflow file that is not at the commit, a directory, or a file whose content GitHub does not give is no file and no error
+      - the read of the runs reads each workflow file of a commit once
+    fields: []
+    methods: [Commit, DefaultBranch, Commits, Runs, PushedWith, OpenPullRequests, MergedPullRequests, WorkflowFile]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of one board, in its data folder
+    owns:
+      - a commit is kept with its runs and the workflow files of those runs in one step
+      - a workflow file is kept once for its repository, path and SHA
+      - the workflow files of the runs of a commit come by path
+      - the version of the tables goes up, so an older store rebuilds the tables of the backfill
+    fields: []
+    methods: [Close, KeepDelivery, DeliveryToWork, MarkWorked, MarkWorkedWith, Repositories, RepositoriesToBackfill, MarkBackfilled, KeepCommit, Commits, Runs, KeepPullRequest, KeepMergedPullRequests, PullRequests, WorkflowFiles, DeleteRunsCreatedBefore, DeleteDeliveriesReceivedBefore]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the commits, runs, workflow files and pull requests of each repository that has no finished backfill
+    owns:
+      - the backfill reads the workflow file of each path of the runs of a kept commit once, at that commit
+      - a file that GitHub does not give leaves its runs with no file
+    fields: []
+    methods: [backfillEach]
+  - name: Graph
+    package: internal/layout
+    change: changed
+    does: the places of the start points, boxes and lines of the graph of one pipeline, and its size
+    owns:
+      - a downstream run stands in the column to the right of its upstream run, with a dashed line from it
+      - each manual run at the top level has its own start point and band, with the runs downstream of it
+      - no two bands stand over each other
+      - a run at the top level that is not manual starts from the start point of the commit
+    fields: [Width, Height, StartPoints, Runs, Lines]
+    methods: []
+  - name: StartPoint
+    package: internal/layout
+    change: changed
+    does: the place where a band of the graph starts, for the commit or for one manual run
+    owns:
+      - the start point of a manual run carries that run, and the start point of the commit carries none
+    fields: [X, Y, Width, Height, Run]
+    methods: []
+  - name: Line
+    package: internal/layout
+    change: changed
+    does: a line on the graph from one place to another
+    owns:
+      - a line from an upstream run to its downstream run is dashed, because the link is derived
+    fields: [FromX, FromY, ToX, ToY, Dashed]
+    methods: []
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: the page of one repository that the viewer can read, with its pushes, its open pull requests and a selected commit
+    owns:
+      - each workflow_run run gets the upstream workflows of the stored workflow file of its run before the pipeline links it
+      - the start point of a manual run names the person who started it
+      - a workflow_run run with no upstream run on the commit carries the label upstream run not found
+      - the other runs on the SHA show in a list under the graph, each with a link to GitHub
+    fields: []
+    methods: [show]
+functions: []
+words:
+  - concept: the YAML file of a run at its path, at the commit of the run
+    word: workflow file
+    not: [workflow definition, YAML, spec]
+  - concept: a start point with the runs that start from it, which no other band overlaps
+    word: band
+    not: [lane, swimlane, row, track]
+  - concept: a run that another run started through workflow_run
+    word: downstream run
+    not: [child run, triggered run, follower]
+dependencies:
+  - internal/server -> internal/workflow
