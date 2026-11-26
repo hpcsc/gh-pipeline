@@ -1227,6 +1227,128 @@ func TestWorker(t *testing.T) {
 			})
 		}
 
+		mergedReceipt := pipeline.PullRequest{Number: 61, Title: "Send the refund receipt to the card holder", URL: "https://github.com/octo-org/payments/pull/61", MergeCommitSHA: "a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8"}
+
+		t.Run("a closed delivery of a merged pull request takes it off the open pull requests: a reload of the page no longer lists it, and the page of its merge commit names it in the header", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+			opened := storeIn(t, dataFolder)
+			mergeOfReceipt := pipeline.Commit{SHA: mergedReceipt.MergeCommitSHA, Subject: "Merge pull request #61 from octo-org/refund-receipt", Author: "Mona Lisa", CommittedAt: time.Now().Add(-time.Minute).UTC().Truncate(time.Second), Parents: []string{addRetryToPayments.SHA, pushedHead.SHA}}
+			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, mergeOfReceipt, nil, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_merged.json")
+
+			requirePullRequests(t, dataFolder, []pipeline.PullRequest{mergedReceipt})
+			viewer := signIn(t, board, "a1b2c3")
+			require.NotContains(t, rowsOf(getAs(board, "/repositories/octo-org/payments", viewer).Body.String()), "PR #61")
+			commitPage := getAs(board, "/repositories/octo-org/payments/commits/"+mergeOfReceipt.SHA, viewer).Body.String()
+			require.Contains(t, linkAddresses(commitPage), "https://github.com/octo-org/payments/pull/61")
+			requireInOrder(t, textOf(commitPage), "Mona Lisa", "PR #61 Send the refund receipt to the card holder")
+		})
+
+		t.Run("a closed delivery of a pull request with no merge takes it out of the store", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
+
+			requirePullRequests(t, dataFolder, nil)
+		})
+
+		t.Run("a closed delivery of a merged pull request that comes before the push of its merge leaves the head commit with its runs, as a commit of the default branch after the push", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			mergedAt := time.Now().UTC().Truncate(time.Second)
+			headOfReceipt := pipeline.Commit{SHA: pushedHead.SHA, Subject: pushedHead.Subject, Author: "Mona Lisa", CommittedAt: mergedAt.Add(-2 * time.Minute), Parents: []string{addRetryToPayments.SHA}}
+			mergeOfReceipt := pipeline.Commit{SHA: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", Subject: "Merge pull request #61 from octo-org/refund-receipt", Author: "Mona Lisa", CommittedAt: mergedAt.Add(-time.Minute), Parents: []string{addRetryToPayments.SHA, pushedHead.SHA}}
+			gitHub := gitHubOfPayments().
+				answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, mergeOfReceipt.SHA, headOfReceipt, mergeOfReceipt).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, mergeOfReceipt.SHA)
+			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+			run(t, board)
+
+			postPullRequestWith(t, board, "delivery-1", "pull_request_closed_merged.json", func(payload map[string]any) {
+				payload["pull_request"].(map[string]any)["merge_commit_sha"] = mergeOfReceipt.SHA
+			})
+			postRecorded(t, board, "delivery-2", "push", "push_to_the_default_branch.json")
+
+			requireCommits(t, dataFolder, []pipeline.Commit{mergeOfReceipt, headOfReceipt, addRetryToPayments})
+			require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, pushedHead.SHA))
+		})
+
+		t.Run("the head commit of a pull request closed with no merge leaves the store with its runs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
+
+			requireNoDeliveryToWork(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			_, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, pushedHead.SHA)
+			require.NoError(t, err)
+			require.False(t, found)
+			require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, pushedHead.SHA))
+		})
+
+		t.Run("a closed delivery of a merged pull request that the store does not hold keeps it as merged", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+
+			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_merged.json")
+
+			requirePullRequests(t, dataFolder, []pipeline.PullRequest{mergedReceipt})
+		})
+
+		t.Run("a closed delivery with no merge of a pull request that the store does not hold changes no pull request", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptByEmail, openedHead, nil, nil))
+			run(t, board)
+
+			postPullRequestWith(t, board, "delivery-1", "pull_request_closed_with_no_merge.json", func(payload map[string]any) {
+				payload["number"] = 62
+				payload["pull_request"].(map[string]any)["number"] = 62
+			})
+
+			requireNoDeliveryToWork(t, dataFolder)
+			require.Equal(t, []pipeline.PullRequest{receiptByEmail}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+		})
+
+		closedRefusals := []struct {
+			name     string
+			file     string
+			trigger  string
+			expected []pipeline.PullRequest
+		}{
+			{name: "a merged pull request", file: "pull_request_closed_merged.json", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses the pull request'); END`, expected: []pipeline.PullRequest{mergedReceipt}},
+			{name: "a pull request closed with no merge", file: "pull_request_closed_with_no_merge.json", trigger: `CREATE TRIGGER refuse BEFORE DELETE ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses the delete'); END`},
+		}
+		for _, refusal := range closedRefusals {
+			t.Run("an error of the store at the close of "+refusal.name+" makes the worker try it again, and the change is kept when the store works again", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, nil, nil))
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, refusal.trigger)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "pull_request", refusal.file)
+
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				execute(t, operator, `DROP TRIGGER refuse`)
+				requirePullRequests(t, dataFolder, refusal.expected)
+				requireNoDeliveryToWork(t, dataFolder)
+			})
+		}
+
 		t.Run("each read of GitHub for a pull request ends after 10 seconds with no answer", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			gitHub := gitHubOfTheHead(openedHead, queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
@@ -1343,6 +1465,43 @@ func TestWorker(t *testing.T) {
 
 			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
 			require.Equal(t, []pipeline.PullRequest{receiptByText, receiptByEmail}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+		})
+
+		t.Run("a pull request that a delivery closes during a backfill of its repository stays closed after the backfill", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			held := &holdingGitHub{gitHub: gitHubOfABackfill(receiptAtPushedHead), held: "/commits/" + pushedHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+			run(t, board)
+			within(t, held.arrived)
+			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
+			requireNoDeliveryToWork(t, dataFolder)
+
+			close(held.release)
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+			require.Empty(t, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+		})
+
+		t.Run("a merged pull request that a delivery edits while the backfill reads the merged pull requests keeps the edit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			mergedBefore := mergedReceipt
+			mergedBefore.Title = "Send the refund receipt by email"
+			gitHub := gitHubOfABackfill().answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, mergedBefore)
+			held := &holdingGitHub{gitHub: gitHub, held: "state=closed", arrived: make(chan struct{}), release: make(chan struct{})}
+			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+			run(t, board)
+			within(t, held.arrived)
+			postPullRequestWith(t, board, "delivery-1", "pull_request_closed_merged.json", func(payload map[string]any) { payload["action"] = "edited" })
+			requireNoDeliveryToWork(t, dataFolder)
+
+			close(held.release)
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+			require.Equal(t, []pipeline.PullRequest{mergedReceipt}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 		})
 
 		t.Run("a pull request that a delivery changes before a backfill reads the open pull requests is written as the backfill reads it", func(t *testing.T) {

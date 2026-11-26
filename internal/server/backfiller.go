@@ -191,11 +191,15 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 		return kept, err
 	}
 	err = b.withDeliveredPullRequests(repository.ID, func(delivered map[int]bool) error {
-		if err := b.store.KeepMergedPullRequests(ctx, repository.ID, merged); err != nil {
-			return err
-		}
+		var notDelivered []pipeline.PullRequest
 		for _, pullRequest := range merged {
+			if !delivered[pullRequest.Number] {
+				notDelivered = append(notDelivered, pullRequest)
+			}
 			pullRequestNumbers = append(pullRequestNumbers, pullRequest.Number)
+		}
+		if err := b.store.KeepMergedPullRequests(ctx, repository.ID, notDelivered); err != nil {
+			return err
 		}
 		for number := range delivered {
 			pullRequestNumbers = append(pullRequestNumbers, number)

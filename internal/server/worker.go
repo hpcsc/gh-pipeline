@@ -272,8 +272,10 @@ func (w *worker) keepPullRequest(ctx context.Context, deliveryID string, change 
 		return err
 	}
 	switch {
-	case !repositoryHeld, change.Closed:
+	case !repositoryHeld:
 		return w.store.MarkWorked(ctx, deliveryID)
+	case change.Closed:
+		return w.closePullRequest(ctx, deliveryID, change)
 	default:
 		return w.keepOpenPullRequest(ctx, deliveryID, change)
 	}
@@ -304,6 +306,19 @@ func (w *worker) keepOpenPullRequest(ctx context.Context, deliveryID string, cha
 	}
 	err = w.backfiller.writeDelivered(change.Repository.ID, change.PullRequest.Number, func() error {
 		return w.store.KeepOpenPullRequest(ctx, change.Repository.ID, change.PullRequest, head, runs, files)
+	})
+	if err != nil {
+		return err
+	}
+	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) closePullRequest(ctx context.Context, deliveryID string, change github.PullRequestChange) error {
+	err := w.backfiller.writeDelivered(change.Repository.ID, change.PullRequest.Number, func() error {
+		if change.PullRequest.Merged() {
+			return w.store.KeepMergedPullRequests(ctx, change.Repository.ID, []pipeline.PullRequest{change.PullRequest})
+		}
+		return w.store.DeletePullRequest(ctx, change.Repository.ID, change.PullRequest.Number)
 	})
 	if err != nil {
 		return err

@@ -184,12 +184,12 @@ runs; the variation is one pull request from a delivery, whose new head commit r
 store as merged, and the header of its merge commit names it.
 
 **Acceptance Criteria:**
-- [ ] After a `closed` delivery of a merged pull request, a reload of the page no longer lists it as open, and the page
+- [x] After a `closed` delivery of a merged pull request, a reload of the page no longer lists it as open, and the page
   of its merge commit names it in the header.
-- [ ] After a `closed` delivery of a pull request with no merge, the store no longer holds it.
+- [x] After a `closed` delivery of a pull request with no merge, the store no longer holds it.
 - [ ] Its head commit leaves the store with its runs, unless a push of the default branch or another open pull request
   needs it.
-- [ ] A `closed` delivery of a pull request that the store does not hold keeps a merged one as merged, and changes
+- [x] A `closed` delivery of a pull request that the store does not hold keeps a merged one as merged, and changes
   nothing for one closed with no merge. No `closed` delivery reads GitHub.
 
 **Affected Files/Modules:**

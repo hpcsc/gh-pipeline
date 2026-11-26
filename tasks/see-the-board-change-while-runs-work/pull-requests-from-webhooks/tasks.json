@@ -69,7 +69,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Take a closed pull request off the open pull requests",
       "language": "Go",
       "testable": true,
