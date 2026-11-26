@@ -100,6 +100,14 @@ func (w *worker) work(ctx context.Context, delivery github.Delivery) error {
 		return w.keepPush(ctx, delivery.ID, pushChange)
 	}
 
+	pullRequestChange, found, err := github.ReadPullRequestChange(delivery)
+	if err != nil {
+		return w.skipUnreadable(ctx, delivery.ID, err)
+	}
+	if found {
+		return w.keepPullRequest(ctx, delivery.ID, pullRequestChange)
+	}
+
 	installationChange, found, err := github.ReadInstallationChange(delivery)
 	if err != nil {
 		return w.skipUnreadable(ctx, delivery.ID, err)
@@ -256,6 +264,67 @@ func (w *worker) readRunsOf(ctx context.Context, client *github.Client, sha stri
 		return nil, nil, err
 	}
 	return runs, files, nil
+}
+
+func (w *worker) keepPullRequest(ctx context.Context, deliveryID string, change github.PullRequestChange) error {
+	repositoryHeld, err := w.store.HoldsRepository(ctx, change.Repository.ID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !repositoryHeld, change.Closed:
+		return w.store.MarkWorked(ctx, deliveryID)
+	default:
+		return w.keepOpenPullRequest(ctx, deliveryID, change)
+	}
+}
+
+func (w *worker) keepOpenPullRequest(ctx context.Context, deliveryID string, change github.PullRequestChange) error {
+	held, headHeld, err := w.store.Commit(ctx, change.Repository.ID, change.PullRequest.HeadSHA)
+	if err != nil {
+		return err
+	}
+
+	head := held.Commit
+	var runs []pipeline.Run
+	var files github.WorkflowFiles
+	if !headHeld {
+		var readErr error
+		head, runs, files, readErr = w.readHeadCommit(ctx, change)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if readErr != nil {
+			w.config.Log.Warn("the worker cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
+			if err := w.backfiller.markToBackfill(ctx, change.Repository.ID); err != nil {
+				return err
+			}
+			return w.store.MarkWorked(ctx, deliveryID)
+		}
+	}
+	err = w.backfiller.writeDelivered(change.Repository.ID, change.PullRequest.Number, func() error {
+		return w.store.KeepOpenPullRequest(ctx, change.Repository.ID, change.PullRequest, head, runs, files)
+	})
+	if err != nil {
+		return err
+	}
+	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) readHeadCommit(ctx context.Context, change github.PullRequestChange) (pipeline.Commit, []pipeline.Run, github.WorkflowFiles, error) {
+	client, err := w.clients.forRepository(change.Repository)
+	if err != nil {
+		return pipeline.Commit{}, nil, nil, err
+	}
+	head, err := client.Commit(ctx, change.PullRequest.HeadSHA)
+	if err != nil {
+		return pipeline.Commit{}, nil, nil, err
+	}
+	runs, files, err := w.readRunsOf(ctx, client, change.PullRequest.HeadSHA)
+	if err != nil {
+		return pipeline.Commit{}, nil, nil, err
+	}
+	return head, runs, files, nil
 }
 
 func (w *worker) keepInstallationChange(ctx context.Context, deliveryID string, change github.InstallationChange) error {

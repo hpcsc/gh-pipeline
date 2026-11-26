@@ -45,7 +45,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep an opened pull request, or its new head commit, with the runs of that commit",
       "language": "Go",
       "testable": true,

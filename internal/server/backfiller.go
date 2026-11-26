@@ -28,12 +28,13 @@ type backfiller struct {
 
 	mu                  sync.Mutex
 	markedSinceBackfill map[int64]bool
+	deliveredSinceRead  map[int64]map[int]bool
 }
 
 func newBackfiller(config Config, setup *setup, store *store.Store) *backfiller {
 	httpClient := *config.HTTPClient
 	httpClient.Timeout = backfillCallTimeout
-	b := &backfiller{config: config, setup: setup, store: store, httpClient: httpClient, markedSinceBackfill: map[int64]bool{}}
+	b := &backfiller{config: config, setup: setup, store: store, httpClient: httpClient, markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
 	b.loop = schedule.New(time.Hour, b.backfillEach)
 	return b
 }
@@ -55,6 +56,15 @@ func (b *backfiller) markToBackfill(ctx context.Context, repositoryID int64) err
 	}
 	b.loop.Signal()
 	return nil
+}
+
+func (b *backfiller) writeDelivered(repositoryID int64, number int, write func() error) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if delivered, recording := b.deliveredSinceRead[repositoryID]; recording {
+		delivered[number] = true
+	}
+	return write()
 }
 
 func (b *backfiller) backfillEach(ctx context.Context) {
@@ -109,7 +119,12 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 
 	oldestKept := b.config.oldestRunToKeep(time.Now())
 	var keptSHAs []string
-	readCommits := map[string]pipeline.Commit{}
+	type readCommit struct {
+		commit pipeline.Commit
+		runs   []pipeline.Run
+		files  github.WorkflowFiles
+	}
+	readCommits := map[string]readCommit{}
 	for _, commit := range commits {
 		runs, err := client.Runs(ctx, commit.SHA, oldestKept)
 		if err != nil {
@@ -123,58 +138,93 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 			return kept, err
 		}
 		keptSHAs = append(keptSHAs, commit.SHA)
-		readCommits[commit.SHA] = commit
+		readCommits[commit.SHA] = readCommit{commit: commit}
 		kept.commits++
 		kept.runs += len(runs)
 	}
 
+	b.recordDeliveredPullRequests(repository.ID)
+	defer b.stopRecordingDeliveredPullRequests(repository.ID)
 	open, err := client.OpenPullRequests(ctx, openPullRequestsToBackfill)
 	if err != nil {
 		return kept, err
 	}
 	var pullRequestNumbers []int
 	for _, pullRequest := range open {
-		head, readBefore := readCommits[pullRequest.HeadSHA]
-		var runs []pipeline.Run
-		var files github.WorkflowFiles
+		read, readBefore := readCommits[pullRequest.HeadSHA]
 		if !readBefore {
-			head, err = client.Commit(ctx, pullRequest.HeadSHA)
+			read.commit, err = client.Commit(ctx, pullRequest.HeadSHA)
 			if err != nil {
 				return kept, err
 			}
-			runs, err = client.Runs(ctx, pullRequest.HeadSHA, oldestKept)
+			read.runs, err = client.Runs(ctx, pullRequest.HeadSHA, oldestKept)
 			if err != nil {
 				return kept, err
 			}
-			files, err = client.WorkflowFiles(ctx, pullRequest.HeadSHA, b.workflowPathsOf(runs))
+			read.files, err = client.WorkflowFiles(ctx, pullRequest.HeadSHA, b.workflowPathsOf(read.runs))
 			if err != nil {
 				return kept, err
 			}
 		}
-		if err := b.store.KeepOpenPullRequest(ctx, repository.ID, pullRequest, head, runs, files); err != nil {
+		err := b.withDeliveredPullRequests(repository.ID, func(delivered map[int]bool) error {
+			if delivered[pullRequest.Number] {
+				return nil
+			}
+			if err := b.store.KeepOpenPullRequest(ctx, repository.ID, pullRequest, read.commit, read.runs, read.files); err != nil {
+				return err
+			}
+			readCommits[read.commit.SHA] = read
+			kept.openPullRequests++
+			if !readBefore {
+				kept.runs += len(read.runs)
+			}
+			return nil
+		})
+		if err != nil {
 			return kept, err
 		}
-		readCommits[head.SHA] = head
 		pullRequestNumbers = append(pullRequestNumbers, pullRequest.Number)
-		kept.openPullRequests++
-		kept.runs += len(runs)
 	}
 
 	merged, err := client.MergedPullRequests(ctx, closedPullRequestsToBackfill)
 	if err != nil {
 		return kept, err
 	}
-	if err := b.store.KeepMergedPullRequests(ctx, repository.ID, merged); err != nil {
-		return kept, err
-	}
-	for _, pullRequest := range merged {
-		pullRequestNumbers = append(pullRequestNumbers, pullRequest.Number)
-	}
-	if err := b.store.DeletePullRequestsExcept(ctx, repository.ID, pullRequestNumbers); err != nil {
+	err = b.withDeliveredPullRequests(repository.ID, func(delivered map[int]bool) error {
+		if err := b.store.KeepMergedPullRequests(ctx, repository.ID, merged); err != nil {
+			return err
+		}
+		for _, pullRequest := range merged {
+			pullRequestNumbers = append(pullRequestNumbers, pullRequest.Number)
+		}
+		for number := range delivered {
+			pullRequestNumbers = append(pullRequestNumbers, number)
+		}
+		return b.store.DeletePullRequestsExcept(ctx, repository.ID, pullRequestNumbers)
+	})
+	if err != nil {
 		return kept, err
 	}
 
 	return kept, b.markBackfilledUnlessMarkedAgain(ctx, repository.ID, keptSHAs)
+}
+
+func (b *backfiller) recordDeliveredPullRequests(repositoryID int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.deliveredSinceRead[repositoryID] = map[int]bool{}
+}
+
+func (b *backfiller) stopRecordingDeliveredPullRequests(repositoryID int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.deliveredSinceRead, repositoryID)
+}
+
+func (b *backfiller) withDeliveredPullRequests(repositoryID int64, write func(delivered map[int]bool) error) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return write(b.deliveredSinceRead[repositoryID])
 }
 
 func (b *backfiller) forgetMark(repositoryID int64) {

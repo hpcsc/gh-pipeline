@@ -144,15 +144,15 @@ variation is one pull request at a time, with a head commit that a new one repla
 of the page of the repository shows its row with its head commit and the icons of its runs.
 
 **Acceptance Criteria:**
-- [ ] Within a few seconds after the receiver keeps an `opened`, `reopened` or `synchronize` delivery of a repository
+- [x] Within a few seconds after the receiver keeps an `opened`, `reopened` or `synchronize` delivery of a repository
   that the store holds, the store holds the open pull request with its head commit, and a reload of the page lists it.
-- [ ] When the store did not hold the head commit, the worker reads the commit and its runs, with their jobs and
+- [x] When the store did not hold the head commit, the worker reads the commit and its runs, with their jobs and
   workflow files, and the store keeps them with the pull request. A head commit that the store held, for example a
   commit of the default branch, is not read again and keeps its runs.
-- [ ] A later `workflow_run` or `workflow_job` delivery of the head commit changes its runs.
-- [ ] An `edited` delivery keeps the new title, with no read.
-- [ ] A delivery of a repository that the store does not hold changes nothing and counts as worked.
-- [ ] When GitHub refuses a read or does not answer in time, the pull request is not kept, the log names the
+- [x] A later `workflow_run` or `workflow_job` delivery of the head commit changes its runs.
+- [x] An `edited` delivery keeps the new title, with no read.
+- [x] A delivery of a repository that the store does not hold changes nothing and counts as worked.
+- [x] When GitHub refuses a read or does not answer in time, the pull request is not kept, the log names the
   repository, the delivery ID and the cause, the delivery counts as worked, and the repository is marked to backfill,
   as for a push.
 
