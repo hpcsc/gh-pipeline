@@ -793,6 +793,89 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("commit", func(t *testing.T) {
+		t.Run("gives a commit of the default branch of the repository by its SHA, with its subject, author, time and parents", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil))
+
+			commit, found, err := opened.Commit(context.Background(), payments.ID, mergeCommit.SHA)
+
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, mergeCommit, commit)
+		})
+
+		t.Run("gives the head commit of an open pull request, which is not a commit of the default branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+
+			commit, found, err := opened.Commit(context.Background(), payments.ID, refundRetryHead.SHA)
+
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, refundRetryHead, commit)
+		})
+
+		t.Run("a SHA that the store holds only for another repository gives no commit", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, nil))
+
+			_, found, err := opened.Commit(context.Background(), payments.ID, retryCommit.SHA)
+
+			require.NoError(t, err)
+			require.False(t, found)
+		})
+
+		t.Run("a SHA that the store does not hold gives no commit", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+
+			_, found, err := opened.Commit(context.Background(), payments.ID, mergeCommit.SHA)
+
+			require.NoError(t, err)
+			require.False(t, found)
+		})
+
+		damages := []struct {
+			name   string
+			change string
+		}{
+			{name: "a time of the commit that does not parse", change: `UPDATE commits SET committed_at = 'yesterday'`},
+			{name: "parents of the commit that are not a list", change: `UPDATE commits SET parents = 'the merge base'`},
+		}
+		for _, damage := range damages {
+			t.Run(damage.name+" in the store gives an error that names the commit and the repository", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+				_, err := asOperator(t, path).Exec(damage.change)
+				require.NoError(t, err)
+
+				_, found, err := opened.Commit(context.Background(), payments.ID, retryCommit.SHA)
+
+				require.False(t, found)
+				require.ErrorContains(t, err, "the server cannot read the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541")
+			})
+		}
+
+		t.Run("a store that cannot read its commits gives an error that names the commit", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, found, err := closed.Commit(context.Background(), payments.ID, retryCommit.SHA)
+
+			require.False(t, found)
+			require.ErrorContains(t, err, "the server cannot read the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541")
+		})
+	})
+
 	t.Run("runs", func(t *testing.T) {
 		t.Run("gives only the runs of that commit of that repository", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))

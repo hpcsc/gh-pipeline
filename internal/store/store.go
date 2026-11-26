@@ -298,24 +298,47 @@ func (s *Store) commits(ctx context.Context, repositoryID int64) ([]pipeline.Com
 
 	var commits []pipeline.Commit
 	for rows.Next() {
-		var commit pipeline.Commit
-		var committedAt, parents string
-		if err := rows.Scan(&commit.SHA, &commit.Subject, &commit.Author, &committedAt, &parents); err != nil {
+		commit, err := s.commitOf(rows)
+		if err != nil {
 			return nil, err
-		}
-		if commit.CommittedAt, err = s.timeOf(committedAt); err != nil {
-			return nil, err
-		}
-		var parentSHAs []string
-		if err := json.Unmarshal([]byte(parents), &parentSHAs); err != nil {
-			return nil, err
-		}
-		if len(parentSHAs) > 0 {
-			commit.Parents = parentSHAs
 		}
 		commits = append(commits, commit)
 	}
 	return commits, rows.Err()
+}
+
+func (s *Store) Commit(ctx context.Context, repositoryID int64, sha string) (pipeline.Commit, bool, error) {
+	commit, err := s.commitOf(s.db.QueryRowContext(ctx,
+		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? AND sha = ?`,
+		repositoryID, sha,
+	))
+	if errors.Is(err, sql.ErrNoRows) {
+		return pipeline.Commit{}, false, nil
+	}
+	if err != nil {
+		return pipeline.Commit{}, false, fmt.Errorf("the server cannot read the commit %s of the repository %d: %w", sha, repositoryID, err)
+	}
+	return commit, true, nil
+}
+
+func (s *Store) commitOf(row interface{ Scan(...any) error }) (pipeline.Commit, error) {
+	var commit pipeline.Commit
+	var committedAt, parents string
+	if err := row.Scan(&commit.SHA, &commit.Subject, &commit.Author, &committedAt, &parents); err != nil {
+		return pipeline.Commit{}, err
+	}
+	var err error
+	if commit.CommittedAt, err = s.timeOf(committedAt); err != nil {
+		return pipeline.Commit{}, err
+	}
+	var parentSHAs []string
+	if err := json.Unmarshal([]byte(parents), &parentSHAs); err != nil {
+		return pipeline.Commit{}, err
+	}
+	if len(parentSHAs) > 0 {
+		commit.Parents = parentSHAs
+	}
+	return commit, nil
 }
 
 func (s *Store) Runs(ctx context.Context, repositoryID int64, sha string) ([]pipeline.Run, error) {

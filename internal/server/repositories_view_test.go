@@ -214,10 +214,11 @@ func requestCount(gitHub *fakeGitHub, request string) int {
 }
 
 func requireInOrder(t *testing.T, page string, texts ...string) {
-	at := -1
+	t.Helper()
+	rest := page
 	for _, text := range texts {
-		found := strings.Index(page, text)
-		require.Greater(t, found, at, "%q is not after the text before it in the page", text)
-		at = found
+		found := strings.Index(rest, text)
+		require.GreaterOrEqual(t, found, 0, "%q is not after the text before it in the page", text)
+		rest = rest[found+len(text):]
 	}
 }

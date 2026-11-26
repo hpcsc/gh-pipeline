@@ -11,3 +11,12 @@ type PullRequest struct {
 func (p PullRequest) Merged() bool {
 	return p.MergeCommitSHA != ""
 }
+
+func PullRequestOf(sha string, pullRequests []PullRequest) (PullRequest, bool) {
+	for _, pullRequest := range pullRequests {
+		if (!pullRequest.Merged() && pullRequest.HeadSHA == sha) || pullRequest.MergeCommitSHA == sha {
+			return pullRequest, true
+		}
+	}
+	return PullRequest{}, false
+}

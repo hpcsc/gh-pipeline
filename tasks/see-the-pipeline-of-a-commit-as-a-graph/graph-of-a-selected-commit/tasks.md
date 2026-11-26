@@ -178,23 +178,23 @@ selected, and the page of a repository selects its newest push. The selected com
 author, pull request, overall state, number of runs and jobs, and the time from the first queued run to the last job.
 
 **Acceptance Criteria:**
-- [ ] Each row of the pushes and of the open pull requests links to the page of its commit, and the row of the
+- [x] Each row of the pushes and of the open pull requests links to the page of its commit, and the row of the
   selected commit is marked.
-- [ ] The page of a repository shows its newest push selected; a repository with no commit selects none.
-- [ ] The store gives one commit of a repository by its SHA, of the default branch or the head commit of a pull
+- [x] The page of a repository shows its newest push selected; a repository with no commit selects none.
+- [x] The store gives one commit of a repository by its SHA, of the default branch or the head commit of a pull
   request, with its subject and author; a SHA that the store holds only for another repository gives none.
-- [ ] The header shows the SHA, the subject and the author of the commit, its overall state, the number of runs and
+- [x] The header shows the SHA, the subject and the author of the commit, its overall state, the number of runs and
   jobs, and the duration of its pipeline: "running for" while it works.
-- [ ] The header names the pull request of the commit with a link to it: the open pull request whose head commit it
+- [x] The header names the pull request of the commit with a link to it: the open pull request whose head commit it
   is, or the merged pull request whose merge commit it is. A commit with neither names none.
-- [ ] A commit with no run shows that GitHub has no workflow run for it.
-- [ ] A viewer whose list does not hold the repository gets 404 and no data of the commit, as for the page of the
+- [x] A commit with no run shows that GitHub has no workflow run for it.
+- [x] A viewer whose list does not hold the repository gets 404 and no data of the commit, as for the page of the
   repository.
-- [ ] A SHA that is not a commit of that repository in the store gets 404, also when the store holds it for another
+- [x] A SHA that is not a commit of that repository in the store gets 404, also when the store holds it for another
   repository.
-- [ ] A GET of the page of a commit with no sign-in goes to /signin, which keeps the path, and the page of a signed-in
+- [x] A GET of the page of a commit with no sign-in goes to /signin, which keeps the path, and the page of a signed-in
   viewer asks the browser to keep no copy.
-- [ ] Each text from GitHub shows as text, never as markup.
+- [x] Each text from GitHub shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — `Store.Commit`.

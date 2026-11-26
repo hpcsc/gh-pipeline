@@ -13,7 +13,9 @@
   header h1 a { color: inherit; text-decoration: none; }
   .viewer { display: flex; align-items: center; gap: 12px; color: var(--muted); }
   .viewer form { margin: 0; }
-  main { max-width: 760px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  main { max-width: 1280px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  .columns { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 32px; align-items: start; }
+  @media (max-width: 900px) { .columns { grid-template-columns: minmax(0, 1fr); } .commit { order: -1; } }
   h2 { margin-top: 0; font-size: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .message { padding: 8px 12px; border-left: 3px solid var(--alert); background: #fff5f5; }
   .back { margin: 0 0 16px; font-size: 13px; }
@@ -21,6 +23,17 @@
   ol { list-style: none; margin: 0; padding: 0; }
   li { padding: 10px 0; border-bottom: 1px solid var(--line); }
   li:last-child { border-bottom: 0; }
+  li.selected { margin: 0 -8px; padding: 10px 8px; background: #ddf4ff; border-radius: 6px; }
+  .subject a { color: inherit; text-decoration: none; }
+  .subject a:hover { text-decoration: underline; }
+  .commit h3 { margin: 4px 0 8px; font-size: 18px; }
+  .meta, .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+  .stats { margin: 12px 0; color: var(--ink); }
+  .pill { padding: 2px 10px; border: 1px solid var(--line); border-radius: 12px; }
+  .pill.success { color: #1a7f37; }
+  .pill.failure { color: var(--alert); }
+  .pill.in-progress, .pill.queued { color: #9a6700; }
+  .pill.skipped, .pill.cancelled { color: var(--muted); }
   .top, .bottom { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
   .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .subject { margin: 2px 0 4px; }
@@ -47,24 +60,40 @@
 <p class="back"><a href="/">All repositories</a></p>
 {{if .FullName}}<h2>{{.FullName}}</h2>
 {{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
-{{else}}{{if .Pushes}}<h3>Pushes to the default branch</h3>
+{{else}}<div class="columns">
+<section class="commits">
+{{if .Pushes}}<h3>Pushes to the default branch</h3>
 <ol>
-{{range .Pushes}}  <li>
+{{range .Pushes}}  <li{{if .Pipeline.Selected}} class="selected" aria-current="true"{{end}}>
     <div class="top"><span class="sha">{{.Pipeline.ShortSHA}}</span><span>{{.CommittedAt}}</span></div>
-    <div class="subject">{{.Subject}}</div>
+    <div class="subject"><a href="{{.Pipeline.Address}}">{{.Subject}}</a></div>
     <div class="bottom">{{template "runs" .Pipeline}}{{if .OlderCount}}<span class="chip">+{{.OlderCount}} in push</span>{{end}}</div>
   </li>
 {{end}}</ol>
 {{else if .FullName}}<p>The board holds no commit of this repository yet.</p>
 {{end}}{{if .OpenPullRequests}}<h3>Open pull requests</h3>
 <ol>
-{{range .OpenPullRequests}}  <li>
+{{range .OpenPullRequests}}  <li{{if .Pipeline.Selected}} class="selected" aria-current="true"{{end}}>
     <div class="top"><span class="sha">{{.Pipeline.ShortSHA}}</span><span>PR #{{.Number}}</span></div>
-    <div class="subject">{{.Title}}</div>
+    <div class="subject"><a href="{{.Pipeline.Address}}">{{.Title}}</a></div>
     <div class="bottom">{{template "runs" .Pipeline}}</div>
   </li>
 {{end}}</ol>
-{{end}}{{end}}</main>
+{{end}}</section>
+{{with .Selected}}<section class="commit">
+<div class="sha">{{.SHA}}</div>
+<h3>{{.Subject}}</h3>
+<div class="meta"><span>{{.Author}}</span>{{with .PullRequest}}<a href="{{.URL}}">PR #{{.Number}} {{.Title}}</a>{{end}}</div>
+{{if .RunCount}}<div class="stats">
+  <span class="pill {{.State.Class}}">{{.State.Icon}} {{.State.Text}}</span>
+  <span>{{if .Completed}}First queued run to last job:{{else}}Running for{{end}} <b>{{.Duration}}</b></span>
+  <span><b>{{.RunCount}}</b> {{if eq .RunCount 1}}run{{else}}runs{{end}}</span>
+  <span><b>{{.JobCount}}</b> {{if eq .JobCount 1}}job{{else}}jobs{{end}}</span>
+</div>
+{{else}}<p>GitHub has no workflow run for this commit.</p>
+{{end}}</section>
+{{end}}</div>
+{{end}}</main>
 </body>
 </html>
 {{end}}

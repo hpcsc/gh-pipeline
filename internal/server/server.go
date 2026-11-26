@@ -104,6 +104,7 @@ func New(config Config) (*Server, error) {
 	commitsView := newCommitsView(config, publicAddress, s.signIns, s.store)
 	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, s.signIns, commitsView).show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
+	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)

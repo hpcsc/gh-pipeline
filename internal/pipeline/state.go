@@ -31,6 +31,6 @@ func newState(conclusion string, started bool) State {
 	}
 }
 
-func (s State) completed() bool {
+func (s State) Completed() bool {
 	return s != Queued && s != InProgress
 }

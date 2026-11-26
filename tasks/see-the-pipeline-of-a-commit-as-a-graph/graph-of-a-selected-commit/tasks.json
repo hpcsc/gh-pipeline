@@ -56,7 +56,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Show a selected commit with its header",
       "language": "Go",
       "testable": true,

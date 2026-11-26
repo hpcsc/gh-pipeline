@@ -55,7 +55,7 @@ func runLines(run pipeline.Run, depth int, now time.Time) string {
 func runLine(run pipeline.Run, depth int, now time.Time) string {
 	runTime, started := run.RunTime(now)
 	fields := []string{
-		statusIcon(run.State()) + " " + withoutControlCharacters(run.WorkflowName),
+		Icon(run.State()) + " " + withoutControlCharacters(run.WorkflowName),
 		"[" + run.Event + "]",
 		runTimeOrStatus(run.Skipped(), runTime, started, run.Status),
 	}
@@ -90,7 +90,7 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	var nameWidth, runTimeWidth int
 	for i, job := range jobs {
 		runTime, started := job.RunTime(now)
-		icons[i] = statusIcon(job.State())
+		icons[i] = Icon(job.State())
 		names[i] = withoutControlCharacters(job.Name)
 		runTimes[i] = runTimeOrStatus(job.Skipped(), runTime, started, job.Status)
 		nameWidth = max(nameWidth, uniseg.StringWidth(names[i]))
@@ -106,7 +106,7 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	return lines.String()
 }
 
-func statusIcon(state pipeline.State) string {
+func Icon(state pipeline.State) string {
 	switch state {
 	case pipeline.InProgress:
 		return "●"
@@ -130,12 +130,12 @@ func runTimeOrStatus(skipped bool, runTime time.Duration, started bool, status s
 	case !started:
 		return status
 	default:
-		return formatRunTime(runTime)
+		return Duration(runTime)
 	}
 }
 
-func formatRunTime(runTime time.Duration) string {
-	seconds := int(max(runTime, 0) / time.Second)
+func Duration(duration time.Duration) string {
+	seconds := int(max(duration, 0) / time.Second)
 	switch {
 	case seconds < 60:
 		return fmt.Sprintf("%ds", seconds)

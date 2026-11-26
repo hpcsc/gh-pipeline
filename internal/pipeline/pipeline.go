@@ -82,7 +82,7 @@ func (p Pipeline) State() (State, bool) {
 	for i, run := range runs {
 		states[i] = run.State()
 		started = started || states[i] != Queued
-		working = working || !states[i].completed()
+		working = working || !states[i].Completed()
 	}
 
 	switch {
@@ -122,7 +122,7 @@ func (p Pipeline) Duration(now time.Time) (time.Duration, bool) {
 	firstCreated := runs[0].CreatedAt
 	var lastEnded time.Time
 	for _, run := range runs {
-		if !run.State().completed() {
+		if !run.State().Completed() {
 			return now.Sub(firstCreated), true
 		}
 		ends := []time.Time{lastEnded, run.EndedAt}

@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -504,7 +505,7 @@ func TestCommitsView(t *testing.T) {
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", MergeCommitSHA: addRetry.SHA}}))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", MergeCommitSHA: addRetry.Parents[0]}}))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -564,6 +565,308 @@ func TestCommitsView(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("selected commit", func(t *testing.T) {
+		older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+		retryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
+		refundRetry := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: retryHead.SHA}
+
+		t.Run("each row of the pushes and of the open pull requests links to the page of its commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Subset(t, linkAddresses(page.Body.String()), []string{
+				"https://board.example.com/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+				"https://board.example.com/repositories/octo-org/payments/commits/4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b",
+			})
+		})
+
+		t.Run("the page of a repository selects its newest push, marks its row and shows its SHA, subject and author in the header", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, []string{"3f2a1c9"}, markedRows(page.Body.String()))
+			require.Contains(t, textOf(page.Body.String()), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b Add a retry to the payment client Ada Lovelace")
+		})
+
+		t.Run("the page of a commit selects that commit, also the head commit of an open pull request, and marks its row", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "failure")}))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+retryHead.SHA, viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, []string{"4a5b6c7"}, markedRows(page.Body.String()))
+			require.Contains(t, textOf(page.Body.String()), "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b Retry on a timeout Mona Lisa")
+			require.NotContains(t, textOf(page.Body.String()), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+		})
+
+		t.Run("a repository with no commit of the default branch selects no commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, page.Body.String(), "PR #58")
+			require.Empty(t, markedRows(page.Body.String()))
+			require.NotContains(t, textOf(page.Body.String()), retryHead.SHA)
+			require.NotContains(t, page.Body.String(), "GitHub has no workflow run for this commit")
+		})
+
+		t.Run("the header shows the overall state, the number of runs and of jobs, and the time from the first queued run to the last end of a run or a job", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = addRetry.CommittedAt, addRetry.CommittedAt.Add(5*time.Second), addRetry.CommittedAt.Add(6*time.Minute+30*time.Second)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: ci.StartedAt, EndedAt: addRetry.CommittedAt.Add(3 * time.Minute)},
+				{ID: 86201102, Name: "test", Status: "completed", Conclusion: "success", StartedAt: ci.StartedAt, EndedAt: addRetry.CommittedAt.Add(6*time.Minute + 20*time.Second)},
+			}
+			lint := runOf(30433702, "Lint", "push", "completed", "skipped")
+			lint.CreatedAt, lint.StartedAt, lint.EndedAt = addRetry.CommittedAt.Add(10*time.Second), addRetry.CommittedAt.Add(15*time.Second), addRetry.CommittedAt.Add(2*time.Minute)
+			lint.Jobs = []pipeline.Job{{ID: 86201103, Name: "lint", Status: "completed", Conclusion: "skipped", StartedAt: lint.StartedAt, EndedAt: lint.EndedAt}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci, lint}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			text := textOf(page.Body.String())
+			require.Contains(t, text, "✓ success")
+			require.Contains(t, text, "First queued run to last job: 6m 30s")
+			require.Contains(t, text, "2 runs")
+			require.Contains(t, text, "3 jobs")
+		})
+
+		t.Run("the header shows a queued, cancelled or skipped pipeline with the icon and the word of its overall state", func(t *testing.T) {
+			states := map[string]pipeline.Run{
+				"○ queued":    runOf(30433701, "CI", "push", "queued", ""),
+				"⊘ cancelled": runOf(30433701, "CI", "push", "completed", "cancelled"),
+				"– skipped":   runOf(30433701, "CI", "push", "completed", "skipped"),
+			}
+			for shown, run := range states {
+				t.Run(shown, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{run}))
+
+					page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+					require.Contains(t, textOf(page.Body.String()), shown+" ")
+				})
+			}
+		})
+
+		t.Run("while a run of the pipeline has not completed, the header shows how long the pipeline has run for", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+			deploy.CreatedAt, deploy.StartedAt = time.Now().Add(-5*time.Minute), time.Now().Add(-4*time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "production", Status: "in_progress", StartedAt: deploy.StartedAt}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			text := textOf(page.Body.String())
+			require.Contains(t, text, "● in progress")
+			require.Regexp(t, `Running for 5m 0\ds`, text)
+			require.Contains(t, text, "1 run 1 job")
+		})
+
+		t.Run("the header names the open pull request whose head commit the commit is, with a link to it, and no other pull request", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil))
+			ledgerHead := pipeline.Commit{SHA: "6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b", Subject: "Add the refunds to the ledger", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(2 * time.Hour)}
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pipeline.PullRequest{Number: 60, Title: "Show refunds in the ledger", URL: "https://github.com/octo-org/payments/pull/60", HeadSHA: ledgerHead.SHA}, ledgerHead, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+retryHead.SHA, viewer)
+
+			require.Contains(t, linkAddresses(page.Body.String()), "https://github.com/octo-org/payments/pull/58")
+			require.NotContains(t, linkAddresses(page.Body.String()), "https://github.com/octo-org/payments/pull/60")
+			requireInOrder(t, textOf(page.Body.String()), "Mona Lisa", "PR #58 Retry the refund client on a timeout")
+		})
+
+		t.Run("the header names the merged pull request whose merge commit the commit is, with a link to it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: addRetry.SHA}}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Contains(t, linkAddresses(page.Body.String()), "https://github.com/octo-org/payments/pull/54")
+			requireInOrder(t, textOf(page.Body.String()), "Ada Lovelace", "PR #54 Add the first retry")
+		})
+
+		t.Run("a commit that is neither the head commit of an open pull request nor the merge commit of a merged one names no pull request, also when it is the head commit of a merged one", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", HeadSHA: addRetry.SHA, MergeCommitSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"}}))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetry.SHA, viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.NotContains(t, linkAddresses(page.Body.String()), "https://github.com/octo-org/payments/pull/54")
+			require.NotContains(t, linkAddresses(page.Body.String()), "https://github.com/octo-org/payments/pull/58")
+		})
+
+		t.Run("a commit with no run shows that GitHub has no workflow run for it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+older.SHA, viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			requireInOrder(t, textOf(page.Body.String()), "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c Start the payment client Grace Hopper", "GitHub has no workflow run for this commit")
+			require.Empty(t, markedRows(page.Body.String()))
+		})
+
+		t.Run("a viewer whose list does not hold the repository gets 404 and no data of the commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			ledger := github.Repository{ID: 718302588, InstallationID: 51234567, Owner: "octo-org", Name: "ledger"}
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, ledger)
+			viewer := signIn(t, board, "a1b2c3")
+			refunds := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt}
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, refunds, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/ledger/commits/"+refunds.SHA, viewer)
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.Contains(t, page.Body.String(), "The board has no repository with this name that you can read")
+			require.NotContains(t, page.Body.String(), "Add the ledger of refunds")
+			require.NotContains(t, page.Body.String(), "Grace Hopper")
+		})
+
+		t.Run("a SHA that is not a commit of the repository in the path gets 404 and no data of the commit, also when the store holds it for another repository that the viewer can read", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/api", "octo-org/payments"}})
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			api := github.Repository{ID: 5123456700, InstallationID: 51234567, Owner: "octo-org", Name: "api"}
+			paymentsOfList := github.Repository{ID: 5123456701, InstallationID: 51234567, Owner: "octo-org", Name: "payments"}
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, api, paymentsOfList)
+			ofAPI := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt}
+			require.NoError(t, opened.KeepCommit(context.Background(), api.ID, ofAPI, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfList.ID, addRetry, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
+			viewer := signIn(t, board, "a1b2c3")
+
+			ofAnother := getAs(board, "/repositories/octo-org/payments/commits/"+ofAPI.SHA, viewer)
+			unknown := getAs(board, "/repositories/octo-org/payments/commits/0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c", viewer)
+
+			require.Equal(t, http.StatusNotFound, ofAnother.Code)
+			require.Contains(t, ofAnother.Body.String(), "The board holds no commit with this SHA in this repository")
+			require.NotContains(t, ofAnother.Body.String(), "Add the ledger of refunds")
+			require.NotContains(t, ofAnother.Body.String(), "Grace Hopper")
+			require.Equal(t, http.StatusNotFound, unknown.Code)
+			require.Equal(t, ofAnother.Body.String(), unknown.Body.String())
+		})
+
+		t.Run("a GET of the page of a commit with no sign-in goes to /signin, which keeps the path of the page", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+
+			page := get(board, "/repositories/octo-org/payments/commits/"+addRetry.SHA)
+
+			require.Equal(t, http.StatusSeeOther, page.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2Frepositories%2Focto-org%2Fpayments%2Fcommits%2F3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", page.Header().Get("Location"))
+		})
+
+		t.Run("a browser with no sign-in comes back to the page of the commit after GitHub signs it in, and the page asks the browser to keep no copy of it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			browser := newBrowser(t)
+
+			toSignIn, err := url.Parse(browser.get(board, "/repositories/octo-org/payments/commits/"+older.SHA).Header().Get("Location"))
+			require.NoError(t, err)
+			state := authorizeState(t, browser.get(board, toSignIn.RequestURI()))
+			signedIn := browser.get(board, "/signin/done?"+url.Values{"code": {"a1b2c3"}, "state": {state}}.Encode())
+			page := browser.get(board, path(t, signedIn.Header().Get("Location")))
+
+			require.Equal(t, "https://board.example.com/repositories/octo-org/payments/commits/1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c", signedIn.Header().Get("Location"))
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, "no-store", page.Header().Get("Cache-Control"))
+			require.Contains(t, textOf(page.Body.String()), "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c Start the payment client")
+		})
+
+		t.Run("each subject, author and title in the header shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			markup := retryHead
+			markup.Subject = "Show <script>alert(1)</script> as text"
+			markup.Author = "<b>Mona</b>"
+			titled := refundRetry
+			titled.Title = "<i>Retry</i> the refund client"
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, titled, markup, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+retryHead.SHA, viewer)
+
+			require.Contains(t, page.Body.String(), "Show &lt;script&gt;alert(1)&lt;/script&gt; as text")
+			require.Contains(t, page.Body.String(), "&lt;b&gt;Mona&lt;/b&gt;")
+			require.Contains(t, page.Body.String(), "&lt;i&gt;Retry&lt;/i&gt; the refund client")
+			require.NotContains(t, page.Body.String(), "<script>")
+			require.NotContains(t, page.Body.String(), "<b>Mona</b>")
+			require.NotContains(t, page.Body.String(), "<i>Retry</i>")
+		})
+
+		failures := []struct {
+			name   string
+			change string
+		}{
+			{name: "the selected commit", change: `UPDATE commits SET committed_at = 'yesterday' WHERE on_default_branch = 0`},
+			{name: "the runs of the selected commit", change: `ALTER TABLE jobs RENAME TO jobs_aside`},
+		}
+		for _, failure := range failures {
+			t.Run("a store that cannot read "+failure.name+" shows a message and writes the error to the log", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+				board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}))
+				execute(t, asOperator(t, dataFolder), failure.change)
+
+				page := getAs(board, "/repositories/octo-org/payments/commits/"+retryHead.SHA, signIn(t, board, "a1b2c3"))
+
+				require.Equal(t, http.StatusInternalServerError, page.Code)
+				require.Contains(t, page.Body.String(), "The board cannot read this commit from its store")
+				require.NotContains(t, page.Body.String(), "Retry on a timeout")
+				requireLogged(t, log, `level=ERROR msg="the board cannot read the selected commit of a repository" repository=octo-org/payments sha=4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b`)
+			})
+		}
+	})
 }
 
 func boardWithPayments(t *testing.T, dataFolder string) (*server.Server, *http.Cookie) {
@@ -591,4 +894,26 @@ func iconsByText(page string) map[string]string {
 
 func runOf(id int64, workflowName, event, status, conclusion string) pipeline.Run {
 	return pipeline.Run{ID: id, WorkflowName: workflowName, Event: event, Status: status, Conclusion: conclusion, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/" + strconv.FormatInt(id, 10)}
+}
+
+func linkAddresses(page string) []string {
+	var addresses []string
+	for _, link := range regexp.MustCompile(`href="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		addresses = append(addresses, html.UnescapeString(link[1]))
+	}
+	return addresses
+}
+
+func markedRows(page string) []string {
+	var shortSHAs []string
+	for _, row := range regexp.MustCompile(`<li[^>]*aria-current="true"[^>]*>\s*<div class="top"><span class="sha">([^<]*)<`).FindAllStringSubmatch(page, -1) {
+		shortSHAs = append(shortSHAs, row[1])
+	}
+	return shortSHAs
+}
+
+func textOf(page string) string {
+	withoutStyle := regexp.MustCompile(`(?s)<style>.*?</style>`).ReplaceAllString(page, " ")
+	withoutTags := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(withoutStyle, " ")
+	return strings.Join(strings.Fields(html.UnescapeString(withoutTags)), " ")
 }
