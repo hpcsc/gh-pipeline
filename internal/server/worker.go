@@ -2,9 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"net/http"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
@@ -16,13 +20,26 @@ const (
 
 type worker struct {
 	config       Config
+	setup        *setup
 	store        *store.Store
+	httpClient   http.Client
+	clients      map[github.Repository]*github.Client
 	signals      chan struct{}
 	backfillLoop *schedule.Loop
 }
 
-func newWorker(config Config, store *store.Store, backfillLoop *schedule.Loop) *worker {
-	return &worker{config: config, store: store, signals: make(chan struct{}, 1), backfillLoop: backfillLoop}
+func newWorker(config Config, setup *setup, store *store.Store, backfillLoop *schedule.Loop) *worker {
+	httpClient := *config.HTTPClient
+	httpClient.Timeout = gitHubCallTimeout
+	return &worker{
+		config:       config,
+		setup:        setup,
+		store:        store,
+		httpClient:   httpClient,
+		clients:      map[github.Repository]*github.Client{},
+		signals:      make(chan struct{}, 1),
+		backfillLoop: backfillLoop,
+	}
 }
 
 func (w *worker) signal() {
@@ -101,12 +118,101 @@ func (w *worker) skipUnreadable(ctx context.Context, deliveryID string, err erro
 }
 
 func (w *worker) keepRun(ctx context.Context, deliveryID string, change github.RunChange) error {
-	if !change.Run.CreatedAt.Before(w.config.oldestRunToKeep(time.Now())) {
-		if err := w.store.KeepRun(ctx, change.Repository.ID, change.HeadSHA, change.Run, nil); err != nil {
+	if change.Run.CreatedAt.Before(w.config.oldestRunToKeep(time.Now())) {
+		return w.store.MarkWorked(ctx, deliveryID)
+	}
+
+	mustReadJobs, err := w.mustReadJobs(ctx, change)
+	if err != nil {
+		return err
+	}
+	run := change.Run
+	var files github.WorkflowFiles
+	if mustReadJobs {
+		if run, files, err = w.runWithJobs(ctx, deliveryID, change); err != nil {
 			return err
 		}
 	}
+	if err := w.store.KeepRun(ctx, change.Repository.ID, change.HeadSHA, run, files); err != nil {
+		return err
+	}
 	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) mustReadJobs(ctx context.Context, change github.RunChange) (bool, error) {
+	_, commitHeld, err := w.store.Commit(ctx, change.Repository.ID, change.HeadSHA)
+	if err != nil {
+		return false, err
+	}
+	if !commitHeld {
+		return false, nil
+	}
+	runs, err := w.store.Runs(ctx, change.Repository.ID, change.HeadSHA)
+	if err != nil {
+		return false, err
+	}
+	for _, held := range runs {
+		if held.ID == change.Run.ID {
+			return held.Attempt < change.Run.Attempt, nil
+		}
+	}
+	return true, nil
+}
+
+func (w *worker) runWithJobs(ctx context.Context, deliveryID string, change github.RunChange) (pipeline.Run, github.WorkflowFiles, error) {
+	files, err := w.store.WorkflowFiles(ctx, change.Repository.ID, change.HeadSHA)
+	if err != nil {
+		return pipeline.Run{}, nil, err
+	}
+	run, read, readErr := w.readJobsAndFile(ctx, change, files)
+	if ctx.Err() != nil {
+		return pipeline.Run{}, nil, ctx.Err()
+	}
+	if readErr != nil {
+		w.config.Log.Warn("the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
+		if err := w.store.MarkToBackfill(ctx, change.Repository.ID); err != nil {
+			return pipeline.Run{}, nil, err
+		}
+		w.backfillLoop.Signal()
+		return change.Run, files, nil
+	}
+	maps.Copy(files, read)
+	return run, files, nil
+}
+
+func (w *worker) readJobsAndFile(ctx context.Context, change github.RunChange, held github.WorkflowFiles) (pipeline.Run, github.WorkflowFiles, error) {
+	client, err := w.client(change.Repository)
+	if err != nil {
+		return pipeline.Run{}, nil, err
+	}
+	run := change.Run
+	if run.Jobs, err = client.Jobs(ctx, run.ID); err != nil {
+		return pipeline.Run{}, nil, err
+	}
+	if _, found := held[run.WorkflowPath]; found {
+		return run, nil, nil
+	}
+	read, err := client.WorkflowFiles(ctx, change.HeadSHA, []string{run.WorkflowPath})
+	if err != nil {
+		return pipeline.Run{}, nil, err
+	}
+	return run, read, nil
+}
+
+func (w *worker) client(repository github.Repository) (*github.Client, error) {
+	if client, found := w.clients[repository]; found {
+		return client, nil
+	}
+	app, ended := w.setup.gitHubApp()
+	if !ended {
+		return nil, errors.New("the setup of the GitHub App has not ended")
+	}
+	client, err := app.Client(&w.httpClient, repository)
+	if err != nil {
+		return nil, err
+	}
+	w.clients[repository] = client
+	return client, nil
 }
 
 func (w *worker) keepJob(ctx context.Context, deliveryID string, change github.JobChange) error {

@@ -208,16 +208,16 @@ attempt of the run, and the workflow file of its path at its commit when no run 
 then places the jobs of the run by their `needs`, and shows a `workflow_run` run under its upstream run.
 
 **Acceptance Criteria:**
-- [ ] A run that the store did not hold gets the jobs of its last attempt from GitHub, and the store keeps them with
+- [x] A run that the store did not hold gets the jobs of its last attempt from GitHub, and the store keeps them with
   the run. A later delivery of a run that the store holds reads nothing.
-- [ ] The run gets the workflow file of its path at its head SHA when the store holds no file of that path for
+- [x] The run gets the workflow file of its path at its head SHA when the store holds no file of that path for
   another run of the commit. A run whose path another run of the commit has shares that file and reads none.
-- [ ] `Client.Jobs` reads the jobs of the last attempt of one run, from every page, and explains a refusal of GitHub
+- [x] `Client.Jobs` reads the jobs of the last attempt of one run, from every page, and explains a refusal of GitHub
   as the other reads of `Client` do.
-- [ ] The worker keeps one client for each repository, so the deliveries of a repository ask GitHub for one
+- [x] The worker keeps one client for each repository, so the deliveries of a repository ask GitHub for one
   installation token for its hour, not one for each delivery.
-- [ ] Each read of the worker has a timeout of 10 seconds, and a stop of the server ends a read in progress.
-- [ ] When GitHub refuses a read or does not answer in time, the worker keeps the run as the delivery gives it, logs
+- [x] Each read of the worker has a timeout of 10 seconds, and a stop of the server ends a read in progress.
+- [x] When GitHub refuses a read or does not answer in time, the worker keeps the run as the delivery gives it, logs
   the repository, the delivery ID and the cause, and counts the delivery as worked. The repository is then marked to
   backfill, and the backfill reads it again, at once or within the hour.
 

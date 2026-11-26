@@ -521,6 +521,65 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("jobs", func(t *testing.T) {
+		t.Run("gives the jobs of the last attempt of one run, each with the ID that GitHub gives it, over every page of the answer", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
+					"Link": {`<https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="last"`},
+				}).
+				answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100", http.StatusOK, "jobs_30433650_page_2.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433650)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{
+				{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)},
+				{ID: 86201102, Name: "staging", Status: "in_progress", StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)},
+				{ID: 86201103, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC)},
+			}, jobs)
+		})
+
+		t.Run("a run with no jobs gives no jobs", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(jobsURL(30433677), http.StatusOK, "no_jobs.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433677)
+
+			require.NoError(t, err)
+			require.Empty(t, jobs)
+		})
+
+		t.Run("a refusal of GitHub gives an error that explains it as the other reads do, and no jobs", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(jobsURL(30433650), http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433650)
+
+			require.Empty(t, jobs)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+
+		t.Run("a refusal for the rate limit tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(jobsURL(30433650), http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433650)
+
+			require.Empty(t, jobs)
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+	})
+
 	t.Run("workflow files", func(t *testing.T) {
 		deployWorkflowURL := "https://api.github.com/repos/hpcsc/gh-pipeline/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
 		notifyWorkflowURL := "https://api.github.com/repos/hpcsc/gh-pipeline/contents/.github/workflows/notify.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"

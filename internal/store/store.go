@@ -198,6 +198,13 @@ func (s *Store) RepositoriesToBackfill(ctx context.Context) ([]github.Repository
 	return repositories, nil
 }
 
+func (s *Store) MarkToBackfill(ctx context.Context, repositoryID int64) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM backfills WHERE repository_id = ?`, repositoryID); err != nil {
+		return fmt.Errorf("the server cannot mark the repository %d to backfill: %w", repositoryID, err)
+	}
+	return nil
+}
+
 func (s *Store) MarkBackfilled(ctx context.Context, repositoryID int64, keptSHAs []string) error {
 	shas, err := json.Marshal(append([]string{}, keptSHAs...))
 	if err != nil {

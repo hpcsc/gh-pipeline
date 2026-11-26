@@ -928,20 +928,24 @@ func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string,
 			"run_attempt": run.Attempt, "html_url": run.URL, "head_sha": sha, "actor": map[string]any{"login": run.Actor},
 			"created_at": run.CreatedAt, "run_started_at": run.StartedAt, "updated_at": run.EndedAt,
 		})
-		jobs := []map[string]any{}
-		for _, job := range run.Jobs {
-			jobs = append(jobs, map[string]any{"id": job.ID, "run_id": run.ID, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "started_at": job.StartedAt, "completed_at": job.EndedAt})
-		}
-		f.answer(
-			fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d/jobs?filter=latest&per_page=100 Bearer %s", repository.FullName(), run.ID, token),
-			http.StatusOK,
-			mustJSON(map[string]any{"total_count": len(jobs), "jobs": jobs}),
-		)
+		f.answerJobs(repository, token, run.ID, run.Jobs...)
 	}
 	return f.answer(
 		fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=100 Bearer %s", repository.FullName(), sha, token),
 		http.StatusOK,
 		mustJSON(map[string]any{"total_count": len(listed), "workflow_runs": listed}),
+	)
+}
+
+func (f *fakeGitHub) answerJobs(repository github.Repository, token string, runID int64, jobs ...pipeline.Job) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, job := range jobs {
+		listed = append(listed, map[string]any{"id": job.ID, "run_id": runID, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "started_at": job.StartedAt, "completed_at": job.EndedAt})
+	}
+	return f.answer(
+		jobsRequest(repository, token, runID),
+		http.StatusOK,
+		mustJSON(map[string]any{"total_count": len(listed), "jobs": listed}),
 	)
 }
 
@@ -1051,6 +1055,10 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.reader.Read(p)
 	c.read += n
 	return n, err
+}
+
+func jobsRequest(repository github.Repository, token string, runID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d/jobs?filter=latest&per_page=100 Bearer %s", repository.FullName(), runID, token)
 }
 
 func openPullRequestsURL(repository github.Repository) string {

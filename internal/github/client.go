@@ -155,7 +155,7 @@ func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) (
 			continue
 		}
 
-		jobs, err := c.jobs(ctx, run.ID)
+		jobs, err := c.Jobs(ctx, run.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -201,7 +201,7 @@ func (c *Client) workflowFile(ctx context.Context, sha, path string) (WorkflowFi
 	return WorkflowFile{BlobSHA: file.GetSHA(), Content: content}, true, nil
 }
 
-func (c *Client) jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) {
+func (c *Client) Jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) {
 	var jobs []pipeline.Job
 	options := &gogithub.ListWorkflowJobsOptions{Filter: "latest", PerPage: 100}
 	for job, err := range c.rest.Actions.ListWorkflowJobsIter(ctx, c.owner, c.name, runID, options) {

@@ -70,7 +70,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Read the jobs and the workflow file of a run that the store did not hold",
       "language": "Go",
       "testable": true,

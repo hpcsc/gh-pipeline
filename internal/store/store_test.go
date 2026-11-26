@@ -2096,6 +2096,40 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("mark to backfill", func(t *testing.T) {
+		t.Run("a repository marked backfilled is a repository to backfill again, and the other repositories stay as they were", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, nil))
+			require.NoError(t, opened.MarkBackfilled(context.Background(), ledger.ID, nil))
+
+			err := opened.MarkToBackfill(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a repository that is not marked backfilled stays a repository to backfill, once", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			err := opened.MarkToBackfill(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a store that cannot mark the repository gives an error that names it", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			err = closed.MarkToBackfill(context.Background(), payments.ID)
+
+			require.ErrorContains(t, err, "the server cannot mark the repository 718302541 to backfill")
+		})
+	})
+
 	t.Run("mark backfilled", func(t *testing.T) {
 		t.Run("a second mark of a repository changes nothing", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
