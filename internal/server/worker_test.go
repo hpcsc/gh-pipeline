@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1515,7 +1516,7 @@ func requireRuns(t *testing.T, dataFolder string, expected []pipeline.Run) {
 func requireCommits(t *testing.T, dataFolder string, expected []pipeline.Commit) {
 	opened := storeIn(t, dataFolder)
 	assert.Eventually(t, func() bool {
-		commits, err := opened.Commits(context.Background(), paymentsOfOctoOrg.ID)
+		commits, err := opened.Commits(context.Background(), paymentsOfOctoOrg.ID, math.MaxInt)
 		return err == nil && assert.ObjectsAreEqual(expected, commits)
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, expected, commitsIn(t, opened, paymentsOfOctoOrg))

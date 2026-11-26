@@ -20,6 +20,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
+	"github.com/hpcsc/gh-pipeline/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -453,6 +454,19 @@ func TestCommitsView(t *testing.T) {
 			require.NotContains(t, page.Body.String(), "Add a retry to the payment client")
 			requireLogged(t, log, `level=ERROR msg="the board cannot read the commits of a repository" repository=octo-org/payments`)
 		})
+
+		t.Run("a repository with more than 50 commits of the default branch in the store lists the pushes of its 50 newest", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepNumberedCommits(t, storeIn(t, dataFolder), payments, 51)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			rows := rowsOf(page.Body.String())
+			require.Equal(t, 50, strings.Count(rows, `<span class="sha">`))
+			requireInOrder(t, rows, "Change 51", "Change 02")
+			require.NotContains(t, rows, "Change 01")
+		})
 	})
 
 	t.Run("open pull requests", func(t *testing.T) {
@@ -591,6 +605,18 @@ func TestCommitsView(t *testing.T) {
 	})
 
 	t.Run("selected commit", func(t *testing.T) {
+		t.Run("the page of a commit older than the 50 newest commits of the default branch still opens by its address", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			oldest := keepNumberedCommits(t, storeIn(t, dataFolder), payments, 51)[0]
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+oldest.SHA, viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, textOf(page.Body.String()), "Change 01")
+			require.Empty(t, markedRows(page.Body.String()))
+		})
+
 		older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
 		retryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
 		refundRetry := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: retryHead.SHA}
@@ -918,6 +944,33 @@ func TestCommitsView(t *testing.T) {
 
 			require.Contains(t, textOf(page.Body.String()), "PR #54 Add the first retry")
 			require.True(t, strings.HasPrefix(visibleTextOf(graphOf(page.Body.String())), "Push 3f2a1c9 Retry payments "))
+		})
+
+		t.Run("the start point of the merge commit of a merged pull request reads Push, also when the commit is older than the 50 newest commits of the default branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			merge := keepNumberedCommits(t, opened, payments, 51)[0]
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, merge, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: merge.SHA}}))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+merge.SHA, viewer)
+
+			require.True(t, strings.HasPrefix(visibleTextOf(graphOf(page.Body.String())), "Push "+merge.ShortSHA()+" Change 01 "))
+		})
+
+		t.Run("the start point of a commit of the default branch that an open pull request has as its head commit reads Push, also when the commit is older than the 50 newest commits of the default branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			oldest := keepNumberedCommits(t, opened, payments, 51)[0]
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, oldest, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			pullRequest := pipeline.PullRequest{Number: 58, Title: "Release the first change", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: oldest.SHA}
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, oldest, nil, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+oldest.SHA, viewer)
+
+			require.True(t, strings.HasPrefix(visibleTextOf(graphOf(page.Body.String())), "Push "+oldest.ShortSHA()+" Change 01 "))
 		})
 
 		t.Run("the start point of a commit of the default branch reads Push, also when an open pull request has it as its head commit", func(t *testing.T) {
@@ -1617,6 +1670,20 @@ jobs:
 			require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'", page.Header().Get("Content-Security-Policy"))
 		})
 	})
+}
+
+func keepNumberedCommits(t *testing.T, opened *store.Store, repository github.Repository, count int) []pipeline.Commit {
+	var commits []pipeline.Commit
+	firstAt := time.Now().UTC().Truncate(time.Minute).Add(-time.Duration(count+10) * time.Minute)
+	for n := 1; n <= count; n++ {
+		commit := pipeline.Commit{SHA: fmt.Sprintf("%07x%033d", n, n), Subject: fmt.Sprintf("Change %02d", n), CommittedAt: firstAt.Add(time.Duration(n) * time.Minute)}
+		if n > 1 {
+			commit.Parents = []string{commits[n-2].SHA}
+		}
+		require.NoError(t, opened.KeepCommit(context.Background(), repository.ID, commit, nil, nil))
+		commits = append(commits, commit)
+	}
+	return commits
 }
 
 func boardWithPayments(t *testing.T, dataFolder string) (*server.Server, *http.Cookie) {

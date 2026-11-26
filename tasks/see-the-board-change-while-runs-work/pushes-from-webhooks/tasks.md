@@ -192,10 +192,10 @@ newest only.
 store holds, the number that the backfill reads, so the page does not grow as pushes come in.
 
 **Acceptance Criteria:**
-- [ ] `Store.Commits` gives at most the number of commits asked, newest first, with commits of the same time in the
+- [x] `Store.Commits` gives at most the number of commits asked, newest first, with commits of the same time in the
   order that the store kept them.
-- [ ] A repository with more than 50 commits of the default branch in the store lists the pushes of its 50 newest.
-- [ ] The page of an older commit that the store holds still opens, by its address.
+- [x] A repository with more than 50 commits of the default branch in the store lists the pushes of its 50 newest.
+- [x] The page of an older commit that the store holds still opens, by its address.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the number of commits to give

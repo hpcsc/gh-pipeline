@@ -484,18 +484,18 @@ func (s *Store) KeepMergedPullRequests(ctx context.Context, repositoryID int64, 
 	return nil
 }
 
-func (s *Store) Commits(ctx context.Context, repositoryID int64) ([]pipeline.Commit, error) {
-	commits, err := s.commits(ctx, repositoryID)
+func (s *Store) Commits(ctx context.Context, repositoryID int64, count int) ([]pipeline.Commit, error) {
+	commits, err := s.commits(ctx, repositoryID, count)
 	if err != nil {
 		return nil, fmt.Errorf("the server cannot read the commits of the repository %d: %w", repositoryID, err)
 	}
 	return commits, nil
 }
 
-func (s *Store) commits(ctx context.Context, repositoryID int64) ([]pipeline.Commit, error) {
+func (s *Store) commits(ctx context.Context, repositoryID int64, count int) ([]pipeline.Commit, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? AND on_default_branch = 1 ORDER BY committed_at DESC, rowid`,
-		repositoryID,
+		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? AND on_default_branch = 1 ORDER BY committed_at DESC, rowid LIMIT ?`,
+		repositoryID, count,
 	)
 	if err != nil {
 		return nil, err
@@ -513,18 +513,23 @@ func (s *Store) commits(ctx context.Context, repositoryID int64) ([]pipeline.Com
 	return commits, rows.Err()
 }
 
-func (s *Store) Commit(ctx context.Context, repositoryID int64, sha string) (pipeline.Commit, bool, error) {
-	commit, err := s.commitOf(s.db.QueryRowContext(ctx,
-		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? AND sha = ?`,
+func (s *Store) Commit(ctx context.Context, repositoryID int64, sha string) (HeldCommit, bool, error) {
+	var held HeldCommit
+	var committedAt, parents string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT sha, subject, author, committed_at, parents, on_default_branch FROM commits WHERE repository_id = ? AND sha = ?`,
 		repositoryID, sha,
-	))
+	).Scan(&held.SHA, &held.Subject, &held.Author, &committedAt, &parents, &held.OnDefaultBranch)
 	if errors.Is(err, sql.ErrNoRows) {
-		return pipeline.Commit{}, false, nil
+		return HeldCommit{}, false, nil
+	}
+	if err == nil {
+		err = s.readTimeAndParents(&held.Commit, committedAt, parents)
 	}
 	if err != nil {
-		return pipeline.Commit{}, false, fmt.Errorf("the server cannot read the commit %s of the repository %d: %w", sha, repositoryID, err)
+		return HeldCommit{}, false, fmt.Errorf("the server cannot read the commit %s of the repository %d: %w", sha, repositoryID, err)
 	}
-	return commit, true, nil
+	return held, true, nil
 }
 
 func (s *Store) commitOf(row interface{ Scan(...any) error }) (pipeline.Commit, error) {
@@ -533,18 +538,25 @@ func (s *Store) commitOf(row interface{ Scan(...any) error }) (pipeline.Commit, 
 	if err := row.Scan(&commit.SHA, &commit.Subject, &commit.Author, &committedAt, &parents); err != nil {
 		return pipeline.Commit{}, err
 	}
+	if err := s.readTimeAndParents(&commit, committedAt, parents); err != nil {
+		return pipeline.Commit{}, err
+	}
+	return commit, nil
+}
+
+func (s *Store) readTimeAndParents(commit *pipeline.Commit, committedAt, parents string) error {
 	var err error
 	if commit.CommittedAt, err = s.timeOf(committedAt); err != nil {
-		return pipeline.Commit{}, err
+		return err
 	}
 	var parentSHAs []string
 	if err := json.Unmarshal([]byte(parents), &parentSHAs); err != nil {
-		return pipeline.Commit{}, err
+		return err
 	}
 	if len(parentSHAs) > 0 {
 		commit.Parents = parentSHAs
 	}
-	return commit, nil
+	return nil
 }
 
 func (s *Store) Runs(ctx context.Context, repositoryID int64, sha string) ([]pipeline.Run, error) {

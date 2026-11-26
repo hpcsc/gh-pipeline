@@ -104,7 +104,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		selectedSHA = pushes[0].Newest.SHA
 	}
 	if selectedSHA != "" {
-		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pushes, pullRequests, now)
+		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pullRequests, now)
 		if err != nil {
 			v.config.Log.Error("the board cannot read the selected commit of a repository", "repository", repository.FullName(), "sha", selectedSHA, "error", err)
 			data.Message = "The board cannot read this commit from its store."
@@ -132,7 +132,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 }
 
 func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository, now time.Time) ([]pipeline.Push, map[string][]pipeline.Run, error) {
-	commits, err := v.store.Commits(ctx, repository.ID)
+	commits, err := v.store.Commits(ctx, repository.ID, commitsToBackfill)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -190,8 +190,8 @@ func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository gith
 	return rows, nil
 }
 
-func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Repository, sha string, pushes []pipeline.Push, pullRequests []pipeline.PullRequest, now time.Time) (selectedCommit, bool, error) {
-	commit, found, err := v.store.Commit(ctx, repository.ID, sha)
+func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Repository, sha string, pullRequests []pipeline.PullRequest, now time.Time) (selectedCommit, bool, error) {
+	held, found, err := v.store.Commit(ctx, repository.ID, sha)
 	if err != nil {
 		return selectedCommit{}, false, err
 	}
@@ -203,11 +203,11 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		return selectedCommit{}, false, err
 	}
 
-	p := pipeline.New(commit, files.GiveYAMLJobs(runs), nil)
+	p := pipeline.New(held.Commit, files.GiveYAMLJobs(runs), nil)
 	selected := selectedCommit{
-		SHA:       commit.SHA,
-		Subject:   commit.Subject,
-		Author:    commit.Author,
+		SHA:       held.SHA,
+		Subject:   held.Subject,
+		Author:    held.Author,
 		RunCount:  p.RunCount(),
 		JobCount:  p.JobCount(),
 		OtherRuns: newOtherRunRows(p.OtherRuns),
@@ -223,8 +223,7 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		selected.Duration = text.Duration(duration)
 	}
 	var startedBy *pipeline.PullRequest
-	pushed := slices.ContainsFunc(pushes, func(push pipeline.Push) bool { return push.Holds(sha) })
-	if !pushed {
+	if !held.OnDefaultBranch {
 		startedBy = selected.PullRequest
 	}
 	selected.Graph = newShownGraph(p, startedBy, now)

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -976,7 +977,7 @@ func requireLogged(t *testing.T, log *runningLog, line string) {
 }
 
 func commitsIn(t *testing.T, opened *store.Store, repository github.Repository) []pipeline.Commit {
-	commits, err := opened.Commits(context.Background(), repository.ID)
+	commits, err := opened.Commits(context.Background(), repository.ID, math.MaxInt)
 	require.NoError(t, err)
 	return commits
 }

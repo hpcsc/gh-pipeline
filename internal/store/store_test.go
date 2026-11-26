@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -1440,7 +1441,7 @@ func TestStore(t *testing.T) {
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil, nil))
 
-			commits, err := opened.Commits(context.Background(), payments.ID)
+			commits, err := opened.Commits(context.Background(), payments.ID, math.MaxInt)
 
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Commit{mergeCommit, logRetry, retryCommit}, commits)
@@ -1456,10 +1457,26 @@ func TestStore(t *testing.T) {
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, first, nil, nil))
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, second, nil, nil))
 
-			commits, err := opened.Commits(context.Background(), payments.ID)
+			commits, err := opened.Commits(context.Background(), payments.ID, math.MaxInt)
 
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Commit{first, second, retryCommit}, commits)
+		})
+
+		t.Run("gives at most the number of commits asked, the newest, with commits of the same time in the order that the store kept them", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			sameTime := time.Date(2026, 11, 20, 9, 20, 0, 0, time.UTC)
+			first := pipeline.Commit{SHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", Subject: "Log the retry of the payment client", Author: "Ada Lovelace", CommittedAt: sameTime}
+			second := pipeline.Commit{SHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Subject: "Bump the Go version", Author: "Grace Hopper", CommittedAt: sameTime}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, first, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, second, nil, nil))
+
+			commits, err := opened.Commits(context.Background(), payments.ID, 2)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{first, second}, commits)
 		})
 
 		damages := []struct {
@@ -1478,7 +1495,7 @@ func TestStore(t *testing.T) {
 				_, err := asOperator(t, path).Exec(damage.change)
 				require.NoError(t, err)
 
-				commits, err := opened.Commits(context.Background(), payments.ID)
+				commits, err := opened.Commits(context.Background(), payments.ID, math.MaxInt)
 
 				require.Nil(t, commits)
 				require.ErrorContains(t, err, "the server cannot read the commits of the repository 718302541")
@@ -1490,14 +1507,14 @@ func TestStore(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, closed.Close())
 
-			_, err = closed.Commits(context.Background(), payments.ID)
+			_, err = closed.Commits(context.Background(), payments.ID, math.MaxInt)
 
 			require.ErrorContains(t, err, "the server cannot read the commits of the repository 718302541")
 		})
 	})
 
 	t.Run("commit", func(t *testing.T) {
-		t.Run("gives a commit of the default branch of the repository by its SHA, with its subject, author, time and parents", func(t *testing.T) {
+		t.Run("gives a commit of the default branch of the repository by its SHA, with its subject, author, time and parents, as a commit of the default branch", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			installRepositories(t, opened, payments)
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
@@ -1507,7 +1524,7 @@ func TestStore(t *testing.T) {
 
 			require.NoError(t, err)
 			require.True(t, found)
-			require.Equal(t, mergeCommit, commit)
+			require.Equal(t, store.HeldCommit{Commit: mergeCommit, OnDefaultBranch: true}, commit)
 		})
 
 		t.Run("gives the head commit of an open pull request, which is not a commit of the default branch", func(t *testing.T) {
@@ -1519,7 +1536,7 @@ func TestStore(t *testing.T) {
 
 			require.NoError(t, err)
 			require.True(t, found)
-			require.Equal(t, refundRetryHead, commit)
+			require.Equal(t, store.HeldCommit{Commit: refundRetryHead, OnDefaultBranch: false}, commit)
 		})
 
 		t.Run("a SHA that the store holds only for another repository gives no commit", func(t *testing.T) {
@@ -2591,7 +2608,7 @@ func repositoriesToBackfillIn(t *testing.T, opened *store.Store) []github.Reposi
 }
 
 func commitsIn(t *testing.T, opened *store.Store, repositoryID int64) []pipeline.Commit {
-	commits, err := opened.Commits(context.Background(), repositoryID)
+	commits, err := opened.Commits(context.Background(), repositoryID, math.MaxInt)
 	require.NoError(t, err)
 	return commits
 }
