@@ -277,9 +277,9 @@
 ## Store.Commits gives no head commit of a pull request
 - Type: constraint
 - Recorded: 2026-11-26
-- Observed: task 3,4 — see-the-pipeline-of-a-commit-as-a-graph-graph-of-a-selected-commit
-- Learning: The store keeps the head commit of an open pull request in the commits table with on_default_branch = 0, and Store.Commits gives only the commits of the default branch, so the pushes never see a head commit. Store.Commit(ctx, repositoryID, sha) reads one commit of a repository, a head commit included, and gives found = false for a SHA that the store holds only for another repository; whether a commit is on the default branch comes from the pushes (pipeline.Push.Holds), not from Store.Commit.
-- Apply when: Planning a view of gh-pipeline that shows a selected commit, which can be the head commit of a pull request, or a rule that reads commits of internal/store other than the pushes
+- Observed: task 4 — see-the-board-change-while-runs-work-pushes-from-webhooks
+- Learning: The store keeps the head commit of an open pull request in the commits table with on_default_branch = 0, and Store.Commits gives only commits of the default branch, at most the count asked: the page asks for the 50 newest. Store.Commit(ctx, repositoryID, sha) reads one commit of a repository, a head commit included, as a store.HeldCommit whose OnDefaultBranch is the flag, and gives found = false for a SHA that the store holds only for another repository. Membership in the pushes of the page no longer tells whether a commit is on the default branch, because the pushes hold only the 50 newest commits; read HeldCommit.OnDefaultBranch (pipeline.Push.Holds is gone).
+- Apply when: Planning a view of gh-pipeline that shows a selected commit, which can be the head commit of a pull request or a commit older than the 50 newest, or a rule that reads commits of internal/store other than the pushes
 ## The counts of a backfill log line count each kept row once, after the keep
 - Type: recurring-finding
 - Recorded: 2026-11-26
@@ -290,10 +290,9 @@
 ## clerk design note names the task open at the time
 - Type: constraint
 - Recorded: 2026-11-26
-- Observed: see-the-pipeline-of-a-commit-as-a-graph-open-pull-requests
-- Learning: clerk design note records the task that is open when it runs, and clerk design prompt then names that task's commit, so a note for an audit or design-check fix folded into an earlier task points the reviewer at the wrong commit. This run noted keptCounts and shownPipeline while a later task was open; add the commit that declares the name to the reviewer's prompt.
+- Observed: see-the-board-change-while-runs-work-pushes-from-webhooks
+- Learning: clerk design note records the task that is open when it runs, and clerk design prompt then names that task's commit, so a note for an audit or design-check fix folded into an earlier task points the reviewer at the wrong commit. With no task open (after the last task), the prompt names the tip of the branch, which in pushes-from-webhooks was the documentation commit. Add the commit that declares the name to the reviewer's prompt.
 - Apply when: Recording a design change with clerk design note for a fix that folds into an earlier task commit, or spawning the design check of such a note
-
 ## internal/cli/text owns the marks that gh pipeline and the board share
 - Type: convention
 - Recorded: 2026-11-26
@@ -471,6 +470,26 @@
 ## Each clerk mutants mutant of internal/server runs the whole server suite
 - Type: constraint
 - Recorded: 2026-11-26
-- Observed: task 2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
-- Learning: A mutant of internal/server runs the tests of that package (about 40 s), so a run of about 80 or more mutants of the package stops at the 10-minute limit with no verdict for the rest; in this run four runs of 83 to 137 mutants stopped there. Kill the gates of the change with a proposals file and --operators none, check the rows with no verdict by --id, and accept the key of the incomplete run with what those runs showed.
-- Apply when: Running clerk mutants on a change to internal/server, above all a new job or a change to server_test helpers that many tests use
+- Observed: task 3 — see-the-board-change-while-runs-work-pushes-from-webhooks
+- Learning: A mutant of internal/server runs the tests of that package (about 40 s), so a run of about 50 or more mutants of the package stops at the 10-minute limit with no verdict for the rest; failed-deliveries-sent-again had four such runs of 83 to 137 mutants, and pushes-from-webhooks three of 52 to 128. For the verdicts, run the tool directly with no limit: GOFLAGS=-tags=unit mise exec -- mutants run --base <base> --tags unit --workers 10 --caller-gaps (add --only <file> for one file); 125 mutants of the whole branch took about 12 minutes. Then accept the key of the incomplete clerk run, naming that run; each later --since-last-run keeps the incomplete flag and needs its own accept.
+- Apply when: Running clerk mutants on a change to internal/server, above all a new job, a new kind of delivery for the worker, or a change to server_test helpers that many tests use
+## A reader of a webhook delivery gives found = false for a delivery that the board ignores
+- Type: convention
+- Recorded: 2026-11-26
+- Observed: task 1 — see-the-board-change-while-runs-work-pushes-from-webhooks
+- Learning: The planned design gave github.PushChange the fields Branch and DefaultBranch and the method ToDefaultBranch, so that the worker could skip a push to another branch; the audit found the two fields exported only for the tests and the method reading as a command. ReadPushChange now gives found = false for a push that is not to the default branch, as ReadInstallationChange does for an action that changes nothing, and PushChange holds only what the worker keeps (Repository, Before, After).
+- Apply when: Planning or writing a reader of a webhook delivery in internal/github, such as github.PullRequestChange, or its design.yaml
+
+## A reader of internal/github reads a go-github payload only through its Get methods
+- Type: convention
+- Recorded: 2026-11-26
+- Observed: task 1 — see-the-board-change-while-runs-work-pushes-from-webhooks
+- Learning: ReadPushChange read event.GetRepo().ID and .FullName as fields, so a signed push payload with no repository panicked in the worker, which has no recover (audit, medium runtime). Read every pointer of a go-github payload through its nil-safe Get method, and build a value for newRepository with gogithub.Ptr(x.GetID()), as the other readers do.
+- Apply when: Writing or reviewing a reader of a webhook delivery or of a REST answer in internal/github over a go-github type
+
+## A test of the pushes gives a commit with no run a time relative to now
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 3 — see-the-board-change-while-runs-work-pushes-from-webhooks
+- Learning: pipeline.Pushes makes a commit of the first-parent chain with no run and a time before the days to keep runs a push of its own, so a test whose older commit of a push has a fixed date passes today and shows no '+N in push' 90 days later (audit round 2). Give each commit with no run in such a test a time relative to time.Now, as commits_view_test.go does.
+- Apply when: Writing a test of internal/server or internal/pipeline that checks the pushes of a page or '+N in push', or a worker test that keeps commits of a push
