@@ -80,11 +80,11 @@ Story acceptance criteria that this change covers (the store side; a reload of t
 default branch of the repository, and the commits before and after the push.
 
 **Acceptance Criteria:**
-- [ ] A `push` delivery gives its repository (ID, installation, owner and name), its branch, the default branch of
+- [x] A `push` delivery gives its repository (ID, installation, owner and name), its branch, the default branch of
   the repository, and the SHAs before and after the push. It tells whether the push is to the default branch.
-- [ ] A push that deletes its branch gives no change. A push that creates its branch has no SHA before it.
-- [ ] A push of a tag is not a push to the default branch, also when the tag has the name of the default branch.
-- [ ] A delivery of another event gives no change. A payload that does not parse is an error that names the delivery
+- [x] A push that deletes its branch gives no change. A push that creates its branch has no SHA before it.
+- [x] A push of a tag is not a push to the default branch, also when the tag has the name of the default branch.
+- [x] A delivery of another event gives no change. A payload that does not parse is an error that names the delivery
   ID.
 
 **Affected Files/Modules:**

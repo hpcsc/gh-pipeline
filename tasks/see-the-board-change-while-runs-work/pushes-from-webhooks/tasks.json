@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read a push delivery as the push that it reports",
       "language": "Go",
       "testable": true,
@@ -58,7 +58,10 @@
         "task:1",
         "task:2"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/worker.go",
         "internal/server/worker_test.go",
@@ -99,7 +102,10 @@
         "docs/server.md:371-403",
         "docs/server.md:656-682"
       ],
-      "depends_on": [3, 4],
+      "depends_on": [
+        3,
+        4
+      ],
       "affected_files": [
         "docs/server.md"
       ]
