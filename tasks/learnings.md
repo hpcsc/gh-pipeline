@@ -154,11 +154,10 @@
 
 ## Fold each hunk of a fix that spans tasks onto the commit that added its lines
 - Type: pattern
-- Recorded: 2026-11-25
-- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
-- Learning: A fix that changes lines of several task commits belongs, hunk by hunk, to the commit that added each line. A rename that a later commit also uses folds onto the first commit: git takes the same rename from both sides, so the later commit replays clean except next to a removed line. Fold onto the last commit only a hunk whose dry run conflicts, and name it in that message. Dry-run the fold in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>), and run go vet -tags=unit on each commit after the replay: a test folded onto task 3 once used a name that only task 4 added.
+- Recorded: 2026-11-26
+- Observed: task 3 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
+- Learning: A fix that changes lines of several task commits belongs, hunk by hunk, to the commit that added each line. A rename that a later commit also uses folds onto the first commit: git takes the same rename from both sides, so the later commit replays clean except next to a removed line. Fold onto the last commit only a hunk whose dry run conflicts, and name it in that message. Dry-run the fold in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>), and run go vet -tags=unit on each commit after the replay: a test folded onto task 3 once used a name that only task 4 added. To split one file between two commits, write the fix as a script of edits with one function for each commit, keep the final file, git checkout -- the file, apply only the edits of the earlier commit and clerk fixup mark --onto it, then put the final file back and mark --onto the later commit; jobs-in-the-order-of-needs folded two audit rounds into commits_view_test.go this way with no conflict.
 - Apply when: An audit fix in gh-pipeline touches lines of more than one task commit in one file, or renames a name that a later task commit also uses
-
 ## Make the store fail in a test with a SQLite trigger or a renamed table
 - Type: pattern
 - Recorded: 2026-11-25
@@ -349,6 +348,40 @@
 ## Tests of internal/layout assert the rules of a placement, not its pixels
 - Type: pattern
 - Recorded: 2026-11-26
-- Observed: task 4 — see-the-pipeline-of-a-commit-as-a-graph-runs-by-what-started-them
-- Learning: The graph tests check relations through helpers: no two boxes or bands over each other, a column right of another, a line named by the boxes it joins (linesOf, bandOf, boxesByName in graph_test.go). clerk mutants then leaves the size constants (a gap of 40 as 39 or 41, the width and height of a start point swapped) and loop mutants that time out; the run accepted those with the rule that the tests check, rather than pinning pixel values.
+- Observed: task 2 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
+- Learning: The graph tests check relations through helpers: no two boxes or bands over each other, a column right of another, a line named by the boxes it joins (linesOf, bandOf, boxesByName in graph_test.go). clerk mutants then leaves the size constants (a gap of 40 as 39 or 41, the width and height of a start point swapped) and loop mutants that time out; the run accepted those with the rule that the tests check, rather than pinning pixel values. Three more rules killed the formula mutants of the box of a run in jobs-in-the-order-of-needs: the same margin at the left, the right and the bottom of its job boxes (requireEvenMargins), no empty column between two columns (requireSideBySide), and no room for one more row of icons below the last row.
 - Apply when: Writing tests or closing clerk mutants rows for internal/layout, such as the columns of needs and the matrix boxes of jobs-in-the-order-of-needs
+## Bound the work that a stored workflow file can cause on a page
+- Type: recurring-finding
+- Recorded: 2026-11-26
+- Observed: task 1 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
+- Learning: The audit of jobs-in-the-order-of-needs found two costs that the text of a workflow file sets with no bound: a job name with 170,000 ${{ }} compiled one regexp on each render (2.5 s, 848 MB), and a need written many times drew one SVG line each (a 22.8 MB page). The fixes cap the wildcards of a name at ten (workflow.maxWildcards) and keep each need once; the board reads files that any writer of a repository controls, and the file of a workflow_run run at its head SHA is one that GitHub did not check.
+- Apply when: Adding code to gh-pipeline that turns the content of a workflow file into regexps, layout boxes, lines or page markup, such as the environment of a job or the input of a reusable workflow
+
+## A value that a parser gives and pipeline.Job holds is one type of internal/pipeline
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
+- Learning: The plan of jobs-in-the-order-of-needs put workflow.Job in internal/workflow and copied its key, name and needs onto pipeline.Job as loose fields. Three design checks in a row moved it: the word Job belongs to pipeline.Job, loose fields let a job carry needs with no key, and the layout and the page each checked for an empty key. The shape that held is pipeline.YAMLJob, which workflow.YAMLJobOf returns, pipeline.Job holds as one pointer, and layout.JobBox carries for its jobs.
+- Apply when: Planning a story of gh-pipeline that gives runs or jobs data parsed from a workflow file, such as the environment of a job, or writing its design.yaml
+
+## A design-check fix that renames a planned new type needs a note for the planned name
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 5 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
+- Learning: clerk finish at the last task refuses each new type of the planned design that the code does not declare (design-absent-type). In jobs-in-the-order-of-needs the docs task was refused for workflow.Job, which design-check fixes had renamed tasks earlier, and its note started one more design check. Record clerk design note with the planned name in the same step as the fix that renames, moves or removes the type.
+- Apply when: Fixing a design-check finding of an implement run in gh-pipeline by renaming, moving or removing a type that the planned design names as new
+
+## Test a no-script control of a page through its ids, its wrapper and its rule
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 4 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
+- Learning: The zoom of the commits page is radio buttons with labels and one .zoomable:has(#zoom-N:checked) rule for each control. Two audit rounds found that its tests could not fail: a test of the label texts and a test of the CSS text still passed with the ids of two labels swapped, with the .zoomable wrapper removed, and with the max-height of the frame removed. The tests that held read each control as its id, label and checked state, take the share from the label to find the rule of that id, and match the wrapper that the selector names around the controls and the svg.
+- Apply when: Writing tests for a control of internal/server that works with CSS and no script, such as a radio group, a details element or a :has() rule
+
+## A test of first-in-file order gives the job that must win a key that sorts last
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 1 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
+- Learning: actionlint gives the jobs of a workflow as a map by lower-case key, and workflow.Parse sorts them by their position in the file. The audit found that a sort by key lived, because the first matching job in the test also came first by key. Give the item that must win a key that sorts after the other items that also match.
+- Apply when: Testing code of gh-pipeline that orders the items of a Go map by their position in a file, such as the jobs of internal/workflow
