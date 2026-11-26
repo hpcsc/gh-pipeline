@@ -81,11 +81,11 @@ the App signs, and only to `https://api.github.com`.
 **Acceptance Criteria:**
 - [ ] The read gives each attempt with its ID, its delivery ID, its event, its time and its answer, from every page,
   back to the time given, and no attempt older than that time.
-- [ ] An attempt failed when it got no answer, or an answer of 500 or above. An answer below 500 is not a failure.
-- [ ] The ask of a delivery again names the ID of its attempt.
-- [ ] The token that the private key signs goes only to `https://api.github.com`: a redirect to another host, or to
+- [x] An attempt failed when it got no answer, or an answer of 500 or above. An answer below 500 is not a failure.
+- [x] The ask of a delivery again names the ID of its attempt.
+- [x] The token that the private key signs goes only to `https://api.github.com`: a redirect to another host, or to
   `http`, carries no token. A private key that does not parse is an error that names the App.
-- [ ] A refusal of GitHub is explained with its answer and its message, and a rate limit with the time when it resets.
+- [x] A refusal of GitHub is explained with its answer and its message, and a rate limit with the time when it resets.
 
 **Affected Files/Modules:**
 - `internal/github/delivery_attempt.go` — new: the attempt and its failure

@@ -110,19 +110,38 @@ func (a App) SignIn(ctx context.Context, httpClient *http.Client, code string) (
 }
 
 func (a App) Client(httpClient *http.Client, repository Repository) (*Client, error) {
-	base := httpClient.Transport
-	if base == nil {
-		base = http.DefaultTransport
-	}
-
+	base := a.baseTransport(httpClient)
 	tokens, err := ghinstallation.New(base, a.ID, repository.InstallationID, []byte(a.PrivateKey))
 	if err != nil {
-		return nil, fmt.Errorf("the private key of the App %d does not parse: %w", a.ID, err)
+		return nil, a.privateKeyUnparsed(err)
 	}
 
 	withTokens := *httpClient
-	withTokens.Transport = installationTokenTransport{base: base, tokens: tokens}
+	withTokens.Transport = apiOnlyTransport{base: base, toAPI: installationTokenTransport{base: base, tokens: tokens}}
 	return NewClient(&withTokens, "github.com", repository.Owner, repository.Name)
+}
+
+func (a App) Webhook(httpClient *http.Client) (*Webhook, error) {
+	base := a.baseTransport(httpClient)
+	signed, err := ghinstallation.NewAppsTransport(base, a.ID, []byte(a.PrivateKey))
+	if err != nil {
+		return nil, a.privateKeyUnparsed(err)
+	}
+
+	withSignedToken := *httpClient
+	withSignedToken.Transport = apiOnlyTransport{base: base, toAPI: signed}
+	return newWebhook(&withSignedToken, a.ID)
+}
+
+func (a App) baseTransport(httpClient *http.Client) http.RoundTripper {
+	if httpClient.Transport == nil {
+		return http.DefaultTransport
+	}
+	return httpClient.Transport
+}
+
+func (a App) privateKeyUnparsed(err error) error {
+	return fmt.Errorf("the private key of the App %d does not parse: %w", a.ID, err)
 }
 
 func explainCompleteManifest(err error) error {

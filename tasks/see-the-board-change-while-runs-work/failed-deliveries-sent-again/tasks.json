@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the attempts of GitHub to send the deliveries of the App, and ask GitHub to send one again",
       "language": "Go",
       "testable": true,
@@ -42,7 +42,9 @@
         "internal/store/store.go:151-173",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/redeliverer.go",
         "internal/server/redeliverer_test.go",
@@ -65,7 +67,9 @@
         "docs/server.md:581-586",
         "docs/design.md:359-365"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

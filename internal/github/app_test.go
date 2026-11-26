@@ -442,6 +442,38 @@ func TestApp(t *testing.T) {
 		})
 	})
 
+	t.Run("webhook", func(t *testing.T) {
+		t.Run("a private key that does not parse gives an error that names the App, without the key, and GitHub gets no request", func(t *testing.T) {
+			app := wholeApp()
+			app.PrivateKey = "-----BEGIN RSA PRIVATE KEY-----\nbm90IGEga2V5IG9mIHRoZSBBcHA=\n-----END RSA PRIVATE KEY-----\n"
+			gitHub := newFakeGitHub(t)
+
+			webhook, err := app.Webhook(gitHub.httpClient())
+
+			require.Nil(t, webhook)
+			require.ErrorContains(t, err, "the private key of the App 1042117 does not parse")
+			require.NotContains(t, err.Error(), "bm90IGEga2V5IG9mIHRoZSBBcHA")
+			require.Empty(t, gitHub.requests)
+		})
+
+		t.Run("an HTTP client with no transport of its own sends the reads through the default transport of Go", func(t *testing.T) {
+			const triesURL = "https://api.github.com/app/hook/deliveries?per_page=100"
+			app, _ := appWithPrivateKey(t)
+			gitHub := newFakeGitHub(t).answer(triesURL, http.StatusOK, "delivery_tries_page_2.json", nil)
+			defaultTransport := http.DefaultTransport
+			http.DefaultTransport = gitHub
+			t.Cleanup(func() { http.DefaultTransport = defaultTransport })
+			webhook, err := app.Webhook(&http.Client{})
+			require.NoError(t, err)
+
+			failed, err := webhook.FailedDeliveries(context.Background(), time.Date(2026, 11, 24, 3, 10, 0, 0, time.UTC))
+
+			require.NoError(t, err)
+			require.Len(t, failed, 1)
+			require.Equal(t, []string{triesURL}, gitHub.requests)
+		})
+	})
+
 	t.Run("sign-in address", func(t *testing.T) {
 		t.Run("is the authorize page of GitHub with the client ID of the App, the return address and the state", func(t *testing.T) {
 			app := github.App{ClientID: "Iv23liQx7pT2wZr9KmNa"}

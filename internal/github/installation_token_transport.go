@@ -16,10 +16,6 @@ type installationTokenTransport struct {
 var _ http.RoundTripper = installationTokenTransport{}
 
 func (t installationTokenTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Scheme != "https" || r.URL.Host != "api.github.com" {
-		return t.base.RoundTrip(r)
-	}
-
 	token, err := t.tokens.Token(r.Context())
 	if err != nil {
 		// ghinstallation leaves open the body of an answer that refuses the token

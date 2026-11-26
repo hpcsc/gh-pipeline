@@ -1208,6 +1208,7 @@ type fakeGitHub struct {
 	t        *testing.T
 	answers  map[string]answer
 	requests []string
+	methods  []string
 	headers  []http.Header
 	forms    []url.Values
 	bodies   []*answerBody
@@ -1246,6 +1247,7 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 		url += "?" + req.URL.RawQuery
 	}
 	f.requests = append(f.requests, url)
+	f.methods = append(f.methods, req.Method)
 	f.headers = append(f.headers, req.Header.Clone())
 	f.forms = append(f.forms, f.form(req))
 
