@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the open pull requests and the merged pull requests of a repository",
       "language": "Go",
       "testable": true,
@@ -38,7 +38,9 @@
         "internal/store/store.go:174-207",
         "internal/store/store_test.go:395-539"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go"
@@ -58,7 +60,9 @@
         "internal/server/backfiller_test.go:120-133",
         "internal/server/setup_test.go:874-911"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/backfiller.go",
         "internal/server/backfiller_test.go",
@@ -78,7 +82,9 @@
         "internal/server/repositories_view.go:30-61",
         "internal/server/templates/repositories.html"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/commits_view.go",
         "internal/server/commits_view_test.go",
@@ -97,7 +103,10 @@
         "docs/server.md:183-211",
         "docs/server.md:378-455"
       ],
-      "depends_on": [3, 4],
+      "depends_on": [
+        3,
+        4
+      ],
       "affected_files": [
         "docs/server.md"
       ]

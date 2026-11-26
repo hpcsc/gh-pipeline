@@ -921,6 +921,211 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("open pull requests", func(t *testing.T) {
+		openURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&per_page=2&sort=updated&state=open"
+
+		t.Run("gives the open pull requests that GitHub updated last, each with its number, its title, its address on GitHub and the SHA of its head commit, with no merge commit, and reads no page after the number asked for", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(openURL, http.StatusOK, "open_pull_requests.json", http.Header{
+				"Link": {`<https://api.github.com/repositories/2020202/pulls?direction=desc&page=2&per_page=2&sort=updated&state=open>; rel="next"`},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.OpenPullRequests(context.Background(), 2)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{
+				{
+					Number:  58,
+					Title:   "Retry the refund client on a timeout",
+					URL:     "https://github.com/octo-org/payments/pull/58",
+					HeadSHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d",
+				},
+				{
+					Number:  56,
+					Title:   "Show <b>refunds</b> in the ledger & the report",
+					URL:     "https://github.com/octo-org/payments/pull/56",
+					HeadSHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b",
+				},
+			}, pullRequests)
+			require.Equal(t, []string{openURL}, gitHub.requests)
+		})
+
+		t.Run("a number above the 100 pull requests of one page reads the next pages until it has that number", func(t *testing.T) {
+			listed := func(first, last int) []map[string]any {
+				var pullRequests []map[string]any
+				for n := first; n <= last; n++ {
+					pullRequests = append(pullRequests, map[string]any{"number": n, "head": map[string]any{"sha": fmt.Sprintf("%040d", n)}})
+				}
+				return pullRequests
+			}
+			pullsURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&per_page=100&sort=updated&state=open"
+			nextURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&page=2&per_page=100&sort=updated&state=open"
+			gitHub := newFakeGitHub(t).
+				answerJSON(pullsURL, listed(1, 100), http.Header{
+					"Link": {`<https://api.github.com/repositories/2020202/pulls?direction=desc&page=2&per_page=100&sort=updated&state=open>; rel="next"`},
+				}).
+				answerJSON(nextURL, listed(101, 200), http.Header{
+					"Link": {`<https://api.github.com/repositories/2020202/pulls?direction=desc&page=3&per_page=100&sort=updated&state=open>; rel="next"`},
+				})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.OpenPullRequests(context.Background(), 150)
+
+			require.NoError(t, err)
+			var expected []pipeline.PullRequest
+			for n := 1; n <= 150; n++ {
+				expected = append(expected, pipeline.PullRequest{Number: n, HeadSHA: fmt.Sprintf("%040d", n)})
+			}
+			require.Equal(t, expected, pullRequests)
+			require.Equal(t, []string{pullsURL, nextURL}, gitHub.requests)
+		})
+
+		t.Run("a repository with no open pull request gives none, and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(openURL, []any{}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.OpenPullRequests(context.Background(), 2)
+
+			require.NoError(t, err)
+			require.Empty(t, pullRequests)
+			require.Equal(t, []string{openURL}, gitHub.requests)
+		})
+
+		t.Run("a refusal for the rate limit tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(openURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.OpenPullRequests(context.Background(), 2)
+
+			require.Empty(t, pullRequests)
+			require.ErrorContains(t, err, "rate limit")
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+
+		t.Run("any other refusal gives the status code and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(openURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.OpenPullRequests(context.Background(), 2)
+
+			require.Empty(t, pullRequests)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+	})
+
+	t.Run("merged pull requests", func(t *testing.T) {
+		closedURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&per_page=3&sort=updated&state=closed"
+
+		t.Run("gives the pull requests that GitHub merged among the closed pull requests that it updated last, each with its number, its title, its address on GitHub and the SHA of its merge commit, and not a pull request closed with no merge", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(closedURL, http.StatusOK, "closed_pull_requests.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.MergedPullRequests(context.Background(), 3)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{
+				{
+					Number:         54,
+					Title:          "Add a retry to the payment client",
+					URL:            "https://github.com/octo-org/payments/pull/54",
+					MergeCommitSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+				},
+				{
+					Number:         49,
+					Title:          "Log the retry of the payment client",
+					URL:            "https://github.com/octo-org/payments/pull/49",
+					MergeCommitSHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+				},
+			}, pullRequests)
+		})
+
+		t.Run("the number asked for counts the closed pull requests, merged or not, and the client reads no page after it", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(closedURL, http.StatusOK, "closed_pull_requests.json", http.Header{
+				"Link": {`<https://api.github.com/repositories/2020202/pulls?direction=desc&page=2&per_page=3&sort=updated&state=closed>; rel="next"`},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.MergedPullRequests(context.Background(), 3)
+
+			require.NoError(t, err)
+			require.Len(t, pullRequests, 2)
+			require.Equal(t, []string{closedURL}, gitHub.requests)
+		})
+
+		t.Run("a merged pull request with no merge commit is not among them, because it names no commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(closedURL, []map[string]any{
+				{"number": 54, "title": "Add a retry to the payment client", "html_url": "https://github.com/octo-org/payments/pull/54", "state": "closed", "merged_at": "2026-11-20T09:20:01Z", "merge_commit_sha": "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"},
+				{"number": 12, "title": "Add the first ledger", "html_url": "https://github.com/octo-org/payments/pull/12", "state": "closed", "merged_at": "2012-03-01T10:00:00Z", "merge_commit_sha": nil},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.MergedPullRequests(context.Background(), 3)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{
+				{
+					Number:         54,
+					Title:          "Add a retry to the payment client",
+					URL:            "https://github.com/octo-org/payments/pull/54",
+					MergeCommitSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+				},
+			}, pullRequests)
+		})
+
+		t.Run("a repository with no closed pull request gives none, and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(closedURL, []any{}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.MergedPullRequests(context.Background(), 3)
+
+			require.NoError(t, err)
+			require.Empty(t, pullRequests)
+			require.Equal(t, []string{closedURL}, gitHub.requests)
+		})
+
+		t.Run("a refusal for the rate limit tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(closedURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.MergedPullRequests(context.Background(), 3)
+
+			require.Empty(t, pullRequests)
+			require.ErrorContains(t, err, "rate limit")
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+
+		t.Run("any other refusal gives the status code and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(closedURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, err := client.MergedPullRequests(context.Background(), 3)
+
+			require.Empty(t, pullRequests)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+	})
+
 	t.Run("new client", func(t *testing.T) {
 		t.Run("a host that is not a host name gives an error that names the host", func(t *testing.T) {
 			_, err := github.NewClient(newFakeGitHub(t).httpClient(), "ghe example.com", "hpcsc", "gh-pipeline")

@@ -82,6 +82,63 @@ func (c *Client) Commits(ctx context.Context, branch string, count int) ([]pipel
 	return commits, nil
 }
 
+func (c *Client) OpenPullRequests(ctx context.Context, count int) ([]pipeline.PullRequest, error) {
+	listed, err := c.pullRequestsUpdatedLast(ctx, "open", count)
+	if err != nil {
+		return nil, err
+	}
+
+	var open []pipeline.PullRequest
+	for _, pullRequest := range listed {
+		open = append(open, pipeline.PullRequest{
+			Number:  pullRequest.GetNumber(),
+			Title:   pullRequest.GetTitle(),
+			URL:     pullRequest.GetHTMLURL(),
+			HeadSHA: pullRequest.GetHead().GetSHA(),
+		})
+	}
+
+	return open, nil
+}
+
+func (c *Client) MergedPullRequests(ctx context.Context, closedCount int) ([]pipeline.PullRequest, error) {
+	listed, err := c.pullRequestsUpdatedLast(ctx, "closed", closedCount)
+	if err != nil {
+		return nil, err
+	}
+
+	var merged []pipeline.PullRequest
+	for _, pullRequest := range listed {
+		if pullRequest.MergedAt == nil || pullRequest.GetMergeCommitSHA() == "" {
+			continue
+		}
+		merged = append(merged, pipeline.PullRequest{
+			Number:         pullRequest.GetNumber(),
+			Title:          pullRequest.GetTitle(),
+			URL:            pullRequest.GetHTMLURL(),
+			MergeCommitSHA: pullRequest.GetMergeCommitSHA(),
+		})
+	}
+
+	return merged, nil
+}
+
+func (c *Client) pullRequestsUpdatedLast(ctx context.Context, state string, count int) ([]*gogithub.PullRequest, error) {
+	var listed []*gogithub.PullRequest
+	options := &gogithub.PullRequestListOptions{State: state, Sort: "updated", Direction: "desc", ListOptions: gogithub.ListOptions{PerPage: min(count, 100)}}
+	for pullRequest, err := range c.rest.PullRequests.ListIter(ctx, c.owner, c.name, options) {
+		if err != nil {
+			return nil, c.explain(err)
+		}
+		listed = append(listed, pullRequest)
+		if len(listed) == count {
+			break
+		}
+	}
+
+	return listed, nil
+}
+
 func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) ([]pipeline.Run, error) {
 	var listed []*gogithub.WorkflowRun
 	options := &gogithub.ListWorkflowRunsOptions{HeadSHA: sha, PerPage: 100}

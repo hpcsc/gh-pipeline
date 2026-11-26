@@ -80,12 +80,12 @@ Story acceptance criteria that this change covers:
 the closed ones, each with its number, its title, its address on GitHub, and its head commit or its merge commit.
 
 **Acceptance Criteria:**
-- [ ] The client gives the open pull requests that GitHub updated last, at most 50, each with its number, its title,
+- [x] The client gives the open pull requests that GitHub updated last, at most 50, each with its number, its title,
   its address on GitHub and the SHA of its head commit. An open pull request has no merge commit.
-- [ ] The client gives the merged pull requests among the 100 closed pull requests that GitHub updated last, each
+- [x] The client gives the merged pull requests among the 100 closed pull requests that GitHub updated last, each
   with the SHA of its merge commit. A pull request closed with no merge is not among them.
-- [ ] A repository with no pull request gives none, and no error.
-- [ ] A refusal for the rate limit tells when the limit resets. Any other refusal gives the error of the other reads
+- [x] A repository with no pull request gives none, and no error.
+- [x] A refusal for the rate limit tells when the limit resets. Any other refusal gives the error of the other reads
   of the client.
 
 **Affected Files/Modules:**
