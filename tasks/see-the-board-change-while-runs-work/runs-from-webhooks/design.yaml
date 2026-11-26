@@ -1,0 +1,62 @@
+design: planned
+types:
+  - name: RunChange
+    package: internal/github
+    change: new
+    does: the run that one workflow_run delivery reports, with its repository and its commit
+    owns:
+      - a completed run ends at the time when GitHub last updated it, as a run that the REST API lists does
+    fields: [Repository, HeadSHA, Run]
+    methods: []
+  - name: JobChange
+    package: internal/github
+    change: new
+    does: the job that one workflow_job delivery reports, with its repository and the run and attempt of the job
+    owns: []
+    fields: [Repository, RunID, RunAttempt, Job]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of GitHub
+    owns:
+      - the jobs of a run are the jobs of its last attempt, from every page
+    fields: []
+    methods: [Commit, Runs, WorkflowFiles, Jobs]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - a run or a job of a commit, a run or an attempt that the store does not hold changes nothing
+      - a higher attempt of a run replaces the lower one with its jobs; in one attempt a completed state wins over a started one, which wins over a queued one, and a state of the same rank replaces the held one
+      - a newer state of a held run keeps its jobs and its workflow file
+      - a job that the store did not hold comes after the jobs of its run that it holds
+      - a repository marked to backfill is read again by the backfill
+    fields: []
+    methods: [KeepRun, KeepJob, MarkToBackfill]
+  - name: worker
+    package: internal/server
+    change: changed
+    does: works the deliveries that the store keeps, one at a time, in the order received
+    owns:
+      - a workflow_run or workflow_job delivery of a commit that the store holds keeps the run or the job at its newer state
+      - a run that the store did not hold gets the jobs of its last attempt, and the workflow file of its path at its commit when no run of the commit has it
+      - each read of GitHub has a timeout of 10 seconds, and a refusal or a timeout keeps the run as the delivery gives it and marks its repository to backfill
+      - the worker keeps one client for each repository, so it asks for an installation token once an hour, not for each delivery
+    fields: []
+    methods: [run, work]
+functions:
+  - ReadRunChange(delivery Delivery) (RunChange, bool, error)
+  - ReadJobChange(delivery Delivery) (JobChange, bool, error)
+words:
+  - concept: the run, job, push or pull request that one delivery reports
+    word: change
+    not: [event, update, payload]
+  - concept: the state of a run or a job that wins when its deliveries come out of order
+    word: newer state
+    not: [latest status, final state, winner]
+  - concept: to make the backfill read a repository again
+    word: mark to backfill
+    not: [invalidate, reset, refresh, resync]
+dependencies: []

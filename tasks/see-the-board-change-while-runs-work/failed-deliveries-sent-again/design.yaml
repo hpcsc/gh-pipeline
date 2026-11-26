@@ -1,0 +1,45 @@
+design: planned
+types:
+  - name: DeliveryAttempt
+    package: internal/github
+    change: new
+    does: one attempt of GitHub to send a delivery to the webhook of the App, with the answer that it got
+    owns:
+      - an attempt failed when it got no answer, or an answer of 500 or above
+    fields: [ID, DeliveryID, Event, At, Answer]
+    methods: [Failed]
+  - name: App
+    package: internal/github
+    change: changed
+    does: the GitHub App of the board, with its credentials
+    owns:
+      - the attempts come newest first, from every page, back to the time given
+      - the token that the private key signs goes only to https://api.github.com
+    fields: [ID, Slug, Name, Owner, ClientID, ClientSecret, WebhookSecret, PrivateKey]
+    methods: [Client, DeliveryAttempts, Redeliver]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns: []
+    fields: []
+    methods: [KeepDelivery, HoldsDelivery]
+  - name: redeliverer
+    package: internal/server
+    change: new
+    does: asks GitHub to send again each failed delivery that the store does not hold
+    owns:
+      - the first pass after a start reads the attempts of the last 3 days, and each later pass reads back to one minute before the start of the pass before it
+      - a pass asks again each delivery once, oldest first, at most 100, and only when the store does not hold it
+      - a pass does nothing before the setup ends, and a refusal of GitHub ends the pass
+    fields: []
+    methods: [redeliverFailed]
+functions: []
+words:
+  - concept: one try of GitHub to send a delivery to the webhook of the App, with the answer that it got
+    word: attempt
+    not: [hook delivery, try, send]
+  - concept: to ask GitHub to send a delivery again
+    word: redeliver
+    not: [retry, replay, resend]
+dependencies: []

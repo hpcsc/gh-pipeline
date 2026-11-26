@@ -1,0 +1,109 @@
+{
+  "story": "A push to the default branch brings its commits to the board",
+  "story_id": "gh-pipeline/US-009",
+  "tasks_file": "tasks/see-the-board-change-while-runs-work/pushes-from-webhooks/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read a push delivery as the push that it reports",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/installation_change.go:19-65",
+        "internal/github/installation_change_test.go:14-103"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/push_change.go",
+        "internal/github/push_change_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Read the commits of a push with their parents",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:247-266",
+        "internal/github/client.go:360-374",
+        "internal/github/client_test.go:623-884"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep the commits of a push to the default branch, with the runs of its newest commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:63-91",
+        "internal/server/worker.go",
+        "internal/server/worker_test.go:33-124",
+        "internal/server/setup_test.go:874-946",
+        "task:1",
+        "task:2"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/worker.go",
+        "internal/server/worker_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "List the pushes of the 50 newest commits of the default branch",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/store.go:290-317",
+        "internal/store/store_test.go:766-915",
+        "internal/server/commits_view.go:134-147"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document how a push comes to the board",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:552-586",
+        "docs/server.md:371-403",
+        "docs/server.md:656-682"
+      ],
+      "depends_on": [3, 4],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-board-change-while-runs-work/pushes-from-webhooks/design.yaml"
+}

@@ -1,0 +1,52 @@
+design: planned
+types:
+  - name: PushChange
+    package: internal/github
+    change: new
+    does: the push that one push delivery reports, with its repository, its branch and the commits before and after it
+    owns:
+      - a push that deletes its branch is no change, and a push that creates its branch has no commit before it
+      - a push of a tag is not a push to the default branch
+    fields: [Repository, Branch, DefaultBranch, Before, After]
+    methods: [ToDefaultBranch]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of GitHub
+    owns:
+      - the commits of a push are the newest 250 that the compare of its two ends lists, and the commit after it alone when GitHub cannot compare them
+    fields: []
+    methods: [Commits, CommitsOfPush]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - the commits of the default branch come newest first, at most the number asked
+    fields: []
+    methods: [Commits, KeepCommit]
+  - name: worker
+    package: internal/server
+    change: changed
+    does: works the deliveries that the store keeps, one at a time, in the order received
+    owns:
+      - a push to the default branch of a repository that the store holds keeps each commit of the push as a commit of the default branch
+      - the runs of the newest commit of a push are read with their jobs and files when the store did not hold that commit
+      - a push to another branch, of a tag, or of a repository that the store does not hold changes nothing
+    fields: []
+    methods: [work]
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: the page of one repository that the viewer can read, with its pushes, its open pull requests and a selected commit
+    owns:
+      - the page finds its pushes from the 50 newest commits of the default branch that the store holds
+    fields: []
+    methods: [show]
+functions:
+  - ReadPushChange(delivery Delivery) (PushChange, bool, error)
+words:
+  - concept: the commits that one push brought to a branch
+    word: commits of a push
+    not: [pushed commits, delta, changeset]
+dependencies: []

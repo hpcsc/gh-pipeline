@@ -1,0 +1,105 @@
+{
+  "story": "The open pull requests on the board follow their webhooks",
+  "story_id": "gh-pipeline/US-009",
+  "tasks_file": "tasks/see-the-board-change-while-runs-work/pull-requests-from-webhooks/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read a pull_request delivery as the pull request that it reports",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/installation_change.go:19-65",
+        "internal/github/installation_change_test.go:14-103",
+        "internal/github/client.go:84-123"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/pull_request_change.go",
+        "internal/github/pull_request_change_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Remove the head commit that a pull request no longer needs",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/store.go:248-288",
+        "internal/store/store.go:488-505",
+        "internal/store/store_test.go:1099-1216",
+        "internal/store/store_test.go:1534-1609"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep an opened pull request, or its new head commit, with the runs of that commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:93-120",
+        "internal/server/worker.go",
+        "internal/server/setup_test.go:882-922",
+        "task:1",
+        "task:2"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/worker.go",
+        "internal/server/worker_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Take a closed pull request off the open pull requests",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:122-135",
+        "task:2",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/server/worker.go",
+        "internal/server/worker_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document how the open pull requests follow their webhooks",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:552-586",
+        "docs/server.md:354-369"
+      ],
+      "depends_on": [3, 4],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-board-change-while-runs-work/pull-requests-from-webhooks/design.yaml"
+}

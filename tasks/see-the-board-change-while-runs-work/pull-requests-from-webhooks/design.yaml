@@ -1,0 +1,35 @@
+design: planned
+types:
+  - name: PullRequestChange
+    package: internal/github
+    change: new
+    does: the pull request that one pull_request delivery reports, open with its head commit, merged with its merge commit, or closed with neither
+    owns:
+      - the merge commit that GitHub gives an open pull request is a test merge, not its merge commit
+      - an action that changes no field that the board keeps is no change
+    fields: [Repository, PullRequest, Closed]
+    methods: []
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - a head commit that no open pull request and no push of the default branch needs leaves the store with its runs and jobs, when its pull request gets a new head commit, is merged or is closed
+    fields: []
+    methods: [KeepOpenPullRequest, KeepMergedPullRequests, DeletePullRequest]
+  - name: worker
+    package: internal/server
+    change: changed
+    does: works the deliveries that the store keeps, one at a time, in the order received
+    owns:
+      - a pull request that opens, opens again or gets a new head commit is kept open with its head commit, and the runs of that commit when the store did not hold it
+      - a merged pull request is kept as merged, and a pull request closed with no merge leaves the store
+    fields: []
+    methods: [work]
+functions:
+  - ReadPullRequestChange(delivery Delivery) (PullRequestChange, bool, error)
+words:
+  - concept: the commit at the tip of the branch of a pull request, which its pull_request runs run on
+    word: head commit
+    not: [tip, latest commit, PR commit]
+dependencies: []

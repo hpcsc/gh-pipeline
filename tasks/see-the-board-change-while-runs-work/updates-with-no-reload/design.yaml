@@ -1,0 +1,90 @@
+design: planned
+types:
+  - name: updates
+    package: internal/server
+    change: new
+    does: sends each update of a repository to the streams of the open pages of that repository
+    owns:
+      - an update reaches only the streams of its repository
+      - updates that come while a stream writes count as one
+      - an update carries the ID of a repository and no data, so any part of the server that changes the store can send one
+    fields: []
+    methods: [send, follow]
+  - name: scripts
+    package: internal/server
+    change: new
+    does: the scripts of the board, from the binary, each at an address that holds the hash of its content
+    owns:
+      - a script needs no sign-in, and the browser keeps it until its content changes
+      - htmx and its SSE extension are the files that their projects publish for their versions
+    fields: []
+    methods: [serve, addressOf]
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: the page of one repository that the viewer can read, with its pushes, its open pull requests and a selected commit, and the stream of its updates
+    owns:
+      - the stream of the updates of a repository opens only for a signed-in viewer whose list holds it; with no sign-in the answer is 401
+      - a stream starts with one update, sends at most one update each second and a comment line at least every 30 seconds, and ends when the sign-in of its viewer ends
+      - the page allows only the scripts of the board's own address, and connections to it
+      - on each update the page fetches the page of the commit that it shows and swaps the list, the header, the graph and the other runs, and keeps the selected commit, the zoom and the scroll
+    fields: []
+    methods: [show, followUpdates]
+  - name: shownRunTime
+    package: internal/server
+    change: new
+    does: the run time of a run, a job or a pipeline as the page shows it, with the seconds from which the page counts up while it runs to now
+    owns:
+      - a run time counts up only while it runs to now, from the seconds at the time of the page, not from the clock of the viewer
+    fields: [Text, Seconds, Running]
+    methods: []
+  - name: shownRunBox
+    package: internal/server
+    change: changed
+    does: the box of one run on the graph, with its name, state, run time, link, the boxes of its jobs and the lines of their needs
+    owns: []
+    fields: [X, Y, Width, Height, Name, CutName, State, RunTime, UpstreamNotFound, Address, JobBoxes, Lines]
+    methods: []
+  - name: shownJobBox
+    package: internal/server
+    change: changed
+    does: one box of jobs on the graph; a box of one job shows its state, name, run time and link, and a box of more jobs shows the name of their YAML job and an icon for each job
+    owns: []
+    fields: [X, Y, Width, Height, Name, CutName, State, RunTime, Address, Icons]
+    methods: []
+  - name: selectedCommit
+    package: internal/server
+    change: changed
+    does: the header, the graph and the other runs of the commit that the page shows
+    owns: []
+    fields: [SHA, Subject, Author, PullRequest, State, RunCount, JobCount, Duration, Completed, Graph, OtherRuns]
+    methods: []
+  - name: worker
+    package: internal/server
+    change: changed
+    does: works the deliveries that the store keeps, one at a time, in the order received
+    owns:
+      - after each change that it keeps, the worker sends an update of the repository of the change, and a delivery that changes nothing sends none
+    fields: []
+    methods: [work]
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board, with its routes, its pages, its worker and its loops
+    owns:
+      - a stop of the server ends each stream at once
+      - every answer carries nosniff, and the scripts of the board need no sign-in
+    fields: []
+    methods: [ServeHTTP, Run]
+functions: []
+words:
+  - concept: the signal that the server sends to the open pages of a repository after the board changes it
+    word: update
+    not: [event, notification, message, change, refresh]
+  - concept: the one long answer that carries the updates of a repository to one page
+    word: stream
+    not: [subscription, feed, channel, socket, connection]
+  - concept: what a page does with the updates of its repository
+    word: follow
+    not: [subscribe, listen, watch]
+dependencies: []

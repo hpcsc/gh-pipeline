@@ -1,0 +1,76 @@
+{
+  "story": "The board asks GitHub to send each failed delivery again",
+  "story_id": "gh-pipeline/US-009",
+  "tasks_file": "tasks/see-the-board-change-while-runs-work/failed-deliveries-sent-again/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the attempts of GitHub to send the deliveries of the App, and ask GitHub to send one again",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/github/app.go:112-147",
+        "internal/github/installation_token_transport.go:11-35",
+        "internal/github/app_test.go:295-444",
+        "internal/github/client.go:376-397"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/delivery_attempt.go",
+        "internal/github/app.go",
+        "internal/github/app_test.go",
+        "internal/github/installation_token_transport.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Ask GitHub every 10 minutes to send again each failed delivery that the store does not hold",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/deleter.go:1-40",
+        "internal/server/backfiller.go:34-50",
+        "internal/server/server.go:105-131",
+        "internal/server/deleter_test.go:17-101",
+        "internal/store/store.go:151-173",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/redeliverer.go",
+        "internal/server/redeliverer_test.go",
+        "internal/server/server.go",
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Document how the board gets a failed delivery again",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:524-550",
+        "docs/server.md:581-586",
+        "docs/design.md:359-365"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-board-change-while-runs-work/failed-deliveries-sent-again/design.yaml"
+}
