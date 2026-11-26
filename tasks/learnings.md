@@ -284,3 +284,24 @@
 - Observed: see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
 - Learning: clerk audit accept reads the last clerk mutants run, and a run with --id tests one mutant, so it counts as incomplete; a --since-last-run after it finds no changed file and leaves that row open. Make the last run before the accept a full clerk mutants --base <base> --since-last-run over the fixed files, or accept the key of the incomplete run with the full run that came before it as the reason.
 - Apply when: Closing the audit step of an implement run in gh-pipeline after a fix whose mutant was checked with clerk mutants --id
+
+## Store.Commits gives no head commit of a pull request
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-pipeline-of-a-commit-as-a-graph-open-pull-requests
+- Learning: The store keeps the head commit of an open pull request in the commits table with on_default_branch = 0, and Store.Commits gives only the commits of the default branch, so the pushes never see a head commit. A page or a rule that needs the subject, author or time of a head commit needs a read of one commit; the commits view builds the head of a pull request row from its SHA alone.
+- Apply when: Planning a view of gh-pipeline that shows a selected commit, which can be the head commit of a pull request, or a rule that reads commits of internal/store other than the pushes
+
+## The counts of a backfill log line count each kept row once, after the keep
+- Type: recurring-finding
+- Recorded: 2026-11-26
+- Observed: task 3 — see-the-pipeline-of-a-commit-as-a-graph-open-pull-requests
+- Learning: Two audit rounds raised the counts of the backfill log lines (commits, runs, open_pull_requests), which docs/server.md states as what the backfill kept: runs of a head commit that is also a commit of the default branch counted twice, and runs counted before a keep that the store refused. Add to a count only after the store keeps the row, and read a commit that the backfill already read (map it by SHA) only once.
+- Apply when: Adding a read or a keep to the backfill of internal/server, such as the workflow files of the runs, or changing what its log lines count
+
+## clerk design note names the task open at the time
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: see-the-pipeline-of-a-commit-as-a-graph-open-pull-requests
+- Learning: clerk design note records the task that is open when it runs, and clerk design prompt then names that task's commit, so a note for an audit or design-check fix folded into an earlier task points the reviewer at the wrong commit. This run noted keptCounts and shownPipeline while a later task was open; add the commit that declares the name to the reviewer's prompt.
+- Apply when: Recording a design change with clerk design note for a fix that folds into an earlier task commit, or spawning the design check of such a note
