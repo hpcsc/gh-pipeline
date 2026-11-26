@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Find the YAML key, the needs and the matrix values of a job from its name",
       "language": "Go",
       "testable": true,
@@ -58,7 +58,10 @@
         "task:1",
         "task:2"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/github/workflow_file.go",
         "internal/github/workflow_file_test.go",
@@ -80,7 +83,9 @@
         "docs/prototype/board.html:135",
         "internal/server/server.go:25"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/server/templates/commits.html",
         "internal/server/commits_view_test.go"
@@ -98,7 +103,10 @@
         "docs/design.md:71-86",
         "docs/design.md:285-310"
       ],
-      "depends_on": [3, 4],
+      "depends_on": [
+        3,
+        4
+      ],
       "affected_files": [
         "docs/design.md",
         "docs/server.md"

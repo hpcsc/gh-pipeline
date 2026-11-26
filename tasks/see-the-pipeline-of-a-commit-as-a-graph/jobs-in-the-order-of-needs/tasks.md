@@ -85,22 +85,22 @@ its `needs`. The workflow finds the YAML key of a job from the name that GitHub 
 `docs/design.md:71-86`, and gives the matrix values that the wildcards of the name take.
 
 **Acceptance Criteria:**
-- [ ] `Parse` gives the jobs of the file in the order of the file, each with its key and its `needs`, whether `needs`
+- [x] `Parse` gives the jobs of the file in the order of the file, each with its key and its `needs`, whether `needs`
   is one key or a list.
-- [ ] The name of a job is its `name` with each `${{ … }}` taken out, or its key when the job has no `name` or the
+- [x] The name of a job is its `name` with each `${{ … }}` taken out, or its key when the job has no `name` or the
   name holds only expressions.
-- [ ] A name matches the pattern of a job: its `name`, or its key when it has no `name`, with each `${{ … }}` as a
+- [x] A name matches the pattern of a job: its `name`, or its key when it has no `name`, with each `${{ … }}` as a
   wildcard. The first job in the order of the file whose pattern matches the full name gives the key.
-- [ ] A job that calls a reusable workflow also matches its name, ` / ` and any name, and its name alone, which GitHub
+- [x] A job that calls a reusable workflow also matches its name, ` / ` and any name, and its name alone, which GitHub
   gives it when it skips the job.
-- [ ] A job with a matrix whose name has no `${{ … }}` also matches its name, or its key, followed by a space and its
+- [x] A job with a matrix whose name has no `${{ … }}` also matches its name, or its key, followed by a space and its
   values in brackets, as GitHub names it, for example `analyze (go)`.
-- [ ] The wildcards give the matrix values of the job in order; the wildcard after ` / ` is not a matrix value.
-- [ ] The raw name of a skipped matrix job, for example `Deploy ${{ matrix.service }} to production`, matches its job
+- [x] The wildcards give the matrix values of the job in order; the wildcard after ` / ` is not a matrix value.
+- [x] The raw name of a skipped matrix job, for example `Deploy ${{ matrix.service }} to production`, matches its job
   and gives no matrix value.
-- [ ] Each character of a name other than a wildcard matches only itself, also a dot, a bracket, a star, a plus or a
+- [x] Each character of a name other than a wildcard matches only itself, also a dot, a bracket, a star, a plus or a
   question mark.
-- [ ] A name that matches no job gives no key.
+- [x] A name that matches no job gives no key.
 
 **Affected Files/Modules:**
 - `internal/workflow/workflow.go`
