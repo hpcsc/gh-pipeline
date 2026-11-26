@@ -81,6 +81,36 @@ func (c *Client) Commits(ctx context.Context, branch string, count int) ([]pipel
 	return commits, nil
 }
 
+func (c *Client) CommitsOfPush(ctx context.Context, before, after string) ([]pipeline.Commit, error) {
+	if before == "" {
+		return c.commitAlone(ctx, after)
+	}
+
+	// without a page size, GitHub lists the newest 250 commits of a compare
+	comparison, _, err := c.rest.Repositories.CompareCommits(ctx, c.owner, c.name, before, after, nil)
+	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
+		// GitHub answers 404 when the two commits have no common ancestor
+		return c.commitAlone(ctx, after)
+	}
+	if err != nil {
+		return nil, c.explain(err)
+	}
+
+	var commits []pipeline.Commit
+	for _, commit := range slices.Backward(comparison.Commits) {
+		commits = append(commits, c.commit(commit))
+	}
+	return commits, nil
+}
+
+func (c *Client) commitAlone(ctx context.Context, sha string) ([]pipeline.Commit, error) {
+	commit, err := c.Commit(ctx, sha)
+	if err != nil {
+		return nil, err
+	}
+	return []pipeline.Commit{commit}, nil
+}
+
 func (c *Client) OpenPullRequests(ctx context.Context, count int) ([]pipeline.PullRequest, error) {
 	listed, err := c.pullRequestsUpdatedLast(ctx, "open", count)
 	if err != nil {

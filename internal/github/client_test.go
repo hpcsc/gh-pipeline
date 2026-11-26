@@ -941,6 +941,164 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("commits of a push", func(t *testing.T) {
+		const before = "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+		const after = "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c"
+		repositoryURL := "https://api.github.com/repos/octo-org/payments"
+		compareURL := repositoryURL + "/compare/" + before + "..." + after
+		commitAfterURL := repositoryURL + "/commits/" + after + "?per_page=1"
+		retryDeclined := pipeline.Commit{
+			SHA:         after,
+			Subject:     "Retry a declined card once",
+			Author:      "Grace Hopper",
+			CommittedAt: time.Date(2026, 11, 26, 9, 2, 9, 0, time.UTC),
+			Parents:     []string{"6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d"},
+		}
+		commitAfter := map[string]any{
+			"sha": after,
+			"commit": map[string]any{
+				"message":   "Retry a declined card once",
+				"author":    map[string]any{"name": "Grace Hopper", "date": "2026-11-26T08:58:40Z"},
+				"committer": map[string]any{"name": "Mona Lisa", "date": "2026-11-26T09:02:09Z"},
+			},
+			"parents": []any{map[string]any{"sha": "6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d"}},
+		}
+
+		t.Run("gives each commit that the compare of the commits before and after the push lists, newest first, with the first line of its message as the subject, the name of its author, the time of its committer and its parents", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, "compare_of_a_push.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.CommitsOfPush(context.Background(), before, after)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{
+				retryDeclined,
+				{
+					SHA:         "6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d",
+					Subject:     "Read the card scheme from the token",
+					Author:      "Mona Lisa",
+					CommittedAt: time.Date(2026, 11, 26, 9, 1, 12, 0, time.UTC),
+					Parents:     []string{before},
+				},
+			}, commits)
+			require.Equal(t, []string{compareURL}, gitHub.requests)
+		})
+
+		t.Run("a merge commit gives its parents in their order, the first parent first", func(t *testing.T) {
+			const merge = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"
+			gitHub := newFakeGitHub(t).answer(repositoryURL+"/compare/"+after+"..."+merge, http.StatusOK, "compare_of_a_merge.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.CommitsOfPush(context.Background(), after, merge)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{
+				{
+					SHA:         merge,
+					Subject:     "Merge pull request #61 from octo-org/log-declined-cards",
+					Author:      "Mona Lisa",
+					CommittedAt: time.Date(2026, 11, 26, 10, 15, 0, 0, time.UTC),
+					Parents:     []string{after, "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d"},
+				},
+				{
+					SHA:         "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d",
+					Subject:     "Log each declined card",
+					Author:      "Grace Hopper",
+					CommittedAt: time.Date(2026, 11, 26, 9, 40, 0, 0, time.UTC),
+					Parents:     []string{"6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d"},
+				},
+			}, commits)
+		})
+
+		t.Run("a push of more than 250 commits gives the 250 newest, which GitHub lists for one read with no page size", func(t *testing.T) {
+			sha := func(n int) string { return fmt.Sprintf("%040x", n) }
+			var newest250 []map[string]any
+			for n := 51; n <= 300; n++ {
+				newest250 = append(newest250, map[string]any{
+					"sha":     sha(n),
+					"commit":  map[string]any{"message": fmt.Sprintf("Change %d", n), "committer": map[string]any{"date": time.Date(2026, 11, 26, 0, n, 0, 0, time.UTC)}},
+					"parents": []any{map[string]any{"sha": sha(n - 1)}},
+				})
+			}
+			gitHub := newFakeGitHub(t).answerJSON(repositoryURL+"/compare/"+sha(0)+"..."+sha(300), map[string]any{"status": "ahead", "ahead_by": 300, "total_commits": 300, "commits": newest250}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.CommitsOfPush(context.Background(), sha(0), sha(300))
+
+			require.NoError(t, err)
+			require.Len(t, commits, 250)
+			require.Equal(t, []string{sha(300), sha(51)}, []string{commits[0].SHA, commits[249].SHA})
+			require.Equal(t, []string{repositoryURL + "/compare/" + sha(0) + "..." + sha(300)}, gitHub.requests)
+		})
+
+		t.Run("a push with no commit before it gives the commit after it alone", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(commitAfterURL, commitAfter, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.CommitsOfPush(context.Background(), "", after)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{retryDeclined}, commits)
+			require.Equal(t, []string{commitAfterURL}, gitHub.requests)
+		})
+
+		t.Run("a push whose two commits have no common ancestor, which GitHub cannot compare, gives the commit after it alone", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(compareURL, http.StatusNotFound, "compare_no_common_ancestor.json", nil).
+				answerJSON(commitAfterURL, commitAfter, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			commits, err := client.CommitsOfPush(context.Background(), before, after)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{retryDeclined}, commits)
+			require.Equal(t, []string{compareURL, commitAfterURL}, gitHub.requests)
+		})
+
+		reads := []struct {
+			name   string
+			before string
+			url    string
+		}{
+			{name: "the compare", before: before, url: compareURL},
+			{name: "the commit after a push with no commit before it", url: commitAfterURL},
+		}
+		for _, read := range reads {
+			t.Run("a refusal of "+read.name+" for the rate limit tells when the limit resets, and gives no commits", func(t *testing.T) {
+				useTimeZone(t, sydney)
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusForbidden, "rate_limit.json", http.Header{
+					"X-Ratelimit-Limit":     {"5000"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {"1795588200"},
+				})
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+				require.NoError(t, err)
+
+				commits, err := client.CommitsOfPush(context.Background(), read.before, after)
+
+				require.Nil(t, commits)
+				require.ErrorContains(t, err, "rate limit")
+				require.ErrorContains(t, err, "17:30:00 AEDT")
+			})
+
+			t.Run("any other refusal of "+read.name+" gives the status code and the message of GitHub, and gives no commits", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusInternalServerError, "server_error.json", nil)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+				require.NoError(t, err)
+
+				commits, err := client.CommitsOfPush(context.Background(), read.before, after)
+
+				require.Nil(t, commits)
+				require.ErrorContains(t, err, "github.com answered 500: Server Error")
+			})
+		}
+	})
+
 	t.Run("open pull requests", func(t *testing.T) {
 		openURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&per_page=2&sort=updated&state=open"
 

@@ -24,7 +24,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Read the commits of a push with their parents",
       "language": "Go",
       "testable": true,

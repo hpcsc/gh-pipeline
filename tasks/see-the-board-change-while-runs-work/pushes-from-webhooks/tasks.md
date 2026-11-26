@@ -113,12 +113,12 @@ default branch of the repository, and the commits before and after the push.
 after it, with their parents, subjects, authors and times.
 
 **Acceptance Criteria:**
-- [ ] The read gives each commit that the compare of the two SHAs lists, with its parents in their order, as
+- [x] The read gives each commit that the compare of the two SHAs lists, with its parents in their order, as
   `Client.Commits` gives a commit.
-- [ ] A push of more than 250 commits gives its 250 newest.
-- [ ] A push with no SHA before it, and a push whose two SHAs GitHub cannot compare (no common ancestor), give the
+- [x] A push of more than 250 commits gives its 250 newest.
+- [x] A push with no SHA before it, and a push whose two SHAs GitHub cannot compare (no common ancestor), give the
   commit after the push alone.
-- [ ] A refusal of GitHub is explained as for the other reads of `Client`, with the reset time of a rate limit.
+- [x] A refusal of GitHub is explained as for the other reads of `Client`, with the reset time of a rate limit.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — `Client.CommitsOfPush`

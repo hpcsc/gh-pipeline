@@ -1,0 +1,46 @@
+{
+  "url": "https://api.github.com/repos/octo-org/payments/compare/9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c...a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+  "status": "ahead",
+  "ahead_by": 2,
+  "behind_by": 0,
+  "total_commits": 2,
+  "base_commit": {
+    "sha": "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
+    "commit": {
+      "message": "Retry a declined card once",
+      "author": {"name": "Grace Hopper", "email": "grace@octo-org.example", "date": "2026-11-26T08:58:40Z"},
+      "committer": {"name": "Mona Lisa", "email": "mona@octo-org.example", "date": "2026-11-26T09:02:09Z"}
+    },
+    "parents": [{"sha": "6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d"}]
+  },
+  "merge_base_commit": {
+    "sha": "6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d",
+    "commit": {
+      "message": "Read the card scheme from the token\n\nThe scheme decides the retry.",
+      "author": {"name": "Mona Lisa", "email": "mona@octo-org.example", "date": "2026-11-26T09:01:12Z"},
+      "committer": {"name": "Mona Lisa", "email": "mona@octo-org.example", "date": "2026-11-26T09:01:12Z"}
+    },
+    "parents": [{"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}]
+  },
+  "commits": [
+    {
+      "sha": "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d",
+      "commit": {
+        "message": "Log each declined card",
+        "author": {"name": "Grace Hopper", "email": "grace@octo-org.example", "date": "2026-11-26T09:40:00Z"},
+        "committer": {"name": "Grace Hopper", "email": "grace@octo-org.example", "date": "2026-11-26T09:40:00Z"}
+      },
+      "parents": [{"sha": "6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d"}]
+    },
+    {
+      "sha": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+      "commit": {
+        "message": "Merge pull request #61 from octo-org/log-declined-cards\n\nLog each declined card",
+        "author": {"name": "Mona Lisa", "email": "mona@octo-org.example", "date": "2026-11-26T10:15:00Z"},
+        "committer": {"name": "GitHub", "email": "noreply@github.com", "date": "2026-11-26T10:15:00Z"}
+      },
+      "parents": [{"sha": "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c"}, {"sha": "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d"}]
+    }
+  ],
+  "files": []
+}
