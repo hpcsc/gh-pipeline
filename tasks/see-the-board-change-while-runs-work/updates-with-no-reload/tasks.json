@@ -32,7 +32,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Stream the updates of a repository to a signed-in viewer who can read it",
       "language": "Go",
       "testable": true,

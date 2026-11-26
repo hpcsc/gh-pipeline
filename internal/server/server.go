@@ -23,6 +23,7 @@ const (
 	shutdownGrace     = 20 * time.Second
 	gitHubCallTimeout = shutdownGrace / 2
 	contentPolicy     = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+	updatesRoute      = "GET /repositories/{owner}/{name}/updates"
 )
 
 var ErrKeepRunsDays = fmt.Errorf("the days to keep runs must be a whole number from 1 to %d", maxKeepRunsDays)
@@ -62,6 +63,7 @@ type Server struct {
 	setup          *setup
 	signIns        *signIns
 	store          *store.Store
+	updates        *updates
 	worker         *worker
 	backfiller     *backfiller
 	deletionLoop   *schedule.Loop
@@ -104,10 +106,12 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("POST /signout", s.signIns.signOut)
 	scripts := newScripts()
 	s.routes.HandleFunc("GET /scripts/", scripts.serve)
-	commitsView := newCommitsView(config, publicAddress, s.signIns, s.store, scripts)
+	s.updates = newUpdates()
+	commitsView := newCommitsView(config, publicAddress, s.signIns, s.store, scripts, s.updates)
 	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, s.signIns, commitsView).show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
+	s.routes.HandleFunc(updatesRoute, commitsView.followUpdates)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
@@ -144,6 +148,7 @@ func (s *Server) Run(ctx context.Context) error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
+	server.RegisterOnShutdown(s.updates.endStreams)
 	stopped := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
@@ -170,13 +175,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.needsSignIn(r) {
 		signedIn, found := s.signIns.attach(r)
 		if !found {
-			s.signIns.ask(w, r)
+			s.askToSignIn(w, r)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		r = signedIn
 	}
 	s.routes.ServeHTTP(w, r)
+}
+
+func (s *Server) askToSignIn(w http.ResponseWriter, r *http.Request) {
+	if _, pattern := s.routes.Handler(r); pattern == updatesRoute {
+		s.signIns.refuse(w)
+		return
+	}
+	s.signIns.ask(w, r)
 }
 
 func (s *Server) needsSignIn(r *http.Request) bool {

@@ -104,15 +104,26 @@ func (s *signIns) attach(r *http.Request) (*http.Request, bool) {
 	return r.WithContext(context.WithValue(r.Context(), signInKey{}, in)), true
 }
 
+func (s *signIns) ended(in *signIn) bool {
+	s.mu.Lock()
+	_, found := s.byValue[in.value]
+	s.mu.Unlock()
+	return !found || in.viewer.Expired()
+}
+
 func (s *signIns) ask(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "Sign in to the board with GitHub first.", http.StatusUnauthorized)
+		s.refuse(w)
 		return
 	}
 
 	signInPage := s.publicAddress.JoinPath("/signin")
 	signInPage.RawQuery = url.Values{"page": {r.URL.EscapedPath()}}.Encode()
 	http.Redirect(w, r, signInPage.String(), http.StatusSeeOther)
+}
+
+func (s *signIns) refuse(w http.ResponseWriter) {
+	http.Error(w, "Sign in to the board with GitHub first.", http.StatusUnauthorized)
 }
 
 func (s *signIns) sendToGitHub(w http.ResponseWriter, r *http.Request) {
@@ -189,19 +200,26 @@ func (s *signIns) end(w http.ResponseWriter, in *signIn) {
 }
 
 func (s *signIns) readList(w http.ResponseWriter, r *http.Request) (list []github.Repository, message string, signedIn bool) {
-	in := signInOf(r)
-	call, cancel := context.WithTimeout(r.Context(), gitHubCallTimeout)
-	defer cancel()
-	list, err := in.repositories(call)
-	if errors.Is(err, github.ErrUserTokenRefused) {
-		s.end(w, in)
+	list, message, refused := s.listOf(r)
+	if refused {
+		s.end(w, signInOf(r))
 		s.ask(w, r)
 		return nil, "", false
 	}
-	if err != nil {
-		return nil, "The board cannot read your repositories from GitHub: " + err.Error(), true
+	return list, message, true
+}
+
+func (s *signIns) listOf(r *http.Request) (list []github.Repository, message string, refused bool) {
+	call, cancel := context.WithTimeout(r.Context(), gitHubCallTimeout)
+	defer cancel()
+	list, err := signInOf(r).repositories(call)
+	if errors.Is(err, github.ErrUserTokenRefused) {
+		return nil, "", true
 	}
-	return list, "", true
+	if err != nil {
+		return nil, "The board cannot read your repositories from GitHub: " + err.Error(), false
+	}
+	return list, "", false
 }
 
 func (s *signIns) takeState(w http.ResponseWriter, r *http.Request) (page string, fromThisBrowser bool) {

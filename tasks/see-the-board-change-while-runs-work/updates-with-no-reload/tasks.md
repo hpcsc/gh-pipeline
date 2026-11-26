@@ -147,15 +147,15 @@ that needs no sign-in.
 stream of server-sent events: one update at once, then an update each time the board changes the repository.
 
 **Acceptance Criteria:**
-- [ ] A signed-in viewer whose list holds the repository gets a stream with the content type `text/event-stream`, no
+- [x] A signed-in viewer whose list holds the repository gets a stream with the content type `text/event-stream`, no
   copy in a cache, and no buffer in a proxy. The first event of the stream is an update.
-- [ ] Any other signed-in viewer gets 404 and no stream, also when the store holds the repository. A request with no
+- [x] Any other signed-in viewer gets 404 and no stream, also when the store holds the repository. A request with no
   sign-in gets 401, sets no cookie and does not go to `/signin`.
 - [ ] Updates that come while a stream writes count as one, and a stream sends at most one update each second. An
   update of one repository reaches only the streams of that repository.
-- [ ] A stream sends a comment line at least every 30 seconds, and stays open past the write timeout of the server.
-- [ ] A stream ends at its next line after the sign-in of its viewer ends, by a sign-out or the expiry of the token.
-- [ ] A stop of the server ends each stream at once: `Run` returns no error within the grace, also with streams open.
+- [x] A stream sends a comment line at least every 30 seconds, and stays open past the write timeout of the server.
+- [x] A stream ends at its next line after the sign-in of its viewer ends, by a sign-out or the expiry of the token.
+- [x] A stop of the server ends each stream at once: `Run` returns no error within the grace, also with streams open.
 
 **Affected Files/Modules:**
 - `internal/server/updates.go` — new: the updates of each repository to the streams that follow them
