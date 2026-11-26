@@ -201,11 +201,10 @@
 - Apply when: Assessing the certainty of a task of gh-pipeline that adds a table, a query, a method or a version of the tables of store.Store over modernc.org/sqlite
 ## A test of internal/server cannot move the clock, so hourly timing lives in internal/schedule
 - Type: constraint
-- Recorded: 2026-11-25
-- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
-- Learning: Server.Run serves on a real TCP listener, so synctest cannot advance the clock of a running board, and a server test that waits for 'every hour' cannot run. Work at start, on a signal and every hour goes through schedule.Loop, whose own synctest tests check the interval; the server tests check only the work at start and after a signal, and that no second pass comes at once.
-- Apply when: Planning or testing work of internal/server that runs on a timer, such as the backfill, the deletion of old rows, or a retry every N minutes
-
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
+- Learning: Server.Run serves on a real TCP listener, so synctest cannot advance the clock of a running board, and a server test that waits for 'every hour' cannot run. Work at start, on a signal and every hour goes through schedule.Loop, whose own synctest tests check the interval; the server tests check only the work at start and after a signal, and that no second pass comes at once. State that a job carries from one pass to the next, such as the window of the redeliverer and the deliveries it leaves for the next pass, has no server test either, and both audit rounds raised it: plan such a criterion as unchecked by tests, or keep that state where a synctest test of its own package reaches it.
+- Apply when: Planning or testing work of internal/server that runs on a timer, such as the backfill, the deletion of old rows, a retry every N minutes, or a pass that reads back to where the pass before it ended
 ## A store transaction that reads before it writes ignores busy_timeout
 - Type: recurring-finding
 - Recorded: 2026-11-26
@@ -440,3 +439,38 @@
 - Observed: task 4 — see-the-board-change-while-runs-work-runs-from-webhooks
 - Learning: Task 4 added Store.MarkToBackfill to store.go, which task 2 owned, so every later audit fix of the store needed clerk fixup mark --onto, and the run recorded an ambiguous fixup. Put every new store.Store method of a story in the store task, and let the worker task only call it.
 - Apply when: Decomposing a story of gh-pipeline that adds methods to store.Store for a worker or a backfill task
+
+## The redelivery endpoint of the App webhook answers 202, and 422 also for a limit
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 1,2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
+- Learning: go-github gives the 202 Accepted of POST /app/hook/deliveries/{id}/attempts as *gogithub.AcceptedError, so Webhook.Redeliver counts it as success. GitHub documents 422 on that endpoint for a validation failure and for an endpoint that it limits, so only 400 and 404 name one delivery (github.ErrCannotRedeliver) and a 422 ends the pass; the audit reproduced a whole pass lost when 422 left out deliveries. Nobody checked live that a try with no answer has status_code 0.
+- Apply when: Changing Webhook.Redeliver, Webhook.FailedDeliveries or the redeliverer of internal/server, or calling another GitHub endpoint through go-github that answers 202
+
+## Plan a GitHub list that a server job reads as a narrow value with its rule in internal/github
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 1,2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
+- Learning: The planned design gave the redeliverer github.DeliveryAttempt with every field of a listed try, the choice of one try for each failed delivery in internal/server, and App methods that took the HTTP client on each call. Four design checks moved the rule to Webhook.FailedDeliveries, the result to FailedDelivery{ID, FailedAt, unexported tryID} that Redeliver takes back, and the calls to a Webhook that App.Webhook returns, as App.Client returns a Client.
+- Apply when: Decomposing a story of gh-pipeline in which a job of internal/server reads a list of GitHub and acts on part of it, or writing its design.yaml
+
+## Every board with an App reads the tries of its webhook at start, and the fake GitHub keeps those requests apart
+- Type: convention
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
+- Learning: Each server test with a private key that parses now gets a GET of /app/hook/deliveries from the redeliverer at start. fakeGitHub.requests() and timesLeftOfRequests() leave out every request under /app/hook/, which webhookRequests() and timesLeftOfWebhookRequests() give, and neither the release hold of the fake nor contextIgnoringGitHub holds them.
+- Apply when: Writing a test of internal/server that reads fakeGitHub.requests(), holds requests of the fake, or adds a job that calls GitHub at start
+
+## GitHub keeps the tries of a webhook delivery for 3 days
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 3 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
+- Learning: The list and the redelivery of the deliveries of an App webhook, and Recent Deliveries on GitHub, reach back 3 days, so neither the server nor a person can send an older delivery again. A criterion that kept the steps by hand for an older delivery could not hold; the docs tell the operator to remove the repositories from the installation of the App and add them again, which makes GitHub send a new installation_repositories delivery.
+- Apply when: Planning a criterion or a doc of gh-pipeline about a failed webhook delivery, the redeliverer, or a stop of the board of more than 3 days
+
+## Each clerk mutants mutant of internal/server runs the whole server suite
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
+- Learning: A mutant of internal/server runs the tests of that package (about 40 s), so a run of about 80 or more mutants of the package stops at the 10-minute limit with no verdict for the rest; in this run four runs of 83 to 137 mutants stopped there. Kill the gates of the change with a proposals file and --operators none, check the rows with no verdict by --id, and accept the key of the incomplete run with what those runs showed.
+- Apply when: Running clerk mutants on a change to internal/server, above all a new job or a change to server_test helpers that many tests use
