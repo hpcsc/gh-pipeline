@@ -879,10 +879,45 @@ func (f *fakeGitHub) answerCommits(repository github.Repository, token, branch s
 	return f.answer(fmt.Sprintf("GET https://api.github.com/repos/%s/commits?per_page=50&sha=%s Bearer %s", repository.FullName(), branch, token), http.StatusOK, mustJSON(listed))
 }
 
+func (f *fakeGitHub) answerCommit(repository github.Repository, token string, commit pipeline.Commit) *fakeGitHub {
+	return f.answer(
+		fmt.Sprintf("GET https://api.github.com/repos/%s/commits/%s?per_page=1 Bearer %s", repository.FullName(), commit.SHA, token),
+		http.StatusOK,
+		mustJSON(map[string]any{"sha": commit.SHA, "commit": map[string]any{"message": commit.Subject + "\n\nThe body of the message."}}),
+	)
+}
+
 func (f *fakeGitHub) answerEmptyRepository(repository github.Repository, token string) *fakeGitHub {
 	return f.
 		answerDefaultBranch(repository, token, "main").
-		answer(fmt.Sprintf("GET https://api.github.com/repos/%s/commits?per_page=50&sha=main Bearer %s", repository.FullName(), token), http.StatusConflict, `{"message":"Git Repository is empty.","status":"409"}`)
+		answer(fmt.Sprintf("GET https://api.github.com/repos/%s/commits?per_page=50&sha=main Bearer %s", repository.FullName(), token), http.StatusConflict, `{"message":"Git Repository is empty.","status":"409"}`).
+		answerNoPullRequests(repository, token)
+}
+
+func (f *fakeGitHub) answerNoPullRequests(repository github.Repository, token string) *fakeGitHub {
+	return f.answerOpenPullRequests(repository, token).answerMergedPullRequests(repository, token)
+}
+
+func (f *fakeGitHub) answerOpenPullRequests(repository github.Repository, token string, pullRequests ...pipeline.PullRequest) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, pullRequest := range pullRequests {
+		listed = append(listed, map[string]any{
+			"number": pullRequest.Number, "title": pullRequest.Title, "html_url": pullRequest.URL, "state": "open",
+			"head": map[string]any{"sha": pullRequest.HeadSHA}, "merged_at": nil, "merge_commit_sha": "c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0",
+		})
+	}
+	return f.answer(fmt.Sprintf("GET %s Bearer %s", openPullRequestsURL(repository), token), http.StatusOK, mustJSON(listed))
+}
+
+func (f *fakeGitHub) answerMergedPullRequests(repository github.Repository, token string, pullRequests ...pipeline.PullRequest) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, pullRequest := range pullRequests {
+		listed = append(listed, map[string]any{
+			"number": pullRequest.Number, "title": pullRequest.Title, "html_url": pullRequest.URL, "state": "closed",
+			"merged_at": "2026-11-20T09:20:01Z", "merge_commit_sha": pullRequest.MergeCommitSHA,
+		})
+	}
+	return f.answer(fmt.Sprintf("GET %s Bearer %s", closedPullRequestsURL(repository), token), http.StatusOK, mustJSON(listed))
 }
 
 func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string, runs ...pipeline.Run) *fakeGitHub {
@@ -1008,4 +1043,12 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.reader.Read(p)
 	c.read += n
 	return n, err
+}
+
+func openPullRequestsURL(repository github.Repository) string {
+	return fmt.Sprintf("https://api.github.com/repos/%s/pulls?direction=desc&per_page=50&sort=updated&state=open", repository.FullName())
+}
+
+func closedPullRequestsURL(repository github.Repository) string {
+	return fmt.Sprintf("https://api.github.com/repos/%s/pulls?direction=desc&per_page=100&sort=updated&state=closed", repository.FullName())
 }

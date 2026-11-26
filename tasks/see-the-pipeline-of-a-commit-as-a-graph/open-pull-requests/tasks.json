@@ -48,7 +48,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Read the pull requests of a repository in its backfill",
       "language": "Go",
       "testable": true,

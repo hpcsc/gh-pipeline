@@ -7,12 +7,15 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
 const (
-	commitsToBackfill   = 50
-	backfillCallTimeout = 30 * time.Second
+	commitsToBackfill            = 50
+	openPullRequestsToBackfill   = 50
+	closedPullRequestsToBackfill = 100
+	backfillCallTimeout          = 30 * time.Second
 )
 
 type backfiller struct {
@@ -47,7 +50,7 @@ func (b *backfiller) backfillEach(ctx context.Context) {
 }
 
 func (b *backfiller) backfill(ctx context.Context, app github.App, repository github.Repository) {
-	commits, runs, err := b.keep(ctx, app, repository)
+	kept, err := b.keep(ctx, app, repository)
 	if ctx.Err() != nil {
 		return
 	}
@@ -56,44 +59,95 @@ func (b *backfiller) backfill(ctx context.Context, app github.App, repository gi
 		return
 	}
 	if err != nil {
-		b.config.Log.Warn("the backfill of a repository stopped, and starts again within an hour", "repository", repository.FullName(), "commits", commits, "runs", runs, "error", err)
+		b.config.Log.Warn("the backfill of a repository stopped, and starts again within an hour", "repository", repository.FullName(), "commits", kept.commits, "runs", kept.runs, "open_pull_requests", kept.openPullRequests, "error", err)
 		return
 	}
-	b.config.Log.Info("the backfill of a repository finished", "repository", repository.FullName(), "commits", commits, "runs", runs)
+	b.config.Log.Info("the backfill of a repository finished", "repository", repository.FullName(), "commits", kept.commits, "runs", kept.runs, "open_pull_requests", kept.openPullRequests)
 }
 
-func (b *backfiller) keep(ctx context.Context, app github.App, repository github.Repository) (int, int, error) {
+func (b *backfiller) keep(ctx context.Context, app github.App, repository github.Repository) (keptCounts, error) {
+	var kept keptCounts
 	client, err := app.Client(&b.httpClient, repository)
 	if err != nil {
-		return 0, 0, err
+		return kept, err
 	}
 	branch, err := client.DefaultBranch(ctx)
 	if err != nil {
-		return 0, 0, err
+		return kept, err
 	}
 	commits, err := client.Commits(ctx, branch, commitsToBackfill)
 	if err != nil {
-		return 0, 0, err
+		return kept, err
 	}
 
 	oldestKept := b.config.oldestRunToKeep(time.Now())
 	var keptSHAs []string
-	keptRuns := 0
+	readCommits := map[string]pipeline.Commit{}
 	for _, commit := range commits {
 		runs, err := client.Runs(ctx, commit.SHA, oldestKept)
 		if err != nil {
-			return len(keptSHAs), keptRuns, err
+			return kept, err
 		}
 		if err := b.store.KeepCommit(ctx, repository.ID, commit, runs); err != nil {
-			return len(keptSHAs), keptRuns, err
+			return kept, err
 		}
 		keptSHAs = append(keptSHAs, commit.SHA)
-		keptRuns += len(runs)
+		readCommits[commit.SHA] = commit
+		kept.commits++
+		kept.runs += len(runs)
 	}
-	return len(keptSHAs), keptRuns, b.store.MarkBackfilled(ctx, repository.ID, keptSHAs)
+
+	open, err := client.OpenPullRequests(ctx, openPullRequestsToBackfill)
+	if err != nil {
+		return kept, err
+	}
+	var pullRequestNumbers []int
+	for _, pullRequest := range open {
+		head, readBefore := readCommits[pullRequest.HeadSHA]
+		var runs []pipeline.Run
+		if !readBefore {
+			head, err = client.Commit(ctx, pullRequest.HeadSHA)
+			if err != nil {
+				return kept, err
+			}
+			runs, err = client.Runs(ctx, pullRequest.HeadSHA, oldestKept)
+			if err != nil {
+				return kept, err
+			}
+		}
+		if err := b.store.KeepOpenPullRequest(ctx, repository.ID, pullRequest, head, runs); err != nil {
+			return kept, err
+		}
+		readCommits[head.SHA] = head
+		pullRequestNumbers = append(pullRequestNumbers, pullRequest.Number)
+		kept.openPullRequests++
+		kept.runs += len(runs)
+	}
+
+	merged, err := client.MergedPullRequests(ctx, closedPullRequestsToBackfill)
+	if err != nil {
+		return kept, err
+	}
+	if err := b.store.KeepMergedPullRequests(ctx, repository.ID, merged); err != nil {
+		return kept, err
+	}
+	for _, pullRequest := range merged {
+		pullRequestNumbers = append(pullRequestNumbers, pullRequest.Number)
+	}
+	if err := b.store.DeletePullRequestsExcept(ctx, repository.ID, pullRequestNumbers); err != nil {
+		return kept, err
+	}
+
+	return kept, b.store.MarkBackfilled(ctx, repository.ID, keptSHAs)
 }
 
 func (b *backfiller) leftTheStore(ctx context.Context, repository github.Repository) bool {
 	repositories, err := b.store.Repositories(ctx)
 	return err == nil && !slices.ContainsFunc(repositories, func(held github.Repository) bool { return held.ID == repository.ID })
+}
+
+type keptCounts struct {
+	commits          int
+	runs             int
+	openPullRequests int
 }

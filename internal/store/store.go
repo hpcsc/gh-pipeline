@@ -421,6 +421,25 @@ func (s *Store) pullRequests(ctx context.Context, repositoryID int64) ([]pipelin
 	return pullRequests, rows.Err()
 }
 
+func (s *Store) DeletePullRequestsExcept(ctx context.Context, repositoryID int64, numbers []int) error {
+	kept, _ := json.Marshal(append([]int{}, numbers...))
+	err := s.write(ctx, []statement{
+		{
+			sql:  `DELETE FROM pull_requests WHERE repository_id = ? AND number NOT IN (SELECT value FROM json_each(?))`,
+			args: []any{repositoryID, string(kept)},
+		},
+		{
+			sql: `DELETE FROM commits WHERE repository_id = ? AND on_default_branch = 0
+				AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?)`,
+			args: []any{repositoryID, repositoryID},
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot delete the pull requests of the repository %d: %w", repositoryID, err)
+	}
+	return nil
+}
+
 func (s *Store) DeleteRunsCreatedBefore(ctx context.Context, before time.Time) (int64, error) {
 	deleted, err := s.db.ExecContext(ctx, `DELETE FROM runs WHERE created_at < ?`, s.timeText(before))
 	if err != nil {

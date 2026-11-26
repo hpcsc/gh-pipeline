@@ -1290,6 +1290,82 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("delete pull requests except", func(t *testing.T) {
+		t.Run("deletes each pull request of the repository whose number is not given, open or merged, and the pull requests of another repository stay", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			closedSince := pipeline.PullRequest{Number: 56, Title: "Show refunds in the ledger", URL: "https://github.com/octo-org/payments/pull/56", HeadSHA: retryCommit.SHA}
+			ledgerPullRequest := pipeline.PullRequest{Number: 56, Title: "Add the ledger of refunds", URL: "https://github.com/octo-org/ledger/pull/56", HeadSHA: retryCommit.SHA}
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, closedSince, retryCommit, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentRetry, paymentLog}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), ledger.ID, ledgerPullRequest, retryCommit, []pipeline.Run{ciRun()}))
+
+			err := opened.DeletePullRequestsExcept(context.Background(), payments.ID, []int{refundRetry.Number, paymentRetry.Number})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{refundRetry, paymentRetry}, pullRequestsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.PullRequest{ledgerPullRequest}, pullRequestsIn(t, opened, ledger.ID))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, ledger.ID, retryCommit.SHA))
+		})
+
+		t.Run("deletes the head commit of each deleted pull request with its runs and jobs, and a head commit that is a commit of the default branch stays with its runs", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			fromTheDefaultBranch := pipeline.PullRequest{Number: 56, Title: "Release the retry", URL: "https://github.com/octo-org/payments/pull/56", HeadSHA: retryCommit.SHA}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, fromTheDefaultBranch, retryCommit, []pipeline.Run{ciRun()}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}))
+
+			err := opened.DeletePullRequestsExcept(context.Background(), payments.ID, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 1}, rowsOfCommits(t, path))
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("the head commit of a pull request that stays keeps its runs", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentRetry}))
+
+			err := opened.DeletePullRequestsExcept(context.Background(), payments.ID, []int{refundRetry.Number})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
+		})
+
+		t.Run("no number deletes every pull request of the repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+
+			err := opened.DeletePullRequestsExcept(context.Background(), payments.ID, nil)
+
+			require.NoError(t, err)
+			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a store that refuses the delete gives an error that names the repository, and the pull requests stay", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE DELETE ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses the delete'); END`)
+			require.NoError(t, err)
+
+			err = opened.DeletePullRequestsExcept(context.Background(), payments.ID, nil)
+
+			require.ErrorContains(t, err, "the server cannot delete the pull requests of the repository 718302541")
+			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
+		})
+	})
+
 	t.Run("delete runs created before", func(t *testing.T) {
 		t.Run("deletes each run that GitHub created before the time, with its jobs, in every repository, and the runs created at the time or after it stay, and so do the commits", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")

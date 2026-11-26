@@ -159,15 +159,15 @@ head commit and the runs of that commit with their jobs, and keeps each in one s
 merged pull requests.
 
 **Acceptance Criteria:**
-- [ ] The backfill keeps each open pull request with its head commit and the runs and jobs of that commit, and then
+- [x] The backfill keeps each open pull request with its head commit and the runs and jobs of that commit, and then
   the merged pull requests.
-- [ ] The backfill keeps no run of a head commit that GitHub created before the days to keep runs.
-- [ ] A refusal of GitHub while the backfill reads the pull requests, a head commit or its runs stops the backfill
+- [x] The backfill keeps no run of a head commit that GitHub created before the days to keep runs.
+- [x] A refusal of GitHub while the backfill reads the pull requests, a head commit or its runs stops the backfill
   of that repository as other refusals do, and what it kept stays.
-- [ ] After a backfill that finishes, the store holds only the pull requests that this backfill read: a pull request
+- [x] After a backfill that finishes, the store holds only the pull requests that this backfill read: a pull request
   that an earlier backfill kept and that is no longer open is gone.
-- [ ] A repository with no pull request finishes its backfill.
-- [ ] The log line of a finished backfill names the number of open pull requests that it kept.
+- [x] A repository with no pull request finishes its backfill.
+- [x] The log line of a finished backfill names the number of open pull requests that it kept.
 
 **Affected Files/Modules:**
 - `internal/server/backfiller.go`

@@ -33,6 +33,285 @@ func TestBackfiller(t *testing.T) {
 		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
 		addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
 		yesterday := time.Now().UTC().Truncate(time.Second).Add(-24 * time.Hour)
+		refundRetryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry the refund client on a timeout"}
+		refundLedgerHead := pipeline.Commit{SHA: "6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b", Subject: "Show refunds in the ledger"}
+		refundRetry := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: refundRetryHead.SHA}
+		refundLedger := pipeline.PullRequest{Number: 56, Title: "Show refunds in the ledger", URL: "https://github.com/octo-org/payments/pull/56", HeadSHA: refundLedgerHead.SHA}
+		paymentRetry := pipeline.PullRequest{Number: 54, Title: "Add a retry to the payment client", URL: "https://github.com/octo-org/payments/pull/54", MergeCommitSHA: addRetry.SHA}
+		paymentLog := pipeline.PullRequest{Number: 49, Title: "Log the retry of the payment client", URL: "https://github.com/octo-org/payments/pull/49", MergeCommitSHA: logRetry.SHA}
+		gitHubWithPullRequests := func() *fakeGitHub {
+			return newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry, refundLedger).
+				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour)), deployRunAt(30433910, yesterday.Add(2*time.Hour))).
+				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundLedgerHead).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundLedgerHead.SHA, ciRunAt(30433800, yesterday.Add(time.Hour))).
+				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, paymentRetry, paymentLog).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+		}
+
+		t.Run("after the commits, the backfill keeps each open pull request with the runs and jobs of its head commit, and then the merged pull requests, and the log names the number of open pull requests", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			board := backfillingBoard(t, dataFolder, gitHubWithPullRequests().httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=4 open_pull_requests=2`)
+			opened := storeIn(t, dataFolder)
+			require.Equal(t, []pipeline.PullRequest{refundRetry, refundLedger, paymentRetry, paymentLog}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+			require.Equal(t, []pipeline.Run{ciRunAt(30433900, yesterday.Add(2*time.Hour)), deployRunAt(30433910, yesterday.Add(2*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundRetryHead.SHA))
+			require.Equal(t, []pipeline.Run{ciRunAt(30433800, yesterday.Add(time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundLedgerHead.SHA))
+			require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+		})
+
+		t.Run("an open pull request whose head commit is a commit of the default branch keeps that commit among the commits of the default branch, with the runs that the backfill read once", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			releaseRetry := pipeline.PullRequest{Number: 60, Title: "Release the retry of the payment client", URL: "https://github.com/octo-org/payments/pull/60", HeadSHA: addRetry.SHA}
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, releaseRetry).
+				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry).
+				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=1`)
+			opened := storeIn(t, dataFolder)
+			require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+			require.Equal(t, []pipeline.PullRequest{releaseRetry}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+			require.Equal(t, []pipeline.Run{ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+			require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/commits/"+addRetry.SHA+"?per_page=1")
+			require.Equal(t, 1, strings.Count(strings.Join(gitHub.requests(), "\n"), "actions/runs?head_sha="+addRetry.SHA))
+		})
+
+		t.Run("two open pull requests with one head commit read that commit and its runs once, and count the runs once", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			sameBranch := pipeline.PullRequest{Number: 57, Title: "Retry the refund client on a timeout, for the release branch", URL: "https://github.com/octo-org/payments/pull/57", HeadSHA: refundRetryHead.SHA}
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry, sameBranch).
+				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
+				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=2`)
+			opened := storeIn(t, dataFolder)
+			require.Equal(t, []pipeline.PullRequest{refundRetry, sameBranch}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+			require.Equal(t, []pipeline.Run{ciRunAt(30433900, yesterday.Add(2*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundRetryHead.SHA))
+			requests := strings.Join(gitHub.requests(), "\n")
+			require.Equal(t, 1, strings.Count(requests, "commits/"+refundRetryHead.SHA+"?per_page=1"))
+			require.Equal(t, 1, strings.Count(requests, "actions/runs?head_sha="+refundRetryHead.SHA))
+		})
+
+		t.Run("the backfill keeps no run of a head commit that GitHub created before the days to keep runs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			now := time.Now().UTC().Truncate(time.Second)
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
+				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, now.Add(-29*24*time.Hour)), ciRunAt(30433890, now.Add(-31*24*time.Hour))).
+				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 30)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=1 open_pull_requests=1`)
+			require.Equal(t, []pipeline.Run{ciRunAt(30433900, now.Add(-29*24*time.Hour))}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, refundRetryHead.SHA))
+			require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/actions/runs/30433890/jobs?filter=latest&per_page=100")
+		})
+
+		t.Run("the backfill reads the merged pull requests among the 100 closed pull requests that GitHub updated last, and no later page", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			var closed []map[string]any
+			var merged []pipeline.PullRequest
+			for number := 200; number > 100; number-- {
+				closed = append(closed, map[string]any{"number": number, "title": fmt.Sprintf("Change %d", number), "state": "closed", "merged_at": "2026-11-20T09:20:01Z", "merge_commit_sha": addRetry.SHA})
+				merged = append(merged, pipeline.PullRequest{Number: number, Title: fmt.Sprintf("Change %d", number), MergeCommitSHA: addRetry.SHA})
+			}
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answerWithHeader("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusOK, mustJSON(closed), http.Header{
+					"Link": {`<https://api.github.com/repositories/718302541/pulls?direction=desc&page=2&per_page=100&sort=updated&state=closed>; rel="next"`},
+				}).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0`)
+			require.Equal(t, merged, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+		})
+
+		t.Run("a merged pull request with no merge commit is not kept, and the backfill finishes", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			noMergeCommit := []map[string]any{
+				{"number": 54, "title": paymentRetry.Title, "html_url": paymentRetry.URL, "state": "closed", "merged_at": "2026-11-20T09:20:01Z", "merge_commit_sha": paymentRetry.MergeCommitSHA},
+				{"number": 12, "title": "Add the first ledger", "html_url": "https://github.com/octo-org/payments/pull/12", "state": "closed", "merged_at": "2012-03-01T10:00:00Z", "merge_commit_sha": nil},
+			}
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusOK, mustJSON(noMergeCommit)).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0`)
+			require.Equal(t, []pipeline.PullRequest{paymentRetry}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+		})
+
+		pullRequestRefusals := []struct {
+			read             string
+			request          string
+			runs             int
+			openPullRequests int
+			kept             []pipeline.PullRequest
+		}{
+			{read: "the open pull requests", request: "GET " + openPullRequestsURL(paymentsOfOctoOrg), runs: 1, openPullRequests: 0},
+			{read: "a head commit", request: "GET https://api.github.com/repos/octo-org/payments/commits/" + refundLedgerHead.SHA + "?per_page=1", runs: 3, openPullRequests: 1, kept: []pipeline.PullRequest{refundRetry}},
+			{read: "the runs of a head commit", request: "GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha=" + refundLedgerHead.SHA + "&per_page=100", runs: 3, openPullRequests: 1, kept: []pipeline.PullRequest{refundRetry}},
+			{read: "the merged pull requests", request: "GET " + closedPullRequestsURL(paymentsOfOctoOrg), runs: 4, openPullRequests: 2, kept: []pipeline.PullRequest{refundRetry, refundLedger}},
+		}
+		for _, refusal := range pullRequestRefusals {
+			t.Run("a refusal of GitHub while the backfill reads "+refusal.read+" stops the backfill of that repository, and the commits, runs and pull requests that it kept stay", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubWithPullRequests().answer(refusal.request+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, fmt.Sprintf(`level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=%d open_pull_requests=%d error="github.com answered 500: Server Error"`, refusal.runs, refusal.openPullRequests))
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, refusal.kept, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
+		}
+
+		t.Run("after a backfill that finishes, the store holds only the pull requests that it read, and a pull request that an earlier backfill kept and that is no longer open is gone", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			firstLog := &runningLog{}
+			refusing := gitHubWithPullRequests().answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+			first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
+			stopFirst := runUntilStopped(t, first)
+			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
+			requireLogged(t, firstLog, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+			requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+			stopFirst()
+			require.NoError(t, first.Close())
+			answering := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
+				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
+				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, paymentRetry)
+			restartLog := &runningLog{}
+
+			run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
+
+			requireLogged(t, restartLog, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=1`)
+			require.Equal(t, []pipeline.PullRequest{refundRetry, paymentRetry}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+		})
+
+		t.Run("a store that cannot delete a pull request that the backfill did not read stops the backfill, and the repository needs a backfill again", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			firstLog := &runningLog{}
+			refusing := gitHubWithPullRequests().answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+			first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
+			stopFirst := runUntilStopped(t, first)
+			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
+			requireLogged(t, firstLog, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+			requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+			stopFirst()
+			require.NoError(t, first.Close())
+			execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse_delete BEFORE DELETE ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses the delete'); END`)
+			answering := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
+				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
+				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, paymentRetry)
+			restartLog := &runningLog{}
+
+			run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
+
+			requireLogged(t, restartLog, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=2 open_pull_requests=1 error="the server cannot delete the pull requests of the repository 718302541`)
+			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+		})
+
+		storeRefusals := []struct {
+			refused          string
+			trigger          string
+			runs             int
+			openPullRequests int
+			number           int
+		}{
+			{refused: "an open pull request", trigger: `CREATE TRIGGER refuse_open BEFORE INSERT ON pull_requests WHEN NEW.head_sha != '' BEGIN SELECT RAISE(ABORT, 'the store refuses open pull requests'); END`, runs: 1, openPullRequests: 0, number: 58},
+			{refused: "a merged pull request", trigger: `CREATE TRIGGER refuse_merged BEFORE INSERT ON pull_requests WHEN NEW.merge_commit_sha != '' BEGIN SELECT RAISE(ABORT, 'the store refuses merged pull requests'); END`, runs: 4, openPullRequests: 2, number: 54},
+		}
+		for _, refusal := range storeRefusals {
+			t.Run("a store that refuses "+refusal.refused+" stops the backfill, the log names the pull request and counts only what the store kept, and the repository needs a backfill again", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, gitHubWithPullRequests().httpClient(), log, 90)
+				execute(t, asOperator(t, dataFolder), refusal.trigger)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				requireLogged(t, log, fmt.Sprintf(`repository=octo-org/payments commits=1 runs=%d open_pull_requests=%d error="the server cannot keep the pull request #%d of the repository 718302541`, refusal.runs, refusal.openPullRequests, refusal.number))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
+		}
 
 		t.Run("a repository that joins the store gets its backfill: the default branch, its last 50 commits, and the runs of each commit with their jobs, and the log names it with the number of commits and runs that it kept", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -43,6 +322,7 @@ func TestBackfiller(t *testing.T) {
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
 				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday.Add(time.Hour))).
 				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
 			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
 			run(t, board)
@@ -65,6 +345,7 @@ func TestBackfiller(t *testing.T) {
 				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
 				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, now.Add(-29*24*time.Hour)), ciRunAt(30433600, now.Add(-31*24*time.Hour))).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
 			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 30)
 			run(t, board)
@@ -84,6 +365,7 @@ func TestBackfiller(t *testing.T) {
 				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
 				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
 			held := &holdingGitHub{gitHub: gitHub, held: "octo-org/ledger/commits", arrived: make(chan struct{}), release: make(chan struct{})}
 			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
@@ -124,7 +406,7 @@ func TestBackfiller(t *testing.T) {
 			require.Never(t, func() bool { return len(gitHub.requests()) > requests }, 2*time.Second, 50*time.Millisecond)
 		})
 
-		t.Run("an empty repository, and a repository with no runs, finish their backfill", func(t *testing.T) {
+		t.Run("an empty repository, and a repository with no runs and no pull request, finish their backfill", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			log := &runningLog{}
 			gitHub := newFakeGitHub().
@@ -132,14 +414,15 @@ func TestBackfiller(t *testing.T) {
 				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
 				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
 			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
 			run(t, board)
 
 			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger commits=0 runs=0`)
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0`)
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0`)
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
 			require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
 		})
 
@@ -151,6 +434,7 @@ func TestBackfiller(t *testing.T) {
 				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
 				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(invoicesOfOctoOrg, tokenOfOctoOrg)
 			first := backfillingBoard(t, dataFolder, gitHub.httpClient(), firstLog, 90)
@@ -185,7 +469,7 @@ func TestBackfiller(t *testing.T) {
 			first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
 			stopFirst := runUntilStopped(t, first)
 			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
-			requireLogged(t, firstLog, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 error="github.com answered 500: Server Error"`)
+			requireLogged(t, firstLog, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
 			requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
 			stopFirst()
 			require.NoError(t, first.Close())
@@ -193,7 +477,8 @@ func TestBackfiller(t *testing.T) {
 				answerInstallationToken(52817394, tokenOfOctoOrg).
 				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday))
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
 			restartLog := &runningLog{}
 
 			run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
@@ -237,6 +522,7 @@ func TestBackfiller(t *testing.T) {
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
 				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday)).
 				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(invoicesOfOctoOrg, tokenOfOctoOrg)
 			held := &holdingGitHub{gitHub: gitHub, held: "actions/runs?head_sha=" + logRetry.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
 			log := &runningLog{}
@@ -266,6 +552,7 @@ func TestBackfiller(t *testing.T) {
 				answerCommits(ledgerOfOctoOrg, tokenOfOctoOrg, "main", ledgerOfRefunds, ledgerOfFees).
 				answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerOfRefunds.SHA, ciRunAt(30433800, yesterday)).
 				answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerOfFees.SHA, ciRunAt(30433790, yesterday)).
+				answerNoPullRequests(ledgerOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(paymentsOfOctoOrg, tokenOfOctoOrg)
 			held := &holdingGitHub{gitHub: gitHub, held: "actions/runs?head_sha=" + ledgerOfFees.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
 			log := &runningLog{}
@@ -281,7 +568,7 @@ func TestBackfiller(t *testing.T) {
 
 			close(held.release)
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=2 runs=2 error="the store holds 1 of the 2 commits that the backfill of the repository 718302588 kept, because the repository left the store during the backfill"`)
+			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=2 runs=2 open_pull_requests=0 error="the store holds 1 of the 2 commits that the backfill of the repository 718302588 kept, because the repository left the store during the backfill"`)
 			requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/ledger commits=2 runs=2`)
 			require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
 			require.ElementsMatch(t, []pipeline.Commit{ledgerOfRefunds, ledgerOfFees}, commitsIn(t, storeIn(t, dataFolder), ledgerOfOctoOrg))
@@ -297,7 +584,8 @@ func TestBackfiller(t *testing.T) {
 				answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerCommit.SHA, ciRunAt(30433800, yesterday)).
 				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday))
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
 			gitHub.arrived = make(chan struct{})
 			gitHub.release = make(chan struct{})
 			log := &runningLog{}
@@ -327,8 +615,8 @@ func TestBackfiller(t *testing.T) {
 
 			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=0 runs=0 error="the private key of the App 1042117 does not parse`)
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 error="the private key of the App 1042117 does not parse`)
+			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0 error="the private key of the App 1042117 does not parse`)
+			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the private key of the App 1042117 does not parse`)
 			require.NotContains(t, log.String(), "private key of the test App")
 		})
 
@@ -344,7 +632,7 @@ func TestBackfiller(t *testing.T) {
 
 			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 error="github.com answered 500: Server Error"`)
+			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
 			require.False(t, slices.ContainsFunc(gitHub.requests(), func(request string) bool { return strings.Contains(request, "octo-org/payments/commits") }))
 		})
 
@@ -363,7 +651,7 @@ func TestBackfiller(t *testing.T) {
 
 			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 error="the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541`)
+			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541`)
 			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
 			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
 		})
@@ -403,7 +691,7 @@ func TestBackfiller(t *testing.T) {
 
 			releaseEveryRequest(t, gitHub)
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=0 runs=0 error="github.com answered 500: Server Error"`)
+			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
 			require.NotContains(t, log.String(), "left the store")
 		})
 
@@ -579,6 +867,12 @@ func runsIn(t *testing.T, opened *store.Store, repository github.Repository, sha
 	runs, err := opened.Runs(context.Background(), repository.ID, sha)
 	require.NoError(t, err)
 	return runs
+}
+
+func pullRequestsIn(t *testing.T, opened *store.Store, repository github.Repository) []pipeline.PullRequest {
+	pullRequests, err := opened.PullRequests(context.Background(), repository.ID)
+	require.NoError(t, err)
+	return pullRequests
 }
 
 func repositoriesToBackfillIn(t *testing.T, dataFolder string) []github.Repository {
