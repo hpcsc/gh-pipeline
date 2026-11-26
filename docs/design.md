@@ -74,16 +74,30 @@ The API gives the name of a job, not its key in the YAML. `workflow` finds the k
 
 1. For each job in the YAML, take its `name`, or its key when it has no `name`.
 2. Change each `${{ … }}` in the name to a wildcard.
-3. For a job that calls a reusable workflow, add ` / ` and a wildcard. GitHub names such a job
-   `<caller name> / <called name>`, and names it `<caller name>` alone when it skips the job.
-4. The first job, in the order of the YAML, whose pattern matches the full name, gives the key.
+3. For a job of a matrix whose name has no `${{ … }}`, also take the name, a space and a wildcard in brackets.
+   GitHub names each job of such a matrix with its matrix values in brackets, for example `analyze (go)` for the
+   job `analyze` with `language: [go, javascript]`.
+4. For a job that calls a reusable workflow, add ` / ` and a wildcard to each form of steps 2 and 3, and try those
+   forms first. GitHub names such a job `<caller name> / <called name>`, and names it `<caller name>` alone when it
+   skips the job.
+5. The first job, in the order of the YAML, with a form that matches the full name, gives the key. Each character of
+   a form other than a wildcard matches only itself.
 
-The wildcards also give the matrix values. The pattern of `Deploy ${{ matrix.service }} to production` matches
-the job `Deploy api to production`, so that job has `service = api`. All the jobs of one matrix share one box on
-the graph.
+The wildcards of a job of a matrix also give its matrix values, in the order of the name. The pattern of
+`Deploy ${{ matrix.service }} to production` matches the job `Deploy api to production`, so that job has the matrix
+value `api`. The wildcard after ` / ` is the name of the job in the called workflow, not a matrix value, and a job
+with no matrix has no matrix values. All the jobs of one YAML key, for example the jobs of one matrix, share one box
+on the graph. A box of more than one job shows the name of the job in the YAML with each `${{ … }}` taken out, or its
+key when that leaves no name. A box of one job shows the name that GitHub gives the job.
+
+The `needs` of a job name keys with no regard to case, as GitHub reads them, and a key named twice counts once.
 
 GitHub keeps the raw name of a matrix job that it skips, for example `Deploy ${{ matrix.service }} to production`.
-The pattern still matches that name.
+The pattern still matches that name, and the job has no matrix values.
+
+A job whose name holds only `${{ … }}`, for example `name: ${{ matrix.os }}`, matches every name. The jobs after it in
+the YAML then match it first, so they get the key of that job. A job whose name holds more than ten `${{ … }}` matches
+no name, so a workflow file cannot make the pattern of a name large.
 
 ### The Upstream Run
 
@@ -285,8 +299,9 @@ that user in the installation. The server keeps that answer for 10 minutes.
 ## The Board
 
 The server makes the pages as HTML with `html/template`. htmx changes the parts of a page that an update touches,
-and the server sends the updates as server-sent events. About 100 lines of plain JavaScript do the zoom of the
-graph and show times in the time zone of the viewer. The board has no build step for the frontend.
+and the server sends the updates as server-sent events. Plain JavaScript shows times in the time zone of the
+viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The board has no build step for
+the frontend.
 
 [prototype/board.html](prototype/board.html) is a prototype of the board, with made-up data for an example
 repository. Open the file in a browser to try the views.
@@ -303,7 +318,8 @@ repository. Open the file in a browser to try the views.
   not push the runs of the commit to the right.
 - In a band, the depth of a run gives its column. A run that the commit started has depth 0. A run that a depth 0
   run started has depth 1.
-- In a run, the `needs` depth of a job gives its column. A matrix gives one box, with one status for each job.
+- In a run, the jobs of one YAML key share one box, and the `needs` depth of the box gives its column. A matrix gives
+  one box, with one status for each job.
 - A line from an upstream run to the run that it started is dashed, because the link is derived.
 
 The timeline puts every run and job of the commit on one time axis. Each bar has two parts: the wait for a runner,

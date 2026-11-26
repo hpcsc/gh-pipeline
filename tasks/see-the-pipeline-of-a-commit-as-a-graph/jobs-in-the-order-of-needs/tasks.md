@@ -247,9 +247,9 @@ and says that the zoom of the graph needs no script. `docs/server.md` tells how 
 and how the viewer zooms.
 
 **Acceptance Criteria:**
-- [ ] "The YAML Key of a Job" in `docs/design.md` tells the name of a job of a matrix whose name has no `${{ … }}`.
-- [ ] "The Board" in `docs/design.md` no longer says that a script does the zoom of the graph.
-- [ ] The section of the page of a commit in `docs/server.md` tells the columns of `needs`, the box of the jobs of one
+- [x] "The YAML Key of a Job" in `docs/design.md` tells the name of a job of a matrix whose name has no `${{ … }}`.
+- [x] "The Board" in `docs/design.md` no longer says that a script does the zoom of the graph.
+- [x] The section of the page of a commit in `docs/server.md` tells the columns of `needs`, the box of the jobs of one
   YAML key, a run whose workflow file the store does not hold, and the zoom.
 
 **Affected Files/Modules:**

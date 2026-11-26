@@ -93,7 +93,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document the YAML key of a job and the zoom of the graph",
       "language": "Markdown",
       "testable": false,

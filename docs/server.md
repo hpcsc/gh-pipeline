@@ -474,15 +474,30 @@ Under the header, the page draws the graph of the pipeline:
   other, so a band of a manual run does not move the runs of the commit.
 - The box of a run shows the icon of its state, the name of its workflow and its run time. A run that has not started
   shows its status, for example "queued" or "waiting", in place of a run time.
-- In the box of each run, a box for each of its jobs stands one under another, in the order of the run. The box of a
-  job shows the icon of its state, its name and its run time, or its status before it starts.
-- Each box of a run links to the page of the run on GitHub, where the logs are. Each box of a job links to the page of
-  the job: the address of its run, `/job/`, and the ID of the job.
+- In the box of each run, the page puts the jobs in boxes by their YAML key and their `needs`. It finds the YAML key,
+  the `needs` and the matrix values of each job in the workflow file that the store keeps for its run, with the rule
+  of [The YAML Key of a Job](design.md#the-yaml-key-of-a-job). The jobs of one YAML key, for example the jobs of one
+  matrix, share one box. A box whose jobs need no job of the run stands in the first column. Any other box stands one
+  column to the right of the deepest box that it needs, and a solid line goes to it from each box that it needs. A
+  `needs` that names a key with no job in the run counts for nothing. The boxes of one column stand one under
+  another, in the order of their first jobs in the run.
+- A run whose workflow file the store does not hold, or whose file is not YAML, shows each of its jobs in a box of
+  its own in the first column. So does a job whose name matches no job of the file.
+- A box of one job shows the icon of its state, its name and its run time, or its status before it starts. A box of
+  more than one job shows the name of its job in the YAML with each `${{ … }}` taken out, or its key when that leaves
+  no name, the number of its jobs, and the icon of the state of each job, in rows in the order of the run. The title of each icon gives the name of the job and its matrix
+  values.
+- Each box of a run links to the page of the run on GitHub, where the logs are. Each box of one job, and each icon in
+  a box of more than one job, links to the page of the job: the address of its run, `/job/`, and the ID of the job.
 - A name too long for its box is cut, with "…" at the end. The whole name shows as the title of the box, which the
   browser shows when the pointer is on the box.
 
-The server draws the graph as SVG, and the page has no script. A graph wider than the page shrinks to the width of the
-page, and a narrower graph keeps its size. The page has no zoom.
+The server draws the graph as SVG, and the page has no script. The graph opens fitted to the width of the page: a
+graph wider than the page shrinks to it, and a narrower graph keeps its size. The controls "Zoom" above the graph set
+the zoom to Fit, or to 50 %, 75 %, 100 %, 150 % or 200 % of the natural size of the graph, and mark the control that
+is on. The graph stands in a frame: a graph larger than the frame scrolls in both directions inside it, and the page
+around it does not get wider. Each link of the graph works at every zoom. Radio buttons and CSS rules set the zoom,
+so the content security policy allows no script. The page does not keep the zoom: the next page opens fitted again.
 
 A line shows no rule: no mark "derived" or "earlier attempt", and no wait between two runs. `gh pipeline` shows those
 marks, as [The Upstream Run](cli.md#the-upstream-run) tells.
