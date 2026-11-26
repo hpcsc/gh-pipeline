@@ -135,7 +135,7 @@ func (p Pipeline) Duration(now time.Time) (time.Duration, bool) {
 }
 
 func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {
-	if run.Event != "workflow_run" {
+	if !run.StartedByAnotherRun() {
 		return 0, "", false
 	}
 

@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give the workflow path of each run, and read a workflow file at a commit with its SHA",
       "language": "Go",
       "testable": true,
@@ -37,7 +37,9 @@
         "internal/store/store.go:408-430",
         "internal/store/store_test.go:395-512"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go"
@@ -56,7 +58,9 @@
         "internal/server/backfiller_test.go:36-56",
         "internal/server/setup_test.go:888-911"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/backfiller.go",
         "internal/server/backfiller_test.go",
@@ -98,7 +102,10 @@
         "task:2",
         "task:4"
       ],
-      "depends_on": [2, 4],
+      "depends_on": [
+        2,
+        4
+      ],
       "affected_files": [
         "internal/server/commits_view.go",
         "internal/server/commits_view_test.go",
@@ -117,7 +124,10 @@
         "docs/server.md:183-211",
         "docs/server.md:420-439"
       ],
-      "depends_on": [3, 5],
+      "depends_on": [
+        3,
+        5
+      ],
       "affected_files": [
         "docs/server.md"
       ]

@@ -100,6 +100,24 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("started by another run", func(t *testing.T) {
+		t.Run("a run with the event workflow_run was started by another run", func(t *testing.T) {
+			run := pipeline.Run{Event: "workflow_run", Status: "queued"}
+
+			require.True(t, run.StartedByAnotherRun())
+		})
+
+		t.Run("a run with another event was not started by another run", func(t *testing.T) {
+			for _, event := range []string{"push", "workflow_dispatch", "repository_dispatch", "schedule"} {
+				t.Run(event, func(t *testing.T) {
+					run := pipeline.Run{Event: event, Status: "queued"}
+
+					require.False(t, run.StartedByAnotherRun())
+				})
+			}
+		})
+	})
+
 	t.Run("upstream run not found", func(t *testing.T) {
 		t.Run("a workflow_run run with no rule has its upstream run not found", func(t *testing.T) {
 			run := pipeline.Run{Event: "workflow_run", Status: "completed", Conclusion: "success"}

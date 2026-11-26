@@ -12,7 +12,6 @@ import (
 
 	gogithub "github.com/google/go-github/v93/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
-	"github.com/hpcsc/gh-pipeline/internal/workflow"
 )
 
 var ErrUnknownRef = errors.New("names no commit")
@@ -150,7 +149,6 @@ func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) (
 	}
 
 	var runs []pipeline.Run
-	upstreamWorkflowsOfFile := map[string][]string{}
 	for _, listedRun := range listed {
 		run := c.run(listedRun)
 		if run.CreatedAt.Before(createdSince) {
@@ -162,49 +160,45 @@ func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) (
 			return nil, err
 		}
 		run.Jobs = jobs
-
-		if run.Event == "workflow_run" {
-			path := listedRun.GetPath()
-			upstreamWorkflows, read := upstreamWorkflowsOfFile[path]
-			if !read {
-				upstreamWorkflows, err = c.upstreamWorkflows(ctx, path, sha)
-				if err != nil {
-					return nil, err
-				}
-				upstreamWorkflowsOfFile[path] = upstreamWorkflows
-			}
-			run.UpstreamWorkflows = upstreamWorkflows
-		}
-
 		runs = append(runs, run)
 	}
 
 	return runs, nil
 }
 
-func (c *Client) upstreamWorkflows(ctx context.Context, path, sha string) ([]string, error) {
+func (c *Client) WorkflowFiles(ctx context.Context, sha string, paths []string) (WorkflowFiles, error) {
+	files := WorkflowFiles{}
+	for _, path := range slices.Compact(slices.Sorted(slices.Values(paths))) {
+		file, found, err := c.workflowFile(ctx, sha, path)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			files[path] = file
+		}
+	}
+
+	return files, nil
+}
+
+func (c *Client) workflowFile(ctx context.Context, sha, path string) (WorkflowFile, bool, error) {
 	file, _, _, err := c.rest.Repositories.GetContents(ctx, c.owner, c.name, path, &gogithub.RepositoryContentGetOptions{Ref: sha})
 	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
-		return nil, nil
+		return WorkflowFile{}, false, nil
 	}
 	if err != nil {
-		return nil, c.explain(err)
+		return WorkflowFile{}, false, c.explain(err)
 	}
 	if file == nil {
-		return nil, nil
+		return WorkflowFile{}, false, nil
 	}
 
 	content, err := file.GetContent()
 	if err != nil {
-		return nil, nil
+		return WorkflowFile{}, false, nil
 	}
 
-	parsed, err := workflow.Parse([]byte(content))
-	if err != nil {
-		return nil, nil
-	}
-
-	return parsed.UpstreamWorkflows, nil
+	return WorkflowFile{BlobSHA: file.GetSHA(), Content: content}, true, nil
 }
 
 func (c *Client) jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) {
@@ -237,6 +231,7 @@ func (c *Client) run(run *gogithub.WorkflowRun) pipeline.Run {
 	return pipeline.Run{
 		ID:           run.GetID(),
 		WorkflowName: run.GetName(),
+		WorkflowPath: run.GetPath(),
 		Event:        run.GetEvent(),
 		Actor:        run.GetActor().GetLogin(),
 		Status:       run.GetStatus(),

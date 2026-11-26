@@ -93,13 +93,13 @@ Story acceptance criteria that this change covers:
 file of a path at a commit and gives it with its SHA and its content.
 
 **Acceptance Criteria:**
-- [ ] Each run carries the path of its workflow file as GitHub gives it.
-- [ ] The client gives the workflow file of a path at a commit, with the SHA of the file and its content.
-- [ ] A path that is not at the commit, a path that names a directory, and a file over 1 MB whose content the contents
+- [x] Each run carries the path of its workflow file as GitHub gives it.
+- [x] The client gives the workflow file of a path at a commit, with the SHA of the file and its content.
+- [x] A path that is not at the commit, a path that names a directory, and a file over 1 MB whose content the contents
   endpoint does not give, give no file and no error.
-- [ ] A refusal for the rate limit tells when the limit resets. Any other refusal gives the error of the other reads
+- [x] A refusal for the rate limit tells when the limit resets. Any other refusal gives the error of the other reads
   of the client.
-- [ ] `gh pipeline` still finds the upstream run of each `workflow_run` run, and reads each workflow file of a commit
+- [x] `gh pipeline` still finds the upstream run of each `workflow_run` run, and reads each workflow file of a commit
   once.
 
 **Affected Files/Modules:**

@@ -135,6 +135,17 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	var downstreamRunPaths []string
+	for _, run := range runs {
+		if run.StartedByAnotherRun() {
+			downstreamRunPaths = append(downstreamRunPaths, run.WorkflowPath)
+		}
+	}
+	files, err := client.WorkflowFiles(ctx, commit.SHA, downstreamRunPaths)
+	if err != nil {
+		return err
+	}
+	runs = files.GiveUpstreamWorkflows(runs)
 
 	var pushedWith *pipeline.Commit
 	if len(runs) == 0 {

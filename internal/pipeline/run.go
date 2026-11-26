@@ -15,6 +15,7 @@ const (
 type Run struct {
 	ID                int64
 	WorkflowName      string
+	WorkflowPath      string
 	Event             string
 	Actor             string
 	Status            string
@@ -61,6 +62,10 @@ func (r Run) Manual() bool {
 	return r.Event == "workflow_dispatch"
 }
 
+func (r Run) StartedByAnotherRun() bool {
+	return r.Event == "workflow_run"
+}
+
 func (r Run) UpstreamNotFound() bool {
-	return r.Event == "workflow_run" && r.Rule == ""
+	return r.StartedByAnotherRun() && r.Rule == ""
 }
