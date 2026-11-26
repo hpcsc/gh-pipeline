@@ -33,7 +33,7 @@ func TestStore(t *testing.T) {
 			}, modesInFolderOf(t, path))
 		})
 
-		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs, jobs and backfills", func(t *testing.T) {
+		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs, jobs, pull requests and backfills", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 
 			openStore(t, path)
@@ -47,15 +47,16 @@ func TestStore(t *testing.T) {
 				tables = append(tables, table)
 			}
 			require.NoError(t, rows.Err())
-			require.Equal(t, []string{"backfills", "commits", "deliveries", "installations", "jobs", "repositories", "runs"}, tables)
+			require.Equal(t, []string{"backfills", "commits", "deliveries", "installations", "jobs", "pull_requests", "repositories", "runs"}, tables)
 		})
 
-		t.Run("a store of the current version keeps every row at open, also its commits, runs and backfills", func(t *testing.T) {
+		t.Run("a store of the current version keeps every row at open, also its commits, runs, pull requests and backfills", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			first, err := store.Open(context.Background(), path)
 			require.NoError(t, err)
 			installRepositories(t, first, payments, ledger)
 			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}))
+			require.NoError(t, first.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{ciRun()}))
 			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
 			require.NoError(t, first.Close())
 
@@ -66,6 +67,8 @@ func TestStore(t *testing.T) {
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
 			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
 			require.Equal(t, []github.Repository{ledger}, repositoriesToBackfillIn(t, opened))
 		})
 
@@ -82,7 +85,53 @@ func TestStore(t *testing.T) {
 			}, keptDeliveries(t, path))
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 1, versionOf(t, path))
+			require.Equal(t, 2, versionOf(t, path))
+		})
+
+		t.Run("a store of version 1, before the pull requests, opens with its installations, repositories and deliveries as they were, no commit, run, job, pull request or backfill, and every repository to backfill", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			makeStoreOfVersion1(t, path)
+
+			opened := openStore(t, path)
+
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+			require.Equal(t, []keptDelivery{
+				{ID: "72d3162e-cc78-11e3-81ab-4c9367dc0958", Event: "installation", Payload: `{"action":"created"}`, ReceivedAt: "2026-11-25T09:41:07.000000000Z"},
+			}, keptDeliveries(t, path))
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
+			require.Equal(t, 2, versionOf(t, path))
+		})
+
+		t.Run("a store of an earlier version that holds pull requests opens with none, because the rebuild drops the table of pull requests too", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments)
+			require.NoError(t, first.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			require.NoError(t, first.Close())
+			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 1`)
+			require.NoError(t, err)
+
+			opened := openStore(t, path)
+
+			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
+			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
+			require.Equal(t, 2, versionOf(t, path))
+		})
+
+		t.Run("a store of version 1 keeps a pull request with its head commit and its runs after the open", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			makeStoreOfVersion1(t, path)
+			opened := openStore(t, path)
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{ciRun()})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
 		})
 
 		t.Run("a store with the tables of the server before the version of its tables keeps a commit with its author, its time and its parents after the open", func(t *testing.T) {
@@ -474,7 +523,7 @@ func TestStore(t *testing.T) {
 			"a deleted installation": {InstallationID: 52817394, Account: "octo-org", Deleted: true},
 		}
 		for name, change := range leaves {
-			t.Run(name+" takes the commits, runs and jobs of its repository with it, and those of another installation stay", func(t *testing.T) {
+			t.Run(name+" takes the commits, runs, jobs and pull requests of its repository with it, and those of another installation stay", func(t *testing.T) {
 				path := filepath.Join(t.TempDir(), "board.db")
 				opened := openStore(t, path)
 				installRepositories(t, opened, payments)
@@ -485,12 +534,18 @@ func TestStore(t *testing.T) {
 				dotfilesRun.Jobs = []pipeline.Job{{ID: 86201300, Name: "lint", Status: "queued"}}
 				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}))
 				require.NoError(t, opened.KeepCommit(context.Background(), dotfiles.ID, retryCommit, []pipeline.Run{dotfilesRun}))
+				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+				require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentRetry}))
+				dotfilesPullRequest := pipeline.PullRequest{Number: 7, Title: "Add the zsh aliases", URL: "https://github.com/octocat/dotfiles/pull/7", MergeCommitSHA: retryCommit.SHA}
+				require.NoError(t, opened.KeepMergedPullRequests(context.Background(), dotfiles.ID, []pipeline.PullRequest{dotfilesPullRequest}))
 
 				err := opened.MarkWorkedWith(context.Background(), "leave", change)
 
 				require.NoError(t, err)
 				require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 1}, rowsOfCommits(t, path))
 				require.Equal(t, []pipeline.Run{dotfilesRun}, runsIn(t, opened, dotfiles.ID, retryCommit.SHA))
+				require.Equal(t, 1, rowsIn(t, path, "pull_requests"))
+				require.Equal(t, []pipeline.PullRequest{dotfilesPullRequest}, pullRequestsIn(t, opened, dotfiles.ID))
 			})
 		}
 
@@ -656,6 +711,19 @@ func TestStore(t *testing.T) {
 
 			require.ErrorContains(t, err, "the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541")
 		})
+
+		t.Run("a commit that the store holds as the head commit of a pull request joins the commits of the default branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			atRetry := refundRetry
+			atRetry.HeadSHA = retryCommit.SHA
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, atRetry, retryCommit, nil))
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+		})
 	})
 
 	t.Run("commits", func(t *testing.T) {
@@ -794,6 +862,244 @@ func TestStore(t *testing.T) {
 			_, err = opened.Runs(context.Background(), payments.ID, retryCommit.SHA)
 
 			require.ErrorContains(t, err, "the server cannot read the runs of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+		})
+	})
+
+	t.Run("keep open pull request", func(t *testing.T) {
+		t.Run("keeps an open pull request with its head commit and the runs and jobs of that commit, and gives back the runs of the head commit as for a commit of the default branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun(), ciRun()})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{deployRun(), ciRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
+		})
+
+		t.Run("the head commit of an open pull request is not among the commits of the default branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{ciRun()})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a commit of the default branch that is also the head commit of a pull request stays among the commits of the default branch after the keep of the pull request", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil))
+			atRetry := refundRetry
+			atRetry.HeadSHA = retryCommit.SHA
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, atRetry, retryCommit, []pipeline.Run{ciRun()})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a second keep of a pull request keeps it once, with the title, the address and the head commit of the second", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			pushedAgain := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout and a 503", URL: "https://github.com/octo-org/payments/pull/58#renamed", HeadSHA: mergeCommit.SHA}
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, pushedAgain, mergeCommit, []pipeline.Run{ciRun()})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{pushedAgain}, pullRequestsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, mergeCommit.SHA))
+		})
+
+		t.Run("a pull request of a repository that the store does not hold gives an error that names the pull request and the repository, and the store keeps nothing of it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()})
+
+			require.ErrorContains(t, err, "the server cannot keep the pull request #58 of the repository 718302541")
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, 0, rowsIn(t, path, "pull_requests"))
+		})
+
+		refusals := map[string]string{
+			"a job":          `CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`,
+			"a pull request": `CREATE TRIGGER refuse BEFORE INSERT ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses pull requests'); END`,
+		}
+		for refused, trigger := range refusals {
+			t.Run(refused+" that the store refuses gives an error that names the pull request, and the store keeps nothing of the pull request or its head commit", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				_, err := asOperator(t, path).Exec(trigger)
+				require.NoError(t, err)
+
+				err = opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()})
+
+				require.ErrorContains(t, err, "the server cannot keep the pull request #58 of the repository 718302541")
+				require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+				require.Equal(t, 0, rowsIn(t, path, "pull_requests"))
+			})
+		}
+
+		t.Run("a merged pull request gives an error that names it, and the store keeps nothing of it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			merged := refundRetry
+			merged.MergeCommitSHA = mergeCommit.SHA
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, merged, refundRetryHead, []pipeline.Run{ciRun()})
+
+			require.ErrorContains(t, err, "the server cannot keep the pull request #58 of the repository 718302541 as open")
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, 0, rowsIn(t, path, "pull_requests"))
+		})
+
+		t.Run("a head commit that is not the head commit of the pull request gives an error that names the pull request, and the store keeps nothing of it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, mergeCommit, []pipeline.Run{ciRun()})
+
+			require.ErrorContains(t, err, "the server cannot keep the pull request #58 of the repository 718302541")
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, 0, rowsIn(t, path, "pull_requests"))
+		})
+	})
+
+	t.Run("keep merged pull requests", func(t *testing.T) {
+		t.Run("keeps the merged pull requests of a repository, each with its merge commit", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentRetry, paymentLog})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{paymentRetry, paymentLog}, pullRequestsIn(t, opened, payments.ID))
+		})
+
+		t.Run("an open pull request that the store holds and that GitHub merged since is kept once, as merged", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			mergedSince := pipeline.PullRequest{Number: 58, Title: refundRetry.Title, URL: refundRetry.URL, MergeCommitSHA: mergeCommit.SHA}
+
+			err := opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{mergedSince})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{mergedSince}, pullRequestsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a pull request that the store refuses gives an error that names it, and the store keeps none of the merged pull requests", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON pull_requests WHEN NEW.number = 49 BEGIN SELECT RAISE(ABORT, 'the store refuses pull request 49'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentRetry, paymentLog})
+
+			require.ErrorContains(t, err, "the server cannot keep the pull request #49 of the repository 718302541")
+			require.Equal(t, 0, rowsIn(t, path, "pull_requests"))
+		})
+
+		t.Run("a pull request with no merge commit gives an error that names it, and the store keeps none of the merged pull requests", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentRetry, refundRetry})
+
+			require.ErrorContains(t, err, "the server cannot keep the pull request #58 of the repository 718302541 as merged")
+			require.Equal(t, 0, rowsIn(t, path, "pull_requests"))
+		})
+
+		t.Run("merged pull requests that the store refuses at the end of the step give an error that names the repository, and the store keeps none of them", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`CREATE TABLE notes (installation_id INTEGER REFERENCES installations (id) DEFERRABLE INITIALLY DEFERRED);
+				CREATE TRIGGER note AFTER INSERT ON pull_requests BEGIN INSERT INTO notes (installation_id) VALUES (-1); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentRetry, paymentLog})
+
+			require.ErrorContains(t, err, "the server cannot keep the merged pull requests of the repository 718302541")
+			require.Equal(t, 0, rowsIn(t, path, "pull_requests"))
+		})
+
+		t.Run("a store that cannot keep the merged pull requests gives an error that names the repository", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			err = closed.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentRetry})
+
+			require.ErrorContains(t, err, "the server cannot keep the merged pull requests of the repository 718302541")
+		})
+	})
+
+	t.Run("pull requests", func(t *testing.T) {
+		t.Run("gives the open and the merged pull requests of the repository by number, newest first, and not the pull requests of another repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			refundLedger := pipeline.PullRequest{Number: 56, Title: "Show refunds in the ledger", URL: "https://github.com/octo-org/payments/pull/56", HeadSHA: retryCommit.SHA}
+			ledgerPullRequest := pipeline.PullRequest{Number: 60, Title: "Add the ledger of refunds", URL: "https://github.com/octo-org/ledger/pull/60", HeadSHA: retryCommit.SHA}
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundLedger, retryCommit, nil))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentLog, paymentRetry}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), ledger.ID, ledgerPullRequest, retryCommit, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+
+			pullRequests, err := opened.PullRequests(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{refundRetry, refundLedger, paymentRetry, paymentLog}, pullRequests)
+		})
+
+		t.Run("a number of a pull request that is not a number in the store gives an error that names the repository, and no pull requests", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			_, err := asOperator(t, path).Exec(`UPDATE pull_requests SET number = 'fifty-eight'`)
+			require.NoError(t, err)
+
+			pullRequests, err := opened.PullRequests(context.Background(), payments.ID)
+
+			require.Nil(t, pullRequests)
+			require.ErrorContains(t, err, "the server cannot read the pull requests of the repository 718302541")
+		})
+
+		t.Run("a pull request that the store cannot read after the first gives an error that names the repository, and no pull requests", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{paymentLog}))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE pull_requests RENAME TO pull_requests_aside;
+				CREATE VIEW pull_requests AS SELECT repository_id, number, CASE WHEN number = 49 THEN abs(-9223372036854775808) ELSE title END AS title, url, head_sha, merge_commit_sha FROM pull_requests_aside`)
+			require.NoError(t, err)
+
+			pullRequests, err := opened.PullRequests(context.Background(), payments.ID)
+
+			require.Nil(t, pullRequests)
+			require.ErrorContains(t, err, "the server cannot read the pull requests of the repository 718302541")
+		})
+
+		t.Run("a store that cannot read its pull requests gives an error that names the repository", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.PullRequests(context.Background(), payments.ID)
+
+			require.ErrorContains(t, err, "the server cannot read the pull requests of the repository 718302541")
 		})
 	})
 
@@ -939,6 +1245,17 @@ func TestStore(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, <-committed)
 			require.Empty(t, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a kept commit that the store holds only as the head commit of a pull request does not count, and the repository is not marked", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+
+			err := opened.MarkBackfilled(context.Background(), payments.ID, []string{refundRetryHead.SHA})
+
+			require.EqualError(t, err, "the store holds 0 of the 1 commits that the backfill of the repository 718302541 kept, because the repository left the store during the backfill")
+			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
 		})
 
 		t.Run("a store that cannot count the kept commits gives an error that names the repository", func(t *testing.T) {
@@ -1090,6 +1407,35 @@ var mergeCommit = pipeline.Commit{
 	Parents:     []string{"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"},
 }
 
+var refundRetryHead = pipeline.Commit{
+	SHA:         "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b",
+	Subject:     "Retry the refund client on a timeout",
+	Author:      "Mona Lisa",
+	CommittedAt: time.Date(2026, 11, 21, 4, 44, 0, 0, time.UTC),
+	Parents:     []string{"7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"},
+}
+
+var refundRetry = pipeline.PullRequest{
+	Number:  58,
+	Title:   "Retry the refund client on a timeout",
+	URL:     "https://github.com/octo-org/payments/pull/58",
+	HeadSHA: refundRetryHead.SHA,
+}
+
+var paymentRetry = pipeline.PullRequest{
+	Number:         54,
+	Title:          "Add a retry to the payment client",
+	URL:            "https://github.com/octo-org/payments/pull/54",
+	MergeCommitSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b",
+}
+
+var paymentLog = pipeline.PullRequest{
+	Number:         49,
+	Title:          "Log the retry of the payment client",
+	URL:            "https://github.com/octo-org/payments/pull/49",
+	MergeCommitSHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+}
+
 func deployRun() pipeline.Run {
 	return pipeline.Run{
 		ID:           30433650,
@@ -1149,6 +1495,12 @@ func runsIn(t *testing.T, opened *store.Store, repositoryID int64, sha string) [
 	runs, err := opened.Runs(context.Background(), repositoryID, sha)
 	require.NoError(t, err)
 	return runs
+}
+
+func pullRequestsIn(t *testing.T, opened *store.Store, repositoryID int64) []pipeline.PullRequest {
+	pullRequests, err := opened.PullRequests(context.Background(), repositoryID)
+	require.NoError(t, err)
+	return pullRequests
 }
 
 func rowsOfCommits(t *testing.T, path string) map[string]int {
@@ -1237,6 +1589,91 @@ func makeStoreWithoutVersion(t *testing.T, path string) {
 		INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, started_at, ended_at)
 			VALUES (86200950, 30433642, 1, 0, 'build', 'completed', 'success', '2026-11-20T09:14:15.000000000Z', '2026-11-20T09:17:04.000000000Z');
 		INSERT INTO backfills (repository_id, finished_at) VALUES (718302541, '2026-11-25T10:00:00.000000000Z');
+	`)
+	require.NoError(t, err)
+}
+
+func makeStoreOfVersion1(t *testing.T, path string) {
+	require.NoError(t, os.WriteFile(path, nil, 0o600))
+	_, err := asOperator(t, path).Exec(`
+		PRAGMA journal_mode = WAL;
+		CREATE TABLE installations (
+			id INTEGER PRIMARY KEY,
+			account TEXT NOT NULL
+		);
+		CREATE TABLE repositories (
+			id INTEGER PRIMARY KEY,
+			installation_id INTEGER NOT NULL,
+			owner TEXT NOT NULL,
+			name TEXT NOT NULL
+		);
+		CREATE TABLE deliveries (
+			sequence INTEGER PRIMARY KEY,
+			id TEXT NOT NULL UNIQUE,
+			event TEXT NOT NULL,
+			payload BLOB NOT NULL,
+			received_at TEXT NOT NULL,
+			worked_at TEXT
+		);
+		CREATE INDEX deliveries_to_work ON deliveries (sequence) WHERE worked_at IS NULL;
+		CREATE INDEX deliveries_by_receipt ON deliveries (received_at);
+		CREATE TABLE commits (
+			repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+			sha TEXT NOT NULL,
+			subject TEXT NOT NULL,
+			author TEXT NOT NULL,
+			committed_at TEXT NOT NULL,
+			parents TEXT NOT NULL,
+			PRIMARY KEY (repository_id, sha)
+		);
+		CREATE TABLE runs (
+			id INTEGER NOT NULL,
+			attempt INTEGER NOT NULL,
+			repository_id INTEGER NOT NULL,
+			head_sha TEXT NOT NULL,
+			workflow_name TEXT NOT NULL,
+			event TEXT NOT NULL,
+			actor TEXT NOT NULL,
+			status TEXT NOT NULL,
+			conclusion TEXT NOT NULL,
+			url TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			started_at TEXT NOT NULL,
+			ended_at TEXT NOT NULL,
+			PRIMARY KEY (id, attempt),
+			FOREIGN KEY (repository_id, head_sha) REFERENCES commits (repository_id, sha) ON DELETE CASCADE
+		);
+		CREATE INDEX runs_of_commit ON runs (repository_id, head_sha);
+		CREATE TABLE jobs (
+			id INTEGER PRIMARY KEY,
+			run_id INTEGER NOT NULL,
+			run_attempt INTEGER NOT NULL,
+			position INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			status TEXT NOT NULL,
+			conclusion TEXT NOT NULL,
+			started_at TEXT NOT NULL,
+			ended_at TEXT NOT NULL,
+			FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
+		);
+		CREATE INDEX jobs_of_run ON jobs (run_id, run_attempt);
+		CREATE TABLE backfills (
+			repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
+			finished_at TEXT NOT NULL
+		);
+		INSERT INTO installations (id, account) VALUES (52817394, 'octo-org');
+		INSERT INTO repositories (id, installation_id, owner, name) VALUES (718302541, 52817394, 'octo-org', 'payments'), (718302588, 52817394, 'octo-org', 'ledger');
+		INSERT INTO deliveries (id, event, payload, received_at, worked_at)
+			VALUES ('72d3162e-cc78-11e3-81ab-4c9367dc0958', 'installation', '{"action":"created"}', '2026-11-25T09:41:07.000000000Z', '2026-11-25T09:41:08.000000000Z');
+		INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents)
+			VALUES (718302541, '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b', 'Add a retry to the payment client', 'Ada Lovelace', '2026-11-20T09:14:03.000000000Z', '["1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"]');
+		INSERT INTO runs (id, attempt, repository_id, head_sha, workflow_name, event, actor, status, conclusion, url, created_at, started_at, ended_at)
+			VALUES (30433642, 1, 718302541, '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b', 'CI', 'push', 'mona', 'completed', 'success', 'https://github.com/octo-org/payments/actions/runs/30433642',
+				'2026-11-20T09:14:10.000000000Z', '2026-11-20T09:14:12.000000000Z', '2026-11-20T09:20:12.000000000Z');
+		INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, started_at, ended_at)
+			VALUES (86200950, 30433642, 1, 0, 'build', 'completed', 'success', '2026-11-20T09:14:15.000000000Z', '2026-11-20T09:17:04.000000000Z');
+		INSERT INTO backfills (repository_id, finished_at) VALUES (718302541, '2026-11-25T10:00:00.000000000Z');
+		PRAGMA user_version = 1;
 	`)
 	require.NoError(t, err)
 }

@@ -116,19 +116,19 @@ one step, and keeps the merged pull requests of a repository. It gives the pull 
 head commit of a pull request is not a commit of the default branch.
 
 **Acceptance Criteria:**
-- [ ] The store keeps an open pull request with its head commit and the runs and jobs of that commit in one step, and
+- [x] The store keeps an open pull request with its head commit and the runs and jobs of that commit in one step, and
   gives back the runs of the head commit as it does for a commit of the default branch.
-- [ ] The store keeps the merged pull requests of a repository, each with its merge commit.
-- [ ] The store gives the pull requests of a repository, the open ones by number, newest first, and not the pull
+- [x] The store keeps the merged pull requests of a repository, each with its merge commit.
+- [x] The store gives the pull requests of a repository, the open ones by number, newest first, and not the pull
   requests of another repository.
-- [ ] The head commit of an open pull request is not among the commits of the default branch, unless the backfill
+- [x] The head commit of an open pull request is not among the commits of the default branch, unless the backfill
   kept it as a commit of the default branch too, and a later keep of it as a head commit does not take it off the
   default branch.
-- [ ] A second keep of a pull request keeps it once, with what the second keep holds.
-- [ ] A repository that leaves the store takes its pull requests with it.
-- [ ] The version of the tables goes up: a store of the earlier version opens with no pull request, its
+- [x] A second keep of a pull request keeps it once, with what the second keep holds.
+- [x] A repository that leaves the store takes its pull requests with it.
+- [x] The version of the tables goes up: a store of the earlier version opens with no pull request, its
   installations, repositories and deliveries as they were, and every repository among the repositories to backfill.
-- [ ] A pull request that the store refuses gives an error that names it, and the store keeps nothing of it.
+- [x] A pull request that the store refuses gives an error that names it, and the store keeps nothing of it.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the table of pull requests and the commits of the default branch.

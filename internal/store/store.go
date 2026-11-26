@@ -18,9 +18,9 @@ import (
 
 const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
-const version = 1
+const version = 2
 
-var backfillTables = []string{"jobs", "runs", "commits", "backfills"}
+var backfillTables = []string{"pull_requests", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -50,6 +50,7 @@ var schema = []string{
 		author TEXT NOT NULL,
 		committed_at TEXT NOT NULL,
 		parents TEXT NOT NULL,
+		on_default_branch INTEGER NOT NULL,
 		PRIMARY KEY (repository_id, sha)
 	)`,
 	`CREATE TABLE IF NOT EXISTS runs (
@@ -83,6 +84,15 @@ var schema = []string{
 		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
 	)`,
 	`CREATE INDEX IF NOT EXISTS jobs_of_run ON jobs (run_id, run_attempt)`,
+	`CREATE TABLE IF NOT EXISTS pull_requests (
+		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+		number INTEGER NOT NULL,
+		title TEXT NOT NULL,
+		url TEXT NOT NULL,
+		head_sha TEXT NOT NULL,
+		merge_commit_sha TEXT NOT NULL,
+		PRIMARY KEY (repository_id, number)
+	)`,
 	`CREATE TABLE IF NOT EXISTS backfills (
 		repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
 		finished_at TEXT NOT NULL
@@ -198,7 +208,7 @@ func (s *Store) MarkBackfilled(ctx context.Context, repositoryID int64, keptSHAs
 	}
 	var held int
 	err = tx.QueryRowContext(ctx,
-		`SELECT count(*) FROM commits WHERE repository_id = ? AND sha IN (SELECT value FROM json_each(?))`,
+		`SELECT count(*) FROM commits WHERE repository_id = ? AND on_default_branch = 1 AND sha IN (SELECT value FROM json_each(?))`,
 		repositoryID, string(shas),
 	).Scan(&held)
 	if err != nil {
@@ -214,19 +224,56 @@ func (s *Store) MarkBackfilled(ctx context.Context, repositoryID int64, keptSHAs
 }
 
 func (s *Store) KeepCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run) error {
+	statements := []statement{{
+		sql: `INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 1)
+			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents, on_default_branch = 1`,
+		args: s.commitArgs(repositoryID, commit),
+	}}
+	statements = append(statements, s.runStatements(repositoryID, commit.SHA, runs)...)
+	if err := s.write(ctx, statements); err != nil {
+		return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pullRequest pipeline.PullRequest, head pipeline.Commit, runs []pipeline.Run) error {
+	if pullRequest.Merged() {
+		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d as open: it has the merge commit %s", pullRequest.Number, repositoryID, pullRequest.MergeCommitSHA)
+	}
+	if head.SHA != pullRequest.HeadSHA {
+		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d: the commit %s is not its head commit %s", pullRequest.Number, repositoryID, head.SHA, pullRequest.HeadSHA)
+	}
+	statements := []statement{{
+		sql: `INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 0)
+			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
+		args: s.commitArgs(repositoryID, head),
+	}}
+	statements = append(statements, s.runStatements(repositoryID, head.SHA, runs)...)
+	statements = append(statements, s.pullRequestStatement(repositoryID, pullRequest))
+	if err := s.write(ctx, statements); err != nil {
+		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d: %w", pullRequest.Number, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) KeepMergedPullRequests(ctx context.Context, repositoryID int64, merged []pipeline.PullRequest) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
+		return fmt.Errorf("the server cannot keep the merged pull requests of the repository %d: %w", repositoryID, err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for _, statement := range s.commitStatements(repositoryID, commit, runs) {
+	for _, pullRequest := range merged {
+		if !pullRequest.Merged() {
+			return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d as merged: it has no merge commit", pullRequest.Number, repositoryID)
+		}
+		statement := s.pullRequestStatement(repositoryID, pullRequest)
 		if _, err := tx.ExecContext(ctx, statement.sql, statement.args...); err != nil {
-			return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
+			return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d: %w", pullRequest.Number, repositoryID, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
+		return fmt.Errorf("the server cannot keep the merged pull requests of the repository %d: %w", repositoryID, err)
 	}
 	return nil
 }
@@ -241,7 +288,7 @@ func (s *Store) Commits(ctx context.Context, repositoryID int64) ([]pipeline.Com
 
 func (s *Store) commits(ctx context.Context, repositoryID int64) ([]pipeline.Commit, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? ORDER BY committed_at DESC, rowid`,
+		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? AND on_default_branch = 1 ORDER BY committed_at DESC, rowid`,
 		repositoryID,
 	)
 	if err != nil {
@@ -345,6 +392,35 @@ func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, err
 	return jobs, rows.Err()
 }
 
+func (s *Store) PullRequests(ctx context.Context, repositoryID int64) ([]pipeline.PullRequest, error) {
+	pullRequests, err := s.pullRequests(ctx, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the pull requests of the repository %d: %w", repositoryID, err)
+	}
+	return pullRequests, nil
+}
+
+func (s *Store) pullRequests(ctx context.Context, repositoryID int64) ([]pipeline.PullRequest, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT number, title, url, head_sha, merge_commit_sha FROM pull_requests WHERE repository_id = ? ORDER BY number DESC`,
+		repositoryID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var pullRequests []pipeline.PullRequest
+	for rows.Next() {
+		var pullRequest pipeline.PullRequest
+		if err := rows.Scan(&pullRequest.Number, &pullRequest.Title, &pullRequest.URL, &pullRequest.HeadSHA, &pullRequest.MergeCommitSHA); err != nil {
+			return nil, err
+		}
+		pullRequests = append(pullRequests, pullRequest)
+	}
+	return pullRequests, rows.Err()
+}
+
 func (s *Store) DeleteRunsCreatedBefore(ctx context.Context, before time.Time) (int64, error) {
 	deleted, err := s.db.ExecContext(ctx, `DELETE FROM runs WHERE created_at < ?`, s.timeText(before))
 	if err != nil {
@@ -431,20 +507,35 @@ func (s *Store) installationStatements(change github.InstallationChange) []state
 	return statements
 }
 
-func (s *Store) commitStatements(repositoryID int64, commit pipeline.Commit, runs []pipeline.Run) []statement {
+func (s *Store) write(ctx context.Context, statements []statement) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, statement := range statements {
+		if _, err := tx.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) commitArgs(repositoryID int64, commit pipeline.Commit) []any {
 	parents, _ := json.Marshal(append([]string{}, commit.Parents...))
-	statements := []statement{{
-		sql: `INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
-		args: []any{repositoryID, commit.SHA, commit.Subject, commit.Author, s.timeText(commit.CommittedAt), string(parents)},
-	}}
+	return []any{repositoryID, commit.SHA, commit.Subject, commit.Author, s.timeText(commit.CommittedAt), string(parents)}
+}
+
+func (s *Store) runStatements(repositoryID int64, sha string, runs []pipeline.Run) []statement {
+	var statements []statement
 	for _, run := range runs {
 		statements = append(statements,
 			statement{sql: `DELETE FROM runs WHERE id = ?`, args: []any{run.ID}},
 			statement{
 				sql: `INSERT INTO runs (id, attempt, repository_id, head_sha, workflow_name, event, actor, status, conclusion, url, created_at, started_at, ended_at)
 					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				args: []any{run.ID, run.Attempt, repositoryID, commit.SHA, run.WorkflowName, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt)},
+				args: []any{run.ID, run.Attempt, repositoryID, sha, run.WorkflowName, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt)},
 			},
 		)
 		for position, job := range run.Jobs {
@@ -455,6 +546,14 @@ func (s *Store) commitStatements(repositoryID int64, commit pipeline.Commit, run
 		}
 	}
 	return statements
+}
+
+func (s *Store) pullRequestStatement(repositoryID int64, pullRequest pipeline.PullRequest) statement {
+	return statement{
+		sql: `INSERT INTO pull_requests (repository_id, number, title, url, head_sha, merge_commit_sha) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (repository_id, number) DO UPDATE SET title = excluded.title, url = excluded.url, head_sha = excluded.head_sha, merge_commit_sha = excluded.merge_commit_sha`,
+		args: []any{repositoryID, pullRequest.Number, pullRequest.Title, pullRequest.URL, pullRequest.HeadSHA, pullRequest.MergeCommitSHA},
+	}
 }
 
 func (s *Store) timeText(t time.Time) string {

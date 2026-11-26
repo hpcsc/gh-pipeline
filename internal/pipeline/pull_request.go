@@ -7,3 +7,7 @@ type PullRequest struct {
 	HeadSHA        string
 	MergeCommitSHA string
 }
+
+func (p PullRequest) Merged() bool {
+	return p.MergeCommitSHA != ""
+}
