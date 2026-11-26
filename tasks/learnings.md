@@ -155,8 +155,8 @@
 ## Fold each hunk of a fix that spans tasks onto the commit that added its lines
 - Type: pattern
 - Recorded: 2026-11-26
-- Observed: task 3 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
-- Learning: A fix that changes lines of several task commits belongs, hunk by hunk, to the commit that added each line. A rename that a later commit also uses folds onto the first commit: git takes the same rename from both sides, so the later commit replays clean except next to a removed line. Fold onto the last commit only a hunk whose dry run conflicts, and name it in that message. Dry-run the fold in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>), and run go vet -tags=unit on each commit after the replay: a test folded onto task 3 once used a name that only task 4 added. To split one file between two commits, write the fix as a script of edits with one function for each commit, keep the final file, git checkout -- the file, apply only the edits of the earlier commit and clerk fixup mark --onto it, then put the final file back and mark --onto the later commit; jobs-in-the-order-of-needs folded two audit rounds into commits_view_test.go this way with no conflict.
+- Observed: see-the-board-change-while-runs-work-pull-requests-from-webhooks
+- Learning: A fix that changes lines of several task commits belongs, hunk by hunk, to the commit that added each line. A rename folds onto the first commit for its definition and the call sites that commit added; a call site that only a later commit added goes in the fixup of that later commit, or the replay conflicts and aborts, as it did twice in pull-requests-from-webhooks. Build the version for the earlier commit from git show HEAD:<file> with only its edits, mark it --onto that commit, then put the final file back and mark --onto the later commit. Dry-run a fold you doubt in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>), and run go vet -tags=unit on each commit after the replay: a test folded onto task 3 once used a name that only task 4 added.
 - Apply when: An audit fix in gh-pipeline touches lines of more than one task commit in one file, or renames a name that a later task commit also uses
 ## Make the store fail in a test with a SQLite trigger or a renamed table
 - Type: pattern
@@ -493,3 +493,38 @@
 - Observed: task 3 — see-the-board-change-while-runs-work-pushes-from-webhooks
 - Learning: pipeline.Pushes makes a commit of the first-parent chain with no run and a time before the days to keep runs a push of its own, so a test whose older commit of a push has a fixed date passes today and shows no '+N in push' 90 days later (audit round 2). Give each commit with no run in such a test a time relative to time.Now, as commits_view_test.go does.
 - Apply when: Writing a test of internal/server or internal/pipeline that checks the pushes of a page or '+N in push', or a worker test that keeps commits of a push
+
+## The state of a pull_request delivery, not its action, says whether the pull request is open
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 1 — see-the-board-change-while-runs-work-pull-requests-from-webhooks
+- Learning: GitHub sends edited and other actions for a merged or closed pull request too, so a reader that mapped the action edited to an open change put a merged pull request back on the board as open (audit high, reproduced). github.ReadPullRequestChange decides from pull_request.state for opened, reopened, synchronize, edited and closed, and takes the merge commit only when merged is true; an edit after the merge keeps the new title as merged.
+- Apply when: Reading a GitHub webhook whose action does not fix the state of its object, such as pull_request, issues or check_run, or adding an action to github.ReadPullRequestChange
+
+## A backfill that writes what it read skips the rows that deliveries changed after the read
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 3 — see-the-board-change-while-runs-work-pull-requests-from-webhooks
+- Learning: The backfill of internal/server reads the open and merged pull requests, then writes them over seconds, and DeletePullRequestsExcept deletes what it did not read; a pull_request delivery in between was put back older or deleted, and a backfilled repository is not read again. A first fix that made the backfill read the repository again after each such delivery can loop and use up the rate limit of a busy repository (design check). backfiller.writeDelivered records the number of each pull request that the worker writes while recordDeliveredPullRequests is on, under the lock that the pull request writes of the backfill take (withDeliveredPullRequests); the backfill skips those numbers in its open and merged writes and keeps them in its delete, and its cache of a read head commit carries the runs and files, because a delivery can take that commit out of the store before a later pull request with the same head.
+- Apply when: Adding a worker or poll writer of rows that the backfill of internal/server also lists and writes, or deletes when it did not read them, such as pull requests, deployments, environments or check runs
+
+## GitHub can send the closed delivery of a merge before its push, and a merged pull request never opens again
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-board-change-while-runs-work-pull-requests-from-webhooks
+- Learning: Removing the head commit of a merged pull request at its closed delivery lost the runs of that commit when the push of a merge commit came after it, because the worker keeps the older commits of a push with no runs (audit high, reproduced). Store.KeepMergedPullRequests keeps the head commit with its runs, and only DeletePullRequestsExcept removes it. Store.KeepOpenPullRequest changes nothing for a pull request that the store holds as merged, so a late or redelivered opened, synchronize or edited delivery does not open it again; a late open after a close with no merge still reopens it, because the store keeps no record of that close.
+- Apply when: Changing what a closed, merged or push delivery removes from the store of gh-pipeline, planning the order of pull_request and push deliveries, or the effect of a redelivery on the pull requests
+
+## A cleanup that waits for the next backfill can wait for ever
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: see-the-board-change-while-runs-work-pull-requests-from-webhooks
+- Learning: The backfill reads a repository once, and again only after the worker marks it or an installation delivery adds it, so a row that only DeletePullRequestsExcept removes, such as the head commit of a squash-merged pull request, can stay for good; both the plan of pull-requests-from-webhooks and its first fix said that the next backfill removes it (audit, round 3). Plan a removal that a delivery or the hourly deleter makes, or say in the criteria and in docs/server.md that the row stays.
+- Apply when: Planning a removal, a cleanup or a correction of rows in gh-pipeline that relies on the backfill, or writing 'the next backfill' in a criterion or in docs/server.md
+
+## Plan the worker work of one delivery kind in one task
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: see-the-board-change-while-runs-work-pull-requests-from-webhooks
+- Learning: pull-requests-from-webhooks put the open path of pull_request deliveries in task 3 and the closed path in task 4, so both changed internal/server/worker.go and worker_test.go; each audit fix of those files needed clerk fixup mark --onto and a split by hunk, two replays conflicted and aborted, and one fix of the backfill landed in the task 3 commit although only the closed path of task 4 needed it (run-verifier). Keep the store work in its own task, and give the worker one task for each delivery kind, unless each path is larger than a task.
+- Apply when: Decomposing a story of gh-pipeline that adds the work of a webhook delivery kind to the worker of internal/server, with more than one action or state
