@@ -317,3 +317,38 @@
 - Observed: task 4 — see-the-pipeline-of-a-commit-as-a-graph-graph-of-a-selected-commit
 - Learning: The board needs a GitHub App and a sign-in, and Chrome through claude-in-chrome opens neither file:// nor a server on 127.0.0.1 that the sandboxed shell starts. A temporary unit test in internal/server that writes getAs(board, path, viewer).Body to the scratchpad, then '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless=new --screenshot --window-size=W,H file://..., shows the page; remove the test with /bin/rm -f. Headless Chrome keeps a minimum window width near 500, so a screenshot at 420 is cropped, not a narrow layout: use 540 or more.
 - Apply when: Looking at a page of the board in a browser to check a layout, a graph or a narrow screen, as the build step asks for UI
+
+## github.Client methods only read; a rule that the CLI and the board share goes on a type both call
+- Type: convention
+- Recorded: 2026-11-26
+- Observed: task 1 — see-the-pipeline-of-a-commit-as-a-graph-runs-by-what-started-them
+- Learning: Two design checks blocked Client.GiveUpstreamWorkflows, a method that read the workflow files of the workflow_run runs and then gave the runs their upstream workflows: every other Client method returns what it reads, and the backfill needed the read without the rule. The fix was Client.WorkflowFiles(ctx, sha, paths), which reads each path once, and the rule on github.WorkflowFiles.GiveUpstreamWorkflows, which the CLI (live files) and the commits view (stored files) both call; the event test is pipeline.Run.StartedByAnotherRun.
+- Apply when: Adding to gh-pipeline a rule over GitHub data that both gh pipeline and the board apply, such as the needs or the YAML key of a job from its workflow file
+
+## Before a backfill keeps data that a client read already fetches, check that read for the same calls
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 1 — see-the-pipeline-of-a-commit-as-a-graph-runs-by-what-started-them
+- Learning: The plan of runs-by-what-started-them had the backfill read the workflow file of every run path, while Client.Runs already read the file of each workflow_run run for gh pipeline, so the backfill would have read those files twice and its call count in docs/server.md would be wrong. The run moved the file read out of Client.Runs, which changed internal/cli/root.go outside the planned files.
+- Apply when: Decomposing a story of gh-pipeline in which the backfill of internal/server reads and keeps data that a read of github.Client already fetches inside another read, such as workflow files, jobs or check suites
+
+## SHA names a commit in gh-pipeline; the hash of a file is BlobSHA
+- Type: convention
+- Recorded: 2026-11-26
+- Observed: task 1 — see-the-pipeline-of-a-commit-as-a-graph-runs-by-what-started-them
+- Learning: A design check raised WorkflowFile.SHA: every other SHA in the code (Commit.SHA, HeadSHA, MergeCommitSHA, the sha parameter of Client.Runs) is a commit, so a reader takes a file's SHA for the commit it was read at, and a store keyed by it would keep one copy per commit. The field and the store columns are BlobSHA, blob_sha and workflow_blob_sha.
+- Apply when: Naming a field, a column or a parameter of gh-pipeline that holds a hash that is not a commit, such as the SHA that the contents endpoint gives a file
+
+## A new argument of a store keep method changes the tests of internal/server and internal/cli
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-pipeline-of-a-commit-as-a-graph-runs-by-what-started-them
+- Learning: Task 2 added the workflow files to Store.KeepCommit and KeepOpenPullRequest, and its commit had to change backfiller.go, commits_view_test.go, deleter_test.go and cli/root_test.go, which its affected files did not list. A later fix to commits_view_test.go then came back ambiguous from clerk fixup mark, because two task commits touched it. A gofmt -r rewrite such as 'a.KeepCommit(b, c, d, e) -> a.KeepCommit(b, c, d, e, nil)' changes every caller in one step.
+- Apply when: Planning or building a task of gh-pipeline that adds a parameter to a keep or a read method of store.Store that tests of other packages call
+
+## Tests of internal/layout assert the rules of a placement, not its pixels
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 4 — see-the-pipeline-of-a-commit-as-a-graph-runs-by-what-started-them
+- Learning: The graph tests check relations through helpers: no two boxes or bands over each other, a column right of another, a line named by the boxes it joins (linesOf, bandOf, boxesByName in graph_test.go). clerk mutants then leaves the size constants (a gap of 40 as 39 or 41, the width and height of a start point swapped) and loop mutants that time out; the run accepted those with the rule that the tests check, rather than pinning pixel values.
+- Apply when: Writing tests or closing clerk mutants rows for internal/layout, such as the columns of needs and the matrix boxes of jobs-in-the-order-of-needs
