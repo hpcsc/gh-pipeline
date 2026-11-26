@@ -24,7 +24,7 @@ The stories follow the plan in the proposal:
 | Phase | Stories |
 | --- | --- |
 | The CLI | US-001 to US-006, US-015, US-016 |
-| The board | US-007 to US-012, US-017, US-018 |
+| The board | US-007 to US-012, US-017 to US-019 |
 | The environments view | US-013, US-014 |
 
 The `pipeline` package of phase 1 has no user of its own, so it is part of the first CLI stories.
@@ -52,6 +52,7 @@ flowchart LR
     H["US-008<br/>Pipeline graph"]
     I["US-009<br/>Live updates"]
     Q["US-017<br/>Poll mode"]
+    S["US-019<br/>Local mode"]
     J["US-010<br/>Why each run started"]
     K["US-011<br/>Timeline"]
     L["US-012<br/>Exact link from run name"]
@@ -72,6 +73,7 @@ flowchart LR
     G --> H
     H --> I
     I --> Q
+    Q --> S
     H --> J
     L --> J
     H --> K
@@ -81,15 +83,15 @@ flowchart LR
     M --> N
 
     classDef critical fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#1f2937
-    class A,B,H,I,Q,M,N critical
+    class A,B,H,I,Q,S critical
 ```
 
-16 of the other 17 stories wait for US-001, because they show the runs that it lists. On the board, seven stories
+17 of the other 18 stories wait for US-001, because they show the runs that it lists. On the board, eight stories
 wait for US-008, the graph, so it is the story to start first after the CLI. US-007, the board server, has no
 prerequisite, so it can start at the same time as the CLI.
 
-The critical path is five stories long, and two chains have that length. Both start with US-001, US-002 and
-US-008. One chain then adds live updates and the poll mode. The other adds the live commit of each environment and
+The critical path is six stories long: US-001, US-002, US-008, live updates, the poll mode and the local mode. The
+chain of the environments view is one story shorter: after US-008, it adds the live commit of each environment and
 of each matrix value.
 
 ## User Stories
@@ -338,8 +340,8 @@ where it stopped.
 no public address.
 
 **Acceptance Criteria:**
-- [ ] `gh-pipeline serve` starts with no public HTTPS address. The setup page then creates the GitHub App with its
-  webhook turned off.
+- [ ] `gh-pipeline serve` starts with an address that the browsers of the team reach and GitHub does not reach. The
+  setup page then creates the GitHub App with its webhook turned off.
 - [ ] With no webhook, a new run or job shows on an open page within 60 seconds after GitHub records it.
 - [ ] Each page that changes with no reload when webhooks arrive also changes in the poll mode, within 60 seconds.
 - [ ] With 20 active repositories, the board stays within the API rate limit of the App.
@@ -349,6 +351,44 @@ no public address.
 sends both back through the browser of the user.
 
 **Depends on:** US-009
+
+### US-019: Run the board on my own machine with my gh login
+
+**Goals:** G5
+
+**Description:** As a developer, I want `gh-pipeline serve` with no arguments to start the board on my own machine
+with the login of my `gh` session, so that I can see the pipelines of my repositories on the board with no setup.
+
+**Acceptance Criteria:**
+- [ ] `gh-pipeline serve` with no arguments starts the board in the local mode. The local mode needs no GitHub App,
+  no setup page, no address of the board and no certificate. With no data folder named, the board keeps its data in
+  a folder of the account of the developer. The log says that the board runs in the local mode, and gives the
+  address to open.
+- [ ] The board starts with a GitHub App only when the operator gives the address of the board. When the data
+  folder holds the credentials of a GitHub App and no address is given, the board does not start, and the message
+  says that the board needs its address. So a board for a team never starts in the local mode by mistake.
+- [ ] The board shows the repositories that the developer names when the board starts. With no name, it shows the
+  repository of the clone in the current folder, as the CLI does. It reads each repository with the token that `gh`
+  holds for its host. When `gh` holds no token for a host, or the token cannot read a repository, the board does not
+  start, and the message names the repository and the command to run, for example `gh auth login --hostname <host>`.
+- [ ] The board answers only on the loopback address of the machine. A start with a listen address that another
+  machine can reach fails with a message that says why.
+- [ ] The pages need no sign-in. They change with no reload as in the poll mode of US-017: a new run or job shows on
+  an open page within 60 seconds after GitHub records it.
+- [ ] With 5 active repositories, the board uses at most half of the hourly API rate limit of the token, so that the
+  other `gh` commands of the developer keep working.
+- [ ] The board writes the token to no file, no page and no log line. When GitHub refuses the token, for example
+  after `gh auth logout`, each page says so and names `gh auth login`. After a new login, the board continues with
+  no restart.
+
+**Context:** A board for a team uses a GitHub App: the App has read-only permissions, each viewer signs in, and each
+installation has its own rate limit. For one person on one machine, the App, the public address and the certificate
+cost time and give nothing, for example to try the board or to work on gh-pipeline itself. The token of a `gh`
+session can often write to the repositories, and the other `gh` commands of the person share its rate limit. So the
+local mode serves only the person at the machine. The local mode is the default, because a board with a GitHub App
+always needs an address: GitHub sends the browser back to that address after the setup and the sign-in.
+
+**Depends on:** US-017
 
 ### US-010: See why each run started and how the board found each link
 
@@ -479,10 +519,15 @@ that deploys to one environment therefore writes three records, one for each wor
 - An environments command in the CLI. The environments view is on the board only.
 - A stream of one JSON document for each refresh of `--watch`. A later version can add it when people ask for it.
 - Any action on GitHub: no start, cancel or re-run of a run.
+- A board for a team that reads with the token of one person. A board that more than one person uses needs the
+  GitHub App.
 - Logs. The board and the CLI link to GitHub for them.
 - Alerts, and charts of trends over many weeks.
 - CI systems other than GitHub Actions.
 
 ## Open Questions
 
-None.
+- US-019 shows only the repositories that the developer names, or the repository of the current clone. Must the
+  local mode also find repositories from the token, for example each repository of an organization?
+- US-019 keeps the board within half of the rate limit of the token for 5 active repositories. Is 5 the right number
+  for one developer?
