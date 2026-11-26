@@ -16,10 +16,7 @@ type Pipeline struct {
 }
 
 func New(commit Commit, runs []Run, pushedWith *Commit) Pipeline {
-	inCreationOrder := slices.Clone(runs)
-	slices.SortFunc(inCreationOrder, func(a, b Run) int {
-		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
-	})
+	inCreationOrder := slices.SortedFunc(slices.Values(runs), Run.CompareCreation)
 
 	var topLevel []int
 	downstreamOf := map[int][]int{}
@@ -65,9 +62,7 @@ func (p Pipeline) RunsAtEveryDepth() []Run {
 		}
 	}
 	walk(p.Runs)
-	slices.SortStableFunc(runs, func(a, b Run) int {
-		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
-	})
+	slices.SortStableFunc(runs, Run.CompareCreation)
 	return runs
 }
 

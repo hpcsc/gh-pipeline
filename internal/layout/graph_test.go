@@ -3,6 +3,7 @@
 package layout_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -21,26 +22,130 @@ func TestGraph(t *testing.T) {
 	deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(6 * time.Minute), EndedAt: pushed.Add(13 * time.Minute), UpstreamWorkflows: []string{"CI"},
 		Jobs: []pipeline.Job{{ID: 131, Name: "staging"}, {ID: 132, Name: "production"}}}
 	notify := pipeline.Run{ID: 19, WorkflowName: "Notify", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(13*time.Minute + 30*time.Second), UpstreamWorkflows: []string{"Deploy"}}
+	release := pipeline.Run{ID: 21, WorkflowName: "Release", Event: "workflow_dispatch", Actor: "octocat", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(20 * time.Minute), EndedAt: pushed.Add(24 * time.Minute),
+		Jobs: []pipeline.Job{{ID: 211, Name: "publish"}, {ID: 212, Name: "tag"}, {ID: 213, Name: "announce"}}}
+	releaseNotes := pipeline.Run{ID: 22, WorkflowName: "Release notes", Event: "workflow_run", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(24*time.Minute + 10*time.Second), EndedAt: pushed.Add(25 * time.Minute), UpstreamWorkflows: []string{"Release"},
+		Jobs: []pipeline.Job{{ID: 221, Name: "write"}}}
+	rollback := pipeline.Run{ID: 31, WorkflowName: "Rollback", Event: "workflow_dispatch", Actor: "mona", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(30 * time.Minute), EndedAt: pushed.Add(31 * time.Minute),
+		Jobs: []pipeline.Job{{ID: 311, Name: "revert"}}}
 
 	t.Run("place", func(t *testing.T) {
-		t.Run("the start point stands at the left, and each run of the pipeline, downstream runs included, gets one box in one column to its right, in the order of creation", func(t *testing.T) {
-			graph := layout.Place(pipeline.New(commit, []pipeline.Run{notify, deploy, codeQL, ci}, nil))
+		t.Run("the start point of the commit stands at the left, and each run that the commit started gets a box in the first column to its right, in the order of creation", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{codeQL, ci}, nil))
 
 			require.Len(t, graph.StartPoints, 1)
 			start := graph.StartPoints[0]
+			require.Nil(t, start.Run)
 			require.Positive(t, start.Width)
 			require.Positive(t, start.Height)
-			require.Equal(t, []int64{12, 16, 13, 19}, runIDs(graph))
-			for _, box := range graph.RunBoxes {
-				require.Equal(t, graph.RunBoxes[0].X, box.X)
-				require.Greater(t, box.X, start.X+start.Width)
+			require.Equal(t, []int64{12, 16}, runIDs(graph))
+			require.Equal(t, graph.RunBoxes[0].X, graph.RunBoxes[1].X)
+			require.Greater(t, graph.RunBoxes[0].X, start.X+start.Width)
+			require.Greater(t, graph.RunBoxes[1].Y, graph.RunBoxes[0].Y)
+		})
+
+		t.Run("a downstream run stands in the column to the right of its upstream run and not above it, and a chain three runs deep takes three columns", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{notify, deploy, codeQL, ci}, nil))
+
+			boxes := boxesByName(graph)
+			require.Equal(t, boxes["CI"].X, boxes["CodeQL"].X)
+			require.Greater(t, boxes["Deploy"].X, boxes["CI"].X+boxes["CI"].Width)
+			require.Greater(t, boxes["Notify"].X, boxes["Deploy"].X+boxes["Deploy"].Width)
+			require.Equal(t, boxes["Deploy"].X-boxes["CI"].X, boxes["Notify"].X-boxes["Deploy"].X)
+			require.GreaterOrEqual(t, boxes["Deploy"].Y, boxes["CI"].Y)
+			require.GreaterOrEqual(t, boxes["Notify"].Y, boxes["Deploy"].Y)
+		})
+
+		t.Run("a downstream run of a run low in its column stands level with its upstream run, and not at the top of the band", func(t *testing.T) {
+			scanReport := pipeline.Run{ID: 17, WorkflowName: "Scan report", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(9*time.Minute + 30*time.Second), UpstreamWorkflows: []string{"CodeQL"}}
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ci, codeQL, scanReport}, nil))
+
+			boxes := boxesByName(graph)
+			require.Greater(t, boxes["CodeQL"].Y, boxes["CI"].Y)
+			require.Equal(t, boxes["CodeQL"].Y, boxes["Scan report"].Y)
+		})
+
+		t.Run("two downstream runs of one run stand one under the other in the next column, in the order of creation", func(t *testing.T) {
+			docs := pipeline.Run{ID: 14, WorkflowName: "Docs", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(7 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{docs, deploy, ci}, nil))
+
+			boxes := boxesByName(graph)
+			require.Equal(t, []int64{12, 13, 14}, runIDs(graph))
+			require.Equal(t, boxes["Deploy"].X, boxes["Docs"].X)
+			require.Greater(t, boxes["Docs"].Y, boxes["Deploy"].Y+boxes["Deploy"].Height)
+			require.ElementsMatch(t, []string{"start 0 to CI, solid", "CI to Deploy, dashed", "CI to Docs, dashed"}, linesOf(graph))
+		})
+
+		t.Run("a dashed line goes from the right side of each upstream run to the left side of its downstream run, and a solid line from the middle of the right side of the start point to each run of the first column", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ci, codeQL, deploy, notify}, nil))
+
+			require.ElementsMatch(t, []string{
+				"start 0 to CI, solid",
+				"start 0 to CodeQL, solid",
+				"CI to Deploy, dashed",
+				"Deploy to Notify, dashed",
+			}, linesOf(graph))
+			start := graph.StartPoints[0]
+			for _, line := range graph.Lines {
+				if !line.Dashed {
+					require.InDelta(t, float64(start.Y)+float64(start.Height)/2, float64(line.FromY), 1)
+				}
 			}
 		})
 
-		t.Run("the start point stands at the middle of the height of the column of boxes", func(t *testing.T) {
+		t.Run("each manual run at the top level has a start point of its own, which carries the run, below the band of the commit, with a solid line to its box, and the runs downstream of it stay in its band", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{rollback, releaseNotes, release, deploy, ci}, nil))
+
+			require.Len(t, graph.StartPoints, 3)
+			require.Nil(t, graph.StartPoints[0].Run)
+			require.Equal(t, int64(21), graph.StartPoints[1].Run.ID)
+			require.Equal(t, int64(31), graph.StartPoints[2].Run.ID)
+			require.ElementsMatch(t, []string{
+				"start 0 to CI, solid",
+				"CI to Deploy, dashed",
+				"start 1 to Release, solid",
+				"Release to Release notes, dashed",
+				"start 2 to Rollback, solid",
+			}, linesOf(graph))
+			commitBand := bandOf(graph, 0, "CI", "Deploy")
+			releaseBand := bandOf(graph, 1, "Release", "Release notes")
+			rollbackBand := bandOf(graph, 2, "Rollback")
+			require.LessOrEqual(t, commitBand.y+commitBand.height, releaseBand.y)
+			require.LessOrEqual(t, releaseBand.y+releaseBand.height, rollbackBand.y)
+		})
+
+		t.Run("a band whose start point is taller than its runs ends below its start point, so the next band does not stand over it", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{notify, rollback}, nil))
+
+			commitBand := bandOf(graph, 0, "Notify")
+			rollbackBand := bandOf(graph, 1, "Rollback")
+			require.Greater(t, graph.StartPoints[0].Height, graph.RunBoxes[0].Height)
+			require.LessOrEqual(t, commitBand.y+commitBand.height, rollbackBand.y)
+		})
+
+		t.Run("a band of a manual run with runs downstream of it does not move the start point or the runs of the commit", func(t *testing.T) {
+			alone := layout.Place(pipeline.New(commit, []pipeline.Run{ci, deploy}, nil))
+
+			withManualRun := layout.Place(pipeline.New(commit, []pipeline.Run{ci, deploy, release, releaseNotes}, nil))
+
+			require.Equal(t, alone.StartPoints[0], withManualRun.StartPoints[0])
+			require.Equal(t, boxesByName(alone)["CI"], boxesByName(withManualRun)["CI"])
+			require.Equal(t, boxesByName(alone)["Deploy"], boxesByName(withManualRun)["Deploy"])
+		})
+
+		t.Run("a run at the top level that is not manual, such as a workflow_run run with no upstream run on the commit, starts from the start point of the commit", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{codeQL, deploy}, nil))
+
+			require.Len(t, graph.StartPoints, 1)
+			require.ElementsMatch(t, []string{"start 0 to CodeQL, solid", "start 0 to Deploy, solid"}, linesOf(graph))
+		})
+
+		t.Run("the start point stands at the middle of the height of the first column of its band", func(t *testing.T) {
 			pipelines := map[string]pipeline.Pipeline{
-				"four runs": pipeline.New(commit, []pipeline.Run{notify, deploy, codeQL, ci}, nil),
-				"one run":   pipeline.New(commit, []pipeline.Run{ci}, nil),
+				"two runs": pipeline.New(commit, []pipeline.Run{codeQL, ci}, nil),
+				"one run":  pipeline.New(commit, []pipeline.Run{ci}, nil),
 			}
 			for name, built := range pipelines {
 				t.Run(name, func(t *testing.T) {
@@ -53,21 +158,32 @@ func TestGraph(t *testing.T) {
 			}
 		})
 
-		t.Run("a start point taller than the column of boxes stands at the top of the column", func(t *testing.T) {
+		t.Run("a start point taller than the first column of its band stands at the top of the band", func(t *testing.T) {
 			graph := layout.Place(pipeline.New(commit, []pipeline.Run{notify}, nil))
 
 			require.Less(t, graph.RunBoxes[0].Height, graph.StartPoints[0].Height)
 			require.Equal(t, graph.RunBoxes[0].Y, graph.StartPoints[0].Y)
 		})
 
-		t.Run("no two boxes of runs stand over each other or over the start point", func(t *testing.T) {
-			graph := layout.Place(pipeline.New(commit, []pipeline.Run{notify, deploy, codeQL, ci}, nil))
-
-			places := []place{startPlace(graph.StartPoints[0])}
-			for _, box := range graph.RunBoxes {
-				places = append(places, runPlace(box))
+		t.Run("no two boxes of runs or start points stand over each other, also when a start point is taller than the runs of its band", func(t *testing.T) {
+			pipelines := map[string]pipeline.Pipeline{
+				"a pipeline with runs in each band":                      pipeline.New(commit, []pipeline.Run{notify, deploy, codeQL, ci, release, releaseNotes, rollback}, nil),
+				"a pipeline whose commit band holds one run with no job": pipeline.New(commit, []pipeline.Run{notify, rollback}, nil),
 			}
-			requireApart(t, places)
+			for name, built := range pipelines {
+				t.Run(name, func(t *testing.T) {
+					graph := layout.Place(built)
+
+					var places []place
+					for _, start := range graph.StartPoints {
+						places = append(places, startPlace(start))
+					}
+					for _, box := range graph.RunBoxes {
+						places = append(places, runPlace(box))
+					}
+					requireApart(t, places)
+				})
+			}
 		})
 
 		t.Run("each box of a run holds a box for each of its jobs, one under another in the order of the run, and is tall enough for them", func(t *testing.T) {
@@ -100,32 +216,22 @@ func TestGraph(t *testing.T) {
 			require.Positive(t, graph.RunBoxes[0].Height)
 		})
 
-		t.Run("a line goes from the middle of the right side of the start point to the left side of the box of each run", func(t *testing.T) {
-			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ci, codeQL, deploy}, nil))
-
-			start := graph.StartPoints[0]
-			require.Len(t, graph.Lines, len(graph.RunBoxes))
-			for i, line := range graph.Lines {
-				box := graph.RunBoxes[i]
-				require.Equal(t, start.X+start.Width, line.FromX)
-				require.InDelta(t, float64(start.Y)+float64(start.Height)/2, float64(line.FromY), 1)
-				require.Equal(t, box.X, line.ToX)
-				require.True(t, line.ToY > box.Y && line.ToY < box.Y+box.Height, "the line ends on the side of the box of %s", box.Run.WorkflowName)
-			}
-		})
-
 		t.Run("the width and the height hold every start point and box with a margin", func(t *testing.T) {
 			pipelines := map[string]pipeline.Pipeline{
-				"a pipeline with runs at two depths": pipeline.New(commit, []pipeline.Run{ci, codeQL, deploy, notify}, nil),
-				"a pipeline with one run":            pipeline.New(commit, []pipeline.Run{codeQL}, nil),
-				"a pipeline with no run":             pipeline.New(commit, nil, nil),
+				"a pipeline with a chain three runs deep":                pipeline.New(commit, []pipeline.Run{ci, codeQL, deploy, notify}, nil),
+				"a pipeline with manual runs":                            pipeline.New(commit, []pipeline.Run{ci, release, releaseNotes, rollback}, nil),
+				"a pipeline whose last band is a manual run with no job": pipeline.New(commit, []pipeline.Run{ci, {ID: 41, WorkflowName: "Smoke test", Event: "workflow_dispatch", Actor: "mona", Status: "queued", CreatedAt: pushed.Add(time.Hour)}}, nil),
+				"a pipeline with one run":                                pipeline.New(commit, []pipeline.Run{codeQL}, nil),
+				"a pipeline with no run":                                 pipeline.New(commit, nil, nil),
 			}
 			for name, built := range pipelines {
 				t.Run(name, func(t *testing.T) {
 					graph := layout.Place(built)
 
 					size := place{x: 0, y: 0, width: graph.Width, height: graph.Height}
-					requireInsideWithMargin(t, startPlace(graph.StartPoints[0]), size)
+					for _, start := range graph.StartPoints {
+						requireInsideWithMargin(t, startPlace(start), size)
+					}
 					for _, box := range graph.RunBoxes {
 						requireInsideWithMargin(t, runPlace(box), size)
 					}
@@ -133,7 +239,7 @@ func TestGraph(t *testing.T) {
 			}
 		})
 
-		t.Run("a pipeline with no run gets the start point and no box or line", func(t *testing.T) {
+		t.Run("a pipeline with no run gets the start point of the commit and no box or line", func(t *testing.T) {
 			graph := layout.Place(pipeline.New(commit, nil, nil))
 
 			require.Len(t, graph.StartPoints, 1)
@@ -141,19 +247,25 @@ func TestGraph(t *testing.T) {
 			require.Empty(t, graph.Lines)
 		})
 
-		t.Run("the other runs on the SHA get no box", func(t *testing.T) {
-			nightly := pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "failure", CreatedAt: pushed.Add(time.Hour)}
+		t.Run("the other runs on the SHA get no box, and neither do the runs downstream of them", func(t *testing.T) {
+			nightly := pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "failure", CreatedAt: pushed.Add(time.Hour), EndedAt: pushed.Add(time.Hour + time.Minute)}
+			nightlyReport := pipeline.Run{ID: 41, WorkflowName: "Nightly report", Event: "workflow_run", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(time.Hour + 2*time.Minute), UpstreamWorkflows: []string{"Nightly"}}
 
-			graph := layout.Place(pipeline.New(commit, []pipeline.Run{nightly, ci}, nil))
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{nightlyReport, nightly, ci}, nil))
 
 			require.Equal(t, []int64{12}, runIDs(graph))
 		})
 
-		t.Run("the runs of a pipeline given in another order give the same graph", func(t *testing.T) {
-			first := layout.Place(pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, codeQL}})
-			second := layout.Place(pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{codeQL, ci}})
+		t.Run("the runs of a pipeline, and the runs downstream of a run, given in another order give the same graph", func(t *testing.T) {
+			docs := pipeline.Run{ID: 14, WorkflowName: "Docs", Event: "workflow_run", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(7 * time.Minute)}
+			ciInOrder, ciInReverse := ci, ci
+			ciInOrder.Downstream = []pipeline.Run{deploy, docs}
+			ciInReverse.Downstream = []pipeline.Run{docs, deploy}
 
-			require.Equal(t, first, second)
+			first := layout.Place(pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciInOrder, codeQL}})
+			second := layout.Place(pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{codeQL, ciInReverse}})
+
+			require.Equal(t, placesByName(first), placesByName(second))
 		})
 	})
 }
@@ -194,6 +306,63 @@ func requireInsideWithMargin(t *testing.T, inner, outer place) {
 	t.Helper()
 	inside := inner.x > outer.x && inner.y > outer.y && inner.x+inner.width < outer.x+outer.width && inner.y+inner.height < outer.y+outer.height
 	require.True(t, inside, "%+v is not inside %+v with a margin", inner, outer)
+}
+
+func boxesByName(graph layout.Graph) map[string]layout.RunBox {
+	boxes := map[string]layout.RunBox{}
+	for _, box := range graph.RunBoxes {
+		boxes[box.Run.WorkflowName] = box
+	}
+	return boxes
+}
+
+func bandOf(graph layout.Graph, startPoint int, runs ...string) place {
+	start := graph.StartPoints[startPoint]
+	top, bottom := start.Y, start.Y+start.Height
+	boxes := boxesByName(graph)
+	for _, name := range runs {
+		top = min(top, boxes[name].Y)
+		bottom = max(bottom, boxes[name].Y+boxes[name].Height)
+	}
+	return place{x: start.X, y: top, width: graph.Width, height: bottom - top}
+}
+
+func linesOf(graph layout.Graph) []string {
+	var lines []string
+	for _, line := range graph.Lines {
+		from, to := "nothing", "nothing"
+		for i, start := range graph.StartPoints {
+			if line.FromX == start.X+start.Width && line.FromY > start.Y && line.FromY < start.Y+start.Height {
+				from = fmt.Sprintf("start %d", i)
+			}
+		}
+		for _, box := range graph.RunBoxes {
+			if line.FromX == box.X+box.Width && line.FromY > box.Y && line.FromY < box.Y+box.Height {
+				from = box.Run.WorkflowName
+			}
+			if line.ToX == box.X && line.ToY > box.Y && line.ToY < box.Y+box.Height {
+				to = box.Run.WorkflowName
+			}
+		}
+		kind := "solid"
+		if line.Dashed {
+			kind = "dashed"
+		}
+		lines = append(lines, from+" to "+to+", "+kind)
+	}
+	return lines
+}
+
+func placesByName(graph layout.Graph) map[string]place {
+	places := map[string]place{}
+	for _, box := range graph.RunBoxes {
+		places[box.Run.WorkflowName] = runPlace(box)
+	}
+	for i, start := range graph.StartPoints {
+		places[fmt.Sprintf("start %d", i)] = startPlace(start)
+	}
+	places["graph"] = place{width: graph.Width, height: graph.Height}
+	return places
 }
 
 func runIDs(graph layout.Graph) []int64 {

@@ -204,15 +204,15 @@ workflow file of each path of its runs once, and keeps the files with the commit
 from it, and gives each manual run its own start point and band. The runs that a manual run started stay in its band.
 
 **Acceptance Criteria:**
-- [ ] A downstream run stands in the column to the right of its upstream run, not above it, with a dashed line from
+- [x] A downstream run stands in the column to the right of its upstream run, not above it, with a dashed line from
   its upstream run; a chain three runs deep takes three columns.
-- [ ] Each manual run at the top level of the pipeline has a start point of its own, which carries the run, below the
+- [x] Each manual run at the top level of the pipeline has a start point of its own, which carries the run, below the
   band of the commit, with a solid line to its box; the runs downstream of it stay in its band.
-- [ ] A band holds its start point and its runs, and no two bands stand over each other; a wide band of a manual run
+- [x] A band holds its start point and its runs, and no two bands stand over each other; a wide band of a manual run
   does not push the runs of the commit to the right.
-- [ ] A run at the top level that is not manual, for example a `workflow_run` run with no upstream run on the commit,
+- [x] A run at the top level that is not manual, for example a `workflow_run` run with no upstream run on the commit,
   starts from the start point of the commit.
-- [ ] The other runs on the SHA get no box, and neither do the runs downstream of them.
+- [x] The other runs on the SHA get no box, and neither do the runs downstream of them.
 
 **Affected Files/Modules:**
 - `internal/layout/graph.go`

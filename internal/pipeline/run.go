@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"slices"
 	"time"
 )
@@ -29,6 +30,10 @@ type Run struct {
 	UpstreamWorkflows []string
 	Rule              Rule
 	Downstream        []Run
+}
+
+func (r Run) CompareCreation(other Run) int {
+	return cmp.Or(r.CreatedAt.Compare(other.CreatedAt), cmp.Compare(r.ID, other.ID))
 }
 
 func (r Run) RunTime(now time.Time) (time.Duration, bool) {

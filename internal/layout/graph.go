@@ -1,11 +1,16 @@
 package layout
 
-import "github.com/hpcsc/gh-pipeline/internal/pipeline"
+import (
+	"slices"
+
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+)
 
 const (
 	margin           = 24
 	startPointWidth  = 180
 	startPointHeight = 104
+	bandGap          = 40
 	runGapX          = 110
 	runGapY          = 24
 	runPadding       = 12
@@ -21,6 +26,7 @@ type StartPoint struct {
 	Y      int
 	Width  int
 	Height int
+	Run    *pipeline.Run
 }
 
 type JobBox struct {
@@ -61,10 +67,11 @@ func newRunBox(run pipeline.Run, x, y int) RunBox {
 }
 
 type Line struct {
-	FromX int
-	FromY int
-	ToX   int
-	ToY   int
+	FromX  int
+	FromY  int
+	ToX    int
+	ToY    int
+	Dashed bool
 }
 
 type Graph struct {
@@ -76,37 +83,77 @@ type Graph struct {
 }
 
 func Place(p pipeline.Pipeline) Graph {
-	runX := margin + startPointWidth + runGapX
-	y := margin
-	var runs []RunBox
-	for _, run := range p.RunsAtEveryDepth() {
-		box := newRunBox(run, runX, y)
-		runs = append(runs, box)
-		y = box.Y + box.Height + runGapY
+	var commitRuns, manualRuns []pipeline.Run
+	for _, run := range slices.SortedFunc(slices.Values(p.Runs), pipeline.Run.CompareCreation) {
+		if run.Manual() {
+			manualRuns = append(manualRuns, run)
+			continue
+		}
+		commitRuns = append(commitRuns, run)
 	}
 
-	start := StartPoint{X: margin, Y: margin, Width: startPointWidth, Height: startPointHeight}
-	if len(runs) > 0 {
-		last := runs[len(runs)-1]
-		middle := (runs[0].Y + last.Y + last.Height) / 2
-		start.Y = max(margin, middle-startPointHeight/2)
+	var graph Graph
+	top := graph.placeBand(nil, commitRuns, margin) + bandGap
+	for _, run := range manualRuns {
+		top = graph.placeBand(&run, []pipeline.Run{run}, top) + bandGap
 	}
 
-	graph := Graph{
-		Width:       start.X + start.Width + margin,
-		Height:      start.Y + start.Height + margin,
-		StartPoints: []StartPoint{start},
-		RunBoxes:    runs,
+	for _, start := range graph.StartPoints {
+		graph.Width = max(graph.Width, start.X+start.Width+margin)
+		graph.Height = max(graph.Height, start.Y+start.Height+margin)
 	}
-	for _, box := range runs {
-		graph.Lines = append(graph.Lines, Line{
-			FromX: start.X + start.Width,
-			FromY: start.Y + start.Height/2,
-			ToX:   box.X,
-			ToY:   box.Y + runHeadMiddle,
-		})
+	for _, box := range graph.RunBoxes {
 		graph.Width = max(graph.Width, box.X+box.Width+margin)
 		graph.Height = max(graph.Height, box.Y+box.Height+margin)
 	}
 	return graph
+}
+
+func (g *Graph) placeBand(manual *pipeline.Run, firstColumnRuns []pipeline.Run, top int) int {
+	type waiting struct {
+		run      pipeline.Run
+		upstream *RunBox
+	}
+
+	var column []waiting
+	for _, run := range firstColumnRuns {
+		column = append(column, waiting{run: run})
+	}
+	var firstColumn []RunBox
+	x, bottom := margin+startPointWidth+runGapX, top
+	for len(column) > 0 {
+		var nextColumn []waiting
+		y, columnWidth := top, 0
+		for _, each := range column {
+			if each.upstream != nil {
+				y = max(y, each.upstream.Y)
+			}
+			box := newRunBox(each.run, x, y)
+			g.RunBoxes = append(g.RunBoxes, box)
+			if each.upstream == nil {
+				firstColumn = append(firstColumn, box)
+			} else {
+				g.Lines = append(g.Lines, Line{FromX: each.upstream.X + each.upstream.Width, FromY: each.upstream.Y + runHeadMiddle, ToX: box.X, ToY: box.Y + runHeadMiddle, Dashed: true})
+			}
+			for _, downstream := range slices.SortedFunc(slices.Values(each.run.Downstream), pipeline.Run.CompareCreation) {
+				nextColumn = append(nextColumn, waiting{run: downstream, upstream: &box})
+			}
+			y = box.Y + box.Height + runGapY
+			bottom = max(bottom, box.Y+box.Height)
+			columnWidth = max(columnWidth, box.Width)
+		}
+		x += columnWidth + runGapX
+		column = nextColumn
+	}
+
+	start := StartPoint{X: margin, Y: top, Width: startPointWidth, Height: startPointHeight, Run: manual}
+	if len(firstColumn) > 0 {
+		first, last := firstColumn[0], firstColumn[len(firstColumn)-1]
+		start.Y = max(top, (first.Y+last.Y+last.Height)/2-start.Height/2)
+	}
+	g.StartPoints = append(g.StartPoints, start)
+	for _, box := range firstColumn {
+		g.Lines = append(g.Lines, Line{FromX: start.X + start.Width, FromY: start.Y + start.Height/2, ToX: box.X, ToY: box.Y + runHeadMiddle})
+	}
+	return max(bottom, start.Y+start.Height)
 }
