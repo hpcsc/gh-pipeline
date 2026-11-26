@@ -264,20 +264,12 @@
 - Learning: Client.Runs and the store keep every run whose head_sha is the commit, on any branch, so a push run on a SHA does not show that the SHA came to the default branch: a side-branch commit of a repository whose workflows run on push to every branch has one. The planned rule of a push treated any run other than pull_request as the newest commit of a push, and the audit found it split merged side branches (high, runtime); the fixed rule takes the newest commits only from the first-parent chain of the default branch.
 - Apply when: Planning a rule of gh-pipeline that decides from the runs of a commit whether it came to the default branch, such as the newest commit of a push, a deployment or the commits of a release
 
-## The state of a run has one rule, in cli/text statusIcon, and a second screen copies it
-- Type: recurring-finding
-- Recorded: 2026-11-26
-- Observed: task 6 — see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
-- Learning: The page of a repository needed the state of each run (success, failure, cancelled, skipped, in progress, queued), and its newShownRun copies the rule of statusIcon in internal/cli/text; two design checks and three audit rounds raised the copy, and the run left it because the fix changes the CLI outside the deliverable. Plan one pipeline.State with Run.State and Job.State in the first task that shows a state on a second screen, and move statusIcon onto it.
-- Apply when: Planning or building a page of the board or a CLI view of gh-pipeline that shows the state of a run, a job or a pipeline, such as the graph of a selected commit or its overall status
-
 ## Plan the template data types of a page of internal/server in its design
 - Type: pattern
 - Recorded: 2026-11-26
-- Observed: task 5,6,7 — see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
-- Learning: The types that html/template reads for a page (pushRow, shownRun, listedRepository) were not in design.yaml, so clerk finish refused each as an unplanned type and each of their exported fields as an unused export at the last task, and the run paid ten design checks on view models. Name the template data types of each page, with their exported fields, in the planned design; html/template reads only exported fields.
-- Apply when: Decomposing a story of gh-pipeline that adds or changes a page of internal/server, or writing its design.yaml
-
+- Observed: task 4,5 — see-the-pipeline-of-a-commit-as-a-graph-graph-of-a-selected-commit
+- Learning: html/template reads only exported fields, and clerk finish refuses each exported field that design.yaml does not list as an unused export, but only at the last task. Name the template data types of each page with their exported fields in the planned design; when a task adds a field the plan did not list (graph-of-a-selected-commit added ShownTitle and ShownSubject in task 4), record clerk design note in that task, because at the last task (often the docs task) the note and its design check name the wrong commit.
+- Apply when: Decomposing a story of gh-pipeline that adds or changes a page of internal/server, writing its design.yaml, or adding an exported field to a template data type during the build
 ## A clerk mutants --id run leaves an incomplete run that clerk audit accept refuses
 - Type: constraint
 - Recorded: 2026-11-26
@@ -288,10 +280,9 @@
 ## Store.Commits gives no head commit of a pull request
 - Type: constraint
 - Recorded: 2026-11-26
-- Observed: task 2 — see-the-pipeline-of-a-commit-as-a-graph-open-pull-requests
-- Learning: The store keeps the head commit of an open pull request in the commits table with on_default_branch = 0, and Store.Commits gives only the commits of the default branch, so the pushes never see a head commit. A page or a rule that needs the subject, author or time of a head commit needs a read of one commit; the commits view builds the head of a pull request row from its SHA alone.
+- Observed: task 3,4 — see-the-pipeline-of-a-commit-as-a-graph-graph-of-a-selected-commit
+- Learning: The store keeps the head commit of an open pull request in the commits table with on_default_branch = 0, and Store.Commits gives only the commits of the default branch, so the pushes never see a head commit. Store.Commit(ctx, repositoryID, sha) reads one commit of a repository, a head commit included, and gives found = false for a SHA that the store holds only for another repository; whether a commit is on the default branch comes from the pushes (pipeline.Push.Holds), not from Store.Commit.
 - Apply when: Planning a view of gh-pipeline that shows a selected commit, which can be the head commit of a pull request, or a rule that reads commits of internal/store other than the pushes
-
 ## The counts of a backfill log line count each kept row once, after the keep
 - Type: recurring-finding
 - Recorded: 2026-11-26
@@ -305,3 +296,24 @@
 - Observed: see-the-pipeline-of-a-commit-as-a-graph-open-pull-requests
 - Learning: clerk design note records the task that is open when it runs, and clerk design prompt then names that task's commit, so a note for an audit or design-check fix folded into an earlier task points the reviewer at the wrong commit. This run noted keptCounts and shownPipeline while a later task was open; add the commit that declares the name to the reviewer's prompt.
 - Apply when: Recording a design change with clerk design note for a fix that folds into an earlier task commit, or spawning the design check of such a note
+
+## internal/cli/text owns the marks that gh pipeline and the board share
+- Type: convention
+- Recorded: 2026-11-26
+- Observed: task 1,3,4 — see-the-pipeline-of-a-commit-as-a-graph-graph-of-a-selected-commit
+- Learning: The state of a run or a job is pipeline.State (Run.State, Job.State), and internal/cli/text exports what both screens show of it: Icon(state), Duration(d), RunTimeOrStatus(run, now) and JobRunTimeOrStatus(job, now); internal/server imports them and keeps only its CSS class and word per state. Two design checks and an audit round raised each copy of a mark in internal/server (a run time format, an icon table, a run-time-or-status rule that already disagreed on neutral), and raised the import of a CLI package as a cost; the run kept the import, because the package is a leaf that imports only internal/pipeline.
+- Apply when: Planning or building a page of the board or a CLI view of gh-pipeline that shows the state, the icon, the run time or the duration of a run, a job or a pipeline
+
+## clerk mutants with the base of the run reads every changed file and stops at its limit
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: see-the-pipeline-of-a-commit-as-a-graph-graph-of-a-selected-commit
+- Learning: After audit fixes, clerk mutants --base <the base of the run> --since-last-run compared the kept run with HEAD, read all 11 changed files of the branch (498 mutants) and stopped at its 10-minute limit with an incomplete run; the mutants lens of an audit round stops at the same limit. Run it with --base set to the commit before the fixes (the head before clerk fixup mark), or with no --base before the fixes are marked, so it reads only the lines of the fixes.
+- Apply when: Running clerk mutants after audit or design-check fixes in gh-pipeline, before clerk fixup replay or clerk audit accept
+
+## Look at a page of internal/server with a dump test and headless Chrome
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 4 — see-the-pipeline-of-a-commit-as-a-graph-graph-of-a-selected-commit
+- Learning: The board needs a GitHub App and a sign-in, and Chrome through claude-in-chrome opens neither file:// nor a server on 127.0.0.1 that the sandboxed shell starts. A temporary unit test in internal/server that writes getAs(board, path, viewer).Body to the scratchpad, then '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless=new --screenshot --window-size=W,H file://..., shows the page; remove the test with /bin/rm -f. Headless Chrome keeps a minimum window width near 500, so a screenshot at 420 is cropped, not a narrow layout: use 540 or more.
+- Apply when: Looking at a page of the board in a browser to check a layout, a graph or a narrow screen, as the build step asks for UI
