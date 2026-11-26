@@ -36,7 +36,7 @@ types:
       - the workflow files of the runs of a commit come by path
       - the version of the tables goes up, so an older store rebuilds the tables of the backfill
     fields: []
-    methods: [Close, KeepDelivery, DeliveryToWork, MarkWorked, MarkWorkedWith, Repositories, RepositoriesToBackfill, MarkBackfilled, KeepCommit, Commits, Runs, KeepPullRequest, KeepMergedPullRequests, PullRequests, WorkflowFiles, DeleteRunsCreatedBefore, DeleteDeliveriesReceivedBefore]
+    methods: [Close, KeepDelivery, DeliveryToWork, MarkWorked, MarkWorkedWith, Repositories, RepositoriesToBackfill, MarkBackfilled, KeepCommit, KeepOpenPullRequest, KeepMergedPullRequests, Commits, Commit, Runs, PullRequests, WorkflowFiles, DeletePullRequestsExcept, DeleteRunsCreatedBefore, DeleteDeliveriesReceivedBefore]
   - name: backfiller
     package: internal/server
     change: changed
@@ -55,7 +55,7 @@ types:
       - each manual run at the top level has its own start point and band, with the runs downstream of it
       - no two bands stand over each other
       - a run at the top level that is not manual starts from the start point of the commit
-    fields: [Width, Height, StartPoints, Runs, Lines]
+    fields: [Width, Height, StartPoints, RunBoxes, Lines]
     methods: []
   - name: StartPoint
     package: internal/layout
@@ -84,6 +84,44 @@ types:
       - the other runs on the SHA show in a list under the graph, each with a link to GitHub
     fields: []
     methods: [show]
+  - name: selectedCommit
+    package: internal/server
+    change: changed
+    does: the header and the graph of the selected commit, as the page shows them
+    owns:
+      - the other runs on the SHA and the runs downstream of them show in a list, and not on the graph
+    fields: [SHA, Subject, Author, PullRequest, State, RunCount, JobCount, Duration, Completed, Graph, OtherRuns]
+    methods: []
+  - name: shownGraph
+    package: internal/server
+    change: changed
+    does: the graph of the selected commit, with the texts and links of its start points and boxes
+    owns: []
+    fields: [Width, Height, StartPoints, Lines, RunBoxes]
+    methods: []
+  - name: shownStartPoint
+    package: internal/server
+    change: changed
+    does: a start point of the graph, with what started its band
+    owns:
+      - the start point of a manual run names the login of the person who started the run
+    fields: [X, Y, Width, Height, Label, PullRequestTitle, CutPullRequestTitle, ShortSHA, Subject, CutSubject, Actor, CutActor]
+    methods: []
+  - name: shownRunBox
+    package: internal/server
+    change: changed
+    does: the box of one run on the graph, with its name, state, run time, link and the boxes of its jobs
+    owns:
+      - a workflow_run run with no upstream run on the commit says upstream run not found
+    fields: [X, Y, Width, Height, Name, CutName, State, RunTime, UpstreamNotFound, Address, JobBoxes]
+    methods: []
+  - name: otherRunRow
+    package: internal/server
+    change: new
+    does: one row of the list of other runs on the SHA, with the state, the workflow name and the event of the run, and its link
+    owns: []
+    fields: [Name, Event, State, Address]
+    methods: []
 functions: []
 words:
   - concept: the YAML file of a run at its path, at the commit of the run

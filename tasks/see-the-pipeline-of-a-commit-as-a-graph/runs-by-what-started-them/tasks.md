@@ -59,7 +59,7 @@ Story acceptance criteria that this change covers:
   (`internal/github/testdata/runs_page_1.json`). `workflow.Parse` (`internal/workflow/workflow.go:13-30`) gives the
   upstream workflows of a file.
 - `internal/store/store.go`: `KeepCommit` (`:209-225`, statements `:408-430`) keeps a commit of the default branch
-  with its runs and jobs in one step, and `KeepPullRequest` keeps an open pull request with its head commit and runs
+  with its runs and jobs in one step, and `KeepOpenPullRequest` keeps an open pull request with its head commit and runs
   in the same way; `Runs` (`:248-260`) gives the runs of a commit without upstream workflows. The store records the
   version of its tables and, at open, rebuilds the tables of the backfill of an older version. `docs/design.md:268`
   plans the table `workflows` with the key repository, path and SHA of the file.
@@ -215,8 +215,8 @@ from it, and gives each manual run its own start point and band. The runs that a
 - [ ] The other runs on the SHA get no box, and neither do the runs downstream of them.
 
 **Affected Files/Modules:**
-- `internal/layout/layout.go`
-- `internal/layout/layout_test.go`
+- `internal/layout/graph.go`
+- `internal/layout/graph_test.go`
 
 **Patterns to Follow:**
 - `docs/prototype/board.html:633-680`

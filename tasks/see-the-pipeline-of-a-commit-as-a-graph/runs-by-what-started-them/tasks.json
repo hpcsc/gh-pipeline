@@ -78,8 +78,8 @@
       ],
       "depends_on": [],
       "affected_files": [
-        "internal/layout/layout.go",
-        "internal/layout/layout_test.go"
+        "internal/layout/graph.go",
+        "internal/layout/graph_test.go"
       ]
     },
     {
