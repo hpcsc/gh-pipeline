@@ -35,7 +35,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Place the start point of a commit and a box for each run with its jobs",
       "language": "Go",
       "testable": true,

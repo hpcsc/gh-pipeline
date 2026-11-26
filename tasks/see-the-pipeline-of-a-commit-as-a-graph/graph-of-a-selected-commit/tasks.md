@@ -142,14 +142,14 @@ each run in one column to its right, the jobs of each run in its box, a line fro
 size of the whole graph. It has no I/O.
 
 **Acceptance Criteria:**
-- [ ] The graph has one start point, at the left, and one box for each run of the pipeline, downstream runs included,
+- [x] The graph has one start point, at the left, and one box for each run of the pipeline, downstream runs included,
   in one column to the right of the start point, in the order of creation, with no two boxes over each other.
-- [ ] Each box of a run holds a box for each of its jobs, one under another in the order of the run, and is tall
+- [x] Each box of a run holds a box for each of its jobs, one under another in the order of the run, and is tall
   enough for them.
-- [ ] A line goes from the start point to each box of a run.
-- [ ] The width and the height of the graph hold every start point and box, with a margin.
-- [ ] The other runs on the SHA get no box.
-- [ ] The same pipeline gives the same graph.
+- [x] A line goes from the start point to each box of a run.
+- [x] The width and the height of the graph hold every start point and box, with a margin.
+- [x] The other runs on the SHA get no box.
+- [x] The same pipeline gives the same graph.
 
 **Affected Files/Modules:**
 - `internal/layout/layout.go` — new.
