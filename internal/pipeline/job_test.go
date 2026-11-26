@@ -62,4 +62,40 @@ func TestJob(t *testing.T) {
 			}
 		})
 	})
+
+	t.Run("state", func(t *testing.T) {
+		t.Run("a completed job takes its state from its conclusion, with neutral as skipped and every conclusion other than success, skipped, neutral and cancelled as failure", func(t *testing.T) {
+			states := map[string]pipeline.State{
+				"success":   pipeline.Success,
+				"skipped":   pipeline.Skipped,
+				"neutral":   pipeline.Skipped,
+				"cancelled": pipeline.Cancelled,
+				"failure":   pipeline.Failure,
+				"timed_out": pipeline.Failure,
+			}
+			for conclusion, state := range states {
+				t.Run(conclusion, func(t *testing.T) {
+					job := pipeline.Job{Name: "build", Status: "completed", Conclusion: conclusion, StartedAt: started, EndedAt: started.Add(time.Minute)}
+
+					require.Equal(t, state, job.State())
+				})
+			}
+		})
+
+		t.Run("a job in progress is in progress", func(t *testing.T) {
+			job := pipeline.Job{Name: "test", Status: "in_progress", StartedAt: started}
+
+			require.Equal(t, pipeline.InProgress, job.State())
+		})
+
+		t.Run("a job that has not started is queued, also when GitHub gives it a start time", func(t *testing.T) {
+			for _, status := range []string{"queued", "waiting", "requested", "pending"} {
+				t.Run(status, func(t *testing.T) {
+					job := pipeline.Job{Name: "production", Status: status, StartedAt: started}
+
+					require.Equal(t, pipeline.Queued, job.State())
+				})
+			}
+		})
+	})
 }

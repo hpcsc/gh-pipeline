@@ -68,4 +68,4 @@
 </body>
 </html>
 {{end}}
-{{define "runs"}}{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State}}" role="img" aria-label="{{.Text}}" title="{{.Text}}">{{.Icon}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{end}}
+{{define "runs"}}{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{.State.Icon}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{end}}

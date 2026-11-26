@@ -55,7 +55,7 @@ func runLines(run pipeline.Run, depth int, now time.Time) string {
 func runLine(run pipeline.Run, depth int, now time.Time) string {
 	runTime, started := run.RunTime(now)
 	fields := []string{
-		statusIcon(run.Conclusion, started) + " " + withoutControlCharacters(run.WorkflowName),
+		statusIcon(run.State()) + " " + withoutControlCharacters(run.WorkflowName),
 		"[" + run.Event + "]",
 		runTimeOrStatus(run.Skipped(), runTime, started, run.Status),
 	}
@@ -90,7 +90,7 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	var nameWidth, runTimeWidth int
 	for i, job := range jobs {
 		runTime, started := job.RunTime(now)
-		icons[i] = statusIcon(job.Conclusion, started)
+		icons[i] = statusIcon(job.State())
 		names[i] = withoutControlCharacters(job.Name)
 		runTimes[i] = runTimeOrStatus(job.Skipped(), runTime, started, job.Status)
 		nameWidth = max(nameWidth, uniseg.StringWidth(names[i]))
@@ -106,20 +106,17 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	return lines.String()
 }
 
-func statusIcon(conclusion string, started bool) string {
-	switch {
-	case conclusion == "" && started:
+func statusIcon(state pipeline.State) string {
+	switch state {
+	case pipeline.InProgress:
 		return "●"
-	case conclusion == "":
+	case pipeline.Queued:
 		return "○"
-	}
-
-	switch conclusion {
-	case "success":
+	case pipeline.Success:
 		return "✓"
-	case "skipped", "neutral":
+	case pipeline.Skipped:
 		return "–"
-	case "cancelled":
+	case pipeline.Cancelled:
 		return "⊘"
 	default:
 		return "✗"

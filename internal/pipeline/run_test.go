@@ -127,4 +127,51 @@ func TestRun(t *testing.T) {
 			}
 		})
 	})
+
+	t.Run("state", func(t *testing.T) {
+		t.Run("a completed run takes its state from its conclusion, with neutral as skipped and every conclusion other than success, skipped, neutral and cancelled as failure", func(t *testing.T) {
+			states := map[string]pipeline.State{
+				"success":         pipeline.Success,
+				"skipped":         pipeline.Skipped,
+				"neutral":         pipeline.Skipped,
+				"cancelled":       pipeline.Cancelled,
+				"failure":         pipeline.Failure,
+				"timed_out":       pipeline.Failure,
+				"startup_failure": pipeline.Failure,
+				"action_required": pipeline.Failure,
+			}
+			for conclusion, state := range states {
+				t.Run(conclusion, func(t *testing.T) {
+					run := pipeline.Run{Status: "completed", Conclusion: conclusion, StartedAt: started, EndedAt: started.Add(time.Minute)}
+
+					require.Equal(t, state, run.State())
+				})
+			}
+		})
+
+		t.Run("a run in progress with no conclusion is in progress", func(t *testing.T) {
+			run := pipeline.Run{Status: "in_progress", StartedAt: started}
+
+			require.Equal(t, pipeline.InProgress, run.State())
+		})
+
+		t.Run("a run that waits for an approval after a job of it started is in progress", func(t *testing.T) {
+			run := pipeline.Run{Status: "waiting", StartedAt: started, Jobs: []pipeline.Job{
+				{Name: "staging", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{Name: "production", Status: "waiting"},
+			}}
+
+			require.Equal(t, pipeline.InProgress, run.State())
+		})
+
+		t.Run("a run whose jobs have not started is queued, also when GitHub gives it a start time", func(t *testing.T) {
+			for _, status := range []string{"queued", "waiting", "requested", "pending"} {
+				t.Run(status, func(t *testing.T) {
+					run := pipeline.Run{Status: status, StartedAt: started, Jobs: []pipeline.Job{{Name: "production", Status: status, StartedAt: started}}}
+
+					require.Equal(t, pipeline.Queued, run.State())
+				})
+			}
+		})
+	})
 }

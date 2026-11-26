@@ -22,6 +22,10 @@ func (j Job) RunTime(now time.Time) (time.Duration, bool) {
 	}
 }
 
+func (j Job) State() State {
+	return newState(j.Conclusion, j.started())
+}
+
 func (j Job) started() bool {
 	return j.Status == "in_progress" || j.Status == "completed"
 }

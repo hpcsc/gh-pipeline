@@ -106,7 +106,7 @@ func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository
 	var rows []pushRow
 	for _, push := range pipeline.Pushes(commits, runs, v.config.oldestRunToKeep(now)) {
 		rows = append(rows, pushRow{
-			Pipeline:    newShownPipeline(pipeline.New(push.Newest, runs[push.Newest.SHA], nil), now),
+			Pipeline:    newShownPipeline(pipeline.New(push.Newest, runs[push.Newest.SHA], nil)),
 			Subject:     push.Newest.Subject,
 			CommittedAt: push.Newest.CommittedAt.UTC().Format(committedAtLayout),
 			OlderCount:  len(push.Older),
@@ -121,7 +121,6 @@ func (v *commitsView) openPullRequestsOf(ctx context.Context, repository github.
 		return nil, err
 	}
 
-	now := time.Now()
 	var rows []pullRequestRow
 	for _, pullRequest := range pullRequests {
 		if pullRequest.Merged() {
@@ -132,7 +131,7 @@ func (v *commitsView) openPullRequestsOf(ctx context.Context, repository github.
 			return nil, err
 		}
 		rows = append(rows, pullRequestRow{
-			Pipeline: newShownPipeline(pipeline.New(pipeline.Commit{SHA: pullRequest.HeadSHA}, runs, nil), now),
+			Pipeline: newShownPipeline(pipeline.New(pipeline.Commit{SHA: pullRequest.HeadSHA}, runs, nil)),
 			Number:   pullRequest.Number,
 			Title:    pullRequest.Title,
 		})
@@ -168,46 +167,39 @@ type shownPipeline struct {
 	HasOtherRuns bool
 }
 
-func newShownPipeline(p pipeline.Pipeline, now time.Time) shownPipeline {
+func newShownPipeline(p pipeline.Pipeline) shownPipeline {
 	return shownPipeline{
 		ShortSHA:     p.Commit.ShortSHA(),
-		Runs:         newShownRuns(p.Runs, now),
+		Runs:         newShownRuns(p.Runs),
 		HasOtherRuns: len(p.OtherRuns) > 0,
 	}
 }
 
-type shownRun struct {
-	State string
+type shownState struct {
+	Class string
 	Icon  string
 	Text  string
 }
 
-func newShownRun(run pipeline.Run, now time.Time) shownRun {
-	_, started := run.RunTime(now)
-	var shown shownRun
-	switch {
-	case run.Conclusion == "" && started:
-		shown = shownRun{State: "in-progress", Icon: "●", Text: "in progress"}
-	case run.Conclusion == "":
-		shown = shownRun{State: "queued", Icon: "○", Text: "queued"}
-	case run.Conclusion == "success":
-		shown = shownRun{State: "success", Icon: "✓", Text: "success"}
-	case run.Conclusion == "skipped" || run.Conclusion == "neutral":
-		shown = shownRun{State: "skipped", Icon: "–", Text: "skipped"}
-	case run.Conclusion == "cancelled":
-		shown = shownRun{State: "cancelled", Icon: "⊘", Text: "cancelled"}
-	default:
-		shown = shownRun{State: "failure", Icon: "✗", Text: "failure"}
-	}
-	shown.Text = run.WorkflowName + ": " + shown.Text
-	return shown
+var shownStates = map[pipeline.State]shownState{
+	pipeline.InProgress: {Class: "in-progress", Icon: "●", Text: "in progress"},
+	pipeline.Queued:     {Class: "queued", Icon: "○", Text: "queued"},
+	pipeline.Success:    {Class: "success", Icon: "✓", Text: "success"},
+	pipeline.Skipped:    {Class: "skipped", Icon: "–", Text: "skipped"},
+	pipeline.Cancelled:  {Class: "cancelled", Icon: "⊘", Text: "cancelled"},
+	pipeline.Failure:    {Class: "failure", Icon: "✗", Text: "failure"},
 }
 
-func newShownRuns(runs []pipeline.Run, now time.Time) []shownRun {
+type shownRun struct {
+	Name  string
+	State shownState
+}
+
+func newShownRuns(runs []pipeline.Run) []shownRun {
 	var shown []shownRun
 	for _, run := range runs {
-		shown = append(shown, newShownRun(run, now))
-		shown = append(shown, newShownRuns(run.Downstream, now)...)
+		shown = append(shown, shownRun{Name: run.WorkflowName, State: shownStates[run.State()]})
+		shown = append(shown, newShownRuns(run.Downstream)...)
 	}
 	return shown
 }

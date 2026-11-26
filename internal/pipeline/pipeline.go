@@ -3,6 +3,7 @@ package pipeline
 import (
 	"cmp"
 	"slices"
+	"time"
 )
 
 var otherRunEvents = []string{"issue_comment", "pull_request_review", "pull_request_review_comment", "schedule", "dynamic"}
@@ -52,6 +53,85 @@ func New(commit Commit, runs []Run, pushedWith *Commit) Pipeline {
 	}
 
 	return Pipeline{Commit: commit, Runs: pipelineRuns, OtherRuns: otherRuns, PushedWith: pushedWith}
+}
+
+func (p Pipeline) RunsAtEveryDepth() []Run {
+	var runs []Run
+	var walk func(levelRuns []Run)
+	walk = func(levelRuns []Run) {
+		for _, run := range levelRuns {
+			runs = append(runs, run)
+			walk(run.Downstream)
+		}
+	}
+	walk(p.Runs)
+	slices.SortStableFunc(runs, func(a, b Run) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
+	})
+	return runs
+}
+
+func (p Pipeline) State() (State, bool) {
+	runs := p.RunsAtEveryDepth()
+	if len(runs) == 0 {
+		return "", false
+	}
+
+	states := make([]State, len(runs))
+	var started, working bool
+	for i, run := range runs {
+		states[i] = run.State()
+		started = started || states[i] != Queued
+		working = working || !states[i].completed()
+	}
+
+	switch {
+	case working && started:
+		return InProgress, true
+	case working:
+		return Queued, true
+	case slices.Contains(states, Failure):
+		return Failure, true
+	case slices.Contains(states, Cancelled) && !slices.Contains(states, Success):
+		return Cancelled, true
+	case !slices.ContainsFunc(states, func(state State) bool { return state != Skipped }):
+		return Skipped, true
+	default:
+		return Success, true
+	}
+}
+
+func (p Pipeline) RunCount() int {
+	return len(p.RunsAtEveryDepth())
+}
+
+func (p Pipeline) JobCount() int {
+	var count int
+	for _, run := range p.RunsAtEveryDepth() {
+		count += len(run.Jobs)
+	}
+	return count
+}
+
+func (p Pipeline) Duration(now time.Time) (time.Duration, bool) {
+	runs := p.RunsAtEveryDepth()
+	if len(runs) == 0 {
+		return 0, false
+	}
+
+	firstCreated := runs[0].CreatedAt
+	var lastEnded time.Time
+	for _, run := range runs {
+		if !run.State().completed() {
+			return now.Sub(firstCreated), true
+		}
+		ends := []time.Time{lastEnded, run.EndedAt}
+		for _, job := range run.Jobs {
+			ends = append(ends, job.EndedAt)
+		}
+		lastEnded = slices.MaxFunc(ends, time.Time.Compare)
+	}
+	return lastEnded.Sub(firstCreated), true
 }
 
 func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {

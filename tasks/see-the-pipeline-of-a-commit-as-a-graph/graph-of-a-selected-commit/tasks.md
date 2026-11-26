@@ -88,19 +88,19 @@ skipped. `gh pipeline` and the page of a repository take the icon of each run an
 and the time from its first queued run to the end of its last job.
 
 **Acceptance Criteria:**
-- [ ] A run or a job with no conclusion is in progress when it started, and queued when it did not. A run that waits
+- [x] A run or a job with no conclusion is in progress when it started, and queued when it did not. A run that waits
   for an approval after one of its jobs started is in progress. The conclusion success is success, skipped and neutral
   are skipped, cancelled is cancelled, and every other conclusion is failure.
-- [ ] `gh pipeline` and the page of a repository show the same icons as before, from `Run.State` and `Job.State`.
-- [ ] The runs of a pipeline are its runs and their downstream runs at every depth; the other runs on the SHA are not
+- [x] `gh pipeline` and the page of a repository show the same icons as before, from `Run.State` and `Job.State`.
+- [x] The runs of a pipeline are its runs and their downstream runs at every depth; the other runs on the SHA are not
   among them.
-- [ ] The overall state is queued while no run of the pipeline has started and one has not completed, and in progress
+- [x] The overall state is queued while no run of the pipeline has started and one has not completed, and in progress
   while a run has started and one has not completed.
-- [ ] When every run has completed, the overall state is failure when a run failed; else cancelled when a run was
+- [x] When every run has completed, the overall state is failure when a run failed; else cancelled when a run was
   cancelled and none succeeded; else skipped when every run was skipped; else success.
-- [ ] A pipeline with no run has no overall state.
-- [ ] The number of runs counts the runs of the pipeline, and the number of jobs counts their jobs.
-- [ ] The duration runs from the earliest creation of a run to the latest end of a run or a job, or to the time given
+- [x] A pipeline with no run has no overall state.
+- [x] The number of runs counts the runs of the pipeline, and the number of jobs counts their jobs.
+- [x] The duration runs from the earliest creation of a run to the latest end of a run or a job, or to the time given
   as now while a run has not completed. A pipeline with no run has no duration.
 
 **Affected Files/Modules:**

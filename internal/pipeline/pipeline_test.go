@@ -3,6 +3,7 @@
 package pipeline_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -265,6 +266,227 @@ func TestPipeline(t *testing.T) {
 
 				require.Equal(t, pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{triage}}, built)
 			})
+		})
+	})
+
+	t.Run("runs at every depth", func(t *testing.T) {
+		t.Run("gives the runs of the pipeline and their downstream runs at every depth, in the order of their creation times, and not the other runs on the SHA", func(t *testing.T) {
+			notify := pipeline.Run{ID: 19, WorkflowName: "Notify", Event: "workflow_run", CreatedAt: pushed.Add(13 * time.Minute)}
+			deploy := withDownstream(pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", CreatedAt: pushed.Add(6 * time.Minute)}, notify)
+			ci := withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", CreatedAt: pushed}, deploy)
+			codeQL := pipeline.Run{ID: 16, WorkflowName: "CodeQL", Event: "push", CreatedAt: pushed.Add(time.Second)}
+			nightly := pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", CreatedAt: pushed.Add(-time.Hour)}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, codeQL}, OtherRuns: []pipeline.Run{nightly}}
+
+			require.Equal(t, []pipeline.Run{ci, codeQL, deploy, notify}, built.RunsAtEveryDepth())
+		})
+
+		t.Run("runs with the same creation time come in the order of their IDs", func(t *testing.T) {
+			lint := pipeline.Run{ID: 102, WorkflowName: "Lint", Event: "workflow_run", CreatedAt: pushed.Add(time.Minute)}
+			docs := pipeline.Run{ID: 101, WorkflowName: "Docs", Event: "push", CreatedAt: pushed.Add(time.Minute)}
+			ci := withDownstream(pipeline.Run{ID: 100, WorkflowName: "CI", Event: "push", CreatedAt: pushed}, lint)
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, docs}}
+
+			require.Equal(t, []pipeline.Run{ci, docs, lint}, built.RunsAtEveryDepth())
+		})
+	})
+
+	t.Run("state", func(t *testing.T) {
+		t.Run("a pipeline whose runs are all queued is queued", func(t *testing.T) {
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
+				{ID: 12, WorkflowName: "CI", Status: "queued", CreatedAt: pushed},
+				{ID: 13, WorkflowName: "Lint", Status: "waiting", CreatedAt: pushed},
+			}}
+
+			state, ok := built.State()
+
+			require.True(t, ok)
+			require.Equal(t, pipeline.Queued, state)
+		})
+
+		t.Run("a pipeline in which a run started and a run has not completed is in progress", func(t *testing.T) {
+			pipelines := map[string]pipeline.Pipeline{
+				"a run in progress": {Commit: commit, Runs: []pipeline.Run{
+					{ID: 12, WorkflowName: "CI", Status: "in_progress", CreatedAt: pushed},
+					{ID: 13, WorkflowName: "Lint", Status: "queued", CreatedAt: pushed},
+				}},
+				"a run in progress and a completed run that GitHub created after it": {Commit: commit, Runs: []pipeline.Run{
+					{ID: 12, WorkflowName: "CI", Status: "in_progress", CreatedAt: pushed},
+					{ID: 13, WorkflowName: "Lint", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(time.Second)},
+				}},
+				"a completed run and a queued downstream run": {Commit: commit, Runs: []pipeline.Run{
+					withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "failure", CreatedAt: pushed},
+						pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute)}),
+				}},
+			}
+			for name, built := range pipelines {
+				t.Run(name, func(t *testing.T) {
+					state, ok := built.State()
+
+					require.True(t, ok)
+					require.Equal(t, pipeline.InProgress, state)
+				})
+			}
+		})
+
+		t.Run("a pipeline whose runs have all completed takes the conclusion of failure, then cancelled with no success, then skipped when every run was skipped, then success", func(t *testing.T) {
+			examples := []struct {
+				conclusions []string
+				state       pipeline.State
+			}{
+				{conclusions: []string{"success", "success"}, state: pipeline.Success},
+				{conclusions: []string{"success", "failure"}, state: pipeline.Failure},
+				{conclusions: []string{"cancelled", "timed_out"}, state: pipeline.Failure},
+				{conclusions: []string{"skipped", "startup_failure"}, state: pipeline.Failure},
+				{conclusions: []string{"cancelled", "skipped"}, state: pipeline.Cancelled},
+				{conclusions: []string{"cancelled", "success"}, state: pipeline.Success},
+				{conclusions: []string{"skipped", "neutral"}, state: pipeline.Skipped},
+				{conclusions: []string{"skipped", "success"}, state: pipeline.Success},
+			}
+			for _, example := range examples {
+				t.Run(strings.Join(example.conclusions, " and ")+" gives "+string(example.state), func(t *testing.T) {
+					built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
+						{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: example.conclusions[0], CreatedAt: pushed},
+						{ID: 13, WorkflowName: "Lint", Status: "completed", Conclusion: example.conclusions[1], CreatedAt: pushed},
+					}}
+
+					state, ok := built.State()
+
+					require.True(t, ok)
+					require.Equal(t, example.state, state)
+				})
+			}
+		})
+
+		t.Run("a downstream run two levels down counts for the state", func(t *testing.T) {
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
+				withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed},
+					withDownstream(pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(6 * time.Minute)},
+						pipeline.Run{ID: 19, WorkflowName: "Notify", Status: "completed", Conclusion: "failure", CreatedAt: pushed.Add(13 * time.Minute)})),
+			}}
+
+			state, ok := built.State()
+
+			require.True(t, ok)
+			require.Equal(t, pipeline.Failure, state)
+		})
+
+		t.Run("the other runs on the SHA do not count for the state", func(t *testing.T) {
+			built := pipeline.Pipeline{
+				Commit:    commit,
+				Runs:      []pipeline.Run{{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed}},
+				OtherRuns: []pipeline.Run{{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "in_progress", CreatedAt: pushed.Add(time.Hour)}},
+			}
+
+			state, ok := built.State()
+
+			require.True(t, ok)
+			require.Equal(t, pipeline.Success, state)
+		})
+
+		t.Run("a pipeline with no run has no state", func(t *testing.T) {
+			built := pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "success", CreatedAt: pushed}}}
+
+			_, ok := built.State()
+
+			require.False(t, ok)
+		})
+	})
+
+	t.Run("run count", func(t *testing.T) {
+		t.Run("counts the runs of the pipeline at every depth, and not the other runs on the SHA", func(t *testing.T) {
+			built := pipeline.Pipeline{
+				Commit: commit,
+				Runs: []pipeline.Run{
+					withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", CreatedAt: pushed},
+						withDownstream(pipeline.Run{ID: 13, WorkflowName: "Deploy", CreatedAt: pushed.Add(6 * time.Minute)},
+							pipeline.Run{ID: 19, WorkflowName: "Notify", CreatedAt: pushed.Add(13 * time.Minute)})),
+					{ID: 16, WorkflowName: "CodeQL", CreatedAt: pushed},
+				},
+				OtherRuns: []pipeline.Run{{ID: 40, WorkflowName: "Nightly", Event: "schedule", CreatedAt: pushed.Add(time.Hour)}},
+			}
+
+			require.Equal(t, 4, built.RunCount())
+		})
+	})
+
+	t.Run("job count", func(t *testing.T) {
+		t.Run("counts the jobs of the runs of the pipeline at every depth, and not the jobs of the other runs on the SHA", func(t *testing.T) {
+			built := pipeline.Pipeline{
+				Commit: commit,
+				Runs: []pipeline.Run{
+					withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", CreatedAt: pushed, Jobs: []pipeline.Job{{ID: 1, Name: "build"}, {ID: 2, Name: "test"}}},
+						pipeline.Run{ID: 13, WorkflowName: "Deploy", CreatedAt: pushed.Add(6 * time.Minute), Jobs: []pipeline.Job{{ID: 3, Name: "staging"}}}),
+					{ID: 16, WorkflowName: "CodeQL", CreatedAt: pushed},
+				},
+				OtherRuns: []pipeline.Run{{ID: 40, WorkflowName: "Nightly", Event: "schedule", CreatedAt: pushed.Add(time.Hour), Jobs: []pipeline.Job{{ID: 4, Name: "report"}}}},
+			}
+
+			require.Equal(t, 3, built.JobCount())
+		})
+	})
+
+	t.Run("duration", func(t *testing.T) {
+		now := pushed.Add(time.Hour)
+
+		t.Run("a completed pipeline lasts from the earliest creation of a run to the latest end of a run or a job at every depth", func(t *testing.T) {
+			lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(10 * time.Second), EndedAt: pushed.Add(2 * time.Minute)}
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(6 * time.Minute), EndedAt: pushed.Add(13 * time.Minute),
+				Jobs: []pipeline.Job{
+					{ID: 3, Name: "staging", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(10 * time.Minute)},
+					{ID: 4, Name: "production", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(13*time.Minute + 30*time.Second)},
+				}}
+			ci := withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}, deploy)
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{lint, ci}}
+
+			duration, ok := built.Duration(now)
+
+			require.True(t, ok)
+			require.Equal(t, 13*time.Minute+30*time.Second, duration)
+		})
+
+		t.Run("a completed pipeline whose last end is the end of a run with no jobs lasts to that end", func(t *testing.T) {
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute),
+				Jobs: []pipeline.Job{{ID: 1, Name: "build", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(5 * time.Minute)}}}
+			release := pipeline.Run{ID: 13, WorkflowName: "Release", Status: "completed", Conclusion: "startup_failure", CreatedAt: pushed.Add(time.Minute), EndedAt: pushed.Add(7 * time.Minute)}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, release}}
+
+			duration, ok := built.Duration(now)
+
+			require.True(t, ok)
+			require.Equal(t, 7*time.Minute, duration)
+		})
+
+		t.Run("a pipeline with a run that has not completed lasts from the earliest creation of a run to the time that the caller gives", func(t *testing.T) {
+			ci := withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(time.Minute), EndedAt: pushed.Add(6 * time.Minute)},
+				pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute)})
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}
+
+			duration, ok := built.Duration(now)
+
+			require.True(t, ok)
+			require.Equal(t, 59*time.Minute, duration)
+		})
+
+		t.Run("the other runs on the SHA do not count for the duration", func(t *testing.T) {
+			built := pipeline.Pipeline{
+				Commit:    commit,
+				Runs:      []pipeline.Run{{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}},
+				OtherRuns: []pipeline.Run{{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "in_progress", CreatedAt: pushed.Add(-time.Hour)}},
+			}
+
+			duration, ok := built.Duration(now)
+
+			require.True(t, ok)
+			require.Equal(t, 6*time.Minute, duration)
+		})
+
+		t.Run("a pipeline with no run has no duration", func(t *testing.T) {
+			built := pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(time.Minute)}}}
+
+			_, ok := built.Duration(now)
+
+			require.False(t, ok)
 		})
 	})
 }

@@ -34,11 +34,19 @@ func (r Run) RunTime(now time.Time) (time.Duration, bool) {
 	switch {
 	case r.Status == "completed":
 		return r.EndedAt.Sub(r.StartedAt), true
-	case r.Status == "in_progress" || r.hasStartedJob():
+	case r.started():
 		return now.Sub(r.StartedAt), true
 	default:
 		return 0, false
 	}
+}
+
+func (r Run) State() State {
+	return newState(r.Conclusion, r.started())
+}
+
+func (r Run) started() bool {
+	return r.Status == "in_progress" || r.hasStartedJob()
 }
 
 func (r Run) hasStartedJob() bool {

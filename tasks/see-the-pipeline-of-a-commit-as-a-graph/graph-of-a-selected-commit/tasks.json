@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give the state of a run and of a job, and the overall state, the counts and the duration of a pipeline",
       "language": "Go",
       "testable": true,
