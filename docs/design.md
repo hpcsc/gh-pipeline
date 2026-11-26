@@ -183,13 +183,22 @@ gh pipeline [ref | --pr <number>] [--watch] [--json] [--jq <expression> | --temp
 
 ## The Server
 
-`gh-pipeline serve` starts the board. It needs a folder for its data. A public HTTPS address is optional: with
-one, GitHub sends webhooks to the server. Without one, the server polls the REST API. See
-[poll mode](#poll-mode).
+`gh-pipeline serve` starts the board. The address of the board selects how the board reads GitHub:
+
+| `serve` gets | The board reads GitHub with | It learns of changes from |
+| --- | --- | --- |
+| An address that GitHub reaches | The GitHub App of the board | Webhooks |
+| An address that only the browsers of the team reach | The GitHub App of the board | Polls, as [poll mode](#poll-mode) tells |
+| No address | The token of the `gh` session | Polls, as [local mode](#local-mode) tells |
+
+A board with a GitHub App always needs an address, because GitHub sends the browser back to that address after the
+setup and after each sign-in. So a start with no address is the local mode. With an address, the operator selects
+webhooks or polls, and can change the choice later with no loss of data. A board with a GitHub App keeps its data in
+a folder that the operator names.
 
 ### The GitHub App
 
-Each server uses its own GitHub App. The App has read-only permissions:
+Each board with an address uses its own GitHub App. The App has read-only permissions:
 
 | Permission | Use |
 | --- | --- |
@@ -203,7 +212,7 @@ The setup page of the server uses the
 [manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
 Before the setup, the server writes a setup link to its log: the address of the setup page with a random value that
 changes at each start. Only the setup link shows the button of the setup page, because the pages are open to
-anyone who reaches the public address before viewers sign in. The user clicks one button, and GitHub creates a
+anyone who reaches the address of the board before viewers sign in. The user clicks one button, and GitHub creates a
 private App with these permissions and webhooks.
 
 GitHub installs a private App only on the account that owns it. A field of the setup page names the organization
@@ -245,16 +254,40 @@ sequenceDiagram
 
 ### Poll Mode
 
-A server inside a private network gets no webhooks, because GitHub cannot reach it. The setup and the sign-in still
-work, because GitHub sends both back through the browser of the user. In poll mode, the setup page creates the App
-with its webhook turned off.
+A server inside a private network gets no webhooks, because GitHub cannot reach it. The board still has an address
+that the browsers of the team reach. The setup and the sign-in work, because GitHub sends both back to that address
+through the browser of the user. In poll mode, the setup page creates the App with its webhook turned off.
 
 - Every 15 seconds, the worker asks for the list of runs and the list of deployments of each repository, with the
   ETag of the answer before. When nothing changed, GitHub answers 304, and a 304 answer does not count against the
   rate limit.
 - When a list changed, the worker reads the jobs of each run that changed, and the statuses of each deployment that
   changed. It writes them as the webhook worker does. Every page gets the same updates, within 60 seconds.
-- The backfill and the repair of stuck runs work in the same way in both modes.
+- The backfill and the repair of stuck runs work in the same way with webhooks, in poll mode and in local mode.
+
+### Local Mode
+
+A developer who runs the board on their own machine needs no GitHub App, no address and no certificate. With no
+address, `gh-pipeline serve` starts the local mode:
+
+- The board shows the repositories that the developer names at the start. With no name, it shows the repository of
+  the clone in the current folder, as the CLI does.
+- The server reads each repository with the token that `gh` holds for its host, as the CLI does, and sends the
+  token only to that host. When `gh` holds no token for a host, or the token cannot read a repository, the server
+  does not start. When GitHub refuses the token later, each page says so, and the server reads the token from `gh`
+  again before its next request. So a new `gh auth login` takes effect with no restart.
+- The worker polls each repository as in [poll mode](#poll-mode), and the pages get the same updates.
+- The token of a person has a rate limit of 5,000 requests each hour, and the other `gh` commands of that person
+  use the same limit. The worker keeps the board to half of the limit, and waits for the next hour when it gets
+  there.
+- The server answers only on the loopback address. It refuses to start on a listen address that another machine
+  can reach.
+- No viewer signs in, and the board has no setup page.
+- With no data folder named, the server keeps its data in the folder `gh-pipeline` of the cache folder of the
+  account (`os.UserCacheDir`). The store of the local mode holds only data that the backfill can read again, so a
+  cache folder is enough.
+- When the data folder holds `app.json` and the start has no address, the server does not start, and the message
+  says that the board needs its address. So a board for a team never starts in the local mode by mistake.
 
 ### The Store
 
@@ -296,6 +329,9 @@ process the payloads again after a fix in the worker.
 A viewer signs in with GitHub, through the same App. The server shows a repository only when the API lists it for
 that user in the installation. The server keeps that answer for 10 minutes.
 
+In local mode, no viewer signs in. Only the person at the machine reaches the loopback address, and the board shows
+only the repositories that the token of that person can read.
+
 ## The Board
 
 The server makes the pages as HTML with `html/template`. htmx changes the parts of a page that an update touches,
@@ -310,7 +346,7 @@ repository. Open the file in a browser to try the views.
 | --- | --- |
 | Commits | The commits of a branch and the open pull requests. A branch selector lists the default branch first, then each branch with a run in the last 30 days. For one commit: the graph, the timeline, and the details of a run or a job. |
 | Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. |
-| Setup | The manifest flow of the GitHub App, and the repositories of the installation. |
+| Setup | The manifest flow of the GitHub App, and the repositories of the installation. The local mode has no setup page. |
 
 `layout` places the graph:
 
@@ -331,7 +367,7 @@ from `created_at` to `started_at`, and the run time, from `started_at` to `compl
 | --- | --- |
 | Language | Go |
 | Commands | `urfave/cli` v3 |
-| GitHub API | `google/go-github`, with `cli/go-gh` for the CLI and `bradleyfalzon/ghinstallation` for the App |
+| GitHub API | `google/go-github`, with `cli/go-gh` for the token of `gh` (the CLI and the local mode) and `bradleyfalzon/ghinstallation` for the App |
 | Workflow files | `rhysd/actionlint`, pinned to one exact version, because its library API does not follow semantic versions |
 | Database | SQLite, through `modernc.org/sqlite` |
 | Pages | `html/template`, htmx, server-sent events |
@@ -361,5 +397,11 @@ from `created_at` to `started_at`, and the run time, from `started_at` to `compl
 - The App asks only for read permissions. gh-pipeline writes nothing to GitHub.
 - The receiver refuses a webhook with no valid signature.
 - The private key and the webhook secret stay in a file with mode `0600`, not in the database.
-- Every page needs a signed-in viewer who can read the repository.
+- With a GitHub App, every page needs a signed-in viewer who can read the repository.
+- In local mode, the token of the `gh` session can often also write. The server uses it only to read, sends it only
+  to the host of the token, and writes it to no file, no page and no log line.
+- In local mode, the pages need no sign-in, so the loopback address is their only protection. The server refuses
+  each request whose `Host` header does not name the loopback address, so a web page in another tab cannot read the
+  board through DNS rebinding. Other accounts on the same machine can also reach the loopback address, so the local
+  mode is for a machine that one person uses.
 - gh-pipeline does not read logs, so a secret that a job prints stays on GitHub.
