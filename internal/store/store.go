@@ -441,7 +441,15 @@ func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pul
 		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d: the commit %s is not its head commit %s", pullRequest.Number, repositoryID, head.SHA, pullRequest.HeadSHA)
 	}
 	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
-		_, err := conn.ExecContext(ctx,
+		var merged bool
+		err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pull_requests WHERE repository_id = ? AND number = ? AND merge_commit_sha != '')`, repositoryID, pullRequest.Number).Scan(&merged)
+		if err != nil {
+			return err
+		}
+		if merged {
+			return nil
+		}
+		_, err = conn.ExecContext(ctx,
 			`INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 0)
 				ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
 			s.commitArgs(repositoryID, head)...,
@@ -452,9 +460,12 @@ func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pul
 		if err := s.keepRuns(ctx, conn, repositoryID, head.SHA, runs, files); err != nil {
 			return err
 		}
-		statement := s.pullRequestStatement(repositoryID, pullRequest)
-		_, err = conn.ExecContext(ctx, statement.sql, statement.args...)
-		return err
+		for _, statement := range []statement{s.oldHeadCommitStatement(repositoryID, pullRequest.Number, pullRequest.HeadSHA), s.pullRequestStatement(repositoryID, pullRequest)} {
+			if _, err := conn.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d: %w", pullRequest.Number, repositoryID, err)
@@ -694,6 +705,17 @@ func (s *Store) pullRequests(ctx context.Context, repositoryID int64) ([]pipelin
 	return pullRequests, rows.Err()
 }
 
+func (s *Store) DeletePullRequest(ctx context.Context, repositoryID int64, number int) error {
+	err := s.write(ctx, []statement{
+		s.oldHeadCommitStatement(repositoryID, number, ""),
+		{sql: `DELETE FROM pull_requests WHERE repository_id = ? AND number = ?`, args: []any{repositoryID, number}},
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot delete the pull request #%d of the repository %d: %w", number, repositoryID, err)
+	}
+	return nil
+}
+
 func (s *Store) DeletePullRequestsExcept(ctx context.Context, repositoryID int64, numbers []int) error {
 	kept, _ := json.Marshal(append([]int{}, numbers...))
 	err := s.write(ctx, []statement{
@@ -701,11 +723,7 @@ func (s *Store) DeletePullRequestsExcept(ctx context.Context, repositoryID int64
 			sql:  `DELETE FROM pull_requests WHERE repository_id = ? AND number NOT IN (SELECT value FROM json_each(?))`,
 			args: []any{repositoryID, string(kept)},
 		},
-		{
-			sql: `DELETE FROM commits WHERE repository_id = ? AND on_default_branch = 0
-				AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?)`,
-			args: []any{repositoryID, repositoryID},
-		},
+		s.unneededHeadCommitsStatement(repositoryID),
 	})
 	if err != nil {
 		return fmt.Errorf("the server cannot delete the pull requests of the repository %d: %w", repositoryID, err)
@@ -866,6 +884,23 @@ func (s *Store) pullRequestStatement(repositoryID int64, pullRequest pipeline.Pu
 		sql: `INSERT INTO pull_requests (repository_id, number, title, url, head_sha, merge_commit_sha) VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (repository_id, number) DO UPDATE SET title = excluded.title, url = excluded.url, head_sha = excluded.head_sha, merge_commit_sha = excluded.merge_commit_sha`,
 		args: []any{repositoryID, pullRequest.Number, pullRequest.Title, pullRequest.URL, pullRequest.HeadSHA, pullRequest.MergeCommitSHA},
+	}
+}
+
+func (s *Store) oldHeadCommitStatement(repositoryID int64, number int, newHeadSHA string) statement {
+	return statement{
+		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0 AND sha != ?3
+			AND sha = (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number = ?2)
+			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number != ?2)`,
+		args: []any{repositoryID, number, newHeadSHA},
+	}
+}
+
+func (s *Store) unneededHeadCommitsStatement(repositoryID int64) statement {
+	return statement{
+		sql: `DELETE FROM commits WHERE repository_id = ? AND on_default_branch = 0
+			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?)`,
+		args: []any{repositoryID, repositoryID},
 	}
 }
 

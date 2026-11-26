@@ -25,7 +25,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Remove the head commit that a pull request no longer needs",
       "language": "Go",
       "testable": true,

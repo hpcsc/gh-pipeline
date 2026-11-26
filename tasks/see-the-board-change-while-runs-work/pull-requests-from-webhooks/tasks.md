@@ -109,13 +109,13 @@ the old head commit of a pull request with a new head commit, the head commit of
 request closed with no merge with its head commit.
 
 **Acceptance Criteria:**
-- [ ] `KeepOpenPullRequest` with a new head commit replaces the old head commit of the pull request. The old head commit
+- [x] `KeepOpenPullRequest` with a new head commit replaces the old head commit of the pull request. The old head commit
   leaves the store with its runs and jobs, unless it is a commit of the default branch or the head commit of another
   open pull request.
 - [ ] `KeepMergedPullRequests` of a pull request that the store held as open takes its head commit off in the same way.
-- [ ] `DeletePullRequest` removes one pull request of a repository, and its head commit in the same way. The pull
+- [x] `DeletePullRequest` removes one pull request of a repository, and its head commit in the same way. The pull
   requests of another repository, and a pull request with the same number in another repository, stay.
-- [ ] Each change writes first and then checks.
+- [x] Each change writes first and then checks.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the keeps of a pull request, and the delete of one
