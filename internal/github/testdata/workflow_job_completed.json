@@ -1,0 +1,96 @@
+{
+  "action": "completed",
+  "workflow_job": {
+    "id": 86200950,
+    "run_id": 30433642,
+    "workflow_name": "CI",
+    "head_branch": "main",
+    "run_url": "https://api.github.com/repos/octo-org/payments/actions/runs/30433642",
+    "run_attempt": 1,
+    "node_id": "CR_kwDOKs9vTc8AAAAUEQKY9g",
+    "head_sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "url": "https://api.github.com/repos/octo-org/payments/actions/jobs/86200950",
+    "html_url": "https://github.com/octo-org/payments/actions/runs/30433642/job/86200950",
+    "status": "completed",
+    "conclusion": "success",
+    "created_at": "2026-11-26T10:02:13Z",
+    "started_at": "2026-11-26T10:02:18Z",
+    "completed_at": "2026-11-26T10:08:41Z",
+    "name": "build",
+    "steps": [
+      {
+        "name": "Set up job",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 1,
+        "started_at": "2026-11-26T10:02:18Z",
+        "completed_at": "2026-11-26T10:02:20Z"
+      },
+      {
+        "name": "Run go test ./...",
+        "status": "completed",
+        "conclusion": "success",
+        "number": 2,
+        "started_at": "2026-11-26T10:02:20Z",
+        "completed_at": "2026-11-26T10:08:39Z"
+      }
+    ],
+    "check_run_url": "https://api.github.com/repos/octo-org/payments/check-runs/86200950",
+    "labels": [
+      "ubuntu-latest"
+    ],
+    "runner_id": 1000123456,
+    "runner_name": "GitHub Actions 1000123456",
+    "runner_group_id": 0,
+    "runner_group_name": "GitHub Actions"
+  },
+  "repository": {
+    "id": 718302541,
+    "node_id": "R_kgDOKs9vTQ",
+    "name": "payments",
+    "full_name": "octo-org/payments",
+    "private": true,
+    "owner": {
+      "login": "octo-org",
+      "id": 9919,
+      "node_id": "O_kgDOAAAmvw",
+      "avatar_url": "https://avatars.githubusercontent.com/u/9919?v=4",
+      "url": "https://api.github.com/users/octo-org",
+      "html_url": "https://github.com/octo-org",
+      "type": "Organization",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "html_url": "https://github.com/octo-org/payments",
+    "description": "Payments of octo-org",
+    "fork": false,
+    "url": "https://api.github.com/repos/octo-org/payments",
+    "created_at": "2025-03-14T08:12:40Z",
+    "updated_at": "2026-11-26T09:58:02Z",
+    "pushed_at": "2026-11-26T10:02:09Z",
+    "default_branch": "main",
+    "visibility": "private"
+  },
+  "organization": {
+    "login": "octo-org",
+    "id": 9919,
+    "node_id": "O_kgDOAAAmvw",
+    "url": "https://api.github.com/orgs/octo-org",
+    "repos_url": "https://api.github.com/orgs/octo-org/repos",
+    "avatar_url": "https://avatars.githubusercontent.com/u/9919?v=4",
+    "description": ""
+  },
+  "sender": {
+    "login": "mona",
+    "id": 2154321,
+    "node_id": "U_kgDOACDfUQ",
+    "url": "https://api.github.com/users/mona",
+    "html_url": "https://github.com/mona",
+    "type": "User",
+    "site_admin": false
+  },
+  "installation": {
+    "id": 52817394,
+    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNTI4MTczOTQ="
+  }
+}

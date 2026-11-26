@@ -150,7 +150,7 @@ func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) (
 
 	var runs []pipeline.Run
 	for _, listedRun := range listed {
-		run := c.run(listedRun)
+		run := pipelineRun(listedRun)
 		if run.CreatedAt.Before(createdSince) {
 			continue
 		}
@@ -208,40 +208,10 @@ func (c *Client) jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) 
 		if err != nil {
 			return nil, c.explain(err)
 		}
-		jobs = append(jobs, pipeline.Job{
-			ID:         job.GetID(),
-			Name:       job.GetName(),
-			Status:     job.GetStatus(),
-			Conclusion: job.GetConclusion(),
-			StartedAt:  job.GetStartedAt().Time,
-			EndedAt:    job.GetCompletedAt().Time,
-		})
+		jobs = append(jobs, pipelineJob(job))
 	}
 
 	return jobs, nil
-}
-
-func (c *Client) run(run *gogithub.WorkflowRun) pipeline.Run {
-	var ended time.Time
-	if run.GetStatus() == "completed" {
-		// the REST API gives a run no end time, and a run that ended was last updated when it ended
-		ended = run.GetUpdatedAt().Time
-	}
-
-	return pipeline.Run{
-		ID:           run.GetID(),
-		WorkflowName: run.GetName(),
-		WorkflowPath: run.GetPath(),
-		Event:        run.GetEvent(),
-		Actor:        run.GetActor().GetLogin(),
-		Status:       run.GetStatus(),
-		Conclusion:   run.GetConclusion(),
-		Attempt:      run.GetRunAttempt(),
-		URL:          run.GetHTMLURL(),
-		CreatedAt:    run.GetCreatedAt().Time,
-		StartedAt:    run.GetRunStartedAt().Time,
-		EndedAt:      ended,
-	}
 }
 
 func (c *Client) PushedWith(ctx context.Context, sha string) (*pipeline.Commit, error) {
@@ -394,4 +364,38 @@ func (c *Client) explain(err error) error {
 
 func (c *Client) rateLimited(reset time.Time) error {
 	return fmt.Errorf("the token used up a rate limit of GitHub, which resets at %s", reset.Local().Format("15:04:05 MST"))
+}
+
+func pipelineRun(run *gogithub.WorkflowRun) pipeline.Run {
+	var ended time.Time
+	if run.GetStatus() == "completed" {
+		// GitHub gives a run no end time, and a run that ended was last updated when it ended
+		ended = run.GetUpdatedAt().Time
+	}
+
+	return pipeline.Run{
+		ID:           run.GetID(),
+		WorkflowName: run.GetName(),
+		WorkflowPath: run.GetPath(),
+		Event:        run.GetEvent(),
+		Actor:        run.GetActor().GetLogin(),
+		Status:       run.GetStatus(),
+		Conclusion:   run.GetConclusion(),
+		Attempt:      run.GetRunAttempt(),
+		URL:          run.GetHTMLURL(),
+		CreatedAt:    run.GetCreatedAt().Time,
+		StartedAt:    run.GetRunStartedAt().Time,
+		EndedAt:      ended,
+	}
+}
+
+func pipelineJob(job *gogithub.WorkflowJob) pipeline.Job {
+	return pipeline.Job{
+		ID:         job.GetID(),
+		Name:       job.GetName(),
+		Status:     job.GetStatus(),
+		Conclusion: job.GetConclusion(),
+		StartedAt:  job.GetStartedAt().Time,
+		EndedAt:    job.GetCompletedAt().Time,
+	}
 }

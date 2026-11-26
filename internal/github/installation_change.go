@@ -3,7 +3,6 @@ package github
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	gogithub "github.com/google/go-github/v93/github"
 )
@@ -58,8 +57,7 @@ func ReadInstallationChange(delivery Delivery) (InstallationChange, bool, error)
 func (c InstallationChange) repositories(listed []*gogithub.Repository) []Repository {
 	var repositories []Repository
 	for _, repository := range listed {
-		owner, name, _ := strings.Cut(repository.GetFullName(), "/")
-		repositories = append(repositories, Repository{ID: repository.GetID(), InstallationID: c.InstallationID, Owner: owner, Name: name})
+		repositories = append(repositories, newRepository(c.InstallationID, repository))
 	}
 	return repositories
 }

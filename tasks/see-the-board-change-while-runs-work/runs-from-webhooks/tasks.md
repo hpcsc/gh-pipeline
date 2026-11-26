@@ -89,14 +89,14 @@ its commit, and a `workflow_job` delivery as the job that it reports, with its r
 the job. Each has the same fields and the same rules as a run and a job that `Client.Runs` gives.
 
 **Acceptance Criteria:**
-- [ ] A `workflow_run` delivery gives its repository (ID, installation, owner and name), the head SHA of the run, and
+- [x] A `workflow_run` delivery gives its repository (ID, installation, owner and name), the head SHA of the run, and
   the run with its ID, attempt, workflow name and path, event, actor, status, conclusion, address and creation and
   start times. A completed run ends at the time when GitHub last updated it, as a run of `Client.Runs` does.
-- [ ] A `workflow_job` delivery gives its repository, the ID and the attempt of its run, and the job with its ID,
+- [x] A `workflow_job` delivery gives its repository, the ID and the attempt of its run, and the job with its ID,
   name, status, conclusion and start and end times, as a job of `Client.Runs` has them.
-- [ ] A run and a job of a delivery, and of the REST API, come from one mapping each, so a change to a field changes
+- [x] A run and a job of a delivery, and of the REST API, come from one mapping each, so a change to a field changes
   both.
-- [ ] A delivery of another event gives no change. A payload that does not parse is an error that names the delivery
+- [x] A delivery of another event gives no change. A payload that does not parse is an error that names the delivery
   ID.
 
 **Affected Files/Modules:**

@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read a workflow_run or workflow_job delivery as the change that it reports",
       "language": "Go",
       "testable": true,
@@ -59,7 +59,10 @@
         "task:1",
         "task:2"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/worker.go",
         "internal/server/worker_test.go"
@@ -83,7 +86,9 @@
         "internal/server/setup_test.go:923-946",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/github/client.go",
         "internal/github/client_test.go",
@@ -107,7 +112,10 @@
         "docs/server.md:552-586",
         "docs/server.md:638-646"
       ],
-      "depends_on": [3, 4],
+      "depends_on": [
+        3,
+        4
+      ],
       "affected_files": [
         "docs/server.md"
       ]
