@@ -25,6 +25,7 @@ const (
 	startPointColumns = 22
 	runNameColumns    = 24
 	jobNameColumns    = 21
+	yamlNameColumns   = 15
 )
 
 //go:embed templates/commits.html
@@ -137,7 +138,7 @@ func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository
 	}
 	runs := map[string][]pipeline.Run{}
 	for _, commit := range commits {
-		runs[commit.SHA], err = v.runsOf(ctx, repository, commit.SHA)
+		runs[commit.SHA], _, err = v.runsOf(ctx, repository, commit.SHA)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -145,16 +146,16 @@ func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository
 	return pipeline.Pushes(commits, runs, v.config.oldestRunToKeep(now)), runs, nil
 }
 
-func (v *commitsView) runsOf(ctx context.Context, repository github.Repository, sha string) ([]pipeline.Run, error) {
+func (v *commitsView) runsOf(ctx context.Context, repository github.Repository, sha string) ([]pipeline.Run, github.WorkflowFiles, error) {
 	runs, err := v.store.Runs(ctx, repository.ID, sha)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	files, err := v.store.WorkflowFiles(ctx, repository.ID, sha)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return files.GiveUpstreamWorkflows(runs), nil
+	return files.GiveUpstreamWorkflows(runs), files, nil
 }
 
 func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline.Push, runs map[string][]pipeline.Run, selectedSHA string) []pushRow {
@@ -176,7 +177,7 @@ func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository gith
 		if pullRequest.Merged() {
 			continue
 		}
-		runs, err := v.runsOf(ctx, repository, pullRequest.HeadSHA)
+		runs, _, err := v.runsOf(ctx, repository, pullRequest.HeadSHA)
 		if err != nil {
 			return nil, err
 		}
@@ -197,12 +198,12 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	if !found {
 		return selectedCommit{}, false, nil
 	}
-	runs, err := v.runsOf(ctx, repository, sha)
+	runs, files, err := v.runsOf(ctx, repository, sha)
 	if err != nil {
 		return selectedCommit{}, false, err
 	}
 
-	p := pipeline.New(commit, runs, nil)
+	p := pipeline.New(commit, files.GiveYAMLJobs(runs), nil)
 	selected := selectedCommit{
 		SHA:       commit.SHA,
 		Subject:   commit.Subject,
@@ -408,6 +409,7 @@ type shownRunBox struct {
 	UpstreamNotFound bool
 	Address          string
 	JobBoxes         []shownJobBox
+	Lines            []layout.Line
 }
 
 func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
@@ -422,6 +424,7 @@ func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
 		RunTime:          text.RunTimeOrStatus(box.Run, now),
 		UpstreamNotFound: box.Run.UpstreamNotFound(),
 		Address:          box.Run.URL,
+		Lines:            box.Lines,
 	}
 	for _, jobBox := range box.JobBoxes {
 		shown.JobBoxes = append(shown.JobBoxes, newShownJobBox(jobBox, box.Run, now))
@@ -439,21 +442,50 @@ type shownJobBox struct {
 	State   shownState
 	RunTime string
 	Address string
+	Icons   []shownIcon
 }
 
 func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJobBox {
-	job := box.Jobs[0]
-	return shownJobBox{
-		X:       box.X,
-		Y:       box.Y,
-		Width:   box.Width,
-		Height:  box.Height,
-		Name:    job.Name,
-		CutName: cut(job.Name, jobNameColumns),
-		State:   shownStates[job.State()],
-		RunTime: text.JobRunTimeOrStatus(job, now),
-		Address: run.URL + "/job/" + strconv.FormatInt(job.ID, 10),
+	addressOf := func(job pipeline.Job) string {
+		return run.URL + "/job/" + strconv.FormatInt(job.ID, 10)
 	}
+	shown := shownJobBox{X: box.X, Y: box.Y, Width: box.Width, Height: box.Height}
+	if len(box.Icons) == 0 {
+		job := box.Jobs[0]
+		shown.Name = job.Name
+		shown.CutName = cut(job.Name, jobNameColumns)
+		shown.State = shownStates[job.State()]
+		shown.RunTime = text.JobRunTimeOrStatus(job, now)
+		shown.Address = addressOf(job)
+		return shown
+	}
+
+	shown.Name = box.YAMLJob.Name
+	shown.CutName = cut(shown.Name, yamlNameColumns)
+	for _, icon := range box.Icons {
+		shown.Icons = append(shown.Icons, shownIcon{
+			X:            icon.X,
+			Y:            icon.Y,
+			Width:        icon.Width,
+			Height:       icon.Height,
+			Name:         icon.Job.Name,
+			MatrixValues: icon.Job.MatrixValues,
+			State:        shownStates[icon.Job.State()],
+			Address:      addressOf(icon.Job),
+		})
+	}
+	return shown
+}
+
+type shownIcon struct {
+	X            int
+	Y            int
+	Width        int
+	Height       int
+	Name         string
+	MatrixValues string
+	State        shownState
+	Address      string
 }
 
 func cut(full string, columns int) string {

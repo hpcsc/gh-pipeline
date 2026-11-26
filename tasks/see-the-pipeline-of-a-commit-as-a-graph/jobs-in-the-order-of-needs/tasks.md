@@ -167,22 +167,22 @@ place for the status icon of each job.
 ### Task 3: Show the jobs of each run by their needs on the graph of a commit
 
 **Behavior:** The page of a commit gives each job of each run its YAML key, its `needs` and its matrix values from the
-stored workflow file of its run, with `github.WorkflowFiles.GiveYAMLKeys`, and draws each box of jobs in its column, with a line for each `needs`. A box with
+stored workflow file of its run, with `github.WorkflowFiles.GiveYAMLJobs`, and draws each box of jobs in its column, with a line for each `needs`. A box with
 more than one job shows the number of jobs and the status of each.
 
 **Acceptance Criteria:**
-- [ ] The page gives each job the YAML key, the `needs` and the matrix values that the stored workflow file of its run
+- [x] The page gives each job the YAML key, the `needs` and the matrix values that the stored workflow file of its run
   gives its name.
-- [ ] The graph draws each box of jobs in its column, with a line for each `needs`.
-- [ ] A box with one job shows its status icon, its name and its run time, and links to the page of the job on GitHub.
-- [ ] A box with more than one job shows the name of its YAML job, the number of its jobs and a status icon for each
+- [x] The graph draws each box of jobs in its column, with a line for each `needs`.
+- [x] A box with one job shows its status icon, its name and its run time, and links to the page of the job on GitHub.
+- [x] A box with more than one job shows the name of its YAML job, the number of its jobs and a status icon for each
   job; each icon links to the page of its job on GitHub, with the name of the job and its matrix values as its text.
-- [ ] A run whose workflow file the store does not hold, or whose file is not YAML, shows each of its jobs in a box of
+- [x] A run whose workflow file the store does not hold, or whose file is not YAML, shows each of its jobs in a box of
   its own in the first column.
-- [ ] Each text from GitHub and from a workflow file shows as text, never as markup.
+- [x] Each text from GitHub and from a workflow file shows as text, never as markup.
 
 **Affected Files/Modules:**
-- `internal/github/workflow_file.go` — `WorkflowFiles.GiveYAMLKeys`, beside `GiveUpstreamWorkflows`.
+- `internal/github/workflow_file.go` — `WorkflowFiles.GiveYAMLJobs`, beside `GiveUpstreamWorkflows`.
 - `internal/github/workflow_file_test.go`
 - `internal/server/commits_view.go`
 - `internal/server/commits_view_test.go`

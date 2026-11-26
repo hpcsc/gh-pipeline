@@ -45,7 +45,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Show the jobs of each run by their needs on the graph of a commit",
       "language": "Go",
       "testable": true,

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1269,6 +1270,286 @@ func TestCommitsView(t *testing.T) {
 			require.NotContains(t, graph, "javascript:")
 		})
 
+		t.Run("the page gives each job its YAML job from the stored workflow file of its run, and draws each box of jobs in the column of its needs, with a solid line for each need", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt = ".github/workflows/ci.yml", started
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success"},
+				{ID: 86201102, Name: "lint", Status: "completed", Conclusion: "success"},
+				{ID: 86201103, Name: "test", Status: "completed", Conclusion: "success"},
+				{ID: 86201104, Name: "Package the app", Status: "completed", Conclusion: "success"},
+			}
+			ciFile := `name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: make test
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make lint
+  package:
+    name: Package the app
+    needs: [test, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - run: make package
+`
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+				".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			drawn := drawingOf(t, graphOf(page.Body.String()))
+			require.Equal(t, []int{0, 0, 1, 2}, drawn.runs[0].jobColumns())
+			require.ElementsMatch(t, []string{
+				"start 0 to run 0, solid",
+				"run 0 job 0 to run 0 job 2, solid",
+				"run 0 job 2 to run 0 job 3, solid",
+				"run 0 job 1 to run 0 job 3, solid",
+			}, drawn.lineEnds())
+		})
+
+		t.Run("a box with more than one job shows the name of its YAML job, the number of its jobs and a status icon for each, and each icon links to its job on GitHub with the name and the matrix values of the job as its text", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "in_progress", "")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt = ".github/workflows/ci.yml", started, started
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{ID: 86201102, Name: "Test 1.26", Status: "completed", Conclusion: "success"},
+				{ID: 86201103, Name: "Test 1.27", Status: "completed", Conclusion: "failure"},
+				{ID: 86201105, Name: "analyze (go)", Status: "completed", Conclusion: "success"},
+				{ID: 86201106, Name: "analyze (javascript)", Status: "in_progress"},
+			}
+			ciFile := `name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  test:
+    name: Test ${{ matrix.go }}
+    needs: build
+    strategy:
+      matrix:
+        go: ["1.26", "1.27"]
+    runs-on: ubuntu-latest
+    steps:
+      - run: go test ./...
+  analyze:
+    strategy:
+      matrix:
+        language: [go, javascript]
+    runs-on: ubuntu-latest
+    steps:
+      - run: codeql analyze
+`
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+				".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			require.Contains(t, visibleTextOf(graph), "✓ build 1m 00s Test 2 jobs ✓ ✗ analyze 2 jobs ✓ ●")
+			require.Subset(t, titlesOf(graph), []string{
+				"Test: 2 jobs",
+				"Test 1.26 · 1.26: success",
+				"Test 1.27 · 1.27: failure",
+				"analyze: 2 jobs",
+				"analyze (go) · go: success",
+				"analyze (javascript) · javascript: in progress",
+			})
+			require.Equal(t, []string{
+				"https://github.com/octo-org/payments/actions/runs/30433701",
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201101",
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201102",
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201103",
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201105",
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201106",
+			}, linkAddresses(graph))
+			drawn := drawingOf(t, graph)
+			require.Len(t, drawn.runs[0].jobs, 3)
+			require.Equal(t, []int{0, 1, 0}, drawn.runs[0].jobColumns())
+			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "run 0 job 0 to run 0 job 1, solid"}, drawn.lineEnds())
+			var iconCounts []int
+			for j, job := range drawn.runs[0].jobs {
+				icons := drawn.runs[0].icons[j]
+				iconCounts = append(iconCounts, len(icons))
+				for i, icon := range icons {
+					require.True(t, icon.width > 0 && icon.height > 0, "%+v has no size", icon)
+					require.True(t, icon.inside(job), "%+v is not inside the box of its jobs %+v", icon, job)
+					for _, other := range icons[i+1:] {
+						require.True(t, icon.apart(other), "%+v stands over %+v", icon, other)
+					}
+				}
+			}
+			require.Equal(t, []int{0, 2, 2}, iconCounts)
+		})
+
+		t.Run("a box of one job shows the name that GitHub gives the job, also when the name of its YAML job differs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt = ".github/workflows/ci.yml", started
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "Lint vet", Status: "completed", Conclusion: "success"},
+				{ID: 86201102, Name: "release / Publish", Status: "completed", Conclusion: "success"},
+			}
+			ciFile := `name: CI
+on: push
+jobs:
+  lint:
+    name: Lint ${{ matrix.linter }}
+    strategy:
+      matrix:
+        linter: [vet]
+    runs-on: ubuntu-latest
+    steps:
+      - run: make lint
+  release:
+    uses: octo-org/workflows/.github/workflows/release.yml@v1
+`
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+				".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			require.Contains(t, visibleTextOf(graph), "✓ Lint vet 0s ✓ release / Publish 0s")
+			require.Subset(t, titlesOf(graph), []string{"Lint vet: success", "release / Publish: success"})
+		})
+
+		t.Run("a name of a YAML job too long for its box is cut to fit, and the whole name shows as the title of the box", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "Deploy api to production", Status: "completed", Conclusion: "success"},
+				{ID: 86201102, Name: "Deploy web to production", Status: "completed", Conclusion: "success"},
+			}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: push\njobs:\n  production:\n    name: Deploy ${{ matrix.service }} to production\n    strategy:\n      matrix:\n        service: [api, web]\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			require.Contains(t, visibleTextOf(graph), "Deploy to prod… 2 jobs ✓ ✓")
+			require.Contains(t, titlesOf(graph), "Deploy to production: 2 jobs")
+		})
+
+		t.Run("a run whose workflow file the store does not hold, or whose file is not YAML, shows each of its jobs in a box of its own in the first column", func(t *testing.T) {
+			files := map[string]github.WorkflowFiles{
+				"no stored file":                 {},
+				"a stored file that is not YAML": {".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: [push\njobs: {"}},
+			}
+			for name, stored := range files {
+				t.Run(name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					ci := runOf(30433701, "CI", "push", "completed", "success")
+					ci.WorkflowPath, ci.CreatedAt = ".github/workflows/ci.yml", started
+					ci.Jobs = []pipeline.Job{
+						{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success"},
+						{ID: 86201102, Name: "Test 1.26", Status: "completed", Conclusion: "success"},
+						{ID: 86201103, Name: "Test 1.27", Status: "completed", Conclusion: "success"},
+					}
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, stored))
+
+					page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+					graph := graphOf(page.Body.String())
+					drawn := drawingOf(t, graph)
+					require.Contains(t, visibleTextOf(graph), "✓ build 0s ✓ Test 1.26 0s ✓ Test 1.27 0s")
+					require.Equal(t, []int{0, 0, 0}, drawn.runs[0].jobColumns())
+					require.Equal(t, []string{"start 0 to run 0, solid"}, drawn.lineEnds())
+				})
+			}
+		})
+
+		t.Run("a downstream run gets the YAML jobs of its own workflow file, so the jobs of its matrix share one box and its boxes stand in the columns of their needs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(6*time.Minute)
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "Deploy api", Status: "completed", Conclusion: "success"},
+				{ID: 86201102, Name: "Deploy web", Status: "completed", Conclusion: "success"},
+				{ID: 86201103, Name: "Smoke test", Status: "completed", Conclusion: "success"},
+			}
+			deployFile := `name: Deploy
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+jobs:
+  deploy:
+    name: Deploy ${{ matrix.service }}
+    strategy:
+      matrix:
+        service: [api, web]
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  smoke:
+    name: Smoke test
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./smoke
+`
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: deployFile},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			drawn := drawingOf(t, graph)
+			require.Contains(t, visibleTextOf(graph), "✓ Deploy 0s Deploy 2 jobs ✓ ✓ ✓ Smoke test 0s")
+			require.Equal(t, []int{0, 1}, drawn.runs[1].jobColumns())
+			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "run 0 to run 1, dashed", "run 1 job 0 to run 1 job 1, solid"}, drawn.lineEnds())
+		})
+
+		t.Run("each text from a workflow file and from GitHub in a box of many jobs shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt = ".github/workflows/ci.yml", started
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201102, Name: "<b>Test</b> <i>1.26</i>", Status: "completed", Conclusion: "success"},
+				{ID: 86201103, Name: "<b>Test</b> <i>1.27</i>", Status: "completed", Conclusion: "success"},
+			}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+				".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: push\njobs:\n  test:\n    name: <b>Test</b> ${{ matrix.go }}\n    strategy:\n      matrix:\n        go: [\"1.26\", \"1.27\"]\n    runs-on: ubuntu-latest\n    steps:\n      - run: go test ./...\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			require.Contains(t, visibleTextOf(graph), "<b>Test</b> 2 jobs ✓ ✓")
+			require.Contains(t, titlesOf(graph), "<b>Test</b> <i>1.26</i> · <i>1.26</i>: success")
+			require.NotContains(t, graph, "<b>")
+			require.NotContains(t, graph, "<i>")
+		})
+
 		t.Run("the page has no script, and the server gives it the content security policy of every page", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
@@ -1369,8 +1650,24 @@ func (b drawnBox) apart(other drawnBox) bool {
 }
 
 type drawnRun struct {
-	box  drawnBox
-	jobs []drawnBox
+	box   drawnBox
+	jobs  []drawnBox
+	icons [][]drawnBox
+}
+
+func (r drawnRun) jobColumns() []int {
+	var xs []int
+	for _, job := range r.jobs {
+		if !slices.Contains(xs, job.x) {
+			xs = append(xs, job.x)
+		}
+	}
+	slices.Sort(xs)
+	var columns []int
+	for _, job := range r.jobs {
+		columns = append(columns, slices.Index(xs, job.x))
+	}
+	return columns
 }
 
 type drawnLine struct {
@@ -1401,6 +1698,14 @@ func (d drawing) lineEnds() []string {
 			if line.toX == run.box.x && line.toY > run.box.y && line.toY < run.box.y+run.box.height {
 				to = fmt.Sprintf("run %d", i)
 			}
+			for j, job := range run.jobs {
+				if line.fromX == job.x+job.width && line.fromY > job.y && line.fromY < job.y+job.height {
+					from = fmt.Sprintf("run %d job %d", i, j)
+				}
+				if line.toX == job.x && line.toY > job.y && line.toY < job.y+job.height {
+					to = fmt.Sprintf("run %d job %d", i, j)
+				}
+			}
 		}
 		kind := "solid"
 		if line.dashed {
@@ -1422,7 +1727,7 @@ func drawingOf(t *testing.T, graph string) drawing {
 	size := regexp.MustCompile(`viewBox="0 0 (\d+) (\d+)"`).FindStringSubmatch(graph)
 	require.Len(t, size, 3)
 	drawn.width, drawn.height = number(size[1]), number(size[2])
-	for _, box := range regexp.MustCompile(`<g class="([a-z]+)[^"]*" transform="translate\((\d+),(\d+)\)"><title>[^<]*</title><rect class="box" width="(\d+)" height="(\d+)"`).FindAllStringSubmatch(graph, -1) {
+	for _, box := range regexp.MustCompile(`<g class="([a-z-]+)[^"]*" transform="translate\((\d+),(\d+)\)"><title>[^<]*</title><rect class="(?:box|hit)" width="(\d+)" height="(\d+)"`).FindAllStringSubmatch(graph, -1) {
 		place := drawnBox{x: number(box[2]), y: number(box[3]), width: number(box[4]), height: number(box[5])}
 		switch box[1] {
 		case "start":
@@ -1430,7 +1735,12 @@ func drawingOf(t *testing.T, graph string) drawing {
 		case "run":
 			drawn.runs = append(drawn.runs, drawnRun{box: place})
 		case "job":
-			drawn.runs[len(drawn.runs)-1].jobs = append(drawn.runs[len(drawn.runs)-1].jobs, place)
+			run := &drawn.runs[len(drawn.runs)-1]
+			run.jobs = append(run.jobs, place)
+			run.icons = append(run.icons, nil)
+		case "job-icon":
+			run := &drawn.runs[len(drawn.runs)-1]
+			run.icons[len(run.icons)-1] = append(run.icons[len(run.icons)-1], place)
 		}
 	}
 	for _, line := range regexp.MustCompile(`<line class="line( dashed)?" x1="(\d+)" y1="(\d+)" x2="(\d+)" y2="(\d+)"/>`).FindAllStringSubmatch(graph, -1) {
