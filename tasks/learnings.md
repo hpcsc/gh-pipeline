@@ -20,13 +20,6 @@
 - Learning: Every read and every error mapping of github.Client lands in internal/github/client.go and client_test.go, and the CLI tests of every command land in internal/cli/root_test.go. A breakdown that puts a read and its errors in two tasks makes both touch the same files, so an audit fix there can fold only into the last task that touched them (clerk fixup mark came back ambiguous twice).
 - Apply when: Decomposing a story that adds a read to github.Client or a command to internal/cli
 
-## Pass --integrate to the first clerk land
-- Type: constraint
-- Recorded: 2026-11-25
-- Observed: list-every-run-and-job-of-a-commit-in-the-terminal-commit-of-a-ref
-- Learning: With --integrate in the request, bare clerk land read only the repo settings (integrate_source: default), archived the breakdown, did not integrate, and moved the run to the learn step; clerk land --integrate then refused. Pass 'clerk land --integrate' on the first call, or set integrate in tasks/clerk.json.
-- Apply when: Landing an implement run in gh-pipeline whose request says --integrate
-
 ## Name the GitHub edge cases of a derived link as criteria
 - Type: pattern
 - Recorded: 2026-11-25
