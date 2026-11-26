@@ -74,7 +74,10 @@ Story acceptance criteria that this change covers:
   (`internal/cli/text/text.go:128-158`): `45s`, `3m 07s`, `1h 02m`. `pipeline.Run.RunTime`, `pipeline.Job.RunTime` and
   `pipeline.Pipeline.Duration` give the duration and whether it runs to now.
 - The worker (`internal/server/worker.go`) keeps runs, jobs, the commits of a push and pull requests from their
-  deliveries, one delivery at a time; it signals the backfill loop through a channel of one (`worker.go:30-34`).
+  deliveries, one delivery at a time; it takes a signal through a channel of one (`worker.go:35-40`), and signals the
+  backfill loop after an installation change (`worker.go:349`). Each pull request write goes through
+  `backfiller.writeDelivered` (`worker.go:307-309`, `:317-322`), so an update after a pull request follows
+  `keepOpenPullRequest` and `closePullRequest`.
 - htmx 2 and its SSE extension (`htmx-ext-sse`) are published on npm with BSD Zero Clause licenses. htmx reads its
   settings from a `meta name="htmx-config"` element: `allowEval`, `allowScriptTags`, `historyEnabled`,
   `selfRequestsOnly`. The SSE extension connects again with a growing wait after the connection drops.
@@ -96,16 +99,16 @@ completed, count up each second on the page with no reload. The server sends the
 and the page of a repository allows only the scripts of the board's own address.
 
 **Acceptance Criteria:**
-- [ ] Each run time that runs to now (a run or a job in progress, a pipeline that has not completed) carries its whole
+- [x] Each run time that runs to now (a run or a job in progress, a pipeline that has not completed) carries its whole
   seconds at the time of the page. The script of the board adds to them each second the seconds since the page showed
   that part, in the format of `text.Duration`. A completed, queued or skipped run time does not change.
-- [ ] The count does not use the clock of the viewer's computer: a clock that is minutes off counts the same.
-- [ ] The server sends each script of the board from the binary at an address that holds the hash of its content, with
+- [x] The count does not use the clock of the viewer's computer: a clock that is minutes off counts the same.
+- [x] The server sends each script of the board from the binary at an address that holds the hash of its content, with
   a JavaScript content type, `X-Content-Type-Options: nosniff`, and a cache of one year. A script needs no sign-in,
   before or after the setup. An address of no script answers 404.
-- [ ] The page of a repository and of a commit gets the policy `default-src 'none'; script-src 'self'; style-src
+- [x] The page of a repository and of a commit gets the policy `default-src 'none'; script-src 'self'; style-src
   'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'`, and has no inline script.
-- [ ] Every other page keeps the policy of every page, and the setup page keeps its own. Every answer carries
+- [x] Every other page keeps the policy of every page, and the setup page keeps its own. Every answer carries
   `X-Content-Type-Options: nosniff`. Every path other than the scripts keeps its sign-in rule.
 
 **Affected Files/Modules:**
@@ -165,7 +168,7 @@ stream of server-sent events: one update at once, then an update each time the b
 - `internal/server/sign_in.go:92-116`
 - `internal/server/server.go:120-157`
 - `internal/server/server_test.go:238-284`
-- `internal/server/worker.go:30-34`
+- `internal/server/worker.go:35-40`
 
 **Testable:** Yes — read streams of a running board with signed-in cookies, as a browser does.
 
@@ -198,14 +201,14 @@ repository gets an update within a second.
 - `internal/server/server.go` — give the updates to the worker
 
 **Patterns to Follow:**
-- `internal/server/worker.go:30-34`
-- `internal/server/worker.go:85`
+- `internal/server/worker.go:35-40`
+- `internal/server/worker.go:349`
 - `internal/server/worker_test.go:233-245`
 - `task:2`
 
 **Testable:** Yes — post deliveries to a running board, and read a stream of the repository.
 
-**Certainty:** medium — `internal/server/worker.go:85` signals the backfill loop after a change; the variation is an
+**Certainty:** medium — `internal/server/worker.go:349` signals the backfill loop after a change; the variation is an
 update to many streams, by repository.
 
 **Blast radius:** low — a signal with no data.

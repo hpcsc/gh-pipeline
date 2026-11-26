@@ -5,6 +5,8 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,6 +323,7 @@ func TestServer(t *testing.T) {
 			{path: "/setup/QFA2NQIOXTOMHCLSBCVKNXKYVO", location: "https://board.example.com/signin?page=%2Fsetup%2FQFA2NQIOXTOMHCLSBCVKNXKYVO"},
 			{path: "/setup/done?code=a1b2c3&state=QFA2NQIOXTOMHCLSBCVKNXKYVO", location: "https://board.example.com/signin?page=%2Fsetup%2Fdone"},
 			{path: "/repositories/octo-org/payments", location: "https://board.example.com/signin?page=%2Frepositories%2Focto-org%2Fpayments"},
+			{path: "/scripts", location: "https://board.example.com/signin?page=%2Fscripts"},
 		}
 		for _, page := range pages {
 			t.Run("after the setup, a GET of "+page.path+" with no sign-in goes to /signin, which keeps the path of the page", func(t *testing.T) {
@@ -387,18 +391,87 @@ func TestServer(t *testing.T) {
 	})
 
 	t.Run("headers", func(t *testing.T) {
-		t.Run("every answer asks the browser not to send the address of the page to other sites, and not to show the page in a frame", func(t *testing.T) {
+		t.Run("every answer asks the browser not to send the address of the page to other sites, not to show the page in a frame, and not to guess the type of its content", func(t *testing.T) {
 			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+			script := scriptAddressOfTheBoard(t, "board.js")
 			answers := map[string]*httptest.ResponseRecorder{
 				"a page of a signed-in viewer": getAs(board, "/setup", signIn(t, board, "a1b2c3")),
 				"a message of the sign-in":     returnToSignIn(board, url.Values{"code": {"a1b2c3"}}),
 				"a redirect to the sign-in":    get(board, "/"),
+				"a script":                     get(board, script),
+				"an address of no script":      get(board, "/scripts/missing.js"),
 			}
 
 			for name, answer := range answers {
 				require.Equal(t, "no-referrer", answer.Header().Get("Referrer-Policy"), name)
 				require.Contains(t, answer.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'", name)
+				require.Equal(t, "nosniff", answer.Header().Get("X-Content-Type-Options"), name)
 			}
+		})
+
+		t.Run("every page other than the page of a repository and the setup page gets the policy of every page, which allows no script", func(t *testing.T) {
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+			answers := map[string]*httptest.ResponseRecorder{
+				"the page /":                getAs(board, "/", viewer),
+				"a message of the sign-in":  returnToSignIn(board, url.Values{"code": {"a1b2c3"}}),
+				"a redirect to the sign-in": get(board, "/"),
+				"the page of a sign-out":    signOut(board, viewer),
+			}
+
+			for name, answer := range answers {
+				require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'", answer.Header().Get("Content-Security-Policy"), name)
+			}
+		})
+	})
+
+	t.Run("scripts", func(t *testing.T) {
+		t.Run("the board sends the script of the board from the binary, at an address that holds the hash of its content, as JavaScript that the browser keeps for a year", func(t *testing.T) {
+			board := boardAfterSetupAt(t, "https://board.example.com")
+			published, err := os.ReadFile(filepath.Join("scripts", "board.js"))
+			require.NoError(t, err)
+			hash := sha256.Sum256(published)
+			address := scriptAddressOfTheBoard(t, "board.js")
+
+			script := get(board, address)
+
+			require.Equal(t, http.StatusOK, script.Code)
+			require.Contains(t, address, hex.EncodeToString(hash[:]))
+			require.Equal(t, "text/javascript; charset=utf-8", script.Header().Get("Content-Type"))
+			require.Equal(t, "public, max-age=31536000, immutable", script.Header().Get("Cache-Control"))
+			require.Equal(t, string(published), script.Body.String())
+		})
+
+		t.Run("a script needs no sign-in before the setup ends", func(t *testing.T) {
+			board, err := newBoard(t, config(t.TempDir(), "https://board.example.com"))
+			require.NoError(t, err)
+			published, err := os.ReadFile(filepath.Join("scripts", "board.js"))
+			require.NoError(t, err)
+
+			script := get(board, scriptAddressOfTheBoard(t, "board.js"))
+
+			require.Equal(t, http.StatusOK, script.Code)
+			require.Equal(t, string(published), script.Body.String())
+		})
+
+		t.Run("an address of no script answers 404 with no sign-in, also with the hash of another content or the name of no script", func(t *testing.T) {
+			board := boardAfterSetupAt(t, "https://board.example.com")
+			address := scriptAddressOfTheBoard(t, "board.js")
+			hash := strings.Split(address, "/")[2]
+			otherHash := sha256.Sum256([]byte("another content of the script"))
+			answers := map[string]int{}
+
+			for _, path := range []string{"/scripts/" + hex.EncodeToString(otherHash[:]) + "/board.js", "/scripts/" + hash + "/missing.js", "/scripts/board.js", "/scripts/"} {
+				answers[path] = get(board, path).Code
+			}
+
+			require.Equal(t, map[string]int{
+				"/scripts/" + hex.EncodeToString(otherHash[:]) + "/board.js": http.StatusNotFound,
+				"/scripts/" + hash + "/missing.js":                           http.StatusNotFound,
+				"/scripts/board.js":                                          http.StatusNotFound,
+				"/scripts/":                                                  http.StatusNotFound,
+			}, answers)
 		})
 	})
 
@@ -476,4 +549,9 @@ func writeCredentials(t *testing.T, dataFolder, content string, mode os.FileMode
 	path := filepath.Join(dataFolder, "app.json")
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	require.NoError(t, os.Chmod(path, mode))
+}
+
+func scriptAddressOfTheBoard(t *testing.T, file string) string {
+	board, viewer := boardWithPayments(t, t.TempDir())
+	return scriptAddressOf(t, getAs(board, "/repositories/octo-org/payments", viewer).Body.String(), file)
 }

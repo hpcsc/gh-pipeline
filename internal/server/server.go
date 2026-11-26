@@ -102,7 +102,9 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /signin", s.signIns.sendToGitHub)
 	s.routes.HandleFunc("GET /signin/done", s.signIns.complete)
 	s.routes.HandleFunc("POST /signout", s.signIns.signOut)
-	commitsView := newCommitsView(config, publicAddress, s.signIns, s.store)
+	scripts := newScripts()
+	s.routes.HandleFunc("GET /scripts/", scripts.serve)
+	commitsView := newCommitsView(config, publicAddress, s.signIns, s.store, scripts)
 	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, s.signIns, commitsView).show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
@@ -164,6 +166,7 @@ func (s *Server) Close() error {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", contentPolicy)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if s.needsSignIn(r) {
 		signedIn, found := s.signIns.attach(r)
 		if !found {
@@ -178,7 +181,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) needsSignIn(r *http.Request) bool {
 	switch {
-	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done" || r.URL.Path == "/webhooks":
+	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done" || r.URL.Path == "/webhooks" || strings.HasPrefix(r.URL.Path, "/scripts/"):
 		return false
 	case r.URL.Path == "/setup" || strings.HasPrefix(r.URL.Path, "/setup/"):
 		_, ended := s.setup.gitHubApp()

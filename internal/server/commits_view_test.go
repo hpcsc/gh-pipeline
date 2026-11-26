@@ -1658,18 +1658,149 @@ jobs:
 			require.Regexp(t, `\.frame \{[^}]*overflow: auto;[^}]*max-height: \d+vh;`, body)
 		})
 
-		t.Run("the page has no script, and the server gives it the content security policy of every page", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+	})
 
-			page := getAs(board, "/repositories/octo-org/payments/commits/"+retry.SHA, viewer)
+	t.Run("run times", func(t *testing.T) {
+		t.Run("a run and a job in progress and a pipeline that has not completed carry their whole seconds at the time of the page, and a completed, queued or skipped run time carries none", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				now := time.Now()
+				ci := runOf(30433701, "CI", "push", "completed", "success")
+				ci.CreatedAt, ci.StartedAt, ci.EndedAt = now.Add(-10*time.Minute), now.Add(-10*time.Minute), now.Add(-9*time.Minute)
+				ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: ci.StartedAt, EndedAt: ci.StartedAt.Add(45 * time.Second)}}
+				deploy := runOf(30433702, "Deploy", "push", "in_progress", "")
+				deploy.CreatedAt, deploy.StartedAt = now.Add(-4*time.Minute), now.Add(-(3*time.Minute + 7*time.Second))
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201102, Name: "production", Status: "in_progress", StartedAt: now.Add(-(2*time.Minute + 5*time.Second))},
+					{ID: 86201103, Name: "smoke", Status: "queued"},
+					{ID: 86201104, Name: "docs", Status: "completed", Conclusion: "skipped", StartedAt: deploy.StartedAt, EndedAt: deploy.StartedAt},
+				}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci, deploy}, nil))
 
-			require.NotEmpty(t, graphOf(page.Body.String()))
-			require.NotContains(t, page.Body.String(), "<script")
-			require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'", page.Header().Get("Content-Security-Policy"))
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+				body := page.Body.String()
+				require.Equal(t, []countedTime{{seconds: 600, text: "10m 00s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedTimesOf(t, body))
+				require.Contains(t, textOf(body), "Running for 10m 00s")
+				require.Contains(t, visibleTextOf(graphOf(body)), "✓ CI 1m 00s ✓ build 45s ● Deploy 3m 07s ● production 2m 05s ○ smoke queued – docs skipped")
+			})
+		})
+
+		t.Run("a queued pipeline counts up how long it has run for, and its queued run shows its status, which does not count", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				deploy := runOf(30433701, "Deploy", "push", "queued", "")
+				deploy.CreatedAt = time.Now().Add(-50 * time.Second)
+				deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "production", Status: "queued"}}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, nil))
+
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+				body := page.Body.String()
+				require.Equal(t, []countedTime{{seconds: 50, text: "50s"}}, countedTimesOf(t, body))
+				require.Contains(t, visibleTextOf(graphOf(body)), "○ Deploy queued ○ production queued")
+			})
+		})
+
+		t.Run("a job that GitHub started after the time of the board counts up from 0 seconds", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+				deploy.CreatedAt, deploy.StartedAt = time.Now().Add(-30*time.Second), time.Now().Add(-20*time.Second)
+				deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "production", Status: "in_progress", StartedAt: time.Now().Add(5 * time.Second)}}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, nil))
+
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+				require.Equal(t, []countedTime{{seconds: 30, text: "30s"}, {seconds: 20, text: "20s"}, {seconds: 0, text: "0s"}}, countedTimesOf(t, page.Body.String()))
+			})
+		})
+
+		t.Run("a pipeline that has completed counts no run time", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				now := time.Now()
+				ci := runOf(30433701, "CI", "push", "completed", "failure")
+				ci.CreatedAt, ci.StartedAt, ci.EndedAt = now.Add(-time.Hour), now.Add(-time.Hour), now.Add(-(time.Hour - 4*time.Minute))
+				ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "test", Status: "completed", Conclusion: "failure", StartedAt: ci.StartedAt, EndedAt: ci.EndedAt}}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci}, nil))
+
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+				body := page.Body.String()
+				require.Contains(t, textOf(body), "First queued run to last job: 4m 00s")
+				require.Empty(t, countedTimesOf(t, body))
+			})
 		})
 	})
+
+	t.Run("scripts", func(t *testing.T) {
+		pages := map[string]string{
+			"the page of a repository": "/repositories/octo-org/payments",
+			"the page of a commit":     "/repositories/octo-org/payments/commits/" + addRetry.SHA,
+		}
+		for name, path := range pages {
+			t.Run(name+" loads the script of the board from the board's own address, has no inline script, and gets the policy that allows only the scripts of the board's own address", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
+
+				page := getAs(board, path, viewer)
+
+				body := page.Body.String()
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Regexp(t, `^/scripts/[0-9a-f]+/board\.js$`, scriptAddressOf(t, body, "board.js"))
+				require.Equal(t, scriptElementsOf(body), scriptsWithAddressOf(body))
+				require.Equal(t, []string{"base-uri 'none'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
+			})
+		}
+	})
+}
+
+type countedTime struct {
+	seconds int
+	text    string
+}
+
+func countedTimesOf(t *testing.T, page string) []countedTime {
+	var counted []countedTime
+	for _, found := range regexp.MustCompile(`<[^>]* data-seconds="(\d+)"[^>]*>([^<]*)<`).FindAllStringSubmatch(page, -1) {
+		seconds, err := strconv.Atoi(found[1])
+		require.NoError(t, err)
+		counted = append(counted, countedTime{seconds: seconds, text: found[2]})
+	}
+	return counted
+}
+
+func scriptAddressOf(t *testing.T, page, file string) string {
+	for _, found := range regexp.MustCompile(`<script src="([^"]*)" defer></script>`).FindAllStringSubmatch(page, -1) {
+		if strings.HasSuffix(found[1], "/"+file) {
+			return found[1]
+		}
+	}
+	require.Fail(t, "the page loads no script "+file, page)
+	return ""
+}
+
+func scriptElementsOf(page string) int {
+	return strings.Count(page, "<script")
+}
+
+func scriptsWithAddressOf(page string) int {
+	return len(regexp.MustCompile(`<script src="/scripts/[^"]+" defer></script>`).FindAllString(page, -1))
+}
+
+func directivesOf(policy string) []string {
+	var directives []string
+	for directive := range strings.SplitSeq(policy, ";") {
+		directives = append(directives, strings.TrimSpace(directive))
+	}
+	slices.Sort(directives)
+	return directives
 }
 
 func keepNumberedCommits(t *testing.T, opened *store.Store, repository github.Repository, count int) []pipeline.Commit {
