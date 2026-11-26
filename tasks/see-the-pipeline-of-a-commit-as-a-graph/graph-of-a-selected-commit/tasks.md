@@ -271,10 +271,10 @@ that `html/template` writes on the server, with no script.
 where each link goes.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` names the address of the page of a commit, the selection of the newest push, and who can open
+- [x] `docs/server.md` names the address of the page of a commit, the selection of the newest push, and who can open
   it.
-- [ ] `docs/server.md` tells what the header shows, the rule of the overall state, and the pull request of a commit.
-- [ ] `docs/server.md` tells what the graph shows and that each run and job links to GitHub.
+- [x] `docs/server.md` tells what the header shows, the rule of the overall state, and the pull request of a commit.
+- [x] `docs/server.md` tells what the graph shows and that each run and job links to GitHub.
 
 **Affected Files/Modules:**
 - `docs/server.md`

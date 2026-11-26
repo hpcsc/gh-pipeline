@@ -326,7 +326,8 @@ the page tells the time in UTC at which the limit resets.
 ## The Page of a Repository
 
 The page `/repositories/{owner}/{name}`, for example `https://board.example.com/repositories/octo-org/payments`, shows
-the pushes to the default branch and the open pull requests of one repository. Only a signed-in viewer whose list from
+the pushes to the default branch and the open pull requests of one repository, and its newest push as the selected
+commit, as [The Page of a Commit](#the-page-of-a-commit) tells. Only a signed-in viewer whose list from
 GitHub holds the repository can open it: the list of [The Repositories on the Board](#the-repositories-on-the-board),
 which the sign-in keeps for 10 minutes. The owner and the name match the list with no regard to case. Any other viewer
 gets the answer 404 with no data of the repository, also when the store holds commits of it. A repository that does not
@@ -355,8 +356,9 @@ Under the pushes, the page lists the open pull requests that the store holds, ne
   "Only other runs on this SHA", and a head commit with no run shows "No runs".
 
 The head commit of a pull request is the newest commit of its branch, which its `pull_request` runs run on. It is not
-a push: the pushes come only from the commits of the default branch. A merged pull request does not show, and a
-repository with no open pull request shows no section of pull requests.
+a push: the pushes come only from the commits of the default branch. A merged pull request has no row, and a
+repository with no open pull request shows no section of pull requests. The header of a commit names the merged pull
+request whose merge commit it is, as [The Header](#the-header) tells.
 
 A repository with no commit in the store shows that the board holds no commit of it yet. The page shows what the
 backfill read: a push after the backfill does not show, a run keeps the state that the backfill read, and the page
@@ -396,6 +398,73 @@ The rule has these limits:
   the merge commit.
 - The store holds the last 50 commits of the default branch. The parents of the oldest of them are not in the store,
   so the rule does not look past them.
+
+## The Page of a Commit
+
+The page `/repositories/{owner}/{name}/commits/{sha}`, for example
+`https://board.example.com/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b`, shows the
+page of the repository with that commit selected. The page of the repository selects the newest push. A repository with
+no commit of the default branch in the store selects no commit.
+
+Each row of the pushes and of the open pull requests links to the page of its commit, and the row of the selected
+commit is marked. An older commit of a push has no row of its own, so its page marks no row.
+
+The same viewers can open the page of a commit as the page of its repository. A viewer whose list from GitHub does not
+hold the repository gets the answer 404 with no data of the commit. The SHA in the path must be the full SHA of a commit
+that the store holds for that repository: a commit of the default branch, or the head commit of an open pull request.
+Any other SHA gets the answer 404, also a SHA that the store holds for another repository. A browser with no sign-in
+goes to /signin, which keeps the path of the page, and the page asks the browser to keep no copy of it.
+
+### The Header
+
+The selected commit shows:
+
+- Its SHA, its subject and its author. The author is the name in the commit, not the GitHub login.
+- The pull request of the commit, with a link to it on GitHub: the open pull request whose head commit it is, or the
+  merged pull request whose merge commit it is. A commit with neither names no pull request. The head commit of a
+  merged pull request is not its merge commit, so it names no pull request.
+- The overall state of its pipeline, with its icon.
+- The time from the first queued run to the last end of a run or a job. While a run of the pipeline has not completed,
+  the time runs to the time of the page, as "Running for".
+- The number of runs and the number of their jobs.
+
+A commit with no run shows that GitHub has no workflow run for it, and no graph.
+
+The pipeline of a commit holds the runs of the commit and their downstream runs at every depth. The other runs on the
+SHA, for example a `schedule` run, are not in it: they do not count for the header, and they show nowhere on the page.
+
+The overall state of a pipeline comes from the state of each of its runs:
+
+| Overall state | When |
+| --- | --- |
+| queued | No run has started, and a run has not completed. |
+| in progress | A run has started, and a run has not completed. A run has started when it has completed, when it is in progress, or when one of its jobs started. |
+| failure | Every run has completed, and a run has a conclusion other than success, skipped, neutral and cancelled. |
+| cancelled | Every run has completed, no run failed, a run was cancelled, and no run succeeded. |
+| skipped | Every run has completed with the conclusion skipped or neutral. |
+| success | Every run has completed, and none of the rules above applies. |
+
+### The Graph
+
+Under the header, the page draws the graph of the pipeline:
+
+- The start point stands at the left. For a commit of the default branch it reads "Push": also for the merge commit
+  of a merged pull request, and for a commit that an open pull request has as its head commit. For the head commit of
+  an open pull request that is not a commit of the default branch, it reads "Pull request #N" with the title of the
+  pull request. Both show the short SHA and the subject of the commit.
+- A line goes from the start point to a box for each run of the pipeline. The boxes stand in one column, in the order
+  in which GitHub created the runs.
+- The box of a run shows the icon of its state, the name of its workflow and its run time. A run that has not started
+  shows its status, for example "queued" or "waiting", in place of a run time.
+- In the box of each run, a box for each of its jobs stands one under another, in the order of the run. The box of a
+  job shows the icon of its state, its name and its run time, or its status before it starts.
+- Each box of a run links to the page of the run on GitHub, where the logs are. Each box of a job links to the page of
+  the job: the address of its run, `/job/`, and the ID of the job.
+- A name too long for its box is cut, with "…" at the end. The whole name shows as the title of the box, which the
+  browser shows when the pointer is on the box.
+
+The server draws the graph as SVG, and the page has no script. A graph wider than the page shrinks to the width of the
+page, and a narrower graph keeps its size. The page has no zoom.
 
 ## Webhooks
 
@@ -503,8 +572,8 @@ same as for a commit of the default branch.
 
 Then the backfill reads the 100 closed pull requests that GitHub updated last, and the store keeps those that GitHub
 merged, each with its merge commit: the commit that its merge put on the base branch. A pull request closed with no
-merge is not kept. No page shows a merged pull request: the store keeps them so that a commit of the default branch
-can name the pull request that brought it.
+merge is not kept. No row shows a merged pull request: the store keeps them so that the header of a commit of the
+default branch can name the pull request that brought it, as [The Header](#the-header) tells.
 
 Before the backfill marks the repository, it deletes each pull request of the repository that it did not read. The head
 commit of a deleted pull request goes with it, with its runs and their jobs, unless it is a commit of the default branch
