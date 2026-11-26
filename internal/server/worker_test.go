@@ -450,6 +450,25 @@ func TestWorker(t *testing.T) {
 			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
 		})
 
+		t.Run("a run of a lower attempt than the run that the store holds reads nothing from GitHub and changes nothing", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPayments()
+			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			secondAttempt := recordedCI(createdAt)
+			secondAttempt.Attempt = 2
+			secondAttempt.Status = "in_progress"
+			secondAttempt.Jobs = []pipeline.Job{{ID: 86201200, Name: "build", Status: "in_progress", StartedAt: time.Date(2026, 11, 26, 10, 20, 8, 0, time.UTC)}}
+			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, secondAttempt, nil))
+			run(t, board)
+
+			postRun(t, board, "delivery-1", "workflow_run_completed.json", createdAt)
+
+			requireNoDeliveryToWork(t, dataFolder)
+			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+			require.Empty(t, requestsOf(gitHub, "/jobs?"))
+		})
+
 		t.Run("a workflow_job delivery of a new attempt that the worker works before the workflow_run delivery of that attempt shows after it, as the worker reads the jobs of that attempt", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 26, 10, 20, 8, 0, time.UTC), EndedAt: time.Date(2026, 11, 26, 10, 26, 30, 0, time.UTC)}

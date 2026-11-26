@@ -114,14 +114,21 @@ func (w *worker) keepRun(ctx context.Context, deliveryID string, change github.R
 	if change.Run.CreatedAt.Before(w.config.oldestRunToKeep(time.Now())) {
 		return w.store.MarkWorked(ctx, deliveryID)
 	}
+	_, commitHeld, err := w.store.Commit(ctx, change.Repository.ID, change.HeadSHA)
+	if err != nil {
+		return err
+	}
+	if !commitHeld {
+		return w.store.MarkWorked(ctx, deliveryID)
+	}
 
-	mustReadJobs, err := w.mustReadJobs(ctx, change)
+	mustReadFromGitHub, err := w.mustReadFromGitHub(ctx, change)
 	if err != nil {
 		return err
 	}
 	run := change.Run
 	var files github.WorkflowFiles
-	if mustReadJobs {
+	if mustReadFromGitHub {
 		held, err := w.store.WorkflowFiles(ctx, change.Repository.ID, change.HeadSHA)
 		if err != nil {
 			return err
@@ -144,14 +151,7 @@ func (w *worker) keepRun(ctx context.Context, deliveryID string, change github.R
 	return w.store.MarkWorked(ctx, deliveryID)
 }
 
-func (w *worker) mustReadJobs(ctx context.Context, change github.RunChange) (bool, error) {
-	_, commitHeld, err := w.store.Commit(ctx, change.Repository.ID, change.HeadSHA)
-	if err != nil {
-		return false, err
-	}
-	if !commitHeld {
-		return false, nil
-	}
+func (w *worker) mustReadFromGitHub(ctx context.Context, change github.RunChange) (bool, error) {
 	runs, err := w.store.Runs(ctx, change.Repository.ID, change.HeadSHA)
 	if err != nil {
 		return false, err
