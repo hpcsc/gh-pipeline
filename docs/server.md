@@ -202,7 +202,7 @@ these tables:
 A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. The
 store gives the commits of the default branch of a repository newest first by `committed_at`, and commits with the same
 time in the order that it kept them. The head commit of a pull request is not a commit of the default branch, unless the
-backfill kept it as a commit of the default branch too. The store gives the pull requests of a repository by number,
+backfill or a push to the default branch kept it as a commit of the default branch too. The store gives the pull requests of a repository by number,
 newest first. The store keeps each workflow file once for its repository, path and blob SHA: the runs of many commits
 with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs of those
 runs, its workflow files, its pull requests and its backfill with it. The store keeps a delivery for 14 days, and a run
@@ -350,7 +350,9 @@ changes its name on GitHub opens under its new name, with the commits that the s
 page calls GitHub only to read the list of the viewer. When GitHub refuses that list, the page shows why, as the page
 `/` does.
 
-The page lists the pushes to the default branch that the store holds, newest first. Each row shows:
+The page lists the pushes of the 50 newest commits of the default branch that the store holds, newest first: the
+number of commits that the backfill reads. An older commit stays in the store, and its page opens by its address, as
+[The Page of a Commit](#the-page-of-a-commit) tells. Each row shows:
 
 - The short SHA, the time in UTC and the subject of the newest commit of the push.
 - One icon for each run of the pipeline of that commit, with the name of the workflow and the state as its text:
@@ -373,18 +375,19 @@ a push: the pushes come only from the commits of the default branch. A merged pu
 repository with no open pull request shows no section of pull requests. The header of a commit names the merged pull
 request whose merge commit it is, as [The Header](#the-header) tells.
 
-A repository with no commit in the store shows that the board holds no commit of it yet. The page shows the commits
-that the backfill read: a push after the backfill does not show. The runs and jobs of those commits follow their
-webhooks: a reload of the page shows each new run and job, and the state of each, within a few seconds after GitHub
-sends the webhook, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The page does not change while it is
-open. The pull requests stay as the backfill read them: a pull request that opens, closes or gets a new head commit
-after the backfill does not change on the page.
+A repository with no commit in the store shows that the board holds no commit of it yet. The commits come from the
+backfill, and from each push to the default branch after it: a reload of the page shows a new push at the top of the
+list, selected, within a few seconds after GitHub sends its webhook, as [A Push](#a-push) tells. The runs and jobs of
+the commits follow their webhooks: a reload of the page shows each new run and job, and the state of each, within a few
+seconds after GitHub sends the webhook, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The page does not
+change while it is open. The pull requests stay as the backfill read them: a pull request that opens, closes or gets a
+new head commit after the backfill does not change on the page.
 
 ### The Pushes
 
-The page keeps no record of which commits came in one push: it does not read the `push` deliveries that the store
-keeps, and the App has no Checks permission for the check suites. The page finds the pushes from the runs and the
-parents of the commits that the store holds:
+The store keeps no record of which commits came in one push: the worker keeps the commits of a `push` delivery as
+commits of the default branch, not as one push, and the App has no Checks permission for the check suites. The page
+finds the pushes from the runs and the parents of the 50 newest commits of the default branch that the store holds:
 
 - Only a commit on the first-parent chain of the default branch can be the newest commit of a push. The chain starts
   at the commit that no other commit of the store has as a parent, and follows the first parent of each commit.
@@ -411,8 +414,12 @@ The rule has these limits:
 - A merge commit whose first parent is not the default branch, for example from `git pull` with a merge, puts the
   earlier newest commit of the default branch on a later parent. That commit and its push then belong to the push of
   the merge commit.
-- The store holds the last 50 commits of the default branch. The parents of the oldest of them are not in the store,
-  so the rule does not look past them.
+- The page reads the 50 newest commits of the default branch that the store holds. The parents of the oldest of them
+  are not in that read, so the rule does not look past them.
+- A push of more than 250 commits brings only its 250 newest commits to the store, because the compare of GitHub lists
+  no more. Its older commits are not in the store, unless a backfill read them.
+- A force push keeps the commits that it brought. The commits that it took off the branch stay in the store as commits
+  of the default branch, so the page can still list them as pushes, until 50 newer commits come.
 
 ## The Page of a Commit
 
@@ -422,7 +429,8 @@ page of the repository with that commit selected. The page of the repository sel
 no commit of the default branch in the store selects no commit.
 
 Each row of the pushes and of the open pull requests links to the page of its commit, and the row of the selected
-commit is marked. An older commit of a push has no row of its own, so its page marks no row.
+commit is marked. An older commit of a push has no row of its own, and neither has a commit older than the 50 newest
+commits of the default branch, so their pages mark no row.
 
 The same viewers can open the page of a commit as the page of its repository. A viewer whose list from GitHub does not
 hold the repository gets the answer 404 with no data of the commit. The SHA in the path must be the full SHA of a commit
@@ -629,6 +637,12 @@ These deliveries change the runs and the jobs of the commits that the store hold
 | `workflow_run` | Keeps the run at the newer state, with its ID, attempt, workflow name and path, event, actor, status, conclusion, address and times. A completed run ends at the time when GitHub last updated it. A run that the store did not hold gets its jobs and its workflow file from GitHub, as [A New Run](#a-new-run) tells. |
 | `workflow_job` | Keeps the job at the newer state in its run, with its ID, name, status, conclusion and times. A job that the store did not hold comes after the jobs of its run that the store holds. |
 
+A `push` delivery changes the commits of the default branch:
+
+| Event | Change |
+| --- | --- |
+| `push` | A push to the default branch of a repository that the store holds keeps each commit of the push as a commit of the default branch, with its author, its time and its parents. When the store did not hold the newest commit of the push, the worker reads its runs, with their jobs and workflow files, as [A Push](#a-push) tells. |
+
 GitHub sends the deliveries of a run and of its jobs in no fixed order, and can send one delivery twice. The store keeps
 each run and each job at the newer state, so deliveries that come in any order end at the newest state:
 
@@ -643,13 +657,13 @@ each run and each job at the newer state, so deliveries that come in any order e
   changed it does not put back the older state, and the jobs that the store holds stay.
 
 A `workflow_run` delivery of a commit that the store does not hold changes nothing: a commit comes into the store only
-from the backfill. A `workflow_job` delivery of a run, or of an attempt of a run, that the store does not hold changes
-nothing too, and so does a run that GitHub created before the days to keep runs, as the backfill keeps none. A reload of
-the page of a commit shows each new run and job, and the state of each, within a few seconds after GitHub sends the
-webhook.
+from the backfill and from a push to the default branch. A `workflow_job` delivery of a run, or of an attempt of a run,
+that the store does not hold changes nothing too, and so does a run that GitHub created before the days to keep runs, as
+the backfill keeps none. A reload of the page of a commit shows each new run and job, and the state of each, within a
+few seconds after GitHub sends the webhook.
 
-A delivery of another event, for example `push`, `deployment_status`, `pull_request` or `ping`, changes nothing, and so
-does another action of an installation delivery, for example `suspend`. The worker counts the delivery as worked. A
+A delivery of another event, for example `deployment_status`, `pull_request` or `ping`, changes nothing, and so does
+another action of an installation delivery, for example `suspend`. The worker counts the delivery as worked. A
 delivery that the worker cannot read counts as worked too, and the log names its delivery ID.
 
 The log names each installation that changes, its account, and the number of repositories that it added and
@@ -692,6 +706,45 @@ read the repository again after that backfill ends. The log names the repository
 level=WARN msg="the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill" repository=octo-org/payments delivery=72d3162e-cc78-11e3-81ab-4c9367dc0958 error="github.com answered 500: Server Error"
 ```
 
+### A Push
+
+When a `push` delivery is to the default branch of a repository that the store holds, the worker reads from GitHub:
+
+- The commits of the push: the compare of the commit before the push and the commit after it, with the parents of each
+  commit. The worker asks for no page size, so GitHub lists the newest 250 commits of a larger push. A push that
+  creates the branch has no commit before it, and GitHub cannot compare two commits with no common ancestor: for these
+  pushes, the worker reads the commit after the push alone.
+- The runs of the newest commit of the push, the commit after it, with the jobs of the last attempt of each run and the
+  workflow file of each path of the runs, as the backfill reads them for a commit. The worker reads them only when the
+  store did not hold the newest commit, so a run whose webhooks came before the push is not lost. It keeps no run that
+  GitHub created before the days to keep runs. GitHub runs the workflows of a push on its newest commit, so the worker
+  reads no runs of the older commits.
+
+The store then keeps each commit of the push as a commit of the default branch, and the runs of the newest commit with
+it. A newest commit that the store held already, for example as the head commit of a pull request, becomes a commit of
+the default branch and keeps its runs, and the worker reads no runs. The later `workflow_run` and `workflow_job`
+deliveries of the newest commit change its runs. A reload of the page of the repository shows the push at the top of the
+list, selected. When its newest commit has a run of an event other than `pull_request` and `pull_request_target`, the
+row shows "+N in push" for its older commits. Before GitHub creates the runs, each commit of the push is a push of its
+own, as [The Pushes](#the-pushes) tells. A push whose compare lists no commit, for example a force push back to an older
+commit, keeps no commit.
+
+These pushes change nothing, read nothing from GitHub, and count as worked:
+
+- A push to a branch other than the default branch. The board shows no other branch.
+- A push of a tag, also a tag with the name of the default branch.
+- A push that deletes a branch.
+- A push to a repository that the store does not hold.
+
+The worker reads with the client of the repository and the timeout of 10 seconds for each request, as for
+[A New Run](#a-new-run). When GitHub refuses a read, or does not answer within 10 seconds, the push keeps no commit,
+and the worker counts the delivery as worked. It marks the repository to backfill, as for a new run, so the backfill
+reads the last 50 commits of the repository again. The log names the repository, the delivery ID and the cause:
+
+```
+level=WARN msg="the worker cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill" repository=octo-org/payments delivery=72d3162e-cc78-11e3-81ab-4c9367dc0958 error="github.com answered 500: Server Error"
+```
+
 ### A Repository That Is Not in the Store
 
 The repositories in the store come only from deliveries. The server does not ask GitHub for the installations of
@@ -722,8 +775,8 @@ The server reads each repository of the store whose backfill did not finish:
 - At start.
 - After each delivery that changes the repositories of an installation, so a repository that joins the store gets
   its backfill at once.
-- After the worker marks a repository to backfill, because GitHub refused a read of a new run, as
-  [A New Run](#a-new-run) tells.
+- After the worker marks a repository to backfill, because GitHub refused a read of a new run or of a push, as
+  [A New Run](#a-new-run) and [A Push](#a-push) tell.
 - Every hour, for a backfill that did not finish.
 
 It reads one repository at a time, with one request at a time, and the worker works the deliveries during a
@@ -757,10 +810,10 @@ or the head commit of a pull request that stays. So after a backfill that finish
 requests that this backfill read, also when an earlier backfill that stopped kept others. An empty repository, a commit
 with no runs and a repository with no pull request finish their backfill too.
 
-The backfill reads a repository once, unless the worker marks it to backfill. After the backfill, the runs and the jobs
-of the commits that it kept follow their webhooks, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The
-store keeps the last attempt of each run, with the workflow file at its commit. A repository that leaves the store and
-joins it again during its backfill is not marked
+The backfill reads a repository once, unless the worker marks it to backfill. After the backfill, each push to the
+default branch brings its commits, as [A Push](#a-push) tells, and the runs and the jobs of the commits follow their
+webhooks, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The store keeps the last attempt of each run, with
+the workflow file at its commit. A repository that leaves the store and joins it again during its backfill is not marked
 backfilled, and gets a new backfill of all its commits. A repository that leaves the store during its backfill keeps no
 commits, runs or pull requests in the store, and the log tells it:
 
@@ -799,6 +852,15 @@ the runs, 200 for the jobs, 200 for the workflow files and 2 for the pull reques
 head commits are not commits of the default branch, each with 4 runs from 4 workflow files on its head commit, the
 backfill costs 50 + 50 + 200 + 200 = 500 more calls, about 955 in all. The store keeps the workflow files, and the page
 finds the upstream run of each `workflow_run` run from them, as the CLI does from the file that it reads.
+
+A push to the default branch costs these calls, through the same installation token:
+
+| Read | Calls |
+| --- | --- |
+| The commits of the push | 1 for the compare. A push with no commit before it costs 1 for the commit after it, and a push whose two commits have no common ancestor costs 1 more after the compare. |
+| The runs of the newest commit | 1, and 1 more for each 100 runs after the first 100. None when the store held the newest commit. |
+| The jobs of each run of the newest commit | 1 for each run, and 1 more for each 100 jobs of a run after the first 100 |
+| The workflow files of the newest commit | 1 for each workflow path of its runs |
 
 The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
 organization with many repositories or users. All the repositories of one installation share its limit, so a team

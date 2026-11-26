@@ -91,7 +91,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document how a push comes to the board",
       "language": "Markdown",
       "testable": false,

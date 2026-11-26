@@ -224,13 +224,13 @@ store holds, the number that the backfill reads, so the page does not grow as pu
 page lists the pushes of the 50 newest commits.
 
 **Acceptance Criteria:**
-- [ ] "The Work of a Delivery" lists `push` with its change, the read of the commits of the push and of the runs of its
+- [x] "The Work of a Delivery" lists `push` with its change, the read of the commits of the push and of the runs of its
   newest commit, and the pushes that change nothing.
-- [ ] "The Page of a Repository" no longer says that a push after the backfill does not show, and tells that the page
+- [x] "The Page of a Repository" no longer says that a push after the backfill does not show, and tells that the page
   lists the pushes of the 50 newest commits. It still says that the page does not change while it is open.
-- [ ] "The Pushes" tells the limits of a push from a webhook: the 250 newest commits of a large push, and the commits
+- [x] "The Pushes" tells the limits of a push from a webhook: the 250 newest commits of a large push, and the commits
   that a force push takes off the branch.
-- [ ] "The Calls to GitHub" tells the calls of a push.
+- [x] "The Calls to GitHub" tells the calls of a push.
 
 **Affected Files/Modules:**
 - `docs/server.md`
