@@ -36,7 +36,19 @@
   .pill.failure { color: var(--alert); }
   .pill.in-progress, .pill.queued { color: #9a6700; }
   .pill.skipped, .pill.cancelled { color: var(--muted); }
-  .graph { display: block; max-width: 100%; height: auto; margin-top: 16px; }
+  .zoom { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 16px 0 8px; padding: 0; border: 0; font-size: 13px; }
+  .zoom legend { float: left; margin-right: 8px; padding: 0; color: var(--muted); }
+  .zoom input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+  .zoom label { padding: 2px 10px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .zoom input:checked + label { color: var(--accent); background: #ddf4ff; border-color: var(--accent); font-weight: 600; }
+  .zoom input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .frame { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 8px; }
+  .graph { display: block; max-width: 100%; height: auto; }
+  .zoomable:has(#zoom-50:checked) .graph { max-width: none; width: calc(var(--width) * 0.5); }
+  .zoomable:has(#zoom-75:checked) .graph { max-width: none; width: calc(var(--width) * 0.75); }
+  .zoomable:has(#zoom-100:checked) .graph { max-width: none; width: calc(var(--width) * 1); }
+  .zoomable:has(#zoom-150:checked) .graph { max-width: none; width: calc(var(--width) * 1.5); }
+  .zoomable:has(#zoom-200:checked) .graph { max-width: none; width: calc(var(--width) * 2); }
   .graph .line { stroke: #afb8c1; stroke-width: 1.5; }
   .graph .dashed { stroke-dasharray: 6 4; }
   .graph .note { font-size: 12px; fill: var(--muted); }
@@ -115,7 +127,9 @@
   <span><b>{{.RunCount}}</b> {{if eq .RunCount 1}}run{{else}}runs{{end}}</span>
   <span><b>{{.JobCount}}</b> {{if eq .JobCount 1}}job{{else}}jobs{{end}}</span>
 </div>
-{{with .Graph}}<svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}">
+{{with .Graph}}<div class="zoomable">
+<fieldset class="zoom"><legend>Zoom</legend><input type="radio" name="zoom" id="zoom-fit" checked><label for="zoom-fit">Fit</label><input type="radio" name="zoom" id="zoom-50"><label for="zoom-50">50 %</label><input type="radio" name="zoom" id="zoom-75"><label for="zoom-75">75 %</label><input type="radio" name="zoom" id="zoom-100"><label for="zoom-100">100 %</label><input type="radio" name="zoom" id="zoom-150"><label for="zoom-150">150 %</label><input type="radio" name="zoom" id="zoom-200"><label for="zoom-200">200 %</label></fieldset>
+<div class="frame"><svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}" style="--width: {{.Width}}px">
 <title>The runs and jobs of this commit</title>
 {{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
 {{end}}{{range .StartPoints}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}{{if .Actor}} by {{.Actor}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else if .Actor}}<text x="12" y="44">by {{.CutActor}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
@@ -124,7 +138,8 @@
 {{end}}{{range .JobBoxes}}{{if .Icons}}<g class="job" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{len .Icons}} jobs</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="name" x="10" y="20">{{.CutName}}</text><text class="time" x="{{.Width}}" dx="-10" y="20" text-anchor="end">{{len .Icons}} jobs</text></g>
 {{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><text class="icon" x="1" y="12">{{.State.Icon}}</text></g></a>
 {{end}}{{else}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time" x="28" y="38">{{.RunTime}}</text></g></a>
-{{end}}{{end}}{{end}}</svg>
+{{end}}{{end}}{{end}}</svg></div>
+</div>
 {{end}}{{else}}<p>GitHub has no workflow run for this commit.</p>
 {{end}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>

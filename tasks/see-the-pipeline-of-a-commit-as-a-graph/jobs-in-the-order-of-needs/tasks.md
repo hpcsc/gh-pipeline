@@ -213,12 +213,12 @@ layout.
 the natural size of the graph; a graph larger than its frame scrolls in its frame. The controls work with no script.
 
 **Acceptance Criteria:**
-- [ ] The graph opens fitted to the width of the page: a wider graph shrinks to it, and a narrower one keeps its size.
-- [ ] The controls set the zoom to fit, or to 50 %, 75 %, 100 %, 150 % or 200 % of the natural size, and show which
+- [x] The graph opens fitted to the width of the page: a wider graph shrinks to it, and a narrower one keeps its size.
+- [x] The controls set the zoom to fit, or to 50 %, 75 %, 100 %, 150 % or 200 % of the natural size, and show which
   zoom is on.
-- [ ] A graph larger than its frame scrolls in both directions inside the frame, and the page around it does not move.
-- [ ] Every link of the graph works at every zoom.
-- [ ] The page has no script, and the content security policy of the server does not change.
+- [x] A graph larger than its frame scrolls in both directions inside the frame, and the page around it does not move.
+- [x] Every link of the graph works at every zoom.
+- [x] The page has no script, and the content security policy of the server does not change.
 
 **Affected Files/Modules:**
 - `internal/server/templates/commits.html`

@@ -72,7 +72,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Zoom the graph in and out, and scroll a large graph",
       "language": "Go",
       "testable": true,

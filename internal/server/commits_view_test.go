@@ -1550,6 +1550,61 @@ jobs:
 			require.NotContains(t, graph, "<i>")
 		})
 
+		t.Run("controls above the graph set the zoom to fit or to 50 %, 75 %, 100 %, 150 % or 200 % of its natural size, and the graph opens fitted", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			var shown []string
+			for _, control := range zoomControlsOf(body) {
+				text := control.label
+				if control.on {
+					text += " (on)"
+				}
+				shown = append(shown, text)
+			}
+			require.Equal(t, []string{"Fit (on)", "50 %", "75 %", "100 %", "150 %", "200 %"}, shown)
+			require.Less(t, strings.Index(body, `name="zoom"`), strings.Index(body, `<svg class="graph"`))
+		})
+
+		t.Run("each zoom sets the width of the graph to its share of the natural width of the graph, and fit shrinks a wider graph to its frame and keeps a narrower one at its natural size", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			size := regexp.MustCompile(`<svg class="graph" viewBox="0 0 (\d+) \d+" width="\d+" height="\d+" style="--width: (\d+)px"`).FindStringSubmatch(body)
+			require.Len(t, size, 3)
+			require.Equal(t, size[1], size[2])
+			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, body)
+			require.Regexp(t, `(?s)<div class="zoomable">\s*<fieldset class="zoom">.*?</fieldset>\s*<div class="frame"><svg class="graph".*?</svg></div>\s*</div>`, body)
+			controls := zoomControlsOf(body)
+			require.Len(t, controls, 6)
+			for _, control := range controls[1:] {
+				percent, err := strconv.Atoi(strings.TrimSuffix(control.label, " %"))
+				require.NoError(t, err)
+				share := strconv.FormatFloat(float64(percent)/100, 'f', -1, 64)
+				require.Regexp(t, `\.zoomable:has\(#`+regexp.QuoteMeta(control.id)+`:checked\) \.graph \{ max-width: none; width: calc\(var\(--width\) \* `+regexp.QuoteMeta(share)+`\); \}`, body)
+			}
+		})
+
+		t.Run("the graph stands in a frame that scrolls in both directions, so a graph larger than the frame does not move the page around it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			require.Regexp(t, `<div class="frame"><svg class="graph"`, body)
+			require.Regexp(t, `\.frame \{[^}]*overflow: auto;[^}]*max-height: \d+vh;`, body)
+		})
+
 		t.Run("the page has no script, and the server gives it the content security policy of every page", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
@@ -1589,6 +1644,23 @@ func iconsByText(page string) map[string]string {
 
 func runOf(id int64, workflowName, event, status, conclusion string) pipeline.Run {
 	return pipeline.Run{ID: id, WorkflowName: workflowName, Event: event, Status: status, Conclusion: conclusion, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/" + strconv.FormatInt(id, 10)}
+}
+
+type zoomControl struct {
+	id    string
+	label string
+	on    bool
+}
+
+func zoomControlsOf(page string) []zoomControl {
+	var controls []zoomControl
+	for _, control := range regexp.MustCompile(`<input type="radio" name="zoom" id="([^"]+)"( checked)?><label for="([^"]+)">([^<]*)</label>`).FindAllStringSubmatch(page, -1) {
+		if control[1] != control[3] {
+			continue
+		}
+		controls = append(controls, zoomControl{id: control[1], label: html.UnescapeString(control[4]), on: control[2] != ""})
+	}
+	return controls
 }
 
 func linkAddresses(page string) []string {
