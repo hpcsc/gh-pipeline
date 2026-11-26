@@ -112,6 +112,16 @@ func TestWrite(t *testing.T) {
 			require.Equal(t, []string{"– Notify  [push]  skipped  https://github.com/hpcsc/gh-pipeline/actions/runs/30433677"}, linesUnderCommitLine(out.String()))
 		})
 
+		t.Run("a neutral run shows its run time, because only a skipped run shows skipped", func(t *testing.T) {
+			var out bytes.Buffer
+			notify := pipeline.Run{WorkflowName: "Notify", Event: "push", Status: "completed", Conclusion: "neutral", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(2 * time.Second)}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{notify}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{"– Notify  [push]  2s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433677"}, linesUnderCommitLine(out.String()))
+		})
+
 		t.Run("a workflow_run run at the top level has the mark upstream run not found after its attempt number, and a run at the top level with another event has no such mark", func(t *testing.T) {
 			var out bytes.Buffer
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
@@ -341,6 +351,18 @@ func TestWrite(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, "    – gate  skipped", linesUnderCommitLine(out.String())[1])
+		})
+
+		t.Run("a neutral job shows its run time, because only a skipped job shows skipped", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(time.Minute), Jobs: []pipeline.Job{
+				{Name: "gate", Status: "completed", Conclusion: "neutral", StartedAt: started, EndedAt: started.Add(time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "    – gate  1s", linesUnderCommitLine(out.String())[1])
 		})
 
 		t.Run("a job in progress shows its run time so far", func(t *testing.T) {

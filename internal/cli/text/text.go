@@ -53,11 +53,10 @@ func runLines(run pipeline.Run, depth int, now time.Time) string {
 }
 
 func runLine(run pipeline.Run, depth int, now time.Time) string {
-	runTime, started := run.RunTime(now)
 	fields := []string{
 		Icon(run.State()) + " " + withoutControlCharacters(run.WorkflowName),
 		"[" + run.Event + "]",
-		runTimeOrStatus(run.Skipped(), runTime, started, run.Status),
+		RunTimeOrStatus(run, now),
 	}
 	if run.Attempt > 1 {
 		fields = append(fields, fmt.Sprintf("attempt %d", run.Attempt))
@@ -89,10 +88,9 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	runTimes := make([]string, len(jobs))
 	var nameWidth, runTimeWidth int
 	for i, job := range jobs {
-		runTime, started := job.RunTime(now)
 		icons[i] = Icon(job.State())
 		names[i] = withoutControlCharacters(job.Name)
-		runTimes[i] = runTimeOrStatus(job.Skipped(), runTime, started, job.Status)
+		runTimes[i] = JobRunTimeOrStatus(job, now)
 		nameWidth = max(nameWidth, uniseg.StringWidth(names[i]))
 		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTimes[i]))
 	}
@@ -121,6 +119,16 @@ func Icon(state pipeline.State) string {
 	default:
 		return "✗"
 	}
+}
+
+func RunTimeOrStatus(run pipeline.Run, now time.Time) string {
+	runTime, started := run.RunTime(now)
+	return runTimeOrStatus(run.Skipped(), runTime, started, run.Status)
+}
+
+func JobRunTimeOrStatus(job pipeline.Job, now time.Time) string {
+	runTime, started := job.RunTime(now)
+	return runTimeOrStatus(job.Skipped(), runTime, started, job.Status)
 }
 
 func runTimeOrStatus(skipped bool, runTime time.Duration, started bool, status string) string {

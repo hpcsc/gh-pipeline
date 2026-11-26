@@ -231,17 +231,17 @@ viewer's repositories and to the commits of the repository in the path.
 on GitHub. The graph fits the width of the page.
 
 **Acceptance Criteria:**
-- [ ] The start point of a commit of the default branch reads "Push", and that of the head commit of an open pull
+- [x] The start point of a commit of the default branch reads "Push", and that of the head commit of an open pull
   request reads "Pull request" with its number and title; both show the short SHA and the subject.
-- [ ] Each box of a run shows the name of its workflow, its status icon and its run time, or its status before it
+- [x] Each box of a run shows the name of its workflow, its status icon and its run time, or its status before it
   starts; each box of a job shows its status icon, its name and its run time.
-- [ ] Each box of a run links to the address of the run on GitHub, and each box of a job links to the page of the job
+- [x] Each box of a run links to the address of the run on GitHub, and each box of a job links to the page of the job
   on GitHub: the address of its run, `/job/`, and the ID of the job.
-- [ ] A graph wider than the page shrinks to the width of the page, and a narrower graph keeps its size.
-- [ ] A name too long for its box is cut to fit, and the whole name shows as the title of the box.
-- [ ] Each text from GitHub shows as text, never as markup, and each link goes only to the address that the store
+- [x] A graph wider than the page shrinks to the width of the page, and a narrower graph keeps its size.
+- [x] A name too long for its box is cut to fit, and the whole name shows as the title of the box.
+- [x] Each text from GitHub shows as text, never as markup, and each link goes only to the address that the store
   holds.
-- [ ] The page has no script, and the content security policy of the server does not change.
+- [x] The page has no script, and the content security policy of the server does not change.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go`

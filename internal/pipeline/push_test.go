@@ -270,6 +270,21 @@ func TestPush(t *testing.T) {
 			require.Empty(t, pushes)
 		})
 	})
+
+	t.Run("holds", func(t *testing.T) {
+		addRetry := commitAt("add-retry", morning, "outside")
+		logRetry := commitAt("log-retry", morning.Add(10*time.Minute), "add-retry")
+		push := pipeline.Push{Newest: logRetry, Older: []pipeline.Commit{addRetry}}
+
+		t.Run("a push holds its newest commit and each of its older commits", func(t *testing.T) {
+			require.True(t, push.Holds(logRetry.SHA))
+			require.True(t, push.Holds(addRetry.SHA))
+		})
+
+		t.Run("a push does not hold a commit of another push", func(t *testing.T) {
+			require.False(t, push.Holds(commitAt("bump-go", morning.Add(time.Hour), "log-retry").SHA))
+		})
+	})
 }
 
 func commitAt(sha string, committedAt time.Time, parents ...string) pipeline.Commit {

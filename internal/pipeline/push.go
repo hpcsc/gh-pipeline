@@ -92,3 +92,7 @@ func Pushes(commits []Commit, runs map[string][]Run, oldestRunKept time.Time) []
 	}
 	return pushes
 }
+
+func (p Push) Holds(sha string) bool {
+	return p.Newest.SHA == sha || slices.ContainsFunc(p.Older, func(commit Commit) bool { return commit.SHA == sha })
+}

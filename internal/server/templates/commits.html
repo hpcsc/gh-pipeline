@@ -26,6 +26,8 @@
   li.selected { margin: 0 -8px; padding: 10px 8px; background: #ddf4ff; border-radius: 6px; }
   .subject a { color: inherit; text-decoration: none; }
   .subject a:hover { text-decoration: underline; }
+  .columns > section { min-width: 0; }
+  .commit > .sha { overflow-wrap: anywhere; }
   .commit h3 { margin: 4px 0 8px; font-size: 18px; }
   .meta, .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
   .stats { margin: 12px 0; color: var(--ink); }
@@ -34,6 +36,21 @@
   .pill.failure { color: var(--alert); }
   .pill.in-progress, .pill.queued { color: #9a6700; }
   .pill.skipped, .pill.cancelled { color: var(--muted); }
+  .graph { display: block; max-width: 100%; height: auto; margin-top: 16px; }
+  .graph .line { stroke: #afb8c1; stroke-width: 1.5; }
+  .graph .box { fill: #fff; stroke: var(--line); }
+  .graph .start .box { fill: var(--page); }
+  .graph .job .box { fill: var(--page); }
+  .graph a:hover .box { stroke: var(--accent); }
+  .graph text { font-size: 13px; fill: var(--ink); }
+  .graph .label { font-weight: 600; }
+  .graph .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--muted); }
+  .graph .time { font-size: 12px; fill: var(--muted); }
+  .graph .run > .name { font-weight: 600; }
+  .graph .success > .icon { fill: #1a7f37; }
+  .graph .failure > .icon { fill: var(--alert); }
+  .graph .in-progress > .icon, .graph .queued > .icon { fill: #9a6700; }
+  .graph .skipped > .icon, .graph .cancelled > .icon { fill: var(--muted); }
   .top, .bottom { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
   .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .subject { margin: 2px 0 4px; }
@@ -90,7 +107,14 @@
   <span><b>{{.RunCount}}</b> {{if eq .RunCount 1}}run{{else}}runs{{end}}</span>
   <span><b>{{.JobCount}}</b> {{if eq .JobCount 1}}job{{else}}jobs{{end}}</span>
 </div>
-{{else}}<p>GitHub has no workflow run for this commit.</p>
+{{with .Graph}}<svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}">
+<title>The runs and jobs of this commit</title>
+{{range .Lines}}<line class="line" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
+{{end}}{{with .StartPoint}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
+{{end}}{{range .RunBoxes}}<a href="{{.Address}}"><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46">{{.RunTime}}</text></g></a>
+{{range .JobBoxes}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time" x="28" y="38">{{.RunTime}}</text></g></a>
+{{end}}{{end}}</svg>
+{{end}}{{else}}<p>GitHub has no workflow run for this commit.</p>
 {{end}}</section>
 {{end}}</div>
 {{end}}</main>

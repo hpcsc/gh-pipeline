@@ -867,6 +867,251 @@ func TestCommitsView(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("graph", func(t *testing.T) {
+		retry := pipeline.Commit{SHA: addRetry.SHA, Subject: "Retry payments", Author: "Ada Lovelace", CommittedAt: addRetry.CommittedAt}
+		started := retry.CommittedAt
+
+		t.Run("the start point of a commit of the default branch reads Push, with the short SHA and the subject", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.True(t, strings.HasPrefix(visibleTextOf(graphOf(page.Body.String())), "Push 3f2a1c9 Retry payments "))
+		})
+
+		t.Run("the start point of the merge commit of a merged pull request reads Push", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: retry.SHA}}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Contains(t, textOf(page.Body.String()), "PR #54 Add the first retry")
+			require.True(t, strings.HasPrefix(visibleTextOf(graphOf(page.Body.String())), "Push 3f2a1c9 Retry payments "))
+		})
+
+		t.Run("the start point of a commit of the default branch reads Push, also when an open pull request has it as its head commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			pullRequest := pipeline.PullRequest{Number: 58, Title: "Retry refunds", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: retry.SHA}
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, retry, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+retry.SHA, viewer)
+
+			require.True(t, strings.HasPrefix(visibleTextOf(graphOf(page.Body.String())), "Push 3f2a1c9 Retry payments "))
+		})
+
+		t.Run("the page draws each box inside the graph, each box of a job inside the box of its run, no two boxes over each other, and a line from the side of the start point to the side of the box of each run", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt = started
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success"}, {ID: 86201102, Name: "test", Status: "completed", Conclusion: "success"}}
+			deploy := runOf(30433702, "Deploy", "push", "completed", "success")
+			deploy.CreatedAt = started.Add(time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201103, Name: "production", Status: "completed", Conclusion: "success"}}
+			codeQL := runOf(30433703, "CodeQL", "push", "completed", "success")
+			codeQL.CreatedAt = started.Add(2 * time.Minute)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy, codeQL}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			drawn := drawingOf(t, graphOf(page.Body.String()))
+			require.Len(t, drawn.runs, 3)
+			require.Equal(t, []int{2, 1, 0}, []int{len(drawn.runs[0].jobs), len(drawn.runs[1].jobs), len(drawn.runs[2].jobs)})
+			size := drawnBox{x: 0, y: 0, width: drawn.width, height: drawn.height}
+			boxes := []drawnBox{drawn.start}
+			for _, run := range drawn.runs {
+				boxes = append(boxes, run.box)
+				for _, job := range run.jobs {
+					require.True(t, job.width > 0 && job.height > 0, "%+v has no size", job)
+					require.True(t, job.inside(run.box), "%+v is not inside the box of its run %+v", job, run.box)
+				}
+			}
+			for i, box := range boxes {
+				require.True(t, box.width > 0 && box.height > 0, "%+v has no size", box)
+				require.True(t, box.inside(size), "%+v is not inside the graph %+v", box, size)
+				for _, other := range boxes[i+1:] {
+					require.True(t, box.apart(other), "%+v stands over %+v", box, other)
+				}
+			}
+			require.Len(t, drawn.lines, 3)
+			for i, line := range drawn.lines {
+				box := drawn.runs[i].box
+				require.Equal(t, drawn.start.x+drawn.start.width, line.fromX)
+				require.True(t, line.fromY > drawn.start.y && line.fromY < drawn.start.y+drawn.start.height, "the line starts on the side of the start point")
+				require.Equal(t, box.x, line.toX)
+				require.True(t, line.toY > box.y && line.toY < box.y+box.height, "the line ends on the side of the box of a run")
+			}
+		})
+
+		t.Run("the start point of the head commit of an open pull request reads Pull request with its number and title, with the short SHA and the subject", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			head := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: retry.CommittedAt}
+			pullRequest := pipeline.PullRequest{Number: 58, Title: "Retry refunds", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: head.SHA}
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433700, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, head, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+head.SHA, viewer)
+
+			require.True(t, strings.HasPrefix(visibleTextOf(graphOf(page.Body.String())), "Pull request #58 Retry refunds 4a5b6c7 Retry on a timeout "))
+		})
+
+		t.Run("each box of a run shows its status icon, the name of its workflow and its run time, or its status before it starts, and each box of a job its status icon, its name and its run time, in the order of the run", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "failure")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started.Add(5*time.Second), started.Add(6*time.Minute+35*time.Second)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: started.Add(5 * time.Second), EndedAt: started.Add(2*time.Minute + 10*time.Second)},
+				{ID: 86201102, Name: "test", Status: "completed", Conclusion: "failure", StartedAt: started.Add(2*time.Minute + 30*time.Second), EndedAt: started.Add(6*time.Minute + 30*time.Second)},
+				{ID: 86201103, Name: "docs", Status: "completed", Conclusion: "skipped", StartedAt: started.Add(6 * time.Minute), EndedAt: started.Add(6 * time.Minute)},
+			}
+			deploy := runOf(30433702, "Deploy", "push", "waiting", "")
+			deploy.CreatedAt = started.Add(time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201104, Name: "production", Status: "waiting"}}
+			nightly := runOf(30433703, "Nightly", "schedule", "completed", "success")
+			nightly.CreatedAt = started.Add(time.Hour)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy, nightly, ci}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, "Push 3f2a1c9 Retry payments ✗ CI 6m 30s ✓ build 2m 05s ✗ test 4m 00s – docs skipped ○ Deploy waiting ○ production waiting", visibleTextOf(graphOf(page.Body.String())))
+		})
+
+		t.Run("each box of a run links to the address of its run on GitHub, and each box of a job to the address of its run, /job/ and the ID of the job, and the other runs on the SHA get no box", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt = started
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success"}, {ID: 86201102, Name: "test", Status: "completed", Conclusion: "success"}}
+			deploy := runOf(30433702, "Deploy", "push", "completed", "success")
+			deploy.CreatedAt = started.Add(time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201103, Name: "production", Status: "completed", Conclusion: "success"}}
+			nightly := runOf(30433703, "Nightly", "schedule", "completed", "success")
+			nightly.CreatedAt = started.Add(time.Hour)
+			nightly.Jobs = []pipeline.Job{{ID: 86201104, Name: "report", Status: "completed", Conclusion: "success"}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{nightly, deploy, ci}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{
+				"https://github.com/octo-org/payments/actions/runs/30433701",
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201101",
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201102",
+				"https://github.com/octo-org/payments/actions/runs/30433702",
+				"https://github.com/octo-org/payments/actions/runs/30433702/job/86201103",
+			}, linkAddresses(graphOf(page.Body.String())))
+			require.NotContains(t, graphOf(page.Body.String()), "Nightly")
+		})
+
+		t.Run("the graph gives its size as its view box, so that the browser can shrink a graph wider than the page to its width and keeps a narrower one at its size", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			size := regexp.MustCompile(`<svg class="graph" viewBox="0 0 (\d+) (\d+)" width="(\d+)" height="(\d+)"`).FindStringSubmatch(page.Body.String())
+			require.Len(t, size, 5)
+			require.Equal(t, []string{size[1], size[2]}, []string{size[3], size[4]})
+			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, page.Body.String())
+		})
+
+		t.Run("a name too long for its box is cut to fit, and the whole name shows as the title of the box", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy the payment service to production", "push", "completed", "success")
+			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "Migrate the database of the ledger", Status: "completed", Conclusion: "success"}}
+			long := retry
+			long.Subject = "Add a retry to the payment client and log each retry"
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, long, []pipeline.Run{deploy}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			require.Equal(t, "Push 3f2a1c9 Add a retry to the pa… ✓ Deploy the payment serv… 0s ✓ Migrate the database… 0s", visibleTextOf(graph))
+			require.Subset(t, titlesOf(graph), []string{
+				"Push: 3f2a1c9 Add a retry to the payment client and log each retry",
+				"Deploy the payment service to production: success",
+				"Migrate the database of the ledger: success",
+			})
+		})
+
+		t.Run("a title of a pull request too long for the start point is cut to fit, and the whole title shows as the title of the start point", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			head := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: retry.CommittedAt}
+			pullRequest := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: head.SHA}
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, head, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+head.SHA, viewer)
+
+			graph := graphOf(page.Body.String())
+			require.True(t, strings.HasPrefix(visibleTextOf(graph), "Pull request #58 Retry the refund clie… 4a5b6c7 Retry on a timeout "))
+			require.Contains(t, titlesOf(graph), "Pull request #58 Retry the refund client on a timeout: 4a5b6c7 Retry on a timeout")
+		})
+
+		t.Run("a name that just fits its box shows whole", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "Deploy to the production", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Contains(t, visibleTextOf(graphOf(page.Body.String())), "✓ Deploy to the production 0s")
+		})
+
+		t.Run("a commit with no run draws no graph", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Contains(t, page.Body.String(), "GitHub has no workflow run for this commit")
+			require.Empty(t, graphOf(page.Body.String()))
+		})
+
+		t.Run("each text from GitHub in the graph shows as text, never as markup, and a run address that is not a web address gives no link to it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "<b>CI</b>", "push", "completed", "success")
+			ci.URL = "javascript:alert(1)"
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "<i>build</i>", Status: "completed", Conclusion: "success"}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			require.Contains(t, graph, "&lt;b&gt;CI&lt;/b&gt;")
+			require.Contains(t, graph, "&lt;i&gt;build&lt;/i&gt;")
+			require.NotContains(t, graph, "<b>CI</b>")
+			require.NotContains(t, graph, "<i>build</i>")
+			require.NotContains(t, graph, "javascript:")
+		})
+
+		t.Run("the page has no script, and the server gives it the content security policy of every page", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+retry.SHA, viewer)
+
+			require.NotEmpty(t, graphOf(page.Body.String()))
+			require.NotContains(t, page.Body.String(), "<script")
+			require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'", page.Header().Get("Content-Security-Policy"))
+		})
+	})
 }
 
 func boardWithPayments(t *testing.T, dataFolder string) (*server.Server, *http.Cookie) {
@@ -916,4 +1161,76 @@ func textOf(page string) string {
 	withoutStyle := regexp.MustCompile(`(?s)<style>.*?</style>`).ReplaceAllString(page, " ")
 	withoutTags := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(withoutStyle, " ")
 	return strings.Join(strings.Fields(html.UnescapeString(withoutTags)), " ")
+}
+
+func graphOf(page string) string {
+	return regexp.MustCompile(`(?s)<svg class="graph".*?</svg>`).FindString(page)
+}
+
+func visibleTextOf(part string) string {
+	return textOf(regexp.MustCompile(`(?s)<title>.*?</title>`).ReplaceAllString(part, " "))
+}
+
+func titlesOf(part string) []string {
+	var titles []string
+	for _, title := range regexp.MustCompile(`<title>([^<]*)</title>`).FindAllStringSubmatch(part, -1) {
+		titles = append(titles, html.UnescapeString(title[1]))
+	}
+	return titles
+}
+
+type drawnBox struct {
+	x, y, width, height int
+}
+
+func (b drawnBox) inside(outer drawnBox) bool {
+	return b.x >= outer.x && b.y >= outer.y && b.x+b.width <= outer.x+outer.width && b.y+b.height <= outer.y+outer.height
+}
+
+func (b drawnBox) apart(other drawnBox) bool {
+	return b.x+b.width <= other.x || other.x+other.width <= b.x || b.y+b.height <= other.y || other.y+other.height <= b.y
+}
+
+type drawnRun struct {
+	box  drawnBox
+	jobs []drawnBox
+}
+
+type drawnLine struct {
+	fromX, fromY, toX, toY int
+}
+
+type drawing struct {
+	width, height int
+	start         drawnBox
+	runs          []drawnRun
+	lines         []drawnLine
+}
+
+func drawingOf(t *testing.T, graph string) drawing {
+	t.Helper()
+	number := func(text string) int {
+		value, err := strconv.Atoi(text)
+		require.NoError(t, err)
+		return value
+	}
+	var drawn drawing
+	size := regexp.MustCompile(`viewBox="0 0 (\d+) (\d+)"`).FindStringSubmatch(graph)
+	require.Len(t, size, 3)
+	drawn.width, drawn.height = number(size[1]), number(size[2])
+	for _, box := range regexp.MustCompile(`<g class="([a-z]+)[^"]*" transform="translate\((\d+),(\d+)\)"><title>[^<]*</title><rect class="box" width="(\d+)" height="(\d+)"`).FindAllStringSubmatch(graph, -1) {
+		place := drawnBox{x: number(box[2]), y: number(box[3]), width: number(box[4]), height: number(box[5])}
+		switch box[1] {
+		case "start":
+			drawn.start = place
+		case "run":
+			drawn.runs = append(drawn.runs, drawnRun{box: place})
+		case "job":
+			drawn.runs[len(drawn.runs)-1].jobs = append(drawn.runs[len(drawn.runs)-1].jobs, place)
+		}
+	}
+	for _, line := range regexp.MustCompile(`<line class="line" x1="(\d+)" y1="(\d+)" x2="(\d+)" y2="(\d+)"/>`).FindAllStringSubmatch(graph, -1) {
+		drawn.lines = append(drawn.lines, drawnLine{fromX: number(line[1]), fromY: number(line[2]), toX: number(line[3]), toY: number(line[4])})
+	}
+	return drawn
 }

@@ -83,7 +83,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Draw the graph of the selected commit, with a link to GitHub on each run and job",
       "language": "Go",
       "testable": true,

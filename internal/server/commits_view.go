@@ -3,19 +3,29 @@ package server
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/cli/text"
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/layout"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/store"
+	"github.com/rivo/uniseg"
 )
 
-const committedAtLayout = "2006-01-02 15:04 UTC"
+const (
+	committedAtLayout = "2006-01-02 15:04 UTC"
+	startPointColumns = 22
+	runNameColumns    = 24
+	jobNameColumns    = 21
+)
 
 //go:embed templates/commits.html
 var commitsHTML string
@@ -93,7 +103,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		selectedSHA = pushes[0].Newest.SHA
 	}
 	if selectedSHA != "" {
-		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pullRequests, now)
+		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pushes, pullRequests, now)
 		if err != nil {
 			v.config.Log.Error("the board cannot read the selected commit of a repository", "repository", repository.FullName(), "sha", selectedSHA, "error", err)
 			data.Message = "The board cannot read this commit from its store."
@@ -167,7 +177,7 @@ func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository gith
 	return rows, nil
 }
 
-func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Repository, sha string, pullRequests []pipeline.PullRequest, now time.Time) (selectedCommit, bool, error) {
+func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Repository, sha string, pushes []pipeline.Push, pullRequests []pipeline.PullRequest, now time.Time) (selectedCommit, bool, error) {
 	commit, found, err := v.store.Commit(ctx, repository.ID, sha)
 	if err != nil {
 		return selectedCommit{}, false, err
@@ -198,6 +208,12 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	if duration, ok := p.Duration(now); ok {
 		selected.Duration = text.Duration(duration)
 	}
+	var startedBy *pipeline.PullRequest
+	pushed := slices.ContainsFunc(pushes, func(push pipeline.Push) bool { return push.Holds(sha) })
+	if !pushed {
+		startedBy = selected.PullRequest
+	}
+	selected.Graph = newShownGraph(p, startedBy, now)
 	return selected, true, nil
 }
 
@@ -284,4 +300,135 @@ type selectedCommit struct {
 	JobCount    int
 	Duration    string
 	Completed   bool
+	Graph       shownGraph
+}
+
+type shownGraph struct {
+	Width      int
+	Height     int
+	StartPoint shownStartPoint
+	Lines      []layout.Line
+	RunBoxes   []shownRunBox
+}
+
+func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, now time.Time) shownGraph {
+	graph := layout.Place(p)
+	shown := shownGraph{
+		Width:      graph.Width,
+		Height:     graph.Height,
+		StartPoint: newShownStartPoint(graph.StartPoints[0], p.Commit, startedBy),
+		Lines:      graph.Lines,
+	}
+	for _, box := range graph.RunBoxes {
+		shown.RunBoxes = append(shown.RunBoxes, newShownRunBox(box, now))
+	}
+	return shown
+}
+
+type shownStartPoint struct {
+	X                   int
+	Y                   int
+	Width               int
+	Height              int
+	Label               string
+	PullRequestTitle    string
+	CutPullRequestTitle string
+	ShortSHA            string
+	Subject             string
+	CutSubject          string
+}
+
+func newShownStartPoint(start layout.StartPoint, commit pipeline.Commit, startedBy *pipeline.PullRequest) shownStartPoint {
+	shown := shownStartPoint{
+		X:          start.X,
+		Y:          start.Y,
+		Width:      start.Width,
+		Height:     start.Height,
+		Label:      "Push",
+		ShortSHA:   commit.ShortSHA(),
+		Subject:    commit.Subject,
+		CutSubject: cut(commit.Subject, startPointColumns),
+	}
+	if startedBy != nil {
+		shown.Label = fmt.Sprintf("Pull request #%d", startedBy.Number)
+		shown.PullRequestTitle = startedBy.Title
+		shown.CutPullRequestTitle = cut(startedBy.Title, startPointColumns)
+	}
+	return shown
+}
+
+type shownRunBox struct {
+	X        int
+	Y        int
+	Width    int
+	Height   int
+	Name     string
+	CutName  string
+	State    shownState
+	RunTime  string
+	Address  string
+	JobBoxes []shownJobBox
+}
+
+func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
+	shown := shownRunBox{
+		X:       box.X,
+		Y:       box.Y,
+		Width:   box.Width,
+		Height:  box.Height,
+		Name:    box.Run.WorkflowName,
+		CutName: cut(box.Run.WorkflowName, runNameColumns),
+		State:   shownStates[box.Run.State()],
+		RunTime: text.RunTimeOrStatus(box.Run, now),
+		Address: box.Run.URL,
+	}
+	for _, jobBox := range box.JobBoxes {
+		shown.JobBoxes = append(shown.JobBoxes, newShownJobBox(jobBox, box.Run, now))
+	}
+	return shown
+}
+
+type shownJobBox struct {
+	X       int
+	Y       int
+	Width   int
+	Height  int
+	Name    string
+	CutName string
+	State   shownState
+	RunTime string
+	Address string
+}
+
+func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJobBox {
+	job := box.Jobs[0]
+	return shownJobBox{
+		X:       box.X,
+		Y:       box.Y,
+		Width:   box.Width,
+		Height:  box.Height,
+		Name:    job.Name,
+		CutName: cut(job.Name, jobNameColumns),
+		State:   shownStates[job.State()],
+		RunTime: text.JobRunTimeOrStatus(job, now),
+		Address: run.URL + "/job/" + strconv.FormatInt(job.ID, 10),
+	}
+}
+
+func cut(full string, columns int) string {
+	if uniseg.StringWidth(full) <= columns {
+		return full
+	}
+
+	var kept strings.Builder
+	width := 0
+	graphemes := uniseg.NewGraphemes(full)
+	for graphemes.Next() {
+		if width+graphemes.Width() > columns-1 {
+			break
+		}
+		kept.WriteString(graphemes.Str())
+		width += graphemes.Width()
+	}
+	return kept.String() + "…"
 }
