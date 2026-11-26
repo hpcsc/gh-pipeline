@@ -26,7 +26,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the workflow file of each run by its path and SHA",
       "language": "Go",
       "testable": true,

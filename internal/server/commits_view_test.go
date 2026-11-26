@@ -50,7 +50,7 @@ func TestCommitsView(t *testing.T) {
 			ledger := github.Repository{ID: 718302588, InstallationID: 51234567, Owner: "octo-org", Name: "ledger"}
 			opened := storeIn(t, dataFolder)
 			installRepositories(t, opened, ledger)
-			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", CommittedAt: addRetry.CommittedAt}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", CommittedAt: addRetry.CommittedAt}, nil, nil))
 			viewer := signIn(t, board, "a1b2c3")
 
 			unreadable := getAs(board, "/repositories/octo-org/ledger", viewer)
@@ -73,7 +73,7 @@ func TestCommitsView(t *testing.T) {
 			api := github.Repository{ID: 5123456700, InstallationID: 51234567, Owner: "octo-org", Name: "api"}
 			opened := storeIn(t, dataFolder)
 			installRepositories(t, opened, api, github.Repository{ID: 5123456701, InstallationID: 51234567, Owner: "octo-org", Name: "payments"})
-			require.NoError(t, opened.KeepCommit(context.Background(), api.ID, addRetry, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), api.ID, addRetry, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
 
@@ -112,7 +112,7 @@ func TestCommitsView(t *testing.T) {
 			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
 			opened := storeIn(t, dataFolder)
 			installRepositories(t, opened, github.Repository{ID: payments.ID, InstallationID: payments.InstallationID, Owner: "octo-org", Name: "payments-api"})
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
 			viewer := signIn(t, board, "a1b2c3")
 
 			renamed := getAs(board, "/repositories/octo-org/payments", viewer)
@@ -250,9 +250,9 @@ func TestCommitsView(t *testing.T) {
 			logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", CommittedAt: time.Date(2026, 11, 20, 20, 16, 40, 0, time.FixedZone("AEDT", 11*60*60)), Parents: []string{addRetry.SHA}}
 			merge := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry", CommittedAt: time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC), Parents: []string{logRetry.SHA}}
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, merge, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433703, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, merge, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433703, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -273,10 +273,10 @@ func TestCommitsView(t *testing.T) {
 			fixTypo := pipeline.Commit{SHA: "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c", Subject: "Fix a typo in the README", CommittedAt: now.Add(-2 * time.Hour), Parents: []string{logRetry.SHA}}
 			bumpGo := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Bump the Go version", CommittedAt: now.Add(-time.Hour), Parents: []string{fixTypo.SHA}}
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, bumpGo, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, fixTypo, nil))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, nil))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, first, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, bumpGo, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, fixTypo, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, first, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -294,9 +294,9 @@ func TestCommitsView(t *testing.T) {
 			inTheDays := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", CommittedAt: now.Add(-89 * 24 * time.Hour), Parents: []string{beforeTheDays.SHA}}
 			bumpGo := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Bump the Go version", CommittedAt: now.Add(-time.Hour), Parents: []string{inTheDays.SHA}}
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, bumpGo, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, inTheDays, nil))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, beforeTheDays, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, bumpGo, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, inTheDays, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, beforeTheDays, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -309,12 +309,12 @@ func TestCommitsView(t *testing.T) {
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
 			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433704, "Review", "pull_request", "completed", "failure")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433704, "Review", "pull_request", "completed", "failure")}, nil))
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{
 				runOf(30433701, "CI", "push", "completed", "success"),
 				runOf(30433702, "Deploy", "workflow_run", "queued", ""),
 				runOf(30433703, "Nightly", "schedule", "completed", "failure"),
-			}))
+			}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -340,7 +340,7 @@ func TestCommitsView(t *testing.T) {
 				runOf(30433709, "Deploy", "push", "in_progress", ""),
 				approval,
 				notify,
-			}))
+			}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -360,7 +360,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("a row with no run shows that the commit has no runs", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -370,7 +370,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("a row whose commit has only other runs, such as a schedule run, shows that it has only other runs, and no icon", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433703, "Nightly", "schedule", "completed", "failure")}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433703, "Nightly", "schedule", "completed", "failure")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -384,7 +384,7 @@ func TestCommitsView(t *testing.T) {
 			board, viewer := boardWithPayments(t, dataFolder)
 			markup := addRetry
 			markup.Subject = "Show <script>alert(1)</script> as text"
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, markup, []pipeline.Run{runOf(30433701, "<b>CI</b>", "push", "completed", "success")}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, markup, []pipeline.Run{runOf(30433701, "<b>CI</b>", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -400,7 +400,7 @@ func TestCommitsView(t *testing.T) {
 			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
 			opened := storeIn(t, dataFolder)
 			installRepositories(t, opened, payments)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 			viewer := signIn(t, board, "a1b2c3")
 			before := len(gitHub.requests())
 
@@ -420,7 +420,7 @@ func TestCommitsView(t *testing.T) {
 			board := boardAfterSetupWith(t, dataFolder, gitHub, log)
 			opened := storeIn(t, dataFolder)
 			installRepositories(t, opened, payments)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 			execute(t, asOperator(t, dataFolder), `ALTER TABLE jobs RENAME TO jobs_aside`)
 
 			page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
@@ -442,9 +442,9 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundLedger, refundLedgerHead, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "failure")}))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433703, "CI", "pull_request", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundLedger, refundLedgerHead, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "failure")}, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433703, "CI", "pull_request", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -464,7 +464,7 @@ func TestCommitsView(t *testing.T) {
 				runOf(30433701, "CI", "pull_request", "completed", "failure"),
 				runOf(30433702, "Lint", "pull_request", "in_progress", ""),
 				runOf(30433703, "Review", "pull_request_review", "completed", "success"),
-			}))
+			}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -476,8 +476,8 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundLedger, refundLedgerHead, []pipeline.Run{runOf(30433703, "Review", "pull_request_review", "completed", "success")}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundLedger, refundLedgerHead, []pipeline.Run{runOf(30433703, "Review", "pull_request_review", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -490,9 +490,9 @@ func TestCommitsView(t *testing.T) {
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
 			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433703, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433703, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -504,7 +504,7 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", MergeCommitSHA: addRetry.Parents[0]}}))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
@@ -518,7 +518,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("a repository with open pull requests and no commit of the default branch shows that it holds no commit, and lists the pull requests", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -530,7 +530,7 @@ func TestCommitsView(t *testing.T) {
 			board, viewer := boardWithPayments(t, dataFolder)
 			markup := refundRetry
 			markup.Title = "Show <script>alert(1)</script> as text"
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, markup, refundRetryHead, nil))
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, markup, refundRetryHead, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -553,7 +553,7 @@ func TestCommitsView(t *testing.T) {
 				board := boardAfterSetupWith(t, dataFolder, gitHub, log)
 				opened := storeIn(t, dataFolder)
 				installRepositories(t, opened, payments)
-				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}))
+				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}, nil))
 				execute(t, asOperator(t, dataFolder), failure.change)
 
 				page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
@@ -575,8 +575,8 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -590,8 +590,8 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -604,8 +604,8 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "failure")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "failure")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+retryHead.SHA, viewer)
 
@@ -618,7 +618,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("a repository with no commit of the default branch selects no commit", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil))
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -641,7 +641,7 @@ func TestCommitsView(t *testing.T) {
 			lint := runOf(30433702, "Lint", "push", "completed", "skipped")
 			lint.CreatedAt, lint.StartedAt, lint.EndedAt = addRetry.CommittedAt.Add(10*time.Second), addRetry.CommittedAt.Add(15*time.Second), addRetry.CommittedAt.Add(2*time.Minute)
 			lint.Jobs = []pipeline.Job{{ID: 86201103, Name: "lint", Status: "completed", Conclusion: "skipped", StartedAt: lint.StartedAt, EndedAt: lint.EndedAt}}
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci, lint}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci, lint}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -662,7 +662,7 @@ func TestCommitsView(t *testing.T) {
 				t.Run(shown, func(t *testing.T) {
 					dataFolder := t.TempDir()
 					board, viewer := boardWithPayments(t, dataFolder)
-					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{run}))
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{run}, nil))
 
 					page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -677,7 +677,7 @@ func TestCommitsView(t *testing.T) {
 			deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
 			deploy.CreatedAt, deploy.StartedAt = time.Now().Add(-5*time.Minute), time.Now().Add(-4*time.Minute)
 			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "production", Status: "in_progress", StartedAt: deploy.StartedAt}}
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -691,9 +691,9 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil, nil))
 			ledgerHead := pipeline.Commit{SHA: "6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b", Subject: "Add the refunds to the ledger", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(2 * time.Hour)}
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pipeline.PullRequest{Number: 60, Title: "Show refunds in the ledger", URL: "https://github.com/octo-org/payments/pull/60", HeadSHA: ledgerHead.SHA}, ledgerHead, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pipeline.PullRequest{Number: 60, Title: "Show refunds in the ledger", URL: "https://github.com/octo-org/payments/pull/60", HeadSHA: ledgerHead.SHA}, ledgerHead, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+retryHead.SHA, viewer)
 
@@ -706,7 +706,7 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
 			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: addRetry.SHA}}))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
@@ -719,8 +719,8 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil, nil))
 			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", HeadSHA: addRetry.SHA, MergeCommitSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"}}))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetry.SHA, viewer)
@@ -734,8 +734,8 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, nil))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+older.SHA, viewer)
 
@@ -753,7 +753,7 @@ func TestCommitsView(t *testing.T) {
 			installRepositories(t, opened, ledger)
 			viewer := signIn(t, board, "a1b2c3")
 			refunds := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt}
-			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, refunds, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, refunds, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/ledger/commits/"+refunds.SHA, viewer)
 
@@ -774,8 +774,8 @@ func TestCommitsView(t *testing.T) {
 			opened := storeIn(t, dataFolder)
 			installRepositories(t, opened, api, paymentsOfList)
 			ofAPI := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt}
-			require.NoError(t, opened.KeepCommit(context.Background(), api.ID, ofAPI, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfList.ID, addRetry, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), api.ID, ofAPI, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfList.ID, addRetry, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}, nil))
 			viewer := signIn(t, board, "a1b2c3")
 
 			ofAnother := getAs(board, "/repositories/octo-org/payments/commits/"+ofAPI.SHA, viewer)
@@ -804,8 +804,8 @@ func TestCommitsView(t *testing.T) {
 			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
 			opened := storeIn(t, dataFolder)
 			installRepositories(t, opened, payments)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, nil))
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 			browser := newBrowser(t)
 
 			toSignIn, err := url.Parse(browser.get(board, "/repositories/octo-org/payments/commits/"+older.SHA).Header().Get("Location"))
@@ -828,7 +828,7 @@ func TestCommitsView(t *testing.T) {
 			markup.Author = "<b>Mona</b>"
 			titled := refundRetry
 			titled.Title = "<i>Retry</i> the refund client"
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, titled, markup, nil))
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, titled, markup, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+retryHead.SHA, viewer)
 
@@ -855,7 +855,7 @@ func TestCommitsView(t *testing.T) {
 				board := boardAfterSetupWith(t, dataFolder, gitHub, log)
 				opened := storeIn(t, dataFolder)
 				installRepositories(t, opened, payments)
-				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}))
+				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}, nil))
 				execute(t, asOperator(t, dataFolder), failure.change)
 
 				page := getAs(board, "/repositories/octo-org/payments/commits/"+retryHead.SHA, signIn(t, board, "a1b2c3"))
@@ -875,7 +875,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("the start point of a commit of the default branch reads Push, with the short SHA and the subject", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -886,7 +886,7 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: retry.SHA}}))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
@@ -899,9 +899,9 @@ func TestCommitsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 			pullRequest := pipeline.PullRequest{Number: 58, Title: "Retry refunds", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: retry.SHA}
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, retry, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "success")}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, retry, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+retry.SHA, viewer)
 
@@ -919,7 +919,7 @@ func TestCommitsView(t *testing.T) {
 			deploy.Jobs = []pipeline.Job{{ID: 86201103, Name: "production", Status: "completed", Conclusion: "success"}}
 			codeQL := runOf(30433703, "CodeQL", "push", "completed", "success")
 			codeQL.CreatedAt = started.Add(2 * time.Minute)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy, codeQL}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy, codeQL}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -958,8 +958,8 @@ func TestCommitsView(t *testing.T) {
 			head := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: retry.CommittedAt}
 			pullRequest := pipeline.PullRequest{Number: 58, Title: "Retry refunds", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: head.SHA}
 			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433700, "CI", "push", "completed", "success")}))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, head, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433700, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, head, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+head.SHA, viewer)
 
@@ -981,7 +981,7 @@ func TestCommitsView(t *testing.T) {
 			deploy.Jobs = []pipeline.Job{{ID: 86201104, Name: "production", Status: "waiting"}}
 			nightly := runOf(30433703, "Nightly", "schedule", "completed", "success")
 			nightly.CreatedAt = started.Add(time.Hour)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy, nightly, ci}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy, nightly, ci}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -1000,7 +1000,7 @@ func TestCommitsView(t *testing.T) {
 			nightly := runOf(30433703, "Nightly", "schedule", "completed", "success")
 			nightly.CreatedAt = started.Add(time.Hour)
 			nightly.Jobs = []pipeline.Job{{ID: 86201104, Name: "report", Status: "completed", Conclusion: "success"}}
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{nightly, deploy, ci}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{nightly, deploy, ci}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -1017,7 +1017,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("the graph gives its size as its view box, so that the browser can shrink a graph wider than the page to its width and keeps a narrower one at its size", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -1034,7 +1034,7 @@ func TestCommitsView(t *testing.T) {
 			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "Migrate the database of the ledger", Status: "completed", Conclusion: "success"}}
 			long := retry
 			long.Subject = "Add a retry to the payment client and log each retry"
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, long, []pipeline.Run{deploy}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, long, []pipeline.Run{deploy}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -1052,7 +1052,7 @@ func TestCommitsView(t *testing.T) {
 			board, viewer := boardWithPayments(t, dataFolder)
 			head := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: retry.CommittedAt}
 			pullRequest := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: head.SHA}
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, head, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}))
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, head, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+head.SHA, viewer)
 
@@ -1064,7 +1064,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("a name that just fits its box shows whole", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "Deploy to the production", "push", "completed", "success")}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "Deploy to the production", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -1074,7 +1074,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("a commit with no run draws no graph", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, nil))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, nil, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -1088,7 +1088,7 @@ func TestCommitsView(t *testing.T) {
 			ci := runOf(30433701, "<b>CI</b>", "push", "completed", "success")
 			ci.URL = "javascript:alert(1)"
 			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "<i>build</i>", Status: "completed", Conclusion: "success"}}
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
@@ -1103,7 +1103,7 @@ func TestCommitsView(t *testing.T) {
 		t.Run("the page has no script, and the server gives it the content security policy of every page", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments/commits/"+retry.SHA, viewer)
 

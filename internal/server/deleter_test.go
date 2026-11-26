@@ -23,7 +23,7 @@ func TestDeleter(t *testing.T) {
 			now := time.Now().UTC().Truncate(time.Second)
 			opened := storeIn(t, dataFolder)
 			installRepositories(t, opened, paymentsOfOctoOrg)
-			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetry, []pipeline.Run{ciRunAt(30433600, now.Add(-31*24*time.Hour)), ciRunAt(30433642, now.Add(-29*24*time.Hour))}))
+			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetry, []pipeline.Run{ciRunAt(30433600, now.Add(-31*24*time.Hour)), ciRunAt(30433642, now.Add(-29*24*time.Hour))}, nil))
 			log := &runningLog{}
 			board := backfillingBoard(t, dataFolder, newFakeGitHub().httpClient(), log, 30)
 

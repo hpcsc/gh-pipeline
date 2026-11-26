@@ -130,17 +130,17 @@ files of those runs in one step. It keeps each file once for its repository, pat
 files of the runs of a commit by path.
 
 **Acceptance Criteria:**
-- [ ] The store keeps each run with the path of its workflow file, and gives it back with it.
-- [ ] The store keeps the workflow files of the runs of a commit in the same step as the commit, for a commit of the
+- [x] The store keeps each run with the path of its workflow file, and gives it back with it.
+- [x] The store keeps the workflow files of the runs of a commit in the same step as the commit, for a commit of the
   default branch and for the head commit of an open pull request.
-- [ ] A file with the same repository, path and SHA is kept once, also when many commits and runs have it.
-- [ ] The store gives the workflow files of the runs of a commit by path; a run whose file the backfill did not get
+- [x] A file with the same repository, path and SHA is kept once, also when many commits and runs have it.
+- [x] The store gives the workflow files of the runs of a commit by path; a run whose file the backfill did not get
   has none.
-- [ ] A repository that leaves the store takes its workflow files with it, and the files of one repository are not
+- [x] A repository that leaves the store takes its workflow files with it, and the files of one repository are not
   those of another.
-- [ ] The version of the tables goes up: a store of the earlier version opens with no workflow file, its
+- [x] The version of the tables goes up: a store of the earlier version opens with no workflow file, its
   installations, repositories and deliveries as they were, and every repository among the repositories to backfill.
-- [ ] A refusal of the store keeps nothing of the commit.
+- [x] A refusal of the store keeps nothing of the commit.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the table of workflow files, the path of a run, the keeps and the read of the files.

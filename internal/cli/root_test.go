@@ -978,7 +978,7 @@ func keepRunsCreatedDaysAgo(t *testing.T, dataFolder string, daysAgo ...float64)
 		createdAt := time.Now().UTC().Add(-time.Duration(days * float64(24*time.Hour)))
 		runs = append(runs, pipeline.Run{ID: int64(30433600 + n), WorkflowName: "CI", Event: "push", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: createdAt, StartedAt: createdAt, EndedAt: createdAt.Add(time.Minute)})
 	}
-	require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}, runs))
+	require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}, runs, nil))
 }
 
 type lockedBuffer struct {

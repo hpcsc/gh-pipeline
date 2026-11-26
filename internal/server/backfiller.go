@@ -88,7 +88,7 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 		if err != nil {
 			return kept, err
 		}
-		if err := b.store.KeepCommit(ctx, repository.ID, commit, runs); err != nil {
+		if err := b.store.KeepCommit(ctx, repository.ID, commit, runs, nil); err != nil {
 			return kept, err
 		}
 		keptSHAs = append(keptSHAs, commit.SHA)
@@ -115,7 +115,7 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 				return kept, err
 			}
 		}
-		if err := b.store.KeepOpenPullRequest(ctx, repository.ID, pullRequest, head, runs); err != nil {
+		if err := b.store.KeepOpenPullRequest(ctx, repository.ID, pullRequest, head, runs, nil); err != nil {
 			return kept, err
 		}
 		readCommits[head.SHA] = head

@@ -18,9 +18,9 @@ import (
 
 const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
-const version = 2
+const version = 3
 
-var backfillTables = []string{"pull_requests", "jobs", "runs", "commits", "backfills"}
+var backfillTables = []string{"workflow_files", "pull_requests", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -59,6 +59,8 @@ var schema = []string{
 		repository_id INTEGER NOT NULL,
 		head_sha TEXT NOT NULL,
 		workflow_name TEXT NOT NULL,
+		workflow_path TEXT NOT NULL,
+		workflow_blob_sha TEXT NOT NULL,
 		event TEXT NOT NULL,
 		actor TEXT NOT NULL,
 		status TEXT NOT NULL,
@@ -84,6 +86,13 @@ var schema = []string{
 		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
 	)`,
 	`CREATE INDEX IF NOT EXISTS jobs_of_run ON jobs (run_id, run_attempt)`,
+	`CREATE TABLE IF NOT EXISTS workflow_files (
+		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+		path TEXT NOT NULL,
+		blob_sha TEXT NOT NULL,
+		content TEXT NOT NULL,
+		PRIMARY KEY (repository_id, path, blob_sha)
+	)`,
 	`CREATE TABLE IF NOT EXISTS pull_requests (
 		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
 		number INTEGER NOT NULL,
@@ -223,20 +232,20 @@ func (s *Store) MarkBackfilled(ctx context.Context, repositoryID int64, keptSHAs
 	return nil
 }
 
-func (s *Store) KeepCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run) error {
+func (s *Store) KeepCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
 	statements := []statement{{
 		sql: `INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 1)
 			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents, on_default_branch = 1`,
 		args: s.commitArgs(repositoryID, commit),
 	}}
-	statements = append(statements, s.runStatements(repositoryID, commit.SHA, runs)...)
+	statements = append(statements, s.runStatements(repositoryID, commit.SHA, runs, files)...)
 	if err := s.write(ctx, statements); err != nil {
 		return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
 	}
 	return nil
 }
 
-func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pullRequest pipeline.PullRequest, head pipeline.Commit, runs []pipeline.Run) error {
+func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pullRequest pipeline.PullRequest, head pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
 	if pullRequest.Merged() {
 		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d as open: it has the merge commit %s", pullRequest.Number, repositoryID, pullRequest.MergeCommitSHA)
 	}
@@ -248,7 +257,7 @@ func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pul
 			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
 		args: s.commitArgs(repositoryID, head),
 	}}
-	statements = append(statements, s.runStatements(repositoryID, head.SHA, runs)...)
+	statements = append(statements, s.runStatements(repositoryID, head.SHA, runs, files)...)
 	statements = append(statements, s.pullRequestStatement(repositoryID, pullRequest))
 	if err := s.write(ctx, statements); err != nil {
 		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d: %w", pullRequest.Number, repositoryID, err)
@@ -357,7 +366,7 @@ func (s *Store) Runs(ctx context.Context, repositoryID int64, sha string) ([]pip
 
 func (s *Store) runsWithoutJobs(ctx context.Context, repositoryID int64, sha string) ([]pipeline.Run, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, attempt, workflow_name, event, actor, status, conclusion, url, created_at, started_at, ended_at
+		`SELECT id, attempt, workflow_name, workflow_path, event, actor, status, conclusion, url, created_at, started_at, ended_at
 			FROM runs WHERE repository_id = ? AND head_sha = ? ORDER BY rowid`,
 		repositoryID, sha,
 	)
@@ -370,7 +379,7 @@ func (s *Store) runsWithoutJobs(ctx context.Context, repositoryID int64, sha str
 	for rows.Next() {
 		var run pipeline.Run
 		var createdAt, startedAt, endedAt string
-		if err := rows.Scan(&run.ID, &run.Attempt, &run.WorkflowName, &run.Event, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
+		if err := rows.Scan(&run.ID, &run.Attempt, &run.WorkflowName, &run.WorkflowPath, &run.Event, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
 			return nil, err
 		}
 		if run.CreatedAt, err = s.timeOf(createdAt); err != nil {
@@ -413,6 +422,38 @@ func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, err
 		jobs = append(jobs, job)
 	}
 	return jobs, rows.Err()
+}
+
+func (s *Store) WorkflowFiles(ctx context.Context, repositoryID int64, sha string) (github.WorkflowFiles, error) {
+	files, err := s.workflowFiles(ctx, repositoryID, sha)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the workflow files of the commit %s: %w", sha, err)
+	}
+	return files, nil
+}
+
+func (s *Store) workflowFiles(ctx context.Context, repositoryID int64, sha string) (github.WorkflowFiles, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT workflow_files.path, workflow_files.blob_sha, workflow_files.content FROM runs
+			JOIN workflow_files ON workflow_files.repository_id = runs.repository_id AND workflow_files.path = runs.workflow_path AND workflow_files.blob_sha = runs.workflow_blob_sha
+			WHERE runs.repository_id = ? AND runs.head_sha = ?`,
+		repositoryID, sha,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	files := github.WorkflowFiles{}
+	for rows.Next() {
+		var path string
+		var file github.WorkflowFile
+		if err := rows.Scan(&path, &file.BlobSHA, &file.Content); err != nil {
+			return nil, err
+		}
+		files[path] = file
+	}
+	return files, rows.Err()
 }
 
 func (s *Store) PullRequests(ctx context.Context, repositoryID int64) ([]pipeline.PullRequest, error) {
@@ -569,15 +610,21 @@ func (s *Store) commitArgs(repositoryID int64, commit pipeline.Commit) []any {
 	return []any{repositoryID, commit.SHA, commit.Subject, commit.Author, s.timeText(commit.CommittedAt), string(parents)}
 }
 
-func (s *Store) runStatements(repositoryID int64, sha string, runs []pipeline.Run) []statement {
+func (s *Store) runStatements(repositoryID int64, sha string, runs []pipeline.Run, files github.WorkflowFiles) []statement {
 	var statements []statement
+	for path, file := range files {
+		statements = append(statements, statement{
+			sql:  `INSERT INTO workflow_files (repository_id, path, blob_sha, content) VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, path, blob_sha) DO NOTHING`,
+			args: []any{repositoryID, path, file.BlobSHA, file.Content},
+		})
+	}
 	for _, run := range runs {
 		statements = append(statements,
 			statement{sql: `DELETE FROM runs WHERE id = ?`, args: []any{run.ID}},
 			statement{
-				sql: `INSERT INTO runs (id, attempt, repository_id, head_sha, workflow_name, event, actor, status, conclusion, url, created_at, started_at, ended_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				args: []any{run.ID, run.Attempt, repositoryID, sha, run.WorkflowName, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt)},
+				sql: `INSERT INTO runs (id, attempt, repository_id, head_sha, workflow_name, workflow_path, workflow_blob_sha, event, actor, status, conclusion, url, created_at, started_at, ended_at)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				args: []any{run.ID, run.Attempt, repositoryID, sha, run.WorkflowName, run.WorkflowPath, files[run.WorkflowPath].BlobSHA, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt)},
 			},
 		)
 		for position, job := range run.Jobs {
