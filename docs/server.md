@@ -165,7 +165,7 @@ Delete it as [Start the Setup Again](#start-the-setup-again) tells, then open th
 | File | Holds |
 | --- | --- |
 | `app.json` | The credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
-| `board.db` | The store: the installations of the App, their repositories, the commits, runs, jobs and pull requests that the backfill of each repository reads, and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db` | The store: the installations of the App, their repositories, the commits, runs, jobs, workflow files and pull requests that the backfill of each repository reads, and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
 The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
@@ -191,28 +191,30 @@ these tables:
 | `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
 | `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request |
-| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `workflow_name`, `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
+| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file that the backfill read at the commit of the run, empty when the backfill got no file; `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `started_at` and `ended_at` |
+| `workflow_files` | `repository_id`, `path` and `blob_sha`, the SHA that GitHub gives the content of the file | `content`, the content of the workflow file as GitHub gives it |
 | `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
 | `backfills` | `repository_id` | `finished_at`, the time in UTC when the backfill of the repository finished |
 
 A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. The
-store gives the commits of the default branch of a repository newest first by `committed_at`, and commits with the
-same time in the order that it kept them. The head commit of a pull request is not a commit of the default branch,
-unless the backfill kept it as a commit of the default branch too. The store gives the pull requests of a repository
-by number, newest first. A repository that leaves the store takes its commits, their runs, the jobs of those runs, its
-pull requests and its backfill with it. The store keeps a delivery for 14 days, and a run for the days to keep runs, as
-[Old Runs and Deliveries](#old-runs-and-deliveries) tells.
+store gives the commits of the default branch of a repository newest first by `committed_at`, and commits with the same
+time in the order that it kept them. The head commit of a pull request is not a commit of the default branch, unless the
+backfill kept it as a commit of the default branch too. The store gives the pull requests of a repository by number,
+newest first. The store keeps each workflow file once for its repository, path and blob SHA: the runs of many commits
+with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs of those
+runs, its workflow files, its pull requests and its backfill with it. The store keeps a delivery for 14 days, and a run
+for the days to keep runs, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells.
 
 The store records the version of its tables in the `user_version` of SQLite. At start, the server compares it with
 the version of the tables that the server makes:
 
 - A store of the same version keeps all of its rows.
 - A store that an earlier version of the server made drops and creates again the tables that the backfill fills:
-  `commits`, `runs`, `jobs`, `pull_requests` and `backfills`. The store keeps its installations, repositories and
-  deliveries, and the backfill reads each repository again, as [The Backfill](#the-backfill) tells. The server makes
-  this change in one step, so an error during the change leaves the store as it was, and the start stops with a message
-  that names the file.
+  `commits`, `runs`, `jobs`, `workflow_files`, `pull_requests` and `backfills`. The store keeps its installations,
+  repositories and deliveries, and the backfill reads each repository again, as [The Backfill](#the-backfill) tells. The
+  server makes this change in one step, so an error during the change leaves the store as it was, and the start stops
+  with a message that names the file.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -231,12 +233,12 @@ At each start, the server reads `app.json`. When the file is there, the setup st
 link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
 sign-ins do not stay: after a restart, each viewer signs in again.
 
-The store stays: the installations, the repositories, the commits, runs and jobs, the pull requests, the backfills that
-finished, and the deliveries. A repository whose backfill finished is not read again. The first start of a server that
-makes a newer version of the tables reads every repository again, as [The Store](#the-store) tells. At start, the worker
-works each delivery that it did not work before the stop, in the order received, before the deliveries that come in
-after the start. A delivery that the worker worked before the stop is not worked again. A stop while the worker works a
-delivery leaves that delivery not worked, or worked with all of its changes.
+The store stays: the installations, the repositories, the commits, runs, jobs and workflow files, the pull requests, the
+backfills that finished, and the deliveries. A repository whose backfill finished is not read again. The first start of
+a server that makes a newer version of the tables reads every repository again, as [The Store](#the-store) tells. At
+start, the worker works each delivery that it did not work before the stop, in the order received, before the deliveries
+that come in after the start. A delivery that the worker worked before the stop is not worked again. A stop while the
+worker works a delivery leaves that delivery not worked, or worked with all of its changes.
 
 The start stops with a message that names the file when:
 
@@ -343,9 +345,10 @@ The page lists the pushes to the default branch that the store holds, newest fir
 - The short SHA, the time in UTC and the subject of the newest commit of the push.
 - One icon for each run of the pipeline of that commit, with the name of the workflow and the state as its text:
   ✓ success, ✗ failure, ⊘ cancelled, – skipped, ● in progress and ○ queued, the icons of `gh pipeline`. A run that
-  has not completed is in progress when it or one of its jobs started, and queued when neither started. The other
-  runs on the SHA, for example a `schedule` run, get no icon. A commit with only other runs shows "Only other runs
-  on this SHA", and a commit with no run shows "No runs".
+  has not completed is in progress when it or one of its jobs started, and queued when neither started. A run
+  downstream of a run of the pipeline gets an icon too. The other runs on the SHA, for example a `schedule` run, get
+  no icon, and neither do the runs downstream of them. A commit with only other runs shows "Only other runs on this
+  SHA", and a commit with no run shows "No runs".
 - "+N in push" when N older commits came in the same push.
 
 Under the pushes, the page lists the open pull requests that the store holds, newest number first. Each row shows:
@@ -430,8 +433,12 @@ The selected commit shows:
 
 A commit with no run shows that GitHub has no workflow run for it, and no graph.
 
-The pipeline of a commit holds the runs of the commit and their downstream runs at every depth. The other runs on the
-SHA, for example a `schedule` run, are not in it: they do not count for the header, and they show nowhere on the page.
+The pipeline of a commit holds the runs of the commit and their downstream runs at every depth. The page gives each
+`workflow_run` run the upstream workflows of the workflow file that the store keeps for it, and finds its upstream run
+with the rule of `gh pipeline`, as [The Upstream Run](cli.md#the-upstream-run) tells, with the same limits. A
+`workflow_run` run whose file the store does not hold, or whose file is not YAML, has no upstream workflows, so it has
+no upstream run. The other runs on the SHA, for example a `schedule` run, are not in the pipeline: they do not count
+for the header, and they show in a list under the graph, as [Other Runs on This SHA](#other-runs-on-this-sha) tells.
 
 The overall state of a pipeline comes from the state of each of its runs:
 
@@ -448,12 +455,23 @@ The overall state of a pipeline comes from the state of each of its runs:
 
 Under the header, the page draws the graph of the pipeline:
 
-- The start point stands at the left. For a commit of the default branch it reads "Push": also for the merge commit
-  of a merged pull request, and for a commit that an open pull request has as its head commit. For the head commit of
-  an open pull request that is not a commit of the default branch, it reads "Pull request #N" with the title of the
-  pull request. Both show the short SHA and the subject of the commit.
-- A line goes from the start point to a box for each run of the pipeline. The boxes stand in one column, in the order
-  in which GitHub created the runs.
+- The start point of the commit stands at the top left. For a commit of the default branch it reads "Push": also for
+  the merge commit of a merged pull request, and for a commit that an open pull request has as its head commit. For
+  the head commit of an open pull request that is not a commit of the default branch, it reads "Pull request #N" with
+  the title of the pull request. Both show the short SHA and the subject of the commit.
+- A solid line goes from the start point to the box of each run that the commit started. These boxes stand in the
+  first column, one under another, in the order in which GitHub created the runs. A `workflow_run` run with no
+  upstream run on the commit starts from the start point of the commit too, with the label "upstream run not found"
+  above its box.
+- A downstream run stands in the column to the right of its upstream run, level with it or lower, and never above it.
+  A dashed line goes from the upstream run to it, because the rule finds the link and GitHub does not record it. A
+  chain three runs deep takes three columns. The downstream runs of one run stand one under another, in the order in
+  which GitHub created them.
+- Each manual run, with the event `workflow_dispatch`, has a start point of its own. It reads "Manual run" and "by"
+  with the login of the person who started the run, and the short SHA and the subject of the commit. A solid line goes
+  from it to the box of the run. The start point, the manual run and the runs downstream of it make a band, which
+  stands below the band of the commit, and the next manual run makes the next band. No two bands stand over each
+  other, so a band of a manual run does not move the runs of the commit.
 - The box of a run shows the icon of its state, the name of its workflow and its run time. A run that has not started
   shows its status, for example "queued" or "waiting", in place of a run time.
 - In the box of each run, a box for each of its jobs stands one under another, in the order of the run. The box of a
@@ -465,6 +483,22 @@ Under the header, the page draws the graph of the pipeline:
 
 The server draws the graph as SVG, and the page has no script. A graph wider than the page shrinks to the width of the
 page, and a narrower graph keeps its size. The page has no zoom.
+
+A line shows no rule: no mark "derived" or "earlier attempt", and no wait between two runs. `gh pipeline` shows those
+marks, as [The Upstream Run](cli.md#the-upstream-run) tells.
+
+### Other Runs on This SHA
+
+GitHub runs some events on the newest commit of the default branch, not on the commit that the event is about: a
+comment on a pull request, a schedule, and some GitHub features. These runs have the SHA of the commit, but the commit
+did not start them, as [Other Runs on This SHA](cli.md#other-runs-on-this-sha) in the CLI tells. They get no box on the
+graph. Under the graph, the list "Other runs on this SHA" shows each of them, and each run downstream of one, with:
+
+- The icon of its state, the name of its workflow and its event.
+- A link "Open on GitHub" to the page of the run.
+
+A commit with no other run shows no list. A commit with only other runs shows that GitHub has no workflow run for it,
+no graph, and the list.
 
 ## Webhooks
 
@@ -539,9 +573,9 @@ delivery again from **Recent Deliveries**, as [The Signature](#the-signature) te
 ## The Backfill
 
 The backfill of a repository is the read of the last 50 commits of its default branch, of its open and merged pull
-requests, and of the runs of each of those commits and of the head commit of each open pull request, with their jobs.
-[The Page of a Repository](#the-page-of-a-repository) shows them. No page shows the state of a backfill: the log of
-the server tells the backfill of each repository.
+requests, and of the runs of each of those commits and of the head commit of each open pull request, with their jobs and
+their workflow files. [The Page of a Repository](#the-page-of-a-repository) shows them. No page shows the state of a
+backfill: the log of the server tells the backfill of each repository.
 
 The server reads a repository through an installation token of the App: a token that GitHub gives the App for one
 installation, and that lasts one hour. The App asks GitHub for the token with a token that its private key signs, and
@@ -559,16 +593,21 @@ It reads one repository at a time, with one request at a time, and the worker wo
 backfill. Each request to GitHub has a timeout of 30 seconds. Before the setup ends, the server reads no repository.
 
 For each repository, the backfill reads the default branch and its last 50 commits, newest first. For each commit, it
-reads the runs of the commit, and for each run the jobs of its last attempt. The store keeps each commit, with its
-author, its time and its parents, and its runs and their jobs in one step. The backfill keeps no run that GitHub created
-before the days to keep runs, and it does not read the jobs of such a run.
+reads the runs of the commit, and for each run the jobs of its last attempt. For each path of the runs of the commit,
+it reads the workflow file at that commit, once for each path, also when more than one run comes from one file. The
+store keeps each commit, with its author, its time and its parents, its runs and their jobs, and the workflow files of
+the runs in one step. A file that GitHub does not give leaves its runs with no file, and the backfill goes on: a path
+that is not at the commit, a path that names a directory, and a file over 1 MB, whose content the contents endpoint
+does not give. The backfill keeps no run that GitHub created before the days to keep runs, and it does not read the
+jobs or the workflow file of such a run.
 
 After the commits, the backfill reads the 50 open pull requests that GitHub updated last. For each one, it reads the
-head commit and the runs of that commit, with the jobs of each run. A head commit that the backfill read already, as a
-commit of the default branch or as the head commit of another open pull request, is not read again: the backfill uses
-that commit and its runs, and counts the runs once. The store keeps each open pull request with its head commit and the
-runs and jobs of that commit in one step, apart from the commits of the default branch. The rule for old runs is the
-same as for a commit of the default branch.
+head commit and the runs of that commit, with the jobs of each run and the workflow files of the runs, as for a commit
+of the default branch. A head commit that the backfill read already, as a commit of the default branch or as the head
+commit of another open pull request, is not read again: the backfill uses that commit and its runs, and counts the runs
+once. The store keeps each open pull request with its head commit and the runs, jobs and workflow files of that commit
+in one step, apart from the commits of the default branch. The rule for old runs is the same as for a commit of the
+default branch.
 
 Then the backfill reads the 100 closed pull requests that GitHub updated last, and the store keeps those that GitHub
 merged, each with its merge commit: the commit that its merge put on the base branch. A pull request closed with no
@@ -582,10 +621,10 @@ requests that this backfill read, also when an earlier backfill that stopped kep
 with no runs and a repository with no pull request finish their backfill too.
 
 The server reads a repository once. A run that changes on GitHub after the backfill keeps the state that the backfill
-read. The store keeps the last attempt of each run, as the list of runs of GitHub gives it, and no workflow file. A
-repository that leaves the store and joins it again during its backfill is not marked backfilled, and gets a new
-backfill of all its commits. A repository that leaves the store during its backfill keeps no commits, runs or pull
-requests in the store, and the log tells it:
+read. The store keeps the last attempt of each run, as the list of runs of GitHub gives it, with the workflow file that
+the backfill read at its commit. A repository that leaves the store and joins it again during its backfill is not marked
+backfilled, and gets a new backfill of all its commits. A repository that leaves the store during its backfill keeps no
+commits, runs or pull requests in the store, and the log tells it:
 
 ```
 level=INFO msg="the backfill of a repository ended, because the repository left the store" repository=octo-org/ledger
@@ -614,13 +653,14 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 | The runs of each head commit | 1 for each open pull request whose head commit is not one of the last 50 commits, and 1 more for each 100 runs of a head commit after the first 100 |
 | The merged pull requests | 1, for the 100 closed pull requests that GitHub updated last |
 | The jobs of each run | 1 for each run that the backfill keeps, of a commit or of a head commit, and 1 more for each 100 jobs of a run after the first 100 |
-| The workflow file of each `workflow_run` run | 1 for each workflow file of the `workflow_run` runs that the backfill keeps of a commit or of a head commit |
+| The workflow files of each commit | 1 for each workflow path of the runs that the backfill keeps of a commit or of a head commit |
 
-For example, a repository with 4 runs on each of its last 50 commits, of which 1 is a `workflow_run` run, and with no
-open pull request costs about 3 + 50 + 200 + 50 + 2 = 305 calls. With 50 open pull requests whose head commits are not
-commits of the default branch, each with 4 runs and no `workflow_run` run on its head commit, the backfill costs
-50 + 50 + 200 = 300 more calls, about 605 in all. The read of the workflow file finds the upstream workflows of the
-run, as the CLI does, and the store does not keep them.
+For example, a repository with 4 runs from 4 workflow files on each of its last 50 commits, and with no open pull
+request, costs about 3 + 50 + 200 + 200 + 2 = 455 calls: 3 for the token, the default branch and the commits, 50 for
+the runs, 200 for the jobs, 200 for the workflow files and 2 for the pull requests. With 50 open pull requests whose
+head commits are not commits of the default branch, each with 4 runs from 4 workflow files on its head commit, the
+backfill costs 50 + 50 + 200 + 200 = 500 more calls, about 955 in all. The store keeps the workflow files, and the page
+finds the upstream run of each `workflow_run` run from them, as the CLI does from the file that it reads.
 
 The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
 organization with many repositories or users. All the repositories of one installation share its limit, so a team
@@ -652,9 +692,9 @@ At start and every hour, the server deletes:
   days, 90 when it is not given. A run created after that time stays.
 - Each delivery that the server received more than 14 days before, worked or not.
 
-The commits and the pull requests stay. The backfill does not read a repository again after its backfill finished, so
-the server does not read a deleted run again. The log tells the number of runs and of deliveries that each deletion
-removed:
+The commits, the workflow files and the pull requests stay. The backfill does not read a repository again after its
+backfill finished, so the server does not read a deleted run again. The log tells the number of runs and of deliveries
+that each deletion removed:
 
 ```
 level=INFO msg="the server deleted old runs and deliveries" runs=31 deliveries=420

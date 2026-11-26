@@ -284,11 +284,11 @@ run with its person, and the label "upstream run not found". Under the graph, it
 and how the graph places each run; it points to the limits of the rule of the upstream run.
 
 **Acceptance Criteria:**
-- [ ] The table of the store lists the workflow files and the path of a run, and no sentence still says that the
+- [x] The table of the store lists the workflow files and the path of a run, and no sentence still says that the
   store keeps no workflow file.
-- [ ] The table of calls of the backfill counts one read for each workflow path of the runs of each kept commit, with
+- [x] The table of calls of the backfill counts one read for each workflow path of the runs of each kept commit, with
   a worked example.
-- [ ] The section of the page of a commit tells the dashed line, the label "upstream run not found", the start point
+- [x] The section of the page of a commit tells the dashed line, the label "upstream run not found", the start point
   of a manual run and the list of other runs, and links to the limits of the rule in `docs/cli.md`.
 
 **Affected Files/Modules:**

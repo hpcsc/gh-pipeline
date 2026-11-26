@@ -114,7 +114,7 @@
     },
     {
       "n": 6,
-      "done": false,
+      "done": true,
       "title": "Document the workflow files and the place of each run",
       "language": "Markdown",
       "testable": false,
