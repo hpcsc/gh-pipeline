@@ -889,6 +889,30 @@ func (f *fakeGitHub) answerCommit(repository github.Repository, token string, co
 	)
 }
 
+func (f *fakeGitHub) answerCompare(repository github.Repository, token, before, after string, oldestFirst ...pipeline.Commit) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, commit := range oldestFirst {
+		parents := []map[string]any{}
+		for _, parent := range commit.Parents {
+			parents = append(parents, map[string]any{"sha": parent})
+		}
+		listed = append(listed, map[string]any{
+			"sha": commit.SHA,
+			"commit": map[string]any{
+				"message":   commit.Subject + "\n\nThe body of the message.",
+				"author":    map[string]any{"name": commit.Author, "date": commit.CommittedAt.Add(-time.Minute)},
+				"committer": map[string]any{"name": "GitHub", "date": commit.CommittedAt},
+			},
+			"parents": parents,
+		})
+	}
+	return f.answer(
+		fmt.Sprintf("GET https://api.github.com/repos/%s/compare/%s...%s Bearer %s", repository.FullName(), before, after, token),
+		http.StatusOK,
+		mustJSON(map[string]any{"status": "ahead", "ahead_by": len(listed), "total_commits": len(listed), "commits": listed}),
+	)
+}
+
 func (f *fakeGitHub) answerEmptyRepository(repository github.Repository, token string) *fakeGitHub {
 	return f.
 		answerDefaultBranch(repository, token, "main").

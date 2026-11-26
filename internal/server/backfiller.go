@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
@@ -202,8 +201,8 @@ func (b *backfiller) workflowPathsOf(runs []pipeline.Run) []string {
 }
 
 func (b *backfiller) leftTheStore(ctx context.Context, repository github.Repository) bool {
-	repositories, err := b.store.Repositories(ctx)
-	return err == nil && !slices.ContainsFunc(repositories, func(held github.Repository) bool { return held.ID == repository.ID })
+	held, err := b.store.HoldsRepository(ctx, repository.ID)
+	return err == nil && !held
 }
 
 type keptCounts struct {

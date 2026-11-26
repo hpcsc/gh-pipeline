@@ -44,7 +44,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the commits of a push to the default branch, with the runs of its newest commit",
       "language": "Go",
       "testable": true,

@@ -2086,6 +2086,33 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("holds repository", func(t *testing.T) {
+		t.Run("a repository of an installation that the store keeps is held, and a repository with another ID is not", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			held := map[int64]bool{}
+			for _, id := range []int64{payments.ID, ledger.ID} {
+				holds, err := opened.HoldsRepository(context.Background(), id)
+				require.NoError(t, err)
+				held[id] = holds
+			}
+
+			require.Equal(t, map[int64]bool{payments.ID: true, ledger.ID: false}, held)
+		})
+
+		t.Run("a store that cannot read the repositories gives an error that names the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE repositories RENAME TO repositories_aside`)
+			require.NoError(t, err)
+
+			_, err = opened.HoldsRepository(context.Background(), payments.ID)
+
+			require.ErrorContains(t, err, "the server cannot read whether the store holds the repository 718302541")
+		})
+	})
+
 	t.Run("repositories to backfill", func(t *testing.T) {
 		t.Run("are the repositories that are not marked backfilled, by full name", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))

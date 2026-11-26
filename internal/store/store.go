@@ -198,6 +198,15 @@ func (s *Store) Repositories(ctx context.Context) ([]github.Repository, error) {
 	return repositories, nil
 }
 
+func (s *Store) HoldsRepository(ctx context.Context, repositoryID int64) (bool, error) {
+	var held bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM repositories WHERE id = ?)`, repositoryID).Scan(&held)
+	if err != nil {
+		return false, fmt.Errorf("the server cannot read whether the store holds the repository %d: %w", repositoryID, err)
+	}
+	return held, nil
+}
+
 func (s *Store) RepositoriesToBackfill(ctx context.Context) ([]github.Repository, error) {
 	repositories, err := s.repositories(ctx, `SELECT id, installation_id, owner, name FROM repositories
 		WHERE id NOT IN (SELECT repository_id FROM backfills) ORDER BY owner, name`)

@@ -92,6 +92,14 @@ func (w *worker) work(ctx context.Context, delivery github.Delivery) error {
 		return w.keepJob(ctx, delivery.ID, jobChange)
 	}
 
+	pushChange, found, err := github.ReadPushChange(delivery)
+	if err != nil {
+		return w.skipUnreadable(ctx, delivery.ID, err)
+	}
+	if found {
+		return w.keepPush(ctx, delivery.ID, pushChange)
+	}
+
 	installationChange, found, err := github.ReadInstallationChange(delivery)
 	if err != nil {
 		return w.skipUnreadable(ctx, delivery.ID, err)
@@ -186,6 +194,68 @@ func (w *worker) keepJob(ctx context.Context, deliveryID string, change github.J
 		return err
 	}
 	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) keepPush(ctx context.Context, deliveryID string, change github.PushChange) error {
+	repositoryHeld, err := w.store.HoldsRepository(ctx, change.Repository.ID)
+	if err != nil {
+		return err
+	}
+	if !repositoryHeld {
+		return w.store.MarkWorked(ctx, deliveryID)
+	}
+	_, newestHeld, err := w.store.Commit(ctx, change.Repository.ID, change.After)
+	if err != nil {
+		return err
+	}
+
+	var commits []pipeline.Commit
+	var newestRuns []pipeline.Run
+	var newestFiles github.WorkflowFiles
+	client, readErr := w.clients.forRepository(change.Repository)
+	if readErr == nil {
+		commits, readErr = client.CommitsOfPush(ctx, change.Before, change.After)
+	}
+	if len(commits) > 0 && !newestHeld {
+		newestRuns, newestFiles, readErr = w.readRunsOf(ctx, client, change.After)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if readErr != nil {
+		w.config.Log.Warn("the worker cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
+		if err := w.backfiller.markToBackfill(ctx, change.Repository.ID); err != nil {
+			return err
+		}
+		return w.store.MarkWorked(ctx, deliveryID)
+	}
+	for _, commit := range commits {
+		var runs []pipeline.Run
+		var files github.WorkflowFiles
+		if commit.SHA == change.After {
+			runs, files = newestRuns, newestFiles
+		}
+		if err := w.store.KeepCommit(ctx, change.Repository.ID, commit, runs, files); err != nil {
+			return err
+		}
+	}
+	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) readRunsOf(ctx context.Context, client *github.Client, sha string) ([]pipeline.Run, github.WorkflowFiles, error) {
+	runs, err := client.Runs(ctx, sha, w.config.oldestRunToKeep(time.Now()))
+	if err != nil {
+		return nil, nil, err
+	}
+	var paths []string
+	for _, run := range runs {
+		paths = append(paths, run.WorkflowPath)
+	}
+	files, err := client.WorkflowFiles(ctx, sha, paths)
+	if err != nil {
+		return nil, nil, err
+	}
+	return runs, files, nil
 }
 
 func (w *worker) keepInstallationChange(ctx context.Context, deliveryID string, change github.InstallationChange) error {

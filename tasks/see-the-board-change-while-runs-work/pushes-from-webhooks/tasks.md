@@ -148,17 +148,17 @@ runs of the newest commit with their jobs and workflow files. A reload of the pa
 the top of the list.
 
 **Acceptance Criteria:**
-- [ ] Within a few seconds after the receiver keeps a `push` delivery to the default branch of a repository that the
+- [x] Within a few seconds after the receiver keeps a `push` delivery to the default branch of a repository that the
   store holds, the store holds each commit of the push, with its parents, as a commit of the default branch.
-- [ ] A reload of the page of the repository shows the push at the top of the list, selected, with "+N in push" for its
+- [x] A reload of the page of the repository shows the push at the top of the list, selected, with "+N in push" for its
   older commits.
-- [ ] When the store did not hold the newest commit, the worker reads its runs, with their jobs and workflow files, and
+- [x] When the store did not hold the newest commit, the worker reads its runs, with their jobs and workflow files, and
   the store keeps them with it. A commit that the store held already, for example as the head commit of a pull
   request, becomes a commit of the default branch and keeps its runs, with no read of runs.
-- [ ] A later `workflow_run` or `workflow_job` delivery of the newest commit changes its runs.
-- [ ] A push to another branch, of a tag, or to a repository that the store does not hold changes nothing and counts as
+- [x] A later `workflow_run` or `workflow_job` delivery of the newest commit changes its runs.
+- [x] A push to another branch, of a tag, or to a repository that the store does not hold changes nothing and counts as
   worked.
-- [ ] When GitHub refuses a read or does not answer in time, the push keeps no commit, the log names the repository, the
+- [x] When GitHub refuses a read or does not answer in time, the push keeps no commit, the log names the repository, the
   delivery ID and the cause, the delivery counts as worked, and the repository is marked to backfill, as for a run.
 
 **Affected Files/Modules:**
