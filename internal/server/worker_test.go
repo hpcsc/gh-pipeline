@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"os"
@@ -470,6 +471,45 @@ func TestWorker(t *testing.T) {
 			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
 		})
 
+		t.Run("a workflow_job delivery of a new attempt that comes after the workflow_run delivery of that attempt adds the job to that attempt", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 3, 0, time.UTC)}
+			relint := pipeline.Job{ID: 86201201, Name: "lint", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 4, 0, time.UTC)}
+			board := boardWithCommit(t, dataFolder, gitHubOfPayments().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, rebuild), io.Discard)
+			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			firstAttempt := completedCI(createdAt)
+			firstAttempt.Jobs = []pipeline.Job{completedBuild()}
+			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, firstAttempt, nil))
+			run(t, board)
+			postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"run_attempt": 2, "created_at": createdAt.Format(time.RFC3339)})
+
+			postJobWith(t, board, "delivery-2", "workflow_job_queued.json", map[string]any{"id": 86201201, "name": "lint", "run_attempt": 2, "started_at": "2026-11-26T10:20:04Z"})
+
+			requireNoDeliveryToWork(t, dataFolder)
+			secondAttempt := recordedCI(createdAt)
+			secondAttempt.Attempt = 2
+			secondAttempt.Jobs = []pipeline.Job{rebuild, relint}
+			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+		})
+
+		t.Run("a board whose GitHub App is not set up keeps a new run as the delivery gives it, logs the cause, and marks the repository to backfill", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHubOfPayments().httpClient()})
+			require.NoError(t, err)
+			holdCommit(t, dataFolder)
+			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			delivery := github.Delivery{ID: "delivery-1", Event: "workflow_run", Payload: []byte(runPayload(t, "workflow_run_requested.json", map[string]any{"created_at": createdAt.Format(time.RFC3339)}))}
+			require.NoError(t, storeIn(t, dataFolder).KeepDelivery(context.Background(), delivery, time.Now()))
+
+			run(t, board)
+
+			requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+			requireNoDeliveryToWork(t, dataFolder)
+			requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the setup of the GitHub App has not ended"`)
+			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+		})
+
 		t.Run("a mark to backfill during a backfill of the repository makes the backfill read the repository again after it", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			gitHub := newFakeGitHub().
@@ -655,8 +695,7 @@ func TestWorker(t *testing.T) {
 			payload string
 		}{
 			"an installation delivery with the action suspend": {event: "installation", payload: recordedPayload(t, "installation_suspend.json")},
-			"a ping delivery":         {event: "ping", payload: pingPayload},
-			"a workflow_run delivery": {event: "workflow_run", payload: `{"action":"completed","workflow_run":{"id":30433642,"head_sha":"6dcb09b5b57875f334f61aebed695e2e4193db5e"}}`},
+			"a ping delivery": {event: "ping", payload: pingPayload},
 		}
 		for name, other := range others {
 			t.Run(name+" changes no repository, and counts as worked", func(t *testing.T) {
@@ -1029,11 +1068,15 @@ func postRun(t *testing.T, board *server.Server, id, file string, createdAt time
 }
 
 func postRunWith(t *testing.T, board *server.Server, id, file string, fields map[string]any) {
+	body := runPayload(t, file, fields)
+	requireAccepted(t, postDelivery(board, id, "workflow_run", body, signedWith(webhookSecretOfTheApp, body)))
+}
+
+func runPayload(t *testing.T, file string, fields map[string]any) string {
 	var payload map[string]any
 	require.NoError(t, json.Unmarshal([]byte(recordedPayload(t, file)), &payload))
 	maps.Copy(payload["workflow_run"].(map[string]any), fields)
-	body := mustJSON(payload)
-	requireAccepted(t, postDelivery(board, id, "workflow_run", body, signedWith(webhookSecretOfTheApp, body)))
+	return mustJSON(payload)
 }
 
 func postRunOf(t *testing.T, board *server.Server, id string, repository github.Repository, fields map[string]any) {
