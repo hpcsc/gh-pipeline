@@ -6,7 +6,7 @@
     {
       "n": 1,
       "done": false,
-      "title": "Give the overall status, the counts and the duration of a pipeline",
+      "title": "Give the state of a run and of a job, and the overall state, the counts and the duration of a pipeline",
       "language": "Go",
       "testable": true,
       "certainty": "medium",
@@ -14,14 +14,23 @@
       "patterns_to_follow": [
         "internal/pipeline/run.go:33-42",
         "internal/pipeline/job.go:14-23",
+        "internal/cli/text/text.go:109-127",
+        "internal/server/commits_view.go:185-204",
         "docs/prototype/board.html:499-507",
         "docs/prototype/board.html:604-629",
         "internal/pipeline/pipeline_test.go:13-40"
       ],
       "depends_on": [],
       "affected_files": [
+        "internal/pipeline/state.go",
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go",
+        "internal/pipeline/job.go",
+        "internal/pipeline/job_test.go",
         "internal/pipeline/pipeline.go",
-        "internal/pipeline/pipeline_test.go"
+        "internal/pipeline/pipeline_test.go",
+        "internal/cli/text/text.go",
+        "internal/server/commits_view.go"
       ]
     },
     {
@@ -37,7 +46,9 @@
         "internal/pipeline/pipeline.go:17-55",
         "internal/pipeline/pipeline_test.go:13-40"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/layout/layout.go",
         "internal/layout/layout_test.go"
@@ -52,13 +63,18 @@
       "certainty": "medium",
       "blast_radius": "high",
       "patterns_to_follow": [
+        "internal/store/store.go:281-319",
         "internal/server/repositories_view.go:30-61",
         "internal/server/server.go:100-112",
         "internal/server/server_test.go:313-387",
         "docs/prototype/board.html:723-783"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
         "internal/server/server.go",
         "internal/server/commits_view.go",
         "internal/server/commits_view_test.go",
@@ -79,7 +95,10 @@
         "task:2",
         "task:3"
       ],
-      "depends_on": [2, 3],
+      "depends_on": [
+        2,
+        3
+      ],
       "affected_files": [
         "internal/server/commits_view.go",
         "internal/server/commits_view_test.go",
@@ -97,7 +116,9 @@
       "patterns_to_follow": [
         "docs/server.md:285-306"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md"
       ]

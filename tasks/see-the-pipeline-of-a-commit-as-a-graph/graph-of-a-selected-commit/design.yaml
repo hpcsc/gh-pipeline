@@ -1,16 +1,48 @@
 design: planned
 types:
+  - name: State
+    package: internal/pipeline
+    change: new
+    does: the state of a run or of a job, from its status and conclusion on GitHub, which the CLI and the board show
+    owns:
+      - a run or a job with no conclusion is in progress when it started, and queued when it did not
+      - success is success, skipped and neutral are skipped, cancelled is cancelled, and every other conclusion is failure
+    fields: []
+    methods: []
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one workflow run of a commit, with its jobs and its downstream runs
+    owns:
+      - a run that waits for an approval after one of its jobs started is in progress
+    fields: []
+    methods: [State]
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of a workflow run
+    owns: []
+    fields: []
+    methods: [State]
   - name: Pipeline
     package: internal/pipeline
     change: changed
     does: all the runs that one commit started, their jobs, and the links between them
     owns:
       - the runs of a pipeline are its runs and their downstream runs at every depth, and not the other runs on the SHA
-      - the status is queued, in progress or completed, in the words of GitHub, over every run of the pipeline
+      - the overall state is queued, in progress, or the conclusion of its runs once every run has completed
       - the conclusion of a completed pipeline is failure, cancelled, skipped or success, in that order of precedence
-      - the duration runs from the first creation of a run to the last end of a job, or to now while a run works
+      - the duration runs from the first creation of a run to the last end of a run or a job, or to now while a run works
     fields: [Commit, Runs, OtherRuns, PushedWith]
-    methods: [Status, Conclusion, RunCount, JobCount, Duration]
+    methods: [State, RunCount, JobCount, Duration]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of one board, in its data folder
+    owns:
+      - one commit of a repository is read by the ID of the repository and its SHA, of the default branch or the head commit of a pull request
+    fields: []
+    methods: [Commit]
   - name: Graph
     package: internal/layout
     change: new
@@ -63,6 +95,66 @@ types:
       - each run links to its address on GitHub, and each job to the address of its run with /job/ and its ID
     fields: []
     methods: [show]
+  - name: shownPipeline
+    package: internal/server
+    change: changed
+    does: the commit of one row of the page, with the icons of its runs, the address of its page and whether it is selected
+    owns: []
+    fields: [ShortSHA, Runs, HasOtherRuns, Address, Selected]
+    methods: []
+  - name: shownRun
+    package: internal/server
+    change: changed
+    does: the icon of one run in a row of the page
+    owns: []
+    fields: [Name, State]
+    methods: []
+  - name: shownState
+    package: internal/server
+    change: new
+    does: the icon, the text and the colour class of one pipeline.State on the page
+    owns:
+      - each pipeline.State shows with the icon that gh pipeline shows for it
+    fields: [Class, Icon, Text]
+    methods: []
+  - name: selectedCommit
+    package: internal/server
+    change: new
+    does: the header and the graph of the selected commit, as the page shows them
+    owns:
+      - the duration reads running for while the pipeline has not completed
+    fields: [SHA, Subject, Author, PullRequest, State, RunCount, JobCount, Duration, Running, Graph]
+    methods: []
+  - name: shownGraph
+    package: internal/server
+    change: new
+    does: the graph of the selected commit, with the texts and links of its start point and boxes
+    owns: []
+    fields: [Width, Height, StartPoint, Lines, Runs]
+    methods: []
+  - name: shownStartPoint
+    package: internal/server
+    change: new
+    does: the start point of the graph, with what started the pipeline, the short SHA and the subject
+    owns:
+      - the start point of the head commit of an open pull request names the pull request, and any other commit is a push
+    fields: [X, Y, Width, Height, Label, ShortSHA, Subject]
+    methods: []
+  - name: shownRunBox
+    package: internal/server
+    change: new
+    does: the box of one run on the graph, with its name, state, run time, link and the boxes of its jobs
+    owns:
+      - a name too long for its box is cut, and the whole name stays as its title
+    fields: [X, Y, Width, Height, Name, ShownName, State, RunTime, URL, Jobs]
+    methods: []
+  - name: shownJobBox
+    package: internal/server
+    change: new
+    does: the box of one job on the graph, with its name, state, run time and link
+    owns: []
+    fields: [X, Y, Width, Height, Name, ShownName, State, RunTime, URL]
+    methods: []
 functions:
   - "layout.Place(p pipeline.Pipeline) Graph"
 words:
@@ -75,9 +167,12 @@ words:
   - concept: a mark on the graph from a start point or a box to another box
     word: line
     not: [edge, arrow, link, connector]
-  - concept: the status and conclusion of the whole pipeline of a commit
-    word: overall status
-    not: [aggregate state, summary status, health]
+  - concept: the state of a run or of a job, from its status and conclusion on GitHub
+    word: state
+    not: [result, outcome, health]
+  - concept: the state of the whole pipeline of a commit
+    word: overall state
+    not: [overall status, aggregate state, summary status, health]
   - concept: the time from the first queued run of a pipeline to the end of its last job
     word: duration
     not: [lead time, elapsed, span, total time]
