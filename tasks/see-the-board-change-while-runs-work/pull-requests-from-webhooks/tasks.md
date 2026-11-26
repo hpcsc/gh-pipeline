@@ -72,12 +72,12 @@ Story acceptance criteria that this change covers (the store side; a reload of t
 commit, merged with its merge commit, or closed with neither.
 
 **Acceptance Criteria:**
-- [ ] A delivery with the action `opened`, `reopened`, `synchronize` or `edited` gives its repository and the open pull
+- [x] A delivery with the action `opened`, `reopened`, `synchronize` or `edited` gives its repository and the open pull
   request with its number, title, address and head SHA.
-- [ ] A delivery with the action `closed` of a merged pull request gives the pull request with its merge commit and no
+- [x] A delivery with the action `closed` of a merged pull request gives the pull request with its merge commit and no
   head SHA; of a pull request closed with no merge, it gives a closed pull request.
-- [ ] The merge commit that GitHub gives an open pull request is not taken.
-- [ ] Another action gives no change. A delivery of another event gives no change. A payload that does not parse is an
+- [x] The merge commit that GitHub gives an open pull request is not taken.
+- [x] Another action gives no change. A delivery of another event gives no change. A payload that does not parse is an
   error that names the delivery ID.
 
 **Affected Files/Modules:**
