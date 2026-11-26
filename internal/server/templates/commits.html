@@ -38,6 +38,8 @@
   .pill.skipped, .pill.cancelled { color: var(--muted); }
   .graph { display: block; max-width: 100%; height: auto; margin-top: 16px; }
   .graph .line { stroke: #afb8c1; stroke-width: 1.5; }
+  .graph .dashed { stroke-dasharray: 6 4; }
+  .graph .note { font-size: 12px; fill: var(--muted); }
   .graph .box { fill: #fff; stroke: var(--line); }
   .graph .start .box { fill: var(--page); }
   .graph .job .box { fill: var(--page); }
@@ -61,6 +63,10 @@
   .run.in-progress, .run.queued { color: #9a6700; }
   .run.skipped, .run.cancelled { color: var(--muted); }
   .chip { padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+  .commit h4 { margin: 24px 0 4px; font-size: 15px; }
+  .hint { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+  .other-runs { list-style: none; margin: 0; padding: 0; }
+  .other-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   a { color: var(--accent); }
   button { padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
 </style>
@@ -109,12 +115,17 @@
 </div>
 {{with .Graph}}<svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}">
 <title>The runs and jobs of this commit</title>
-{{range .Lines}}<line class="line" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
-{{end}}{{with .StartPoint}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
-{{end}}{{range .RunBoxes}}<a href="{{.Address}}"><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46">{{.RunTime}}</text></g></a>
+{{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
+{{end}}{{range .StartPoints}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}{{if .Actor}} by {{.Actor}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else if .Actor}}<text x="12" y="44">by {{.CutActor}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
+{{end}}{{range .RunBoxes}}<a href="{{.Address}}"><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46">{{.RunTime}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a>
 {{range .JobBoxes}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time" x="28" y="38">{{.RunTime}}</text></g></a>
 {{end}}{{end}}</svg>
 {{end}}{{else}}<p>GitHub has no workflow run for this commit.</p>
+{{end}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
+<p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>
+<ul class="other-runs">
+{{range .}}  <li><span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{.State.Icon}}</span><span>{{.Name}}</span><span class="chip">{{.Event}}</span><a href="{{.Address}}">Open on GitHub</a></li>
+{{end}}</ul>
 {{end}}</section>
 {{end}}</div>
 {{end}}</main>

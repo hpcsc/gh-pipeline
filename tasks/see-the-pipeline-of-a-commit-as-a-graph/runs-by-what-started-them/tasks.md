@@ -241,18 +241,18 @@ so the pipeline links it under its upstream run, and draws the graph with dashed
 run with its person, and the label "upstream run not found". Under the graph, it lists the other runs on the SHA.
 
 **Acceptance Criteria:**
-- [ ] The page reads the upstream workflows of each `workflow_run` run from the stored workflow file of its run, and
+- [x] The page reads the upstream workflows of each `workflow_run` run from the stored workflow file of its run, and
   the pipeline links the same runs that `gh pipeline` links for the same runs and files.
-- [ ] A dashed line goes from each upstream run to its downstream run; the line from a start point is solid.
-- [ ] A `workflow_run` run with no upstream run on the commit starts from the start point of the commit, with the
+- [x] A dashed line goes from each upstream run to its downstream run; the line from a start point is solid.
+- [x] A `workflow_run` run with no upstream run on the commit starts from the start point of the commit, with the
   label "upstream run not found".
-- [ ] The start point of a manual run says that a person started the run, with the login of that person.
-- [ ] Under the graph, the list "Other runs on this SHA" shows each other run and each run downstream of one, with its
+- [x] The start point of a manual run says that a person started the run, with the login of that person.
+- [x] Under the graph, the list "Other runs on this SHA" shows each other run and each run downstream of one, with its
   status icon, its workflow name, its event and a link to the run on GitHub. A commit with no other run shows no
   list.
-- [ ] The status icons of a row in the list of commits count each run of the pipeline, downstream runs included, and
+- [x] The status icons of a row in the list of commits count each run of the pipeline, downstream runs included, and
   no other run.
-- [ ] A stored workflow file that is not YAML gives its runs no upstream workflows, and the page still shows.
+- [x] A stored workflow file that is not YAML gives its runs no upstream workflows, and the page still shows.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go`

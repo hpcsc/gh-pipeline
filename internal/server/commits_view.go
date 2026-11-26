@@ -137,12 +137,24 @@ func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository
 	}
 	runs := map[string][]pipeline.Run{}
 	for _, commit := range commits {
-		runs[commit.SHA], err = v.store.Runs(ctx, repository.ID, commit.SHA)
+		runs[commit.SHA], err = v.runsOf(ctx, repository, commit.SHA)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
 	return pipeline.Pushes(commits, runs, v.config.oldestRunToKeep(now)), runs, nil
+}
+
+func (v *commitsView) runsOf(ctx context.Context, repository github.Repository, sha string) ([]pipeline.Run, error) {
+	runs, err := v.store.Runs(ctx, repository.ID, sha)
+	if err != nil {
+		return nil, err
+	}
+	files, err := v.store.WorkflowFiles(ctx, repository.ID, sha)
+	if err != nil {
+		return nil, err
+	}
+	return files.GiveUpstreamWorkflows(runs), nil
 }
 
 func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline.Push, runs map[string][]pipeline.Run, selectedSHA string) []pushRow {
@@ -164,7 +176,7 @@ func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository gith
 		if pullRequest.Merged() {
 			continue
 		}
-		runs, err := v.store.Runs(ctx, repository.ID, pullRequest.HeadSHA)
+		runs, err := v.runsOf(ctx, repository, pullRequest.HeadSHA)
 		if err != nil {
 			return nil, err
 		}
@@ -185,18 +197,19 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	if !found {
 		return selectedCommit{}, false, nil
 	}
-	runs, err := v.store.Runs(ctx, repository.ID, sha)
+	runs, err := v.runsOf(ctx, repository, sha)
 	if err != nil {
 		return selectedCommit{}, false, err
 	}
 
 	p := pipeline.New(commit, runs, nil)
 	selected := selectedCommit{
-		SHA:      commit.SHA,
-		Subject:  commit.Subject,
-		Author:   commit.Author,
-		RunCount: p.RunCount(),
-		JobCount: p.JobCount(),
+		SHA:       commit.SHA,
+		Subject:   commit.Subject,
+		Author:    commit.Author,
+		RunCount:  p.RunCount(),
+		JobCount:  p.JobCount(),
+		OtherRuns: newOtherRunRows(p.OtherRuns),
 	}
 	if pullRequest, found := pipeline.PullRequestOf(sha, pullRequests); found {
 		selected.PullRequest = &pullRequest
@@ -301,23 +314,42 @@ type selectedCommit struct {
 	Duration    string
 	Completed   bool
 	Graph       shownGraph
+	OtherRuns   []otherRunRow
+}
+
+type otherRunRow struct {
+	Name    string
+	Event   string
+	State   shownState
+	Address string
+}
+
+func newOtherRunRows(runs []pipeline.Run) []otherRunRow {
+	var rows []otherRunRow
+	for _, run := range runs {
+		rows = append(rows, otherRunRow{Name: run.WorkflowName, Event: run.Event, State: shownStates[run.State()], Address: run.URL})
+		rows = append(rows, newOtherRunRows(run.Downstream)...)
+	}
+	return rows
 }
 
 type shownGraph struct {
-	Width      int
-	Height     int
-	StartPoint shownStartPoint
-	Lines      []layout.Line
-	RunBoxes   []shownRunBox
+	Width       int
+	Height      int
+	StartPoints []shownStartPoint
+	Lines       []layout.Line
+	RunBoxes    []shownRunBox
 }
 
 func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, now time.Time) shownGraph {
 	graph := layout.Place(p)
 	shown := shownGraph{
-		Width:      graph.Width,
-		Height:     graph.Height,
-		StartPoint: newShownStartPoint(graph.StartPoints[0], p.Commit, startedBy),
-		Lines:      graph.Lines,
+		Width:  graph.Width,
+		Height: graph.Height,
+		Lines:  graph.Lines,
+	}
+	for _, start := range graph.StartPoints {
+		shown.StartPoints = append(shown.StartPoints, newShownStartPoint(start, p.Commit, startedBy))
 	}
 	for _, box := range graph.RunBoxes {
 		shown.RunBoxes = append(shown.RunBoxes, newShownRunBox(box, now))
@@ -336,6 +368,8 @@ type shownStartPoint struct {
 	ShortSHA            string
 	Subject             string
 	CutSubject          string
+	Actor               string
+	CutActor            string
 }
 
 func newShownStartPoint(start layout.StartPoint, commit pipeline.Commit, startedBy *pipeline.PullRequest) shownStartPoint {
@@ -349,7 +383,12 @@ func newShownStartPoint(start layout.StartPoint, commit pipeline.Commit, started
 		Subject:    commit.Subject,
 		CutSubject: cut(commit.Subject, startPointColumns),
 	}
-	if startedBy != nil {
+	switch {
+	case start.Run != nil:
+		shown.Label = "Manual run"
+		shown.Actor = start.Run.Actor
+		shown.CutActor = cut(start.Run.Actor, startPointColumns-len("by "))
+	case startedBy != nil:
 		shown.Label = fmt.Sprintf("Pull request #%d", startedBy.Number)
 		shown.PullRequestTitle = startedBy.Title
 		shown.CutPullRequestTitle = cut(startedBy.Title, startPointColumns)
@@ -358,29 +397,31 @@ func newShownStartPoint(start layout.StartPoint, commit pipeline.Commit, started
 }
 
 type shownRunBox struct {
-	X        int
-	Y        int
-	Width    int
-	Height   int
-	Name     string
-	CutName  string
-	State    shownState
-	RunTime  string
-	Address  string
-	JobBoxes []shownJobBox
+	X                int
+	Y                int
+	Width            int
+	Height           int
+	Name             string
+	CutName          string
+	State            shownState
+	RunTime          string
+	UpstreamNotFound bool
+	Address          string
+	JobBoxes         []shownJobBox
 }
 
 func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
 	shown := shownRunBox{
-		X:       box.X,
-		Y:       box.Y,
-		Width:   box.Width,
-		Height:  box.Height,
-		Name:    box.Run.WorkflowName,
-		CutName: cut(box.Run.WorkflowName, runNameColumns),
-		State:   shownStates[box.Run.State()],
-		RunTime: text.RunTimeOrStatus(box.Run, now),
-		Address: box.Run.URL,
+		X:                box.X,
+		Y:                box.Y,
+		Width:            box.Width,
+		Height:           box.Height,
+		Name:             box.Run.WorkflowName,
+		CutName:          cut(box.Run.WorkflowName, runNameColumns),
+		State:            shownStates[box.Run.State()],
+		RunTime:          text.RunTimeOrStatus(box.Run, now),
+		UpstreamNotFound: box.Run.UpstreamNotFound(),
+		Address:          box.Run.URL,
 	}
 	for _, jobBox := range box.JobBoxes {
 		shown.JobBoxes = append(shown.JobBoxes, newShownJobBox(jobBox, box.Run, now))
