@@ -203,11 +203,10 @@
 
 ## A store over modernc.org/sqlite is not low certainty by itself
 - Type: recurring-finding
-- Recorded: 2026-11-25
-- Observed: task 1 — run-a-board-for-the-repositories-of-a-team-repositories-from-signed-webhooks
-- Learning: The breakdown called the first store task low certainty because the repository had no database. modernc.org/sqlite built for the six release targets with CGO_ENABLED=0 and passed -race at the first try, and the task needed no second attempt. The work that took several attempts and audit rounds was the worker and its retries.
-- Apply when: Assessing the certainty of a task of gh-pipeline that adds a table, a query or a method of store.Store over modernc.org/sqlite
-
+- Recorded: 2026-11-26
+- Observed: task 3 — see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
+- Learning: The breakdown called the first store task low certainty because the repository had no database. modernc.org/sqlite built for the six release targets with CGO_ENABLED=0 and passed -race at the first try, and the task needed no second attempt. The work that took several attempts and audit rounds was the worker and its retries. The first version step of the store (PRAGMA user_version, a rebuild of the tables of the backfill at open) was called low certainty too, and it went green at the first try: SQLite rolls back DROP TABLE, CREATE TABLE and PRAGMA user_version in one BEGIN IMMEDIATE transaction, and three audit rounds found only a name in it.
+- Apply when: Assessing the certainty of a task of gh-pipeline that adds a table, a query, a method or a version of the tables of store.Store over modernc.org/sqlite
 ## A test of internal/server cannot move the clock, so hourly timing lives in internal/schedule
 - Type: constraint
 - Recorded: 2026-11-25
@@ -264,3 +263,31 @@
 - Observed: run-a-board-for-the-repositories-of-a-team-container-image
 - Learning: The audit step says to accept a diff with no code without a round, but clerk audit accept --early refused with no audit round recorded. One round of clerk audit run --rounds 1 over a Dockerfile, .goreleaser.yaml, ci.yml and Markdown ran all its lenses, because the scope pass does not stop on a Dockerfile: 5.8 min, 3.78 USD, one low finding about the task record. Plan that round from the start, and do the checks by hand as well, because the lenses cannot run docker or goreleaser and report each runtime claim as a coverage gap.
 - Apply when: The audit step of an implement run in gh-pipeline whose diff has no Go code, such as a Dockerfile, the release config, CI or docs
+
+## The runs of a commit include the push runs of its other branches
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 4 — see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
+- Learning: Client.Runs and the store keep every run whose head_sha is the commit, on any branch, so a push run on a SHA does not show that the SHA came to the default branch: a side-branch commit of a repository whose workflows run on push to every branch has one. The planned rule of a push treated any run other than pull_request as the newest commit of a push, and the audit found it split merged side branches (high, runtime); the fixed rule takes the newest commits only from the first-parent chain of the default branch.
+- Apply when: Planning a rule of gh-pipeline that decides from the runs of a commit whether it came to the default branch, such as the newest commit of a push, a deployment or the commits of a release
+
+## The state of a run has one rule, in cli/text statusIcon, and a second screen copies it
+- Type: recurring-finding
+- Recorded: 2026-11-26
+- Observed: task 6 — see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
+- Learning: The page of a repository needed the state of each run (success, failure, cancelled, skipped, in progress, queued), and its newShownRun copies the rule of statusIcon in internal/cli/text; two design checks and three audit rounds raised the copy, and the run left it because the fix changes the CLI outside the deliverable. Plan one pipeline.State with Run.State and Job.State in the first task that shows a state on a second screen, and move statusIcon onto it.
+- Apply when: Planning or building a page of the board or a CLI view of gh-pipeline that shows the state of a run, a job or a pipeline, such as the graph of a selected commit or its overall status
+
+## Plan the template data types of a page of internal/server in its design
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 5,6,7 — see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
+- Learning: The types that html/template reads for a page (pushRow, shownRun, listedRepository) were not in design.yaml, so clerk finish refused each as an unplanned type and each of their exported fields as an unused export at the last task, and the run paid ten design checks on view models. Name the template data types of each page, with their exported fields, in the planned design; html/template reads only exported fields.
+- Apply when: Decomposing a story of gh-pipeline that adds or changes a page of internal/server, or writing its design.yaml
+
+## A clerk mutants --id run leaves an incomplete run that clerk audit accept refuses
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
+- Learning: clerk audit accept reads the last clerk mutants run, and a run with --id tests one mutant, so it counts as incomplete; a --since-last-run after it finds no changed file and leaves that row open. Make the last run before the accept a full clerk mutants --base <base> --since-last-run over the fixed files, or accept the key of the incomplete run with the full run that came before it as the reason.
+- Apply when: Closing the audit step of an implement run in gh-pipeline after a fix whose mutant was checked with clerk mutants --id
