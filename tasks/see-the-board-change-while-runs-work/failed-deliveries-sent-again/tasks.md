@@ -119,15 +119,15 @@ store does not hold. GitHub sends it to `/webhooks`, and the worker works it.
 **Acceptance Criteria:**
 - [ ] At start, after the setup ended, the server reads the attempts of the last 3 days. Each later pass reads back to
   one minute before the start of the pass before it.
-- [ ] A pass asks again each delivery that has a failed attempt and that the store does not hold, once in the pass,
+- [x] A pass asks again each delivery that has a failed attempt and that the store does not hold, once in the pass,
   also when it has several failed attempts. A delivery that the store holds, for example one that a later attempt
   delivered, is not asked for again.
 - [ ] A pass asks again at most 100 deliveries, oldest first; the next pass asks for the others.
-- [ ] A delivery that GitHub sends again is worked as any delivery: its change shows on the board within 15 minutes
+- [x] A delivery that GitHub sends again is worked as any delivery: its change shows on the board within 15 minutes
   after the failed attempt.
 - [ ] Before the setup ends, a pass does nothing. A refusal of GitHub ends the pass with a warning that names the
   cause, and the next pass tries again. A stop of the server ends a pass.
-- [ ] The log names the number of deliveries asked for again in a pass that asked for one or more.
+- [x] The log names the number of deliveries asked for again in a pass that asked for one or more.
 
 **Affected Files/Modules:**
 - `internal/server/redeliverer.go` — new: the pass, run by a `schedule.Loop` every 10 minutes

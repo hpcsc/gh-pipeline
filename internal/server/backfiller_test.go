@@ -944,7 +944,10 @@ type contextIgnoringGitHub struct {
 	once    sync.Once
 }
 
-func (h *contextIgnoringGitHub) RoundTrip(*http.Request) (*http.Response, error) {
+func (h *contextIgnoringGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasPrefix(r.URL.Path, "/app/hook/") {
+		return nil, errors.New("the test holds no request for the tries")
+	}
 	h.once.Do(func() {
 		close(h.arrived)
 		<-h.release

@@ -160,6 +160,15 @@ func (s *Store) KeepDelivery(ctx context.Context, delivery github.Delivery, rece
 	return nil
 }
 
+func (s *Store) HoldsDelivery(ctx context.Context, deliveryID string) (bool, error) {
+	var held bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deliveries WHERE id = ?)`, deliveryID).Scan(&held)
+	if err != nil {
+		return false, fmt.Errorf("the server cannot read whether the store holds the delivery %s: %w", deliveryID, err)
+	}
+	return held, nil
+}
+
 func (s *Store) DeliveryToWork(ctx context.Context) (github.Delivery, bool, error) {
 	var delivery github.Delivery
 	err := s.db.QueryRowContext(ctx, `SELECT id, event, payload FROM deliveries WHERE worked_at IS NULL ORDER BY sequence LIMIT 1`).

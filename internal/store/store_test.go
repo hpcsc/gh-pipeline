@@ -382,6 +382,44 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("holds delivery", func(t *testing.T) {
+		t.Run("a delivery that the store kept is held, whether the worker worked it or not", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			keepDeliveries(t, opened, "5f1e1a70-cb3a-11f0-8d1b-2b7e4f8e9a10", "7a3c9e10-cb39-11f0-9b2f-6e1d0c4a7b55")
+			require.NoError(t, opened.MarkWorked(context.Background(), "5f1e1a70-cb3a-11f0-8d1b-2b7e4f8e9a10"))
+
+			held := map[string]bool{}
+			for _, id := range []string{"5f1e1a70-cb3a-11f0-8d1b-2b7e4f8e9a10", "7a3c9e10-cb39-11f0-9b2f-6e1d0c4a7b55"} {
+				holds, err := opened.HoldsDelivery(context.Background(), id)
+				require.NoError(t, err)
+				held[id] = holds
+			}
+
+			require.Equal(t, map[string]bool{"5f1e1a70-cb3a-11f0-8d1b-2b7e4f8e9a10": true, "7a3c9e10-cb39-11f0-9b2f-6e1d0c4a7b55": true}, held)
+		})
+
+		t.Run("a delivery that the store never kept is not held", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			keepDeliveries(t, opened, "5f1e1a70-cb3a-11f0-8d1b-2b7e4f8e9a10")
+
+			held, err := opened.HoldsDelivery(context.Background(), "c4d2b8e0-cb38-11f0-8a6e-3f9b1e2d7c44")
+
+			require.NoError(t, err)
+			require.False(t, held)
+		})
+
+		t.Run("a store that cannot read the deliveries gives an error that names the delivery ID", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE deliveries RENAME TO deliveries_aside`)
+			require.NoError(t, err)
+
+			_, err = opened.HoldsDelivery(context.Background(), "c4d2b8e0-cb38-11f0-8a6e-3f9b1e2d7c44")
+
+			require.ErrorContains(t, err, "the server cannot read whether the store holds the delivery c4d2b8e0-cb38-11f0-8a6e-3f9b1e2d7c44")
+		})
+	})
+
 	t.Run("delivery to work", func(t *testing.T) {
 		t.Run("gives the delivery received first among the deliveries that are not worked, whatever the order of their IDs", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))

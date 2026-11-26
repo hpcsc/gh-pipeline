@@ -812,9 +812,11 @@ type fakeGitHub struct {
 	release chan struct{}
 	hang    bool
 
-	mu        sync.Mutex
-	received  []string
-	timesLeft []time.Duration
+	mu                 sync.Mutex
+	received           []string
+	timesLeft          []time.Duration
+	toWebhook          []string
+	timesLeftOfWebhook []time.Duration
 }
 
 func newFakeGitHub() *fakeGitHub {
@@ -957,6 +959,24 @@ func (f *fakeGitHub) answerWorkflowFile(repository github.Repository, token, sha
 	)
 }
 
+func (f *fakeGitHub) answerTries(tries ...listedTry) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, try := range tries {
+		listed = append(listed, map[string]any{
+			"id": try.id, "guid": try.deliveryID, "event": "workflow_job",
+			"delivered_at": try.at.UTC().Format(time.RFC3339), "status_code": try.statusCode,
+		})
+	}
+	return f.answer(triesRequest+" signed by the App", http.StatusOK, mustJSON(listed))
+}
+
+func (f *fakeGitHub) answerRedelivery(tries ...listedTry) *fakeGitHub {
+	for _, try := range tries {
+		f.answer(redeliveryRequest(try)+" signed by the App", http.StatusAccepted, `{}`)
+	}
+	return f
+}
+
 func (f *fakeGitHub) httpClient() *http.Client {
 	return &http.Client{Transport: f}
 }
@@ -965,6 +985,18 @@ func (f *fakeGitHub) requests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.received
+}
+
+func (f *fakeGitHub) webhookRequests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.toWebhook
+}
+
+func (f *fakeGitHub) timesLeftOfWebhookRequests() []time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.timesLeftOfWebhook
 }
 
 func (f *fakeGitHub) timesLeftOfRequests() []time.Duration {
@@ -978,11 +1010,18 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 	if deadline, set := r.Context().Deadline(); set {
 		timeLeft = time.Until(deadline)
 	}
+	// every board with an App asks for the tries at start, and the tests of the worker, the backfill and the deletion must not see or hold that request
+	forTheWebhook := strings.HasPrefix(r.URL.Path, "/app/hook/")
 	f.mu.Lock()
-	f.received = append(f.received, r.Method+" "+r.URL.String())
-	f.timesLeft = append(f.timesLeft, timeLeft)
+	if forTheWebhook {
+		f.toWebhook = append(f.toWebhook, r.Method+" "+r.URL.String())
+		f.timesLeftOfWebhook = append(f.timesLeftOfWebhook, timeLeft)
+	} else {
+		f.received = append(f.received, r.Method+" "+r.URL.String())
+		f.timesLeft = append(f.timesLeft, timeLeft)
+	}
 	f.mu.Unlock()
-	if f.release != nil {
+	if f.release != nil && !forTheWebhook {
 		select {
 		case f.arrived <- struct{}{}:
 		case <-r.Context().Done():
@@ -1020,7 +1059,7 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 func (f *fakeGitHub) key(r *http.Request) string {
 	key := r.Method + " " + r.URL.String()
 	if authorization := r.Header.Get("Authorization"); authorization != "" {
-		if strings.HasSuffix(r.URL.Path, "/access_tokens") {
+		if strings.HasPrefix(r.URL.Path, "/app/") {
 			return key + " signed by the App"
 		}
 		return key + " " + authorization
@@ -1055,6 +1094,19 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.reader.Read(p)
 	c.read += n
 	return n, err
+}
+
+const triesRequest = "GET https://api.github.com/app/hook/deliveries?per_page=100"
+
+type listedTry struct {
+	id         int64
+	deliveryID string
+	at         time.Time
+	statusCode int
+}
+
+func redeliveryRequest(try listedTry) string {
+	return fmt.Sprintf("POST https://api.github.com/app/hook/deliveries/%d/attempts", try.id)
 }
 
 func jobsRequest(repository github.Repository, token string, runID int64) string {

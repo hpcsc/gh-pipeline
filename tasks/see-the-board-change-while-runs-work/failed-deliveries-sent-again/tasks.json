@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Ask GitHub every 10 minutes to send again each failed delivery that the store does not hold",
       "language": "Go",
       "testable": true,

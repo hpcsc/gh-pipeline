@@ -56,15 +56,16 @@ func (c Config) publicAddress() (*url.URL, error) {
 }
 
 type Server struct {
-	config        Config
-	publicAddress *url.URL
-	routes        *http.ServeMux
-	setup         *setup
-	signIns       *signIns
-	store         *store.Store
-	worker        *worker
-	backfiller    *backfiller
-	deletionLoop  *schedule.Loop
+	config         Config
+	publicAddress  *url.URL
+	routes         *http.ServeMux
+	setup          *setup
+	signIns        *signIns
+	store          *store.Store
+	worker         *worker
+	backfiller     *backfiller
+	deletionLoop   *schedule.Loop
+	redeliveryLoop *schedule.Loop
 }
 
 func New(config Config) (*Server, error) {
@@ -111,6 +112,7 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
 	s.backfiller = newBackfiller(config, setup, s.store)
 	s.deletionLoop = schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)
+	s.redeliveryLoop = schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed)
 	s.worker = newWorker(config, setup, s.store, s.backfiller)
 	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
 	return s, nil
@@ -127,6 +129,7 @@ func (s *Server) Run(ctx context.Context) error {
 	background.Go(func() { s.worker.run(working) })
 	background.Go(func() { s.backfiller.run(working) })
 	background.Go(func() { s.deletionLoop.Run(working) })
+	background.Go(func() { s.redeliveryLoop.Run(working) })
 	defer func() {
 		stopWorking()
 		background.Wait()
