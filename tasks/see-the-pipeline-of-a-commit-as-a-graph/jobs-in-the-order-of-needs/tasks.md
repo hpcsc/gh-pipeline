@@ -50,7 +50,9 @@ Story acceptance criteria that this change covers:
 ## Codebase Context
 
 - `internal/workflow/workflow.go:13-30`: `Parse` reads a workflow file with actionlint and gives its upstream
-  workflows; its tests are `internal/workflow/workflow_test.go:12-79`. actionlint gives the jobs of a file with their
+  workflows; its tests are `internal/workflow/workflow_test.go:12-79`. `github.WorkflowFiles`
+  (`internal/github/workflow_file.go`) is a map of the workflow files of a commit by path, and its
+  `GiveUpstreamWorkflows(runs)` parses the file of each run. actionlint gives the jobs of a file with their
   keys, names, `needs`, `strategy.matrix` and `uses`.
 - `docs/design.md:71-86` is the rule of the YAML key of a job: the name of a job or its key, each `${{ … }}` as a
   wildcard, ` / ` and a wildcard for a job that calls a reusable workflow (and the name alone when GitHub skips it),
@@ -60,8 +62,8 @@ Story acceptance criteria that this change covers:
 - `internal/pipeline/job.go:5-12`: a job has an ID, a name, a status, a conclusion and its times. The store keeps the
   jobs of each run in the order that GitHub gives them, and the workflow file of each run by its path and SHA; the page
   of a commit reads the files of the runs of a commit from the store and parses them for the upstream workflows.
-- `internal/layout` places the start points, a box for each run in the column of its depth, the bands, and the jobs of
-  each run one under another in its box. The page of a commit draws it as SVG from `internal/server/commits_view.go`
+- `internal/layout/graph.go` places the start points, a box for each run in the column of its depth, the bands, and
+  the jobs of each run one under another in its box: `Graph` has `RunBoxes`, and `RunBox` has `JobBoxes`. The page of a commit draws it as SVG from `internal/server/commits_view.go`
   and `internal/server/templates/commits.html`, with a link on each run and job, and fits it to the width of the page.
 - The prototype groups the jobs of a run by YAML key and places them by the depth of their `needs`
   (`docs/prototype/board.html:572-602`, `:633-640`), draws a box of a matrix with its jobs and a line for each `needs`
@@ -78,13 +80,15 @@ Story acceptance criteria that this change covers:
 
 ### Task 1: Find the YAML key, the needs and the matrix values of a job from its name
 
-**Behavior:** `Parse` gives the jobs of a workflow file in the order of the file, each with its YAML key and its
-`needs`. The workflow finds the YAML key of a job from the name that GitHub gives the job, with the rule of
+**Behavior:** `Parse` gives the jobs of a workflow file in the order of the file, each with its YAML key, its name and
+its `needs`. The workflow finds the YAML key of a job from the name that GitHub gives the job, with the rule of
 `docs/design.md:71-86`, and gives the matrix values that the wildcards of the name take.
 
 **Acceptance Criteria:**
 - [ ] `Parse` gives the jobs of the file in the order of the file, each with its key and its `needs`, whether `needs`
   is one key or a list.
+- [ ] The name of a job is its `name` with each `${{ … }}` taken out, or its key when the job has no `name` or the
+  name holds only expressions.
 - [ ] A name matches the pattern of a job: its `name`, or its key when it has no `name`, with each `${{ … }}` as a
   wildcard. The first job in the order of the file whose pattern matches the full name gives the key.
 - [ ] A job that calls a reusable workflow also matches its name, ` / ` and any name, and its name alone, which GitHub
@@ -121,9 +125,10 @@ jobs of a matrix and of a reusable workflow are not checked live here beyond `an
 
 ### Task 2: Put the jobs of a run in columns by their needs, with one box for the jobs of one YAML key
 
-**Behavior:** Each job of a run can carry its YAML key, its `needs` and its matrix values. The layout gives one box for
-each YAML key of a run, with every job of that key, puts each box in the column of its depth of `needs`, and draws a
-line from each box that a box needs to that box.
+**Behavior:** Each job of a run can carry its YAML key, the name of its YAML job, its `needs` and its matrix values.
+The layout gives one box for each YAML key of a run, with every job of that key, puts each box in the column of its
+depth of `needs`, and draws a line from each box that a box needs to that box. A box of more than one job holds a
+place for the status icon of each job.
 
 **Acceptance Criteria:**
 - [ ] The jobs of a run with the same YAML key share one box, in the order of the run.
@@ -133,13 +138,15 @@ line from each box that a box needs to that box.
 - [ ] A job with no YAML key has a box of its own in the first column, with no line.
 - [ ] The boxes of one column follow the order of their first jobs in the run, and no two boxes stand over each
   other.
+- [ ] A box of more than one job holds the icon of each job in rows, in the order of the run, and is tall enough for
+  its rows.
 - [ ] The box of a run is wide and tall enough for its columns, and the runs and bands of the graph make room for it.
 - [ ] `needs` that name each other in a loop do not stop the layout.
 
 **Affected Files/Modules:**
-- `internal/pipeline/job.go` — the YAML key, the needs and the matrix values of a job.
-- `internal/layout/layout.go`
-- `internal/layout/layout_test.go`
+- `internal/pipeline/job.go` — the YAML key, the name of the YAML job, the needs and the matrix values of a job.
+- `internal/layout/graph.go`
+- `internal/layout/graph_test.go`
 
 **Patterns to Follow:**
 - `docs/prototype/board.html:572-602`
@@ -160,7 +167,7 @@ line from each box that a box needs to that box.
 ### Task 3: Show the jobs of each run by their needs on the graph of a commit
 
 **Behavior:** The page of a commit gives each job of each run its YAML key, its `needs` and its matrix values from the
-stored workflow file of its run, and draws each box of jobs in its column, with a line for each `needs`. A box with
+stored workflow file of its run, with `github.WorkflowFiles.GiveYAMLKeys`, and draws each box of jobs in its column, with a line for each `needs`. A box with
 more than one job shows the number of jobs and the status of each.
 
 **Acceptance Criteria:**
@@ -175,11 +182,14 @@ more than one job shows the number of jobs and the status of each.
 - [ ] Each text from GitHub and from a workflow file shows as text, never as markup.
 
 **Affected Files/Modules:**
+- `internal/github/workflow_file.go` — `WorkflowFiles.GiveYAMLKeys`, beside `GiveUpstreamWorkflows`.
+- `internal/github/workflow_file_test.go`
 - `internal/server/commits_view.go`
 - `internal/server/commits_view_test.go`
 - `internal/server/templates/commits.html`
 
 **Patterns to Follow:**
+- `internal/github/workflow_file.go`
 - `docs/prototype/board.html:823-927`
 - `docs/prototype/board.html:546-554`
 - `task:1`

@@ -39,8 +39,8 @@
       "depends_on": [],
       "affected_files": [
         "internal/pipeline/job.go",
-        "internal/layout/layout.go",
-        "internal/layout/layout_test.go"
+        "internal/layout/graph.go",
+        "internal/layout/graph_test.go"
       ]
     },
     {
@@ -52,6 +52,7 @@
       "certainty": "medium",
       "blast_radius": "low",
       "patterns_to_follow": [
+        "internal/github/workflow_file.go",
         "docs/prototype/board.html:823-927",
         "docs/prototype/board.html:546-554",
         "task:1",
@@ -59,6 +60,8 @@
       ],
       "depends_on": [1, 2],
       "affected_files": [
+        "internal/github/workflow_file.go",
+        "internal/github/workflow_file_test.go",
         "internal/server/commits_view.go",
         "internal/server/commits_view_test.go",
         "internal/server/templates/commits.html"

@@ -15,50 +15,99 @@ types:
     package: internal/workflow
     change: new
     does: one job of a workflow file, under its key
-    owns: []
-    fields: [Key, Needs]
+    owns:
+      - the name of a job is its name in the file with each expression taken out, or its key when that leaves no name
+    fields: [Key, Name, Needs]
     methods: []
   - name: Job
     package: internal/pipeline
     change: changed
     does: one job of the last attempt of a run
     owns:
-      - a job carries the YAML key, the needs and the matrix values that the workflow file of its run gives its name, and none when the name matches no job
-    fields: [ID, Name, Status, Conclusion, StartedAt, EndedAt, YAMLKey, Needs, MatrixValues]
-    methods: [RunTime, Skipped]
+      - a job carries the YAML key, the name of its YAML job, the needs and the matrix values that the workflow file of its run gives its name, and none when the name matches no job
+    fields: [ID, Name, Status, Conclusion, StartedAt, EndedAt, YAMLKey, YAMLName, Needs, MatrixValues]
+    methods: [RunTime, State, Skipped]
+  - name: WorkflowFiles
+    package: internal/github
+    change: changed
+    does: the workflow files of the runs of one commit, by path
+    owns:
+      - each job of a run gets its YAML key, the name of its YAML job, its needs and its matrix values from the workflow file of its run, and a run whose file the files do not hold, or whose file is not YAML, keeps its jobs as they are
+    fields: []
+    methods: [GiveUpstreamWorkflows, GiveYAMLKeys]
   - name: Graph
     package: internal/layout
     change: changed
     does: the places of the start points, boxes and lines of the graph of one pipeline, and its size
     owns:
-      - the jobs of a run with the same YAML key share one box, and a job with no YAML key has a box of its own
-      - a box of jobs stands in the column of its depth of needs, with a line from each box that it needs
       - the box of a run holds its columns, and the runs and bands make room for it
-    fields: [Width, Height, StartPoints, Runs, Lines]
+    fields: [Width, Height, StartPoints, RunBoxes, Lines]
     methods: []
   - name: RunBox
     package: internal/layout
     change: changed
     does: the place of one run on the graph, with the places of its boxes of jobs and the lines between them
     owns:
+      - the jobs of a run with the same YAML key share one box, and a job with no YAML key has a box of its own
+      - a box of jobs stands in the column of its depth of needs, and the boxes of one column follow the order of their first jobs in the run
       - a line goes from each box of jobs that a box needs to that box
-    fields: [Run, X, Y, Width, Height, Jobs, Lines]
+      - needs that name each other in a loop do not stop the layout
+    fields: [Run, X, Y, Width, Height, JobBoxes, Lines]
+    methods: []
+  - name: JobBox
+    package: internal/layout
+    change: changed
+    does: the place of one box of jobs in the box of a run
+    owns:
+      - a box of more than one job holds an icon for each job, in rows, in the order of the run, and is tall enough for its rows
+    fields: [Jobs, X, Y, Width, Height, Icons]
+    methods: []
+  - name: Icon
+    package: internal/layout
+    change: new
+    does: the place of the status icon of one job in a box of more than one job
+    owns: []
+    fields: [Job, X, Y, Width, Height]
     methods: []
   - name: commitsView
     package: internal/server
     change: changed
     does: the page of one repository that the viewer can read, with its pushes, its open pull requests and a selected commit
     owns:
-      - each job gets its YAML key, needs and matrix values from the stored workflow file of its run before the layout places it
-      - a box with more than one job shows their number and a status icon for each, each linking to its job on GitHub
+      - each job of the selected commit gets its YAML key, needs and matrix values from the stored workflow file of its run before the layout places it
+      - a box with more than one job shows the name of its YAML job, their number and a status icon for each, each linking to its job on GitHub
       - the graph opens fitted to the page, and controls with no script set its zoom
     fields: []
     methods: [show]
+  - name: shownRunBox
+    package: internal/server
+    change: changed
+    does: the box of one run on the graph, with its name, state, run time, link, the boxes of its jobs and the lines of their needs
+    owns: []
+    fields: [X, Y, Width, Height, Name, CutName, State, RunTime, UpstreamNotFound, Address, JobBoxes, Lines]
+    methods: []
+  - name: shownJobBox
+    package: internal/server
+    change: changed
+    does: one box of jobs on the graph; a box of one job shows its state, name, run time and link, and a box of more jobs shows the name of their YAML job and an icon for each job
+    owns: []
+    fields: [X, Y, Width, Height, Name, CutName, State, RunTime, Address, Icons]
+    methods: []
+  - name: shownIcon
+    package: internal/server
+    change: new
+    does: the status icon of one job in a box of more than one job, with the name and the matrix values of the job and its link
+    owns: []
+    fields: [X, Y, Width, Height, Name, MatrixValues, State, Address]
+    methods: []
 functions: []
 words:
   - concept: the key of a job under jobs in the workflow file
     word: YAML key
     not: [job ID, job key, identifier]
+  - concept: the name of a job in the workflow file, which can hold expressions, unlike the name that GitHub gives each job
+    word: YAML name
+    not: [definition name, template name, display name]
   - concept: the values that the wildcards of the name of a job take, such as the value of a matrix
     word: matrix values
     not: [matrix entry, combination, variant]
@@ -70,4 +119,4 @@ words:
     not: [scale, magnification]
 dependencies:
   - internal/layout -> internal/pipeline
-  - internal/server -> internal/workflow
+  - internal/github -> internal/workflow
