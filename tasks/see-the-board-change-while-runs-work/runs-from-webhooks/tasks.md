@@ -259,13 +259,13 @@ the variation is reads inside the work of one delivery, with a timeout and a fal
 rule of the newer state, the reads of GitHub for a new run, and the fall back to the backfill.
 
 **Acceptance Criteria:**
-- [ ] "The Work of a Delivery" lists `workflow_run` and `workflow_job` with their change, the rule of the newer state,
+- [x] "The Work of a Delivery" lists `workflow_run` and `workflow_job` with their change, the rule of the newer state,
   and that a delivery of a commit that the store does not hold changes nothing.
-- [ ] The text tells the reads of GitHub for a run that the store did not hold, their timeout of 10 seconds, and the
+- [x] The text tells the reads of GitHub for a run that the store did not hold, their timeout of 10 seconds, and the
   backfill again after a refusal, with its log line.
-- [ ] "The Page of a Repository" and "The Backfill" no longer say that a run keeps the state that the backfill read.
+- [x] "The Page of a Repository" and "The Backfill" no longer say that a run keeps the state that the backfill read.
   They still say that a push after the backfill does not show, and that the page does not change while it is open.
-- [ ] "After a Restart" tells that a delivery worked again after a stop keeps the same state.
+- [x] "After a Restart" tells that a delivery worked again after a stop keeps the same state.
 
 **Affected Files/Modules:**
 - `docs/server.md`

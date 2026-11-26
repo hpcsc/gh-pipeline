@@ -165,7 +165,7 @@ Delete it as [Start the Setup Again](#start-the-setup-again) tells, then open th
 | File | Holds |
 | --- | --- |
 | `app.json` | The credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
-| `board.db` | The store: the installations of the App, their repositories, the commits, runs, jobs, workflow files and pull requests that the backfill of each repository reads, and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db` | The store: the installations of the App, their repositories, the commits, runs, jobs, workflow files and pull requests that the backfill of each repository and the worker keep, and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
 The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
@@ -191,7 +191,7 @@ these tables:
 | `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
 | `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request |
-| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file that the backfill read at the commit of the run, empty when the backfill got no file; `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
+| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `started_at` and `ended_at` |
 | `workflow_files` | `repository_id`, `path` and `blob_sha`, the SHA that GitHub gives the content of the file | `content`, the content of the workflow file as GitHub gives it |
 | `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
@@ -234,11 +234,17 @@ link to its log, and the setup page shows a signed-in viewer the App and its ins
 sign-ins do not stay: after a restart, each viewer signs in again.
 
 The store stays: the installations, the repositories, the commits, runs, jobs and workflow files, the pull requests, the
-backfills that finished, and the deliveries. A repository whose backfill finished is not read again. The first start of
-a server that makes a newer version of the tables reads every repository again, as [The Store](#the-store) tells. At
-start, the worker works each delivery that it did not work before the stop, in the order received, before the deliveries
-that come in after the start. A delivery that the worker worked before the stop is not worked again. A stop while the
-worker works a delivery leaves that delivery not worked, or worked with all of its changes.
+backfills that finished, and the deliveries. A repository whose backfill finished is not read again, unless the worker
+marked it to backfill, as [A New Run](#a-new-run) tells. The first start of a server that makes a newer version of the
+tables reads every repository again, as [The Store](#the-store) tells. At start, the worker works each delivery that it
+did not work before the stop, in the order received, before the deliveries that come in after the start. A delivery
+that the worker worked before the stop is not worked again.
+
+A stop while the worker works an installation delivery leaves that delivery not worked, or worked with all of its
+changes. A stop while the worker works a `workflow_run` or `workflow_job` delivery can come after the store keeps the
+run or the job, and before the worker marks the delivery worked. After the start, the worker works that delivery again,
+and the run or the job keeps the same state, by the rule of the newer state that
+[The Work of a Delivery](#the-work-of-a-delivery) tells.
 
 The start stops with a message that names the file when:
 
@@ -363,10 +369,12 @@ a push: the pushes come only from the commits of the default branch. A merged pu
 repository with no open pull request shows no section of pull requests. The header of a commit names the merged pull
 request whose merge commit it is, as [The Header](#the-header) tells.
 
-A repository with no commit in the store shows that the board holds no commit of it yet. The page shows what the
-backfill read: a push after the backfill does not show, a run keeps the state that the backfill read, and the page
-does not change while it is open. The pull requests stay as the backfill read them too: a pull request that opens,
-closes or gets a new head commit after the backfill does not change on the page.
+A repository with no commit in the store shows that the board holds no commit of it yet. The page shows the commits
+that the backfill read: a push after the backfill does not show. The runs and jobs of those commits follow their
+webhooks: a reload of the page shows each new run and job, and the state of each, within a few seconds after GitHub
+sends the webhook, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The page does not change while it is
+open. The pull requests stay as the backfill read them: a pull request that opens, closes or gets a new head commit
+after the backfill does not change on the page.
 
 ### The Pushes
 
@@ -564,9 +572,35 @@ worker tries at once. These deliveries change the repositories that the store ke
 | `installation_repositories` | `added` | Keeps the repositories that the delivery adds. The other repositories of the installation stay. |
 | `installation_repositories` | `removed` | Removes the repositories that the delivery removes. The other repositories stay. |
 
-A delivery of another event, for example `workflow_run`, `workflow_job`, `push`, `deployment_status`,
-`pull_request` or `ping`, changes nothing, and so does another action, for example `suspend`. The worker counts the
-delivery as worked. A delivery that the worker cannot read counts as worked too, and the log names its delivery ID.
+These deliveries change the runs and the jobs of the commits that the store holds:
+
+| Event | Change |
+| --- | --- |
+| `workflow_run` | Keeps the run at the newer state, with its ID, attempt, workflow name and path, event, actor, status, conclusion, address and times. A completed run ends at the time when GitHub last updated it. A run that the store did not hold gets its jobs and its workflow file from GitHub, as [A New Run](#a-new-run) tells. |
+| `workflow_job` | Keeps the job at the newer state in its run, with its ID, name, status, conclusion and times. A job that the store did not hold comes after the jobs of its run that the store holds. |
+
+GitHub sends the deliveries of a run and of its jobs in no fixed order, and can send one delivery twice. The store keeps
+each run and each job at the newer state, so deliveries that come in any order end at the newest state:
+
+- A run of a higher attempt replaces the run that the store holds, and the jobs of the earlier attempt leave the store.
+  A run of a lower attempt changes nothing.
+- In one attempt, a run that started does not replace a completed run, and a queued run replaces neither. A run has
+  started when its status is `in_progress`, or when its status is `waiting` after a job of it started. A state of the
+  same rank replaces the state that the store holds.
+- A job follows the same order: completed over in progress, and in progress over queued or waiting.
+- A newer state of a run keeps the jobs and the workflow file of the run that the store holds.
+- The backfill keeps each run and each job by the same rule. So a backfill that read a run on GitHub before a webhook
+  changed it does not put back the older state, and the jobs that the store holds stay.
+
+A `workflow_run` delivery of a commit that the store does not hold changes nothing: a commit comes into the store only
+from the backfill. A `workflow_job` delivery of a run, or of an attempt of a run, that the store does not hold changes
+nothing too, and so does a run that GitHub created before the days to keep runs, as the backfill keeps none. A reload of
+the page of a commit shows each new run and job, and the state of each, within a few seconds after GitHub sends the
+webhook.
+
+A delivery of another event, for example `push`, `deployment_status`, `pull_request` or `ping`, changes nothing, and so
+does another action of an installation delivery, for example `suspend`. The worker counts the delivery as worked. A
+delivery that the worker cannot read counts as worked too, and the log names its delivery ID.
 
 The log names each installation that changes, its account, and the number of repositories that it added and
 removed:
@@ -577,6 +611,35 @@ level=INFO msg="an installation of the App changed" installation=52817394 accoun
 
 The store keeps a repository by its ID, with the name of the delivery that added it. A repository that changes its
 name on GitHub keeps its old name in the store.
+
+### A New Run
+
+When the worker keeps a run of a commit that the store holds, and the store does not hold the run, or holds an earlier
+attempt of it, the worker reads from GitHub:
+
+- The jobs of the last attempt of the run, from every page of the answer. So a `workflow_job` delivery of a new attempt
+  that comes before the `workflow_run` delivery of that attempt does not get lost.
+- The workflow file of the path of the run at its commit, when the store holds no file of that path for a run of the
+  commit. A run whose path has a file in the store shares that file, and the worker reads no file.
+
+So the graph places the jobs of the run by their `needs`, and shows a `workflow_run` run under its upstream run, as
+[The Graph](#the-graph) tells. A later delivery of the same attempt of a run reads nothing from GitHub: the jobs of the
+run then change with the `workflow_job` deliveries. A new run or a new attempt costs 1 call for its jobs, 1 more for
+each 100 jobs after the first 100, and 1 call for its workflow file when the worker reads it.
+
+The worker reads through an installation token of the App, as the backfill does, and keeps one client for each
+repository. So the deliveries of a repository ask GitHub for one installation token for each hour, not one for each
+delivery. Each request to GitHub has a timeout of 10 seconds. The worker works one delivery at a time, so the
+deliveries after it wait for its reads. A stop of the server ends a read in progress, and the worker works the delivery
+again after the next start.
+
+When GitHub refuses a read, or does not answer within 10 seconds, the worker keeps the run as the delivery gives it,
+with no jobs, and counts the delivery as worked. It marks the repository to backfill, so the backfill reads the
+repository again at once, or within the hour. The log names the repository, the delivery ID and the cause:
+
+```
+level=WARN msg="the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill" repository=octo-org/payments delivery=72d3162e-cc78-11e3-81ab-4c9367dc0958 error="github.com answered 500: Server Error"
+```
 
 ### A Repository That Is Not in the Store
 
@@ -602,6 +665,8 @@ The server reads each repository of the store whose backfill did not finish:
 - At start.
 - After each delivery that changes the repositories of an installation, so a repository that joins the store gets
   its backfill at once.
+- After the worker marks a repository to backfill, because GitHub refused a read of a new run, as
+  [A New Run](#a-new-run) tells.
 - Every hour, for a backfill that did not finish.
 
 It reads one repository at a time, with one request at a time, and the worker works the deliveries during a
@@ -635,9 +700,10 @@ or the head commit of a pull request that stays. So after a backfill that finish
 requests that this backfill read, also when an earlier backfill that stopped kept others. An empty repository, a commit
 with no runs and a repository with no pull request finish their backfill too.
 
-The server reads a repository once. A run that changes on GitHub after the backfill keeps the state that the backfill
-read. The store keeps the last attempt of each run, as the list of runs of GitHub gives it, with the workflow file that
-the backfill read at its commit. A repository that leaves the store and joins it again during its backfill is not marked
+The backfill reads a repository once, unless the worker marks it to backfill. After the backfill, the runs and the jobs
+of the commits that it kept follow their webhooks, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The
+store keeps the last attempt of each run, with the workflow file at its commit. A repository that leaves the store and
+joins it again during its backfill is not marked
 backfilled, and gets a new backfill of all its commits. A repository that leaves the store during its backfill keeps no
 commits, runs or pull requests in the store, and the log tells it:
 
@@ -694,10 +760,10 @@ level=WARN msg="the backfill of a repository stopped, and starts again within an
 ```
 
 The server reads the repository again at the next start, after the next delivery that changes the repositories of an
-installation, or after an hour.
-That read starts again from the first commit, and keeps each commit, run and pull request again in place of the first
-copy. A stop of the server during a backfill ends the backfill with no warning, and the next start reads the
-repository again.
+installation, after the worker marks a repository to backfill, or after an hour. That read starts again from the first
+commit. It keeps each commit and pull request again in place of the first copy, and each run and job at the newer
+state, as [The Work of a Delivery](#the-work-of-a-delivery) tells. A stop of the server during a backfill ends the
+backfill with no warning, and the next start reads the repository again.
 
 ## Old Runs and Deliveries
 
@@ -707,8 +773,8 @@ At start and every hour, the server deletes:
   days, 90 when it is not given. A run created after that time stays.
 - Each delivery that the server received more than 14 days before, worked or not.
 
-The commits, the workflow files and the pull requests stay. The backfill does not read a repository again after its
-backfill finished, so the server does not read a deleted run again. The log tells the number of runs and of deliveries
+The commits, the workflow files and the pull requests stay. The backfill and the worker keep no run that GitHub created
+before the days to keep runs, so a deleted run does not come back. The log tells the number of runs and of deliveries
 that each deletion removed:
 
 ```
