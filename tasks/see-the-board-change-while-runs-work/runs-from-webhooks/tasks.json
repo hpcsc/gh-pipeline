@@ -46,7 +46,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Work the workflow_run and workflow_job deliveries of the commits that the store holds",
       "language": "Go",
       "testable": true,

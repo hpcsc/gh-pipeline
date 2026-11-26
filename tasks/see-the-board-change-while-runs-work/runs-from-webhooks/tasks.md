@@ -169,15 +169,15 @@ compares its state with the held row and keeps the jobs of a run that it does no
 A reload of the page of the commit shows each new run and job, and the new state of each.
 
 **Acceptance Criteria:**
-- [ ] Within a few seconds after the receiver keeps a `workflow_run` delivery of a commit that the store holds, the
+- [x] Within a few seconds after the receiver keeps a `workflow_run` delivery of a commit that the store holds, the
   store holds the run, and the page of the commit shows its box with the icon of its state.
-- [ ] A `workflow_job` delivery of a run that the store holds adds or changes the job, and the page shows it with the
+- [x] A `workflow_job` delivery of a run that the store holds adds or changes the job, and the page shows it with the
   icon of its state.
-- [ ] Deliveries of one run that come out of order end at the newest state, also with a restart of the server between
+- [x] Deliveries of one run that come out of order end at the newest state, also with a restart of the server between
   them.
-- [ ] A delivery of a commit, a run or an attempt that the store does not hold changes nothing and counts as worked.
+- [x] A delivery of a commit, a run or an attempt that the store does not hold changes nothing and counts as worked.
   So does a run that GitHub created before the days to keep runs, as the backfill keeps none.
-- [ ] An error of the store makes the worker try the delivery again with its waits, as for an installation delivery.
+- [x] An error of the store makes the worker try the delivery again with its waits, as for an installation delivery.
   A delivery that the worker works again, after an error or a stop, keeps the same state.
 
 **Affected Files/Modules:**

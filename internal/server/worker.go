@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -16,14 +15,14 @@ const (
 )
 
 type worker struct {
+	config       Config
 	store        *store.Store
-	log          *slog.Logger
 	signals      chan struct{}
 	backfillLoop *schedule.Loop
 }
 
-func newWorker(store *store.Store, log *slog.Logger, backfillLoop *schedule.Loop) *worker {
-	return &worker{store: store, log: log, signals: make(chan struct{}, 1), backfillLoop: backfillLoop}
+func newWorker(config Config, store *store.Store, backfillLoop *schedule.Loop) *worker {
+	return &worker{config: config, store: store, signals: make(chan struct{}, 1), backfillLoop: backfillLoop}
 }
 
 func (w *worker) signal() {
@@ -43,7 +42,7 @@ func (w *worker) run(ctx context.Context) {
 		}
 		if err != nil && ctx.Err() == nil {
 			wait = min(max(2*wait, firstWait), longestWait)
-			w.log.Error("the worker cannot work a delivery, and tries again", "after", wait, "error", err)
+			w.config.Log.Error("the worker cannot work a delivery, and tries again", "after", wait, "error", err)
 			waitEnds = time.After(wait)
 		}
 		select {
@@ -70,19 +69,58 @@ func (w *worker) workDeliveries(ctx context.Context) (bool, error) {
 }
 
 func (w *worker) work(ctx context.Context, delivery github.Delivery) error {
-	change, found, err := github.ReadInstallationChange(delivery)
+	runChange, found, err := github.ReadRunChange(delivery)
 	if err != nil {
-		w.log.Warn("the worker cannot read a delivery, and counts it as worked", "error", err)
-		return w.store.MarkWorked(ctx, delivery.ID)
+		return w.skipUnreadable(ctx, delivery.ID, err)
 	}
-	if !found {
-		return w.store.MarkWorked(ctx, delivery.ID)
+	if found {
+		return w.keepRun(ctx, delivery.ID, runChange)
 	}
 
-	if err := w.store.MarkWorkedWith(ctx, delivery.ID, change); err != nil {
+	jobChange, found, err := github.ReadJobChange(delivery)
+	if err != nil {
+		return w.skipUnreadable(ctx, delivery.ID, err)
+	}
+	if found {
+		return w.keepJob(ctx, delivery.ID, jobChange)
+	}
+
+	installationChange, found, err := github.ReadInstallationChange(delivery)
+	if err != nil {
+		return w.skipUnreadable(ctx, delivery.ID, err)
+	}
+	if found {
+		return w.keepInstallationChange(ctx, delivery.ID, installationChange)
+	}
+	return w.store.MarkWorked(ctx, delivery.ID)
+}
+
+func (w *worker) skipUnreadable(ctx context.Context, deliveryID string, err error) error {
+	w.config.Log.Warn("the worker cannot read a delivery, and counts it as worked", "error", err)
+	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) keepRun(ctx context.Context, deliveryID string, change github.RunChange) error {
+	if !change.Run.CreatedAt.Before(w.config.oldestRunToKeep(time.Now())) {
+		if err := w.store.KeepRun(ctx, change.Repository.ID, change.HeadSHA, change.Run, nil); err != nil {
+			return err
+		}
+	}
+	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) keepJob(ctx context.Context, deliveryID string, change github.JobChange) error {
+	if err := w.store.KeepJob(ctx, change.RunID, change.RunAttempt, change.Job); err != nil {
+		return err
+	}
+	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) keepInstallationChange(ctx context.Context, deliveryID string, change github.InstallationChange) error {
+	if err := w.store.MarkWorkedWith(ctx, deliveryID, change); err != nil {
 		return err
 	}
 	w.backfillLoop.Signal()
-	w.log.Info("an installation of the App changed", "installation", change.InstallationID, "account", change.Account, "added", len(change.Added), "removed", len(change.Removed))
+	w.config.Log.Info("an installation of the App changed", "installation", change.InstallationID, "account", change.Account, "added", len(change.Added), "removed", len(change.Removed))
 	return nil
 }

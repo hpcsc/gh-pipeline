@@ -111,7 +111,7 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
 	s.backfillLoop = schedule.New(time.Hour, newBackfiller(config, setup, s.store).backfillEach)
 	s.deletionLoop = schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)
-	s.worker = newWorker(s.store, config.Log, s.backfillLoop)
+	s.worker = newWorker(config, s.store, s.backfillLoop)
 	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
 	return s, nil
 }
