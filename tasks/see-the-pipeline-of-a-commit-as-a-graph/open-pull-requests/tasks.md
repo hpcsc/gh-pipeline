@@ -233,13 +233,13 @@ pushes are on the same page; the variation is a row that shows the number of a p
 what the page of a repository shows of them.
 
 **Acceptance Criteria:**
-- [ ] The table of the store in `docs/server.md` lists the table of pull requests, and says that the head commit of a
+- [x] The table of the store in `docs/server.md` lists the table of pull requests, and says that the head commit of a
   pull request is not a commit of the default branch.
-- [ ] The section of the backfill tells which pull requests it reads, and the table of calls counts the reads of the
+- [x] The section of the backfill tells which pull requests it reads, and the table of calls counts the reads of the
   pull requests, of each head commit, and of its runs and jobs, with a worked example.
-- [ ] The section of the page of a repository tells what a row of a pull request shows, and that the pull requests
+- [x] The section of the page of a repository tells what a row of a pull request shows, and that the pull requests
   stay as the backfill read them.
-- [ ] The example log line of a finished backfill matches the log line of the server.
+- [x] The example log line of a finished backfill matches the log line of the server.
 
 **Affected Files/Modules:**
 - `docs/server.md`

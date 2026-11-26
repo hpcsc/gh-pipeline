@@ -165,7 +165,7 @@ Delete it as [Start the Setup Again](#start-the-setup-again) tells, then open th
 | File | Holds |
 | --- | --- |
 | `app.json` | The credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
-| `board.db` | The store: the installations of the App, their repositories, the commits, runs and jobs that the backfill of each repository reads, and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db` | The store: the installations of the App, their repositories, the commits, runs, jobs and pull requests that the backfill of each repository reads, and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
 The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
@@ -190,15 +190,18 @@ these tables:
 | `installations` | `id`, the installation ID | `account`, the login of the account of the installation |
 | `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
-| `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; and `parents`, the SHAs of the parents of the commit in their order, as a JSON list |
+| `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request |
 | `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `workflow_name`, `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `started_at` and `ended_at` |
+| `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
 | `backfills` | `repository_id` | `finished_at`, the time in UTC when the backfill of the repository finished |
 
 A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. The
-store gives the commits of a repository newest first by `committed_at`, and commits with the same time in the order
-that it kept them. A repository that leaves the store takes its commits, their runs, the jobs of those runs and its
-backfill with it. The store keeps a delivery for 14 days, and a run for the days to keep runs, as
+store gives the commits of the default branch of a repository newest first by `committed_at`, and commits with the
+same time in the order that it kept them. The head commit of a pull request is not a commit of the default branch,
+unless the backfill kept it as a commit of the default branch too. The store gives the pull requests of a repository
+by number, newest first. A repository that leaves the store takes its commits, their runs, the jobs of those runs, its
+pull requests and its backfill with it. The store keeps a delivery for 14 days, and a run for the days to keep runs, as
 [Old Runs and Deliveries](#old-runs-and-deliveries) tells.
 
 The store records the version of its tables in the `user_version` of SQLite. At start, the server compares it with
@@ -206,10 +209,10 @@ the version of the tables that the server makes:
 
 - A store of the same version keeps all of its rows.
 - A store that an earlier version of the server made drops and creates again the tables that the backfill fills:
-  `commits`, `runs`, `jobs` and `backfills`. The store keeps its installations, repositories and deliveries, and the
-  backfill reads each repository again, as [The Backfill](#the-backfill) tells. The server makes this change in one
-  step, so an error during the change leaves the store as it was, and the start stops with a message that names the
-  file.
+  `commits`, `runs`, `jobs`, `pull_requests` and `backfills`. The store keeps its installations, repositories and
+  deliveries, and the backfill reads each repository again, as [The Backfill](#the-backfill) tells. The server makes
+  this change in one step, so an error during the change leaves the store as it was, and the start stops with a message
+  that names the file.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -228,12 +231,12 @@ At each start, the server reads `app.json`. When the file is there, the setup st
 link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
 sign-ins do not stay: after a restart, each viewer signs in again.
 
-The store stays: the installations, the repositories, the commits, runs and jobs, the backfills that finished, and the
-deliveries. A repository whose backfill finished is not read again. The first start of a server that makes a newer
-version of the tables reads every repository again, as [The Store](#the-store) tells. At start, the worker works each
-delivery that it did not work before the stop, in the order received, before the deliveries that come in after the
-start. A delivery that the worker worked before the stop is not worked again. A stop while the worker works a delivery
-leaves that delivery not worked, or worked with all of its changes.
+The store stays: the installations, the repositories, the commits, runs and jobs, the pull requests, the backfills that
+finished, and the deliveries. A repository whose backfill finished is not read again. The first start of a server that
+makes a newer version of the tables reads every repository again, as [The Store](#the-store) tells. At start, the worker
+works each delivery that it did not work before the stop, in the order received, before the deliveries that come in
+after the start. A delivery that the worker worked before the stop is not worked again. A stop while the worker works a
+delivery leaves that delivery not worked, or worked with all of its changes.
 
 The start stops with a message that names the file when:
 
@@ -323,10 +326,10 @@ the page tells the time in UTC at which the limit resets.
 ## The Page of a Repository
 
 The page `/repositories/{owner}/{name}`, for example `https://board.example.com/repositories/octo-org/payments`, shows
-the pushes to the default branch of one repository. Only a signed-in viewer whose list from GitHub holds the
-repository can open it: the list of [The Repositories on the Board](#the-repositories-on-the-board), which the
-sign-in keeps for 10 minutes. The owner and the name match the list with no regard to case. Any other viewer gets
-the answer 404 with no data of the repository, also when the store holds commits of it. A repository that does not
+the pushes to the default branch and the open pull requests of one repository. Only a signed-in viewer whose list from
+GitHub holds the repository can open it: the list of [The Repositories on the Board](#the-repositories-on-the-board),
+which the sign-in keeps for 10 minutes. The owner and the name match the list with no regard to case. Any other viewer
+gets the answer 404 with no data of the repository, also when the store holds commits of it. A repository that does not
 exist gets the same answer. The repositories that the store keeps from webhooks do not decide who can open the page.
 
 The page reads the commits and runs from the store by the repository ID in the list of the viewer. A repository that
@@ -344,9 +347,21 @@ The page lists the pushes to the default branch that the store holds, newest fir
   on this SHA", and a commit with no run shows "No runs".
 - "+N in push" when N older commits came in the same push.
 
+Under the pushes, the page lists the open pull requests that the store holds, newest number first. Each row shows:
+
+- The short SHA of the head commit of the pull request, "PR #N" with the number of the pull request in place of the
+  time, and the title of the pull request in place of the subject.
+- One icon for each run of the pipeline of the head commit, as for a push. A head commit with only other runs shows
+  "Only other runs on this SHA", and a head commit with no run shows "No runs".
+
+The head commit of a pull request is the newest commit of its branch, which its `pull_request` runs run on. It is not
+a push: the pushes come only from the commits of the default branch. A merged pull request does not show, and a
+repository with no open pull request shows no section of pull requests.
+
 A repository with no commit in the store shows that the board holds no commit of it yet. The page shows what the
 backfill read: a push after the backfill does not show, a run keeps the state that the backfill read, and the page
-does not change while it is open.
+does not change while it is open. The pull requests stay as the backfill read them too: a pull request that opens,
+closes or gets a new head commit after the backfill does not change on the page.
 
 ### The Pushes
 
@@ -454,9 +469,10 @@ delivery again from **Recent Deliveries**, as [The Signature](#the-signature) te
 
 ## The Backfill
 
-The backfill of a repository is the read of the last 50 commits of its default branch, and of the runs of each of
-those commits, with their jobs. [The Page of a Repository](#the-page-of-a-repository) shows them. No page shows the
-state of a backfill: the log of the server tells the backfill of each repository.
+The backfill of a repository is the read of the last 50 commits of its default branch, of its open and merged pull
+requests, and of the runs of each of those commits and of the head commit of each open pull request, with their jobs.
+[The Page of a Repository](#the-page-of-a-repository) shows them. No page shows the state of a backfill: the log of
+the server tells the backfill of each repository.
 
 The server reads a repository through an installation token of the App: a token that GitHub gives the App for one
 installation, and that lasts one hour. The App asks GitHub for the token with a token that its private key signs, and
@@ -476,23 +492,42 @@ backfill. Each request to GitHub has a timeout of 30 seconds. Before the setup e
 For each repository, the backfill reads the default branch and its last 50 commits, newest first. For each commit, it
 reads the runs of the commit, and for each run the jobs of its last attempt. The store keeps each commit, with its
 author, its time and its parents, and its runs and their jobs in one step. The backfill keeps no run that GitHub created
-before the days to keep runs, and it does not read the jobs of such a run. An empty repository, and a commit with no
-runs, finish their backfill too.
+before the days to keep runs, and it does not read the jobs of such a run.
+
+After the commits, the backfill reads the 50 open pull requests that GitHub updated last. For each one, it reads the
+head commit and the runs of that commit, with the jobs of each run. A head commit that the backfill read already, as a
+commit of the default branch or as the head commit of another open pull request, is not read again: the backfill uses
+that commit and its runs, and counts the runs once. The store keeps each open pull request with its head commit and the
+runs and jobs of that commit in one step, apart from the commits of the default branch. The rule for old runs is the
+same as for a commit of the default branch.
+
+Then the backfill reads the 100 closed pull requests that GitHub updated last, and the store keeps those that GitHub
+merged, each with its merge commit: the commit that its merge put on the base branch. A pull request closed with no
+merge is not kept. No page shows a merged pull request: the store keeps them so that a commit of the default branch
+can name the pull request that brought it.
+
+Before the backfill marks the repository, it deletes each pull request of the repository that it did not read. The head
+commit of a deleted pull request goes with it, with its runs and their jobs, unless it is a commit of the default branch
+or the head commit of a pull request that stays. So after a backfill that finishes, the store holds only the pull
+requests that this backfill read, also when an earlier backfill that stopped kept others. An empty repository, a commit
+with no runs and a repository with no pull request finish their backfill too.
 
 The server reads a repository once. A run that changes on GitHub after the backfill keeps the state that the backfill
 read. The store keeps the last attempt of each run, as the list of runs of GitHub gives it, and no workflow file. A
 repository that leaves the store and joins it again during its backfill is not marked backfilled, and gets a new
-backfill of all its commits. A repository that leaves the store during its backfill keeps no commits or runs in the
-store, and the log tells it:
+backfill of all its commits. A repository that leaves the store during its backfill keeps no commits, runs or pull
+requests in the store, and the log tells it:
 
 ```
 level=INFO msg="the backfill of a repository ended, because the repository left the store" repository=octo-org/ledger
 ```
 
-The log names each repository whose backfill finished, with the number of commits and runs that it kept:
+The log names each repository whose backfill finished, with the number of commits, runs and open pull requests that
+it kept. The runs include the runs of the head commits of the open pull requests that are not commits of the default
+branch:
 
 ```
-level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=50 runs=212
+level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=50 runs=260 open_pull_requests=12
 ```
 
 ### The Calls to GitHub
@@ -505,12 +540,18 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 | The default branch | 1 |
 | The last 50 commits | 1 |
 | The runs of each commit | 1 for each commit, and 1 more for each 100 runs of a commit after the first 100 |
-| The jobs of each run | 1 for each run that the backfill keeps, and 1 more for each 100 jobs of a run after the first 100 |
-| The workflow file of each `workflow_run` run | 1 for each workflow file of the `workflow_run` runs that the backfill keeps of a commit |
+| The open pull requests | 1, for the 50 that GitHub updated last |
+| The head commit of each open pull request | 1 for each open pull request whose head commit is not one of the last 50 commits |
+| The runs of each head commit | 1 for each open pull request whose head commit is not one of the last 50 commits, and 1 more for each 100 runs of a head commit after the first 100 |
+| The merged pull requests | 1, for the 100 closed pull requests that GitHub updated last |
+| The jobs of each run | 1 for each run that the backfill keeps, of a commit or of a head commit, and 1 more for each 100 jobs of a run after the first 100 |
+| The workflow file of each `workflow_run` run | 1 for each workflow file of the `workflow_run` runs that the backfill keeps of a commit or of a head commit |
 
-For example, a repository with 4 runs on each of its last 50 commits, of which 1 is a `workflow_run` run, costs about
-3 + 50 + 200 + 50 = 303 calls. The read of the workflow file finds the upstream workflows of the run, as the CLI does,
-and the store does not keep them.
+For example, a repository with 4 runs on each of its last 50 commits, of which 1 is a `workflow_run` run, and with no
+open pull request costs about 3 + 50 + 200 + 50 + 2 = 305 calls. With 50 open pull requests whose head commits are not
+commits of the default branch, each with 4 runs and no `workflow_run` run on its head commit, the backfill costs
+50 + 50 + 200 = 300 more calls, about 605 in all. The read of the workflow file finds the upstream workflows of the
+run, as the CLI does, and the store does not keep them.
 
 The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
 organization with many repositories or users. All the repositories of one installation share its limit, so a team
@@ -518,19 +559,21 @@ with many repositories can use up the limit at its first start.
 
 ### A Backfill That Stops
 
-A rate limit, or any other refusal of GitHub, stops the backfill of that repository. The commits and runs that the
-backfill kept stay in the store, and the backfill of the next repository starts. The log names the repository, the
-number of commits and runs that the backfill kept, and the cause. For a rate limit, the cause tells the time when the
-limit resets:
+A rate limit, or any other refusal of GitHub, stops the backfill of that repository. This includes a refusal of the read
+of the pull requests, of a head commit or of its runs. The commits, runs and pull requests that the backfill kept stay
+in the store, and the backfill of the next repository starts. The log names the repository, the number of commits, runs
+and open pull requests that the backfill kept, and the cause. For a rate limit, the cause tells the time when the limit
+resets:
 
 ```
-level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=12 runs=40 error="the token used up a rate limit of GitHub, which resets at 15:04:05 AEDT"
+level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=12 runs=40 open_pull_requests=0 error="the token used up a rate limit of GitHub, which resets at 15:04:05 AEDT"
 ```
 
 The server reads the repository again at the next start, after the next delivery that changes the repositories of an
 installation, or after an hour.
-That read starts again from the first commit, and keeps each commit and run again in place of the first copy. A stop
-of the server during a backfill ends the backfill with no warning, and the next start reads the repository again.
+That read starts again from the first commit, and keeps each commit, run and pull request again in place of the first
+copy. A stop of the server during a backfill ends the backfill with no warning, and the next start reads the
+repository again.
 
 ## Old Runs and Deliveries
 
@@ -540,8 +583,9 @@ At start and every hour, the server deletes:
   days, 90 when it is not given. A run created after that time stays.
 - Each delivery that the server received more than 14 days before, worked or not.
 
-The commits stay. The backfill does not read a repository again after its backfill finished, so the server does not
-read a deleted run again. The log tells the number of runs and of deliveries that each deletion removed:
+The commits and the pull requests stay. The backfill does not read a repository again after its backfill finished, so
+the server does not read a deleted run again. The log tells the number of runs and of deliveries that each deletion
+removed:
 
 ```
 level=INFO msg="the server deleted old runs and deliveries" runs=31 deliveries=420
