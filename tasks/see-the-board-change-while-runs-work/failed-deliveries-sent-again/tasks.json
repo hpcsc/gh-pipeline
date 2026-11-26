@@ -56,7 +56,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Document how the board gets a failed delivery again",
       "language": "Markdown",
       "testable": false,

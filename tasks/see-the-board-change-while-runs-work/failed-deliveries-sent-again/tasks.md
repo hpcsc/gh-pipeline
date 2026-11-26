@@ -163,13 +163,13 @@ board.
 with which token; `docs/design.md` no longer says that gh-pipeline writes nothing to GitHub.
 
 **Acceptance Criteria:**
-- [ ] "The Signature" no longer says that the server does not ask GitHub to send a failed delivery again, and tells the
+- [x] "The Signature" no longer says that the server does not ask GitHub to send a failed delivery again, and tells the
   pass at start and every 10 minutes, the attempts that count as failed, the limit of 100, and the log line.
 - [ ] "A Repository That Is Not in the Store" tells that a failed installation delivery comes again within 10 minutes,
   and keeps the steps by hand for a delivery older than 3 days.
-- [ ] "The App" tells that the App reads, and asks GitHub to send a failed delivery of its own webhook again, which
+- [x] "The App" tells that the App reads, and asks GitHub to send a failed delivery of its own webhook again, which
   changes nothing in a repository.
-- [ ] `docs/design.md` "Security" says that gh-pipeline changes nothing in a repository, and that the server asks GitHub
+- [x] `docs/design.md` "Security" says that gh-pipeline changes nothing in a repository, and that the server asks GitHub
   only to send a failed delivery of its webhook again.
 
 **Affected Files/Modules:**

@@ -127,8 +127,8 @@ An organization name has only letters, digits and hyphens. The page refuses anot
 ### The App
 
 The App is private. Its name is `gh-pipeline` and the host of the public address, for example
-`gh-pipeline board.example.com`, cut to the 34 characters that GitHub allows. It reads, and it cannot change
-anything on GitHub:
+`gh-pipeline board.example.com`, cut to the 34 characters that GitHub allows. It reads, and it changes nothing in a
+repository:
 
 | Permission | Access |
 | --- | --- |
@@ -140,7 +140,9 @@ anything on GitHub:
 
 GitHub sends the webhooks `workflow_run`, `workflow_job`, `push`, `deployment_status` and `pull_request` to
 `/webhooks` at the public address. GitHub also sends `installation` and `installation_repositories` to every App.
-[Webhooks](#webhooks) tells what the server does with them. GitHub sends a browser back to these addresses at the public address:
+[Webhooks](#webhooks) tells what the server does with them. The server also asks GitHub to send a failed delivery of
+the webhook of the App again, as [The Signature](#the-signature) tells. That request needs no permission, and it
+changes nothing in a repository. GitHub sends a browser back to these addresses at the public address:
 
 | Address | When |
 | --- | --- |
@@ -238,7 +240,9 @@ backfills that finished, and the deliveries. A repository whose backfill finishe
 marked it to backfill, as [A New Run](#a-new-run) tells. The first start of a server that makes a newer version of the
 tables reads every repository again, as [The Store](#the-store) tells. At start, the worker works each delivery that it
 did not work before the stop, in the order received, before the deliveries that come in after the start. A delivery
-that the worker worked before the stop is not worked again.
+that the worker worked before the stop is not worked again. At start, the server also asks GitHub to send again each
+delivery that failed in the last 3 days, for example while the server was stopped, as
+[The Signature](#the-signature) tells.
 
 A stop while the worker works an installation delivery leaves that delivery not worked, or worked with all of its
 changes. A stop while the worker works a `workflow_run` or `workflow_job` delivery can come after the store keeps the
@@ -549,10 +553,56 @@ The other answers are:
 | 202 | The store keeps the delivery. A delivery whose ID, the value of `X-GitHub-Delivery`, the store holds already gets 202 too, and the store keeps it one time. |
 | 400 | A signed request has no `X-GitHub-Delivery` or no `X-GitHub-Event`. |
 | 413 | The payload is above 25 MB, the most that GitHub sends. |
-| 500 | The store cannot keep the delivery. GitHub shows a failed delivery. |
+| 500 | The store cannot keep the delivery. GitHub shows a failed delivery, and the server asks GitHub to send it again. |
 
-The server does not ask GitHub to send a failed delivery again. To send it again, open the settings of the App on
-GitHub, then **Advanced**, then **Recent Deliveries**, and click **Redeliver** on the delivery.
+GitHub does not send a failed delivery again by itself, so the server asks it to. At start and then every 10
+minutes, a pass of the server reads the tries of GitHub to send the deliveries of the App. **Recent Deliveries** on
+GitHub shows the same tries. A pass before the end of the setup does nothing. A try failed when it got no answer, for
+example after a timeout, or an answer of 500 or above. A pass asks GitHub to send again each delivery that has a
+failed try and that the store does not hold:
+
+- After a start, the first pass that reads the tries reads those of the last 3 days. GitHub keeps no older try.
+  Each later pass reads back to one minute before the start of the pass before it. A pass that ends on an error
+  does not move that time, so the next pass reads the same tries again. A pass that leaves deliveries for the next
+  pass moves that time to the failed try of the oldest delivery that it left.
+- A pass asks for each delivery one time, also when the delivery has more than one failed try.
+- A pass asks for at most 100 deliveries, the oldest first. The next pass asks for the others.
+- A delivery that the store holds is not asked for again, for example when a later try delivered it.
+- A delivery whose every try got an answer below 500, for example 400, 401 or 413, is not asked for again,
+  because the server refused it on purpose.
+
+GitHub then sends the delivery to `/webhooks` again, with the same delivery ID, and the worker works it as any
+delivery. So the change of a failed delivery shows on the board within 15 minutes. When a pass asks for one or more
+deliveries, the log tells the number:
+
+```
+level=INFO msg="the server asked GitHub to send failed deliveries again" deliveries=3
+```
+
+When GitHub cannot send one delivery again, and answers 400 or 404, the log names the delivery and the cause, and
+the pass asks for the next delivery:
+
+```
+level=WARN msg="GitHub cannot send a failed delivery again" delivery=7a3c9e10-cb39-11f0-9b2f-6e1d0c4a7b55 error="GitHub cannot send the delivery again: github.com answered 404: Not Found"
+```
+
+When GitHub refuses the read of the tries or another ask, for example with a rate limit, 401, 422 or an answer of 500
+or above, or the server cannot reach GitHub, the pass ends. GitHub answers 422 also when it limits the asks. The log
+tells the cause and the number of deliveries that the pass asked for before the end, and the next pass tries again:
+
+```
+level=WARN msg="the server cannot ask GitHub to send failed deliveries again, and tries again within 10 minutes" deliveries=0 error="github.com answered 500: Server Error"
+```
+
+When the store cannot check which deliveries it holds, the log tells the error, and the next pass tries again.
+
+The server reads the tries and asks for a delivery with a token that the private key of the App signs. It sends
+that token only to `https://api.github.com`.
+
+These deliveries do not come again: a delivery that GitHub did not try to send, for example during an incident of
+GitHub, and a delivery older than 3 days. To send a delivery of the last 3 days again by hand, for example when
+GitHub refuses the passes, open the settings of the App on GitHub, then **Advanced**, then **Recent Deliveries**,
+and click **Redeliver** on the delivery.
 
 After the setup, the log names the delivery ID of each request that the server refuses. No log line holds the
 webhook secret or the payload of a delivery.
@@ -646,8 +696,14 @@ level=WARN msg="the worker cannot read the jobs or the workflow file of a run fr
 
 The repositories in the store come only from deliveries. The server does not ask GitHub for the installations of
 the App or their repositories. When GitHub fails to deliver an `installation` or `installation_repositories`
-webhook, for example while the server is stopped, the store does not hold those repositories. Send the failed
-delivery again from **Recent Deliveries**, as [The Signature](#the-signature) tells.
+webhook, for example while the server is stopped, the next pass of the server asks GitHub to send it again: the pass
+at start, or a pass within 10 minutes while the server runs. [The Signature](#the-signature) tells which deliveries a
+pass asks for.
+
+A failed delivery older than 3 days does not come again, for example after a stop of more than 3 days, because
+GitHub keeps no older try, and **Recent Deliveries** does not show it either. Then the store does not hold those
+repositories. To bring them to the store, open the installation of the App on GitHub, remove the repositories from
+it, and add them again. GitHub then sends a new `installation_repositories` delivery.
 
 ## The Backfill
 

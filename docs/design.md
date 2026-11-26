@@ -246,8 +246,9 @@ sequenceDiagram
   ID, or the deployment ID.
 - GitHub can send events out of order. A write keeps the newer state: `completed` wins over `in_progress`, and
   `in_progress` wins over `queued`.
-- GitHub does not send a failed delivery again by itself. Every 10 minutes, the worker lists the failed deliveries
-  of the App and asks GitHub to send each one again.
+- GitHub does not send a failed delivery again by itself. At start and every 10 minutes, the server reads the
+  tries of GitHub to send the deliveries of the App, and asks GitHub to send again each failed delivery that the
+  store does not hold.
 - When a user installs the App on a repository, the worker reads the last 50 commits of the default branch. It
   also reads their runs through the REST API.
 - Every 5 minutes, the worker reads again each run that stays `queued` or `in_progress` for more than one hour.
@@ -394,7 +395,9 @@ from `created_at` to `started_at`, and the run time, from `started_at` to `compl
 
 ## Security
 
-- The App asks only for read permissions. gh-pipeline writes nothing to GitHub.
+- The App asks only for read permissions. gh-pipeline changes nothing in a repository. The server asks GitHub only to
+  send a failed delivery of the webhook of the App again, with a token that the private key of the App signs, and
+  sends that token only to `https://api.github.com`.
 - The receiver refuses a webhook with no valid signature.
 - The private key and the webhook secret stay in a file with mode `0600`, not in the database.
 - With a GitHub App, every page needs a signed-in viewer who can read the repository.
