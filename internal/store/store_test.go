@@ -609,7 +609,7 @@ func TestStore(t *testing.T) {
 			require.Empty(t, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
-		t.Run("a second keep of a run with the same ID and attempt replaces the first, with its jobs", func(t *testing.T) {
+		t.Run("a second keep of a run with the same ID and attempt keeps the newer state of the run and of each of its jobs", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			opened := openStore(t, path)
 			installRepositories(t, opened, payments)
@@ -618,13 +618,35 @@ func TestStore(t *testing.T) {
 			finished.Status = "completed"
 			finished.Conclusion = "failure"
 			finished.EndedAt = time.Date(2026, 11, 20, 9, 40, 2, 0, time.UTC)
-			finished.Jobs = []pipeline.Job{{ID: 86201104, Name: "rollback", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 38, 0, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC)}}
+			finished.Jobs[1].Status = "completed"
+			finished.Jobs[1].Conclusion = "failure"
+			finished.Jobs[1].EndedAt = time.Date(2026, 11, 20, 9, 39, 58, 0, time.UTC)
 
 			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{finished}, nil)
 
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Run{finished}, runsIn(t, opened, payments.ID, retryCommit.SHA))
-			require.Equal(t, 1, rowsIn(t, path, "jobs"))
+			require.Equal(t, 2, rowsIn(t, path, "jobs"))
+		})
+
+		t.Run("a later keep of an older state of a run, as from a backfill that read GitHub before a webhook, keeps the newer state and the jobs that the store holds", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			completed := deployRun()
+			completed.Status = "completed"
+			completed.Conclusion = "success"
+			completed.EndedAt = time.Date(2026, 11, 20, 9, 40, 2, 0, time.UTC)
+			completed.Jobs = nil
+			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, completed, nil))
+			production := pipeline.Job{ID: 86201103, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 16, 0, time.UTC)}
+			require.NoError(t, opened.KeepJob(context.Background(), deployRun().ID, 2, production))
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil)
+
+			require.NoError(t, err)
+			completed.Jobs = append(deployRun().Jobs, production)
+			require.Equal(t, []pipeline.Run{completed}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
 		t.Run("a keep of a later attempt of a run replaces the earlier attempt, with its jobs, because the store keeps the last attempt of each run", func(t *testing.T) {
@@ -641,6 +663,25 @@ func TestStore(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Run{rerun}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, 1, rowsIn(t, path, "jobs"))
+		})
+
+		t.Run("a later keep of an older state of a run with its workflow file links the run to the file, and the run keeps the newer state", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			completed := deployRun()
+			completed.Status = "completed"
+			completed.Conclusion = "success"
+			completed.EndedAt = time.Date(2026, 11, 20, 9, 40, 2, 0, time.UTC)
+			completed.Jobs = nil
+			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, completed, nil))
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.NoError(t, err)
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+			completed.Jobs = deployRun().Jobs
+			require.Equal(t, []pipeline.Run{completed}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
 		t.Run("gives back the author, the time in UTC and the parents in their order that the commit was kept with", func(t *testing.T) {
@@ -712,6 +753,16 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 		})
 
+		t.Run("a commit with no runs of a repository that the store does not hold gives an error that names the commit and the repository, and the store keeps nothing of it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541")
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
 		t.Run("a job that the store refuses gives an error, and the store keeps nothing of the commit", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			opened := openStore(t, path)
@@ -760,6 +811,583 @@ func TestStore(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+		})
+	})
+
+	t.Run("keep run", func(t *testing.T) {
+		t.Run("a run of a commit that the store does not hold changes nothing, with no error, and keeps none of its workflow files", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.NoError(t, err)
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, 0, rowsIn(t, path, "workflow_files"))
+		})
+
+		t.Run("a run of a commit that the store holds only for another repository changes nothing, with no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, nil, nil))
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), nil)
+
+			require.NoError(t, err)
+			require.Equal(t, map[string]int{"commits": 1, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a run that the store did not hold is kept with the jobs and the workflow file given with it, the jobs in the order given", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, nil))
+			deploy := deployRun()
+			deploy.Jobs = []pipeline.Job{deploy.Jobs[1], deploy.Jobs[0]}
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deploy, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{ciRun(), deploy}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a run that the store did not hold, kept with no workflow file, shares the file that another run of the commit has for its path", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, github.WorkflowFiles{ciWorkflowPath: ciWorkflowFile}))
+			rerunOfCI := ciRun()
+			rerunOfCI.ID = 30433690
+			rerunOfCI.Event = "workflow_dispatch"
+			rerunOfCI.CreatedAt = time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC)
+			rerunOfCI.Jobs = nil
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, rerunOfCI, nil)
+
+			require.NoError(t, err)
+			_, err = opened.DeleteRunsCreatedBefore(context.Background(), time.Date(2026, 11, 20, 9, 20, 0, 0, time.UTC))
+			require.NoError(t, err)
+			require.Equal(t, github.WorkflowFiles{ciWorkflowPath: ciWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a run kept with no workflow file shares no file of a run of another commit", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			ciAtMerge := ciRun()
+			ciAtMerge.ID = 30433700
+			changedCIWorkflow := github.WorkflowFile{BlobSHA: "6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c", Content: "name: CI\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, []pipeline.Run{ciAtMerge}, github.WorkflowFiles{ciWorkflowPath: changedCIWorkflow}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, ciRun(), nil)
+
+			require.NoError(t, err)
+			require.Empty(t, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a run kept with no workflow file shares no file of another path, and a later keep with its own file links it", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, ciRun(), nil))
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, github.WorkflowFiles{ciWorkflowPath: ciWorkflowFile})
+
+			require.NoError(t, err)
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile, ciWorkflowPath: ciWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a run with a higher attempt than the run that the store holds replaces it with the jobs given with it, the jobs of the older attempt leave the store, and the workflow file stays", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			rerun := deployRun()
+			rerun.Attempt = 3
+			rerun.Status = "queued"
+			rerun.StartedAt = time.Date(2026, 11, 20, 10, 2, 0, 0, time.UTC)
+			rerun.Jobs = []pipeline.Job{{ID: 86201190, Name: "gate", Status: "queued", StartedAt: time.Date(2026, 11, 20, 10, 2, 0, 0, time.UTC)}}
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, rerun, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{rerun}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, 1, rowsIn(t, path, "jobs"))
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a run with a lower attempt than the run that the store holds changes nothing", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			earlier := deployRun()
+			earlier.Attempt = 1
+			earlier.Status = "completed"
+			earlier.Conclusion = "failure"
+			earlier.EndedAt = time.Date(2026, 11, 20, 9, 29, 40, 0, time.UTC)
+			earlier.Jobs = nil
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, earlier, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("in one attempt, the completed state of a run in progress replaces it, and the run keeps the jobs and the workflow file that the store holds", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			completed := deployRun()
+			completed.Status = "completed"
+			completed.Conclusion = "failure"
+			completed.EndedAt = time.Date(2026, 11, 20, 9, 40, 2, 0, time.UTC)
+			completed.Jobs = nil
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, completed, nil)
+
+			require.NoError(t, err)
+			completed.Jobs = deployRun().Jobs
+			require.Equal(t, []pipeline.Run{completed}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		gate := pipeline.Job{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)}
+		approval := pipeline.Job{ID: 86201100, Name: "approval", Status: "waiting", StartedAt: time.Date(2026, 11, 20, 9, 31, 2, 0, time.UTC)}
+		inState := func(status, conclusion string, jobs ...pipeline.Job) pipeline.Run {
+			run := deployRun()
+			run.Status = status
+			run.Conclusion = conclusion
+			if conclusion != "" {
+				run.EndedAt = time.Date(2026, 11, 20, 9, 40, 2, 0, time.UTC)
+			}
+			run.Jobs = jobs
+			return run
+		}
+
+		unchanged := []struct {
+			name  string
+			held  pipeline.Run
+			given pipeline.Run
+		}{
+			{name: "a completed run is not replaced by a run in progress", held: inState("completed", "success", gate), given: inState("in_progress", "")},
+			{name: "a completed run is not replaced by a queued run", held: inState("completed", "success", gate), given: inState("queued", "")},
+			{name: "a run in progress is not replaced by a queued run", held: inState("in_progress", "", gate), given: inState("queued", "")},
+			{name: "a run that waits after a job of it ran has started, and is not replaced by a queued run", held: inState("waiting", "", approval, gate), given: inState("queued", "")},
+			{name: "a run in progress is not replaced by a run that waits before any job of it ran", held: inState("in_progress", ""), given: inState("waiting", "")},
+		}
+		for _, states := range unchanged {
+			t.Run("in one attempt, "+states.name, func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{states.held}, nil))
+
+				err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, states.given, nil)
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Run{states.held}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			})
+		}
+
+		replaced := []struct {
+			name     string
+			held     pipeline.Run
+			given    pipeline.Run
+			expected pipeline.Run
+		}{
+			{name: "a queued run is replaced by a run in progress", held: inState("queued", ""), given: inState("in_progress", ""), expected: inState("in_progress", "")},
+			{name: "a run in progress is replaced by a run that waits after a job of it ran, a state of the same rank", held: inState("in_progress", "", gate), given: inState("waiting", ""), expected: inState("waiting", "", gate)},
+			{name: "a queued run is replaced by a run that waits before any job of it ran, a state of the same rank", held: inState("queued", ""), given: inState("waiting", ""), expected: inState("waiting", "")},
+		}
+		for _, states := range replaced {
+			t.Run("in one attempt, "+states.name, func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{states.held}, nil))
+
+				err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, states.given, nil)
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Run{states.expected}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			})
+		}
+
+		t.Run("the same run given twice leaves the same rows", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 2}, rowsOfCommits(t, path))
+			require.Equal(t, 1, rowsIn(t, path, "workflow_files"))
+		})
+
+		t.Run("a job that the store refuses gives an error that names the run and the commit, and the store keeps nothing of the run", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			require.Equal(t, map[string]int{"commits": 1, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, 0, rowsIn(t, path, "workflow_files"))
+		})
+
+		t.Run("a new run that the store refuses gives an error that names the run and the commit, and the store keeps none of its jobs", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			require.Equal(t, map[string]int{"commits": 1, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a delete of the jobs of an earlier attempt that the store refuses gives an error that names the run and the commit, and the run keeps the attempt that the store holds", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE DELETE ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses to delete jobs'); END`)
+			require.NoError(t, err)
+			rerun := deployRun()
+			rerun.Attempt = 3
+			rerun.Jobs = nil
+
+			err = opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, rerun, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a link of a new run to its workflow file that the store refuses gives an error that names the run and the commit, and the store keeps nothing of the run", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			require.Equal(t, map[string]int{"commits": 1, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a newer state that the store refuses gives an error that names the run and the commit, and the run keeps the state that the store holds", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
+			require.NoError(t, err)
+			rerun := deployRun()
+			rerun.Attempt = 3
+			rerun.Jobs = nil
+
+			err = opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, rerun, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a run that the store holds with an attempt that is not a number gives an error that names the run and the commit, and the store keeps the row", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			held := deployRun()
+			held.Jobs = nil
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{held}, nil))
+			_, err := asOperator(t, path).Exec(`UPDATE runs SET attempt = 'two'`)
+			require.NoError(t, err)
+
+			err = opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			var attempt string
+			require.NoError(t, asOperator(t, path).QueryRow(`SELECT attempt FROM runs`).Scan(&attempt))
+			require.Equal(t, "two", attempt)
+		})
+
+		t.Run("a store that cannot read the jobs of the run that it holds gives an error that names the run and the commit", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE jobs RENAME TO jobs_aside`)
+			require.NoError(t, err)
+
+			err = opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, inState("completed", "success"), nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+		})
+
+		t.Run("a store that cannot read its commits gives an error that names the run and the commit, and keeps no run", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE commits RENAME TO commits_aside`)
+			require.NoError(t, err)
+
+			err = opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			require.Equal(t, 0, rowsIn(t, path, "runs"))
+		})
+
+		t.Run("waits while another connection holds the write lock of the store, and then keeps the run", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			holdWriteLock(t, path, 300*time.Millisecond)
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a write lock that another connection holds past the busy timeout of 5 seconds gives an error that names the run and the commit, and the run keeps the state that the store holds", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			holdWriteLock(t, path, 6*time.Second)
+			completed := deployRun()
+			completed.Status = "completed"
+			completed.Conclusion = "success"
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, completed, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a store that cannot keep the run gives an error that names the run and the commit", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			err = closed.KeepRun(context.Background(), payments.ID, retryCommit.SHA, deployRun(), nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the run 30433650 of the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+		})
+	})
+
+	t.Run("keep job", func(t *testing.T) {
+		production := pipeline.Job{ID: 86201099, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 16, 0, time.UTC)}
+
+		t.Run("a job of a run that the store does not hold changes nothing, with no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, nil))
+
+			err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, 1, rowsIn(t, path, "jobs"))
+		})
+
+		t.Run("a job of an attempt of a run that the store does not hold changes nothing, with no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+
+			err := opened.KeepJob(context.Background(), deployRun().ID, 1, production)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, 2, rowsIn(t, path, "jobs"))
+		})
+
+		t.Run("a job that the store did not hold comes after the jobs of its run that the store holds", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+
+			err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+
+			require.NoError(t, err)
+			expected := deployRun()
+			expected.Jobs = append(expected.Jobs, production)
+			require.Equal(t, []pipeline.Run{expected}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("the completed state of a job in progress replaces it, and the job keeps its place among the jobs of its run", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			staging := deployRun().Jobs[1]
+			staging.Status = "completed"
+			staging.Conclusion = "failure"
+			staging.EndedAt = time.Date(2026, 11, 20, 9, 39, 58, 0, time.UTC)
+
+			err := opened.KeepJob(context.Background(), deployRun().ID, 2, staging)
+
+			require.NoError(t, err)
+			expected := deployRun()
+			expected.Jobs[1] = staging
+			require.Equal(t, []pipeline.Run{expected}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		inState := func(status, conclusion string) pipeline.Job {
+			job := pipeline.Job{ID: 86201102, Name: "staging", Status: status, Conclusion: conclusion, StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)}
+			if conclusion != "" {
+				job.EndedAt = time.Date(2026, 11, 20, 9, 39, 58, 0, time.UTC)
+			}
+			return job
+		}
+		withJob := func(job pipeline.Job) pipeline.Run {
+			run := deployRun()
+			run.Jobs = []pipeline.Job{job}
+			return run
+		}
+
+		unchanged := []struct {
+			name  string
+			held  pipeline.Job
+			given pipeline.Job
+		}{
+			{name: "a completed job is not replaced by a job in progress", held: inState("completed", "success"), given: inState("in_progress", "")},
+			{name: "a completed job is not replaced by a queued job", held: inState("completed", "success"), given: inState("queued", "")},
+			{name: "a job in progress is not replaced by a queued job", held: inState("in_progress", ""), given: inState("queued", "")},
+			{name: "a job in progress is not replaced by a waiting job", held: inState("in_progress", ""), given: inState("waiting", "")},
+		}
+		for _, states := range unchanged {
+			t.Run(states.name, func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{withJob(states.held)}, nil))
+
+				err := opened.KeepJob(context.Background(), deployRun().ID, 2, states.given)
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Run{withJob(states.held)}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			})
+		}
+
+		replaced := []struct {
+			name  string
+			held  pipeline.Job
+			given pipeline.Job
+		}{
+			{name: "a queued job is replaced by a job in progress", held: inState("queued", ""), given: inState("in_progress", "")},
+			{name: "a waiting job is replaced by a queued job, a state of the same rank", held: inState("waiting", ""), given: inState("queued", "")},
+		}
+		for _, states := range replaced {
+			t.Run(states.name, func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{withJob(states.held)}, nil))
+
+				err := opened.KeepJob(context.Background(), deployRun().ID, 2, states.given)
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Run{withJob(states.given)}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			})
+		}
+
+		t.Run("the same job given twice leaves the same rows", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			require.NoError(t, opened.KeepJob(context.Background(), deployRun().ID, 2, production))
+
+			err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+
+			require.NoError(t, err)
+			expected := deployRun()
+			expected.Jobs = append(expected.Jobs, production)
+			require.Equal(t, []pipeline.Run{expected}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, 3, rowsIn(t, path, "jobs"))
+		})
+
+		t.Run("a job that the store refuses gives an error that names the job and the run, and the run keeps the jobs that the store holds", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`)
+			require.NoError(t, err)
+			staging := deployRun().Jobs[1]
+			staging.Status = "completed"
+			staging.Conclusion = "success"
+
+			err = opened.KeepJob(context.Background(), deployRun().ID, 2, staging)
+
+			require.ErrorContains(t, err, "the server cannot keep the job 86201102 of the run 30433650")
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a new job that the store refuses gives an error that names the job and the run, and the run keeps the jobs that the store holds", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+
+			require.ErrorContains(t, err, "the server cannot keep the job 86201099 of the run 30433650")
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a store that cannot read the jobs gives an error that names the job and the run", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE jobs RENAME TO jobs_aside`)
+			require.NoError(t, err)
+
+			err = opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+
+			require.ErrorContains(t, err, "the server cannot keep the job 86201099 of the run 30433650")
+		})
+
+		t.Run("waits while another connection holds the write lock of the store, and then keeps the job", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			holdWriteLock(t, path, 300*time.Millisecond)
+
+			err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+
+			require.NoError(t, err)
+			expected := deployRun()
+			expected.Jobs = append(expected.Jobs, production)
+			require.Equal(t, []pipeline.Run{expected}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a store that cannot keep the job gives an error that names the job and the run", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			err = closed.KeepJob(context.Background(), deployRun().ID, 2, production)
+
+			require.ErrorContains(t, err, "the server cannot keep the job 86201099 of the run 30433650")
 		})
 	})
 
@@ -1143,6 +1771,24 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
+		t.Run("a later keep of the pull request with an older state of a run of its head commit keeps the newer state that the store holds", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}, nil))
+			completed := deployRun()
+			completed.Status = "completed"
+			completed.Conclusion = "success"
+			completed.EndedAt = time.Date(2026, 11, 20, 9, 40, 2, 0, time.UTC)
+			completed.Jobs = nil
+			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, refundRetryHead.SHA, completed, nil))
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}, nil)
+
+			require.NoError(t, err)
+			completed.Jobs = deployRun().Jobs
+			require.Equal(t, []pipeline.Run{completed}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
+		})
+
 		t.Run("a second keep of a pull request keeps it once, with the title, the address and the head commit of the second", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			installRepositories(t, opened, payments)
@@ -1186,6 +1832,33 @@ func TestStore(t *testing.T) {
 				require.Equal(t, 0, rowsIn(t, path, "pull_requests"))
 			})
 		}
+
+		t.Run("a head commit that the store refuses gives an error that names the pull request, and the store keeps nothing of it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON commits BEGIN SELECT RAISE(ABORT, 'the store refuses commits'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the pull request #58 of the repository 718302541")
+			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a job of the head commit that the store refuses gives an error that names the pull request, and the store keeps nothing of it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the pull request #58 of the repository 718302541")
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
+		})
 
 		t.Run("a merged pull request gives an error that names it, and the store keeps nothing of it", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
@@ -1840,6 +2513,23 @@ func pullRequestsIn(t *testing.T, opened *store.Store, repositoryID int64) []pip
 	pullRequests, err := opened.PullRequests(context.Background(), repositoryID)
 	require.NoError(t, err)
 	return pullRequests
+}
+
+func holdWriteLock(t *testing.T, path string, hold time.Duration) {
+	writer, err := asOperator(t, path).Conn(context.Background())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = writer.Close() })
+	_, err = writer.ExecContext(context.Background(), `BEGIN IMMEDIATE`)
+	require.NoError(t, err)
+	_, err = writer.ExecContext(context.Background(), `INSERT INTO installations (id, account) VALUES (61029384, 'octocat')`)
+	require.NoError(t, err)
+	committed := make(chan error, 1)
+	go func() {
+		time.Sleep(hold)
+		_, err := writer.ExecContext(context.Background(), `COMMIT`)
+		committed <- err
+	}()
+	t.Cleanup(func() { require.NoError(t, <-committed) })
 }
 
 func rowsOfCommits(t *testing.T, path string) map[string]int {

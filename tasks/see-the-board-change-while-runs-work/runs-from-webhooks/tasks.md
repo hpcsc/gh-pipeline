@@ -127,19 +127,19 @@ the job. Each has the same fields and the same rules as a run and a job that `Cl
 the state that it holds and the given state, so that states given in any order end at the newest.
 
 **Acceptance Criteria:**
-- [ ] A run of a commit that the store does not hold changes nothing, with no error. A job of a run, or of an attempt
+- [x] A run of a commit that the store does not hold changes nothing, with no error. A job of a run, or of an attempt
   of a run, that the store does not hold changes nothing, with no error.
-- [ ] A run with a higher attempt than the run that the store holds replaces it, and the jobs of the older attempt
+- [x] A run with a higher attempt than the run that the store holds replaces it, and the jobs of the older attempt
   leave the store. A run with a lower attempt changes nothing.
-- [ ] In one attempt, a completed run is not replaced by a run that started or a queued run, and a run that started
+- [x] In one attempt, a completed run is not replaced by a run that started or a queued run, and a run that started
   is not replaced by a queued run. A run has started when its status is `in_progress`, or when it waits (`waiting`)
   after a job of it ran. A state of the same rank replaces the held state.
-- [ ] A job follows the same order: completed over in progress over queued or waiting.
-- [ ] A newer state of a run that the store holds keeps the jobs and the workflow file of that run.
-- [ ] A run that the store did not hold is kept with the jobs and the workflow file given with it, in the order given.
+- [x] A job follows the same order: completed over in progress over queued or waiting.
+- [x] A newer state of a run that the store holds keeps the jobs and the workflow file of that run.
+- [x] A run that the store did not hold is kept with the jobs and the workflow file given with it, in the order given.
   A job that the store did not hold comes after the jobs of its run that the store holds.
-- [ ] The same run or job given twice leaves the same rows.
-- [ ] Each write writes first and then checks, so another connection that holds the write lock makes it wait, not
+- [x] The same run or job given twice leaves the same rows.
+- [x] Each write writes first and then checks, so another connection that holds the write lock makes it wait, not
   fail at once.
 
 **Affected Files/Modules:**

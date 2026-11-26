@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -233,16 +234,178 @@ func (s *Store) MarkBackfilled(ctx context.Context, repositoryID int64, keptSHAs
 }
 
 func (s *Store) KeepCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
-	statements := []statement{{
-		sql: `INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 1)
-			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents, on_default_branch = 1`,
-		args: s.commitArgs(repositoryID, commit),
-	}}
-	statements = append(statements, s.runStatements(repositoryID, commit.SHA, runs, files)...)
-	if err := s.write(ctx, statements); err != nil {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx,
+			`INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 1)
+				ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents, on_default_branch = 1`,
+			s.commitArgs(repositoryID, commit)...,
+		)
+		if err != nil {
+			return err
+		}
+		return s.keepRuns(ctx, conn, repositoryID, commit.SHA, runs, files)
+	})
+	if err != nil {
 		return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
 	}
 	return nil
+}
+
+func (s *Store) KeepRun(ctx context.Context, repositoryID int64, sha string, run pipeline.Run, files github.WorkflowFiles) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		var commits int
+		err := conn.QueryRowContext(ctx, `SELECT count(*) FROM commits WHERE repository_id = ? AND sha = ?`, repositoryID, sha).Scan(&commits)
+		if err != nil {
+			return err
+		}
+		if commits == 0 {
+			return nil
+		}
+		return s.keepRuns(ctx, conn, repositoryID, sha, []pipeline.Run{run}, files)
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the run %d of the commit %s: %w", run.ID, sha, err)
+	}
+	return nil
+}
+
+func (s *Store) keepRuns(ctx context.Context, conn *sql.Conn, repositoryID int64, sha string, runs []pipeline.Run, files github.WorkflowFiles) error {
+	for path, file := range files {
+		_, err := conn.ExecContext(ctx,
+			`INSERT INTO workflow_files (repository_id, path, blob_sha, content) VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, path, blob_sha) DO NOTHING`,
+			repositoryID, path, file.BlobSHA, file.Content,
+		)
+		if err != nil {
+			return err
+		}
+	}
+	for _, run := range runs {
+		if err := s.keepRun(ctx, conn, repositoryID, sha, run, files[run.WorkflowPath].BlobSHA); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) keepRun(ctx context.Context, conn *sql.Conn, repositoryID int64, sha string, run pipeline.Run, blobSHA string) error {
+	held, found, err := s.heldRun(ctx, conn, run.ID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !found:
+		_, err = conn.ExecContext(ctx,
+			`INSERT INTO runs (id, attempt, repository_id, head_sha, workflow_name, workflow_path, workflow_blob_sha, event, actor, status, conclusion, url, created_at, started_at, ended_at)
+				VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Attempt, repositoryID, sha, run.WorkflowName, run.WorkflowPath, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt),
+		)
+	case run.Attempt < held.Attempt:
+		return nil
+	default:
+		err = s.keepNewerState(ctx, conn, run, held)
+	}
+	if err != nil {
+		return err
+	}
+
+	_, err = conn.ExecContext(ctx,
+		`UPDATE runs SET workflow_blob_sha = coalesce(nullif(?, ''), (SELECT other.workflow_blob_sha FROM runs AS other
+				WHERE other.repository_id = runs.repository_id AND other.head_sha = runs.head_sha AND other.workflow_path = runs.workflow_path AND other.workflow_blob_sha != ''), '')
+			WHERE id = ? AND workflow_blob_sha = ''`,
+		blobSHA, run.ID,
+	)
+	if err != nil {
+		return err
+	}
+	return s.keepJobsOf(ctx, conn, run)
+}
+
+func (s *Store) keepNewerState(ctx context.Context, conn *sql.Conn, run, held pipeline.Run) error {
+	if run.Attempt > held.Attempt {
+		if _, err := conn.ExecContext(ctx, `DELETE FROM jobs WHERE run_id = ? AND run_attempt = ?`, held.ID, held.Attempt); err != nil {
+			return err
+		}
+	}
+	given := run
+	given.Jobs = append(slices.Clone(held.Jobs), run.Jobs...)
+	if run.Attempt == held.Attempt && s.runRank(given) < s.runRank(held) {
+		return nil
+	}
+	_, err := conn.ExecContext(ctx,
+		`UPDATE runs SET attempt = ?, workflow_name = ?, workflow_path = ?, event = ?, actor = ?, status = ?, conclusion = ?, url = ?, created_at = ?, started_at = ?, ended_at = ?
+			WHERE id = ?`,
+		run.Attempt, run.WorkflowName, run.WorkflowPath, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt), run.ID,
+	)
+	return err
+}
+
+func (s *Store) keepJobsOf(ctx context.Context, conn *sql.Conn, run pipeline.Run) error {
+	for _, job := range run.Jobs {
+		if err := s.keepJob(ctx, conn, run.ID, run.Attempt, job); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) heldRun(ctx context.Context, conn *sql.Conn, runID int64) (pipeline.Run, bool, error) {
+	held := pipeline.Run{ID: runID}
+	err := conn.QueryRowContext(ctx, `SELECT attempt, status, conclusion FROM runs WHERE id = ?`, runID).Scan(&held.Attempt, &held.Status, &held.Conclusion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return pipeline.Run{}, false, nil
+	}
+	if err != nil {
+		return pipeline.Run{}, false, err
+	}
+
+	rows, err := conn.QueryContext(ctx, `SELECT status FROM jobs WHERE run_id = ? AND run_attempt = ?`, held.ID, held.Attempt)
+	if err != nil {
+		return pipeline.Run{}, false, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var job pipeline.Job
+		if err := rows.Scan(&job.Status); err != nil {
+			return pipeline.Run{}, false, err
+		}
+		held.Jobs = append(held.Jobs, job)
+	}
+	return held, true, rows.Err()
+}
+
+func (s *Store) KeepJob(ctx context.Context, runID int64, runAttempt int, job pipeline.Job) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		return s.keepJob(ctx, conn, runID, runAttempt, job)
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the job %d of the run %d: %w", job.ID, runID, err)
+	}
+	return nil
+}
+
+func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAttempt int, job pipeline.Job) error {
+	var held pipeline.Job
+	err := conn.QueryRowContext(ctx, `SELECT status FROM jobs WHERE id = ?`, job.ID).Scan(&held.Status)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err := conn.ExecContext(ctx,
+			`INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, started_at, ended_at)
+				SELECT ?, id, attempt, (SELECT coalesce(max(position) + 1, 0) FROM jobs WHERE run_id = runs.id AND run_attempt = runs.attempt), ?, ?, ?, ?, ?
+				FROM runs WHERE id = ? AND attempt = ?`,
+			job.ID, job.Name, job.Status, job.Conclusion, s.timeText(job.StartedAt), s.timeText(job.EndedAt), runID, runAttempt,
+		)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if s.jobRank(job) < s.jobRank(held) {
+		return nil
+	}
+	_, err = conn.ExecContext(ctx,
+		`UPDATE jobs SET name = ?, status = ?, conclusion = ?, started_at = ?, ended_at = ? WHERE id = ?`,
+		job.Name, job.Status, job.Conclusion, s.timeText(job.StartedAt), s.timeText(job.EndedAt), job.ID,
+	)
+	return err
 }
 
 func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pullRequest pipeline.PullRequest, head pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
@@ -252,14 +415,23 @@ func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pul
 	if head.SHA != pullRequest.HeadSHA {
 		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d: the commit %s is not its head commit %s", pullRequest.Number, repositoryID, head.SHA, pullRequest.HeadSHA)
 	}
-	statements := []statement{{
-		sql: `INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 0)
-			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
-		args: s.commitArgs(repositoryID, head),
-	}}
-	statements = append(statements, s.runStatements(repositoryID, head.SHA, runs, files)...)
-	statements = append(statements, s.pullRequestStatement(repositoryID, pullRequest))
-	if err := s.write(ctx, statements); err != nil {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx,
+			`INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 0)
+				ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
+			s.commitArgs(repositoryID, head)...,
+		)
+		if err != nil {
+			return err
+		}
+		if err := s.keepRuns(ctx, conn, repositoryID, head.SHA, runs, files); err != nil {
+			return err
+		}
+		statement := s.pullRequestStatement(repositoryID, pullRequest)
+		_, err = conn.ExecContext(ctx, statement.sql, statement.args...)
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("the server cannot keep the pull request #%d of the repository %d: %w", pullRequest.Number, repositoryID, err)
 	}
 	return nil
@@ -605,36 +777,51 @@ func (s *Store) write(ctx context.Context, statements []statement) error {
 	return tx.Commit()
 }
 
+func (s *Store) writeLocked(ctx context.Context, write func(conn *sql.Conn) error) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	err = write(conn)
+	if err == nil {
+		_, err = conn.ExecContext(ctx, `COMMIT`)
+	}
+	if err != nil {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `ROLLBACK`)
+	}
+	return err
+}
+
+func (s *Store) runRank(run pipeline.Run) int {
+	switch {
+	case run.Status == "completed":
+		return 2
+	case run.Status == "in_progress", run.Status == "waiting" && run.State() == pipeline.InProgress:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func (s *Store) jobRank(job pipeline.Job) int {
+	switch job.Status {
+	case "completed":
+		return 2
+	case "in_progress":
+		return 1
+	default:
+		return 0
+	}
+}
+
 func (s *Store) commitArgs(repositoryID int64, commit pipeline.Commit) []any {
 	parents, _ := json.Marshal(append([]string{}, commit.Parents...))
 	return []any{repositoryID, commit.SHA, commit.Subject, commit.Author, s.timeText(commit.CommittedAt), string(parents)}
-}
-
-func (s *Store) runStatements(repositoryID int64, sha string, runs []pipeline.Run, files github.WorkflowFiles) []statement {
-	var statements []statement
-	for path, file := range files {
-		statements = append(statements, statement{
-			sql:  `INSERT INTO workflow_files (repository_id, path, blob_sha, content) VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, path, blob_sha) DO NOTHING`,
-			args: []any{repositoryID, path, file.BlobSHA, file.Content},
-		})
-	}
-	for _, run := range runs {
-		statements = append(statements,
-			statement{sql: `DELETE FROM runs WHERE id = ?`, args: []any{run.ID}},
-			statement{
-				sql: `INSERT INTO runs (id, attempt, repository_id, head_sha, workflow_name, workflow_path, workflow_blob_sha, event, actor, status, conclusion, url, created_at, started_at, ended_at)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				args: []any{run.ID, run.Attempt, repositoryID, sha, run.WorkflowName, run.WorkflowPath, files[run.WorkflowPath].BlobSHA, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt)},
-			},
-		)
-		for position, job := range run.Jobs {
-			statements = append(statements, statement{
-				sql:  `INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				args: []any{job.ID, run.ID, run.Attempt, position, job.Name, job.Status, job.Conclusion, s.timeText(job.StartedAt), s.timeText(job.EndedAt)},
-			})
-		}
-	}
-	return statements
 }
 
 func (s *Store) pullRequestStatement(repositoryID int64, pullRequest pipeline.PullRequest) statement {
@@ -654,21 +841,7 @@ func (s *Store) timeOf(text string) (time.Time, error) {
 }
 
 func (s *Store) rebuildOlderTables(ctx context.Context) error {
-	conn, err := s.db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = conn.Close() }()
-
-	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
-		return err
-	}
-	if err := s.rebuildOlderTablesIn(ctx, conn); err != nil {
-		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `ROLLBACK`)
-		return err
-	}
-	_, err = conn.ExecContext(ctx, `COMMIT`)
-	return err
+	return s.writeLocked(ctx, func(conn *sql.Conn) error { return s.rebuildOlderTablesIn(ctx, conn) })
 }
 
 func (s *Store) rebuildOlderTablesIn(ctx context.Context, conn *sql.Conn) error {

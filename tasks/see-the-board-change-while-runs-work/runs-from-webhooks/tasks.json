@@ -26,7 +26,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the newer state of a run or a job",
       "language": "Go",
       "testable": true,
