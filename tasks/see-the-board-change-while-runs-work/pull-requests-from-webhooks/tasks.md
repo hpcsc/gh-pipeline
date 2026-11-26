@@ -217,11 +217,11 @@ store as merged, and the header of its merge commit names it.
 repository shows of a pull request that changes after the backfill.
 
 **Acceptance Criteria:**
-- [ ] "The Work of a Delivery" lists `pull_request` with each action and its change, its reads of GitHub, and the
+- [x] "The Work of a Delivery" lists `pull_request` with each action and its change, its reads of GitHub, and the
   head commit that leaves the store.
-- [ ] "The Page of a Repository" no longer says that the pull requests stay as the backfill read them. It still says
+- [x] "The Page of a Repository" no longer says that the pull requests stay as the backfill read them. It still says
   that the page does not change while it is open.
-- [ ] "The Calls to GitHub" tells the calls of a pull request.
+- [x] "The Calls to GitHub" tells the calls of a pull request.
 
 **Affected Files/Modules:**
 - `docs/server.md`

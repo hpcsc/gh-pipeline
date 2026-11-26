@@ -363,7 +363,8 @@ number of commits that the backfill reads. An older commit stays in the store, a
   SHA", and a commit with no run shows "No runs".
 - "+N in push" when N older commits came in the same push.
 
-Under the pushes, the page lists the open pull requests that the store holds, newest number first. Each row shows:
+Under the pushes, the page lists the open pull requests that the store holds, newest number first, also a draft pull
+request. Each row shows:
 
 - The short SHA of the head commit of the pull request, "PR #N" with the number of the pull request in place of the
   time, and the title of the pull request in place of the subject.
@@ -377,11 +378,13 @@ request whose merge commit it is, as [The Header](#the-header) tells.
 
 A repository with no commit in the store shows that the board holds no commit of it yet. The commits come from the
 backfill, and from each push to the default branch after it: a reload of the page shows a new push at the top of the
-list, selected, within a few seconds after GitHub sends its webhook, as [A Push](#a-push) tells. The runs and jobs of
-the commits follow their webhooks: a reload of the page shows each new run and job, and the state of each, within a few
+list, selected, within a few seconds after GitHub sends its webhook, as [A Push](#a-push) tells. The open pull requests
+follow their webhooks too: a reload of the page lists a pull request that opens or opens again, shows the new head
+commit or the new title of a pull request, and no longer lists a pull request that closes, within a few seconds after
+GitHub sends the webhook, as [A Pull Request](#a-pull-request) tells. The runs and jobs of the commits and of the head
+commits follow their webhooks: a reload of the page shows each new run and job, and the state of each, within a few
 seconds after GitHub sends the webhook, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The page does not
-change while it is open. The pull requests stay as the backfill read them: a pull request that opens, closes or gets a
-new head commit after the backfill does not change on the page.
+change while it is open.
 
 ### The Pushes
 
@@ -434,7 +437,8 @@ commits of the default branch, so their pages mark no row.
 
 The same viewers can open the page of a commit as the page of its repository. A viewer whose list from GitHub does not
 hold the repository gets the answer 404 with no data of the commit. The SHA in the path must be the full SHA of a commit
-that the store holds for that repository: a commit of the default branch, or the head commit of an open pull request.
+that the store holds for that repository: a commit of the default branch, the head commit of an open pull request, or
+the head commit of a merged pull request that the store still holds, as [A Pull Request](#a-pull-request) tells.
 Any other SHA gets the answer 404, also a SHA that the store holds for another repository. A browser with no sign-in
 goes to /signin, which keeps the path of the page, and the page asks the browser to keep no copy of it.
 
@@ -643,6 +647,18 @@ A `push` delivery changes the commits of the default branch:
 | --- | --- |
 | `push` | A push to the default branch of a repository that the store holds keeps each commit of the push as a commit of the default branch, with its author, its time and its parents. When the store did not hold the newest commit of the push, the worker reads its runs, with their jobs and workflow files, as [A Push](#a-push) tells. |
 
+A `pull_request` delivery with the action `opened`, `reopened`, `synchronize`, `edited` or `closed` changes the pull
+requests of a repository that the store holds. The state of the pull request in the delivery decides the change:
+
+| State | Change |
+| --- | --- |
+| Open | Keeps the open pull request with its number, title, address and head commit. When the store did not hold the head commit, the worker reads it and its runs, as [A Pull Request](#a-pull-request) tells. A new head commit replaces the old one, and the old one leaves the store with its runs. |
+| Closed, merged | Keeps the pull request as merged, with its title, address and merge commit, and no head commit. Its head commit stays with its runs. |
+| Closed, with no merge | Removes the pull request, and its head commit with its runs. |
+
+So an `edited` delivery of a merged pull request keeps the new title of the pull request as merged, and an `edited`
+delivery of a pull request closed with no merge removes it.
+
 GitHub sends the deliveries of a run and of its jobs in no fixed order, and can send one delivery twice. The store keeps
 each run and each job at the newer state, so deliveries that come in any order end at the newest state:
 
@@ -657,13 +673,14 @@ each run and each job at the newer state, so deliveries that come in any order e
   changed it does not put back the older state, and the jobs that the store holds stay.
 
 A `workflow_run` delivery of a commit that the store does not hold changes nothing: a commit comes into the store only
-from the backfill and from a push to the default branch. A `workflow_job` delivery of a run, or of an attempt of a run,
-that the store does not hold changes nothing too, and so does a run that GitHub created before the days to keep runs, as
-the backfill keeps none. A reload of the page of a commit shows each new run and job, and the state of each, within a
-few seconds after GitHub sends the webhook.
+from the backfill, from a push to the default branch, and as the head commit of a pull request. A `workflow_job`
+delivery of a run, or of an attempt of a run, that the store does not hold changes nothing too, and so does a run that
+GitHub created before the days to keep runs, as the backfill keeps none. A reload of the page of a commit shows each new
+run and job, and the state of each, within a few seconds after GitHub sends the webhook.
 
-A delivery of another event, for example `deployment_status`, `pull_request` or `ping`, changes nothing, and so does
-another action of an installation delivery, for example `suspend`. The worker counts the delivery as worked. A
+A delivery of another event, for example `deployment_status` or `ping`, changes nothing, and so does another action of
+an installation delivery, for example `suspend`, or of a `pull_request` delivery, for example `labeled`, `assigned`,
+`review_requested` or `ready_for_review`. The worker counts the delivery as worked. A
 delivery that the worker cannot read counts as worked too, and the log names its delivery ID.
 
 The log names each installation that changes, its account, and the number of repositories that it added and
@@ -745,6 +762,60 @@ reads the last 50 commits of the repository again. The log names the repository,
 level=WARN msg="the worker cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill" repository=octo-org/payments delivery=72d3162e-cc78-11e3-81ab-4c9367dc0958 error="github.com answered 500: Server Error"
 ```
 
+### A Pull Request
+
+When a `pull_request` delivery tells that an open pull request of a repository that the store holds opens, opens again,
+or gets a new head commit or a new title, the store keeps the open pull request with its head commit. When the store did
+not hold the head commit, the worker reads from GitHub:
+
+- The head commit.
+- The runs of the head commit, with the jobs of the last attempt of each run and the workflow file of each path of the
+  runs, as the backfill reads them for the head commit of an open pull request. It keeps no run that GitHub created
+  before the days to keep runs.
+
+A head commit that the store held, for example a commit of the default branch or the head commit of another open pull
+request, is not read again and keeps its runs. So an `edited` delivery of a pull request that the store holds keeps the
+new title and reads nothing from GitHub. The later `workflow_run` and `workflow_job` deliveries of the head commit
+change its runs. A reload of the page of the repository lists the pull request with its head commit and the icons of its
+runs.
+
+A delivery of a closed pull request reads nothing from GitHub. A merged pull request stays in the store as merged, with
+its merge commit: the page no longer lists it, and the header of its merge commit names it, as [The Header](#the-header)
+tells. GitHub does not open a merged pull request again, so a later delivery that gives it as open, for example a
+delivery that GitHub sends again after a failure, changes nothing. A pull request closed with no merge leaves the store.
+A `closed` delivery of a pull request that the store does not hold keeps a merged one as merged, and changes nothing for
+one closed with no merge.
+
+The head commit of a merged pull request stays in the store with its runs, because the push of the merge can bring that
+commit to the default branch, and GitHub can send the `closed` delivery before the `push` delivery. When no push brings
+it, for example after a squash merge, the commit stays until the next backfill of the repository, which comes only after
+a mark to backfill, as [The Backfill](#the-backfill) tells. No list of the board shows it, and its runs leave after the
+days to keep runs, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells. The old head commit of a pull request
+with a new head commit, and the head commit of a pull request closed with no merge, leave the store with their runs and
+jobs. A head commit that is a commit of the default branch, or the head commit of another open pull request, stays with
+its runs.
+
+A later delivery that gives a pull request closed with no merge as open, for example a `synchronize` delivery that
+GitHub sends again after the `closed` delivery, keeps the pull request open, because the store keeps no record of the
+close. The next delivery or backfill of the pull request corrects it.
+
+A delivery of a repository that the store does not hold changes nothing, reads nothing from GitHub, and counts as
+worked.
+
+The worker reads with the client of the repository and the timeout of 10 seconds for each request, as for
+[A New Run](#a-new-run). When GitHub refuses a read, or does not answer within 10 seconds, the store does not keep the
+pull request, and the worker counts the delivery as worked. It marks the repository to backfill, as for a push. The log
+names the repository, the delivery ID and the cause:
+
+```
+level=WARN msg="the worker cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill" repository=octo-org/payments delivery=72d3162e-cc78-11e3-81ab-4c9367dc0958 error="github.com answered 500: Server Error"
+```
+
+A backfill reads the open pull requests and then keeps them one at a time, and the worker works the deliveries during
+the backfill. So the backfill does not write a pull request that a delivery changed after the backfill read the open
+pull requests, and does not delete it: the change of the delivery stays, also when the delivery opened the pull request
+or closed it. The backfill writes a pull request that a delivery changed before that read, because the read is newer.
+
 ### A Repository That Is Not in the Store
 
 The repositories in the store come only from deliveries. The server does not ask GitHub for the installations of
@@ -775,8 +846,8 @@ The server reads each repository of the store whose backfill did not finish:
 - At start.
 - After each delivery that changes the repositories of an installation, so a repository that joins the store gets
   its backfill at once.
-- After the worker marks a repository to backfill, because GitHub refused a read of a new run or of a push, as
-  [A New Run](#a-new-run) and [A Push](#a-push) tell.
+- After the worker marks a repository to backfill, because GitHub refused a read of a new run, of a push or of a pull
+  request, as [A New Run](#a-new-run), [A Push](#a-push) and [A Pull Request](#a-pull-request) tell.
 - Every hour, for a backfill that did not finish.
 
 It reads one repository at a time, with one request at a time, and the worker works the deliveries during a
@@ -797,22 +868,28 @@ of the default branch. A head commit that the backfill read already, as a commit
 commit of another open pull request, is not read again: the backfill uses that commit and its runs, and counts the runs
 once. The store keeps each open pull request with its head commit and the runs, jobs and workflow files of that commit
 in one step, apart from the commits of the default branch. The rule for old runs is the same as for a commit of the
-default branch.
+default branch. A pull request that a delivery changed after the backfill read the open pull requests keeps the change
+of the delivery, as [A Pull Request](#a-pull-request) tells.
 
 Then the backfill reads the 100 closed pull requests that GitHub updated last, and the store keeps those that GitHub
-merged, each with its merge commit: the commit that its merge put on the base branch. A pull request closed with no
+merged, each with its merge commit: the commit that its merge put on the base branch. The backfill does not write a
+merged pull request that a delivery changed after the read of the open pull requests. A pull request closed with no
 merge is not kept. No row shows a merged pull request: the store keeps them so that the header of a commit of the
 default branch can name the pull request that brought it, as [The Header](#the-header) tells.
 
-Before the backfill marks the repository, it deletes each pull request of the repository that it did not read. The head
-commit of a deleted pull request goes with it, with its runs and their jobs, unless it is a commit of the default branch
-or the head commit of a pull request that stays. So after a backfill that finishes, the store holds only the pull
-requests that this backfill read, also when an earlier backfill that stopped kept others. An empty repository, a commit
-with no runs and a repository with no pull request finish their backfill too.
+Before the backfill marks the repository, it deletes each pull request of the repository that it did not read, except a
+pull request that a delivery changed after the read of the open pull requests. The head commit of a deleted pull request
+goes with it, with its runs and their jobs, unless it is a commit of the default branch or the head commit of a pull
+request that stays. So does each other head commit that no open pull request needs, for example the head commit of a
+merged pull request that no push brought to the default branch. So after a backfill that finishes, the store holds only
+the pull requests that this backfill read and those that deliveries changed during it, also when an earlier backfill
+that stopped kept others. An empty repository, a commit with no runs and a repository with no pull request finish their
+backfill too.
 
 The backfill reads a repository once, unless the worker marks it to backfill. After the backfill, each push to the
-default branch brings its commits, as [A Push](#a-push) tells, and the runs and the jobs of the commits follow their
-webhooks, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The store keeps the last attempt of each run, with
+default branch brings its commits, as [A Push](#a-push) tells, the open pull requests follow their webhooks, as
+[A Pull Request](#a-pull-request) tells, and the runs and the jobs of the commits follow their webhooks, as
+[The Work of a Delivery](#the-work-of-a-delivery) tells. The store keeps the last attempt of each run, with
 the workflow file at its commit. A repository that leaves the store and joins it again during its backfill is not marked
 backfilled, and gets a new backfill of all its commits. A repository that leaves the store during its backfill keeps no
 commits, runs or pull requests in the store, and the log tells it:
@@ -861,6 +938,18 @@ A push to the default branch costs these calls, through the same installation to
 | The runs of the newest commit | 1, and 1 more for each 100 runs after the first 100. None when the store held the newest commit. |
 | The jobs of each run of the newest commit | 1 for each run, and 1 more for each 100 jobs of a run after the first 100 |
 | The workflow files of the newest commit | 1 for each workflow path of its runs |
+
+A pull request that opens, opens again or gets a new head commit costs these calls, through the same installation token:
+
+| Read | Calls |
+| --- | --- |
+| The head commit | 1. None when the store held the head commit. |
+| The runs of the head commit | 1, and 1 more for each 100 runs after the first 100. None when the store held the head commit. |
+| The jobs of each run of the head commit | 1 for each run, and 1 more for each 100 jobs of a run after the first 100 |
+| The workflow files of the head commit | 1 for each workflow path of its runs |
+
+An `edited` delivery of an open pull request that the store holds, and a delivery of a closed pull request, cost no
+call.
 
 The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
 organization with many repositories or users. All the repositories of one installation share its limit, so a team
