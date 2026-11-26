@@ -208,11 +208,10 @@
 
 ## A store transaction that reads before it writes ignores busy_timeout
 - Type: recurring-finding
-- Recorded: 2026-11-25
-- Observed: task 4 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
-- Learning: In SQLite a deferred transaction that runs a SELECT before its first write gets SQLITE_BUSY at once when another connection holds the write lock, because the busy handler does not run for the upgrade from a read. The audit reproduced it on store.MarkBackfilled; a transaction of internal/store writes first, then reads to check, and returns an error so that the deferred Rollback undoes the write.
+- Recorded: 2026-11-26
+- Observed: see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: In SQLite a deferred transaction that runs a SELECT before its first write gets SQLITE_BUSY at once when another connection holds the write lock, because the busy handler does not run for the upgrade from a read. The audit reproduced it on store.MarkBackfilled. A transaction of internal/store either writes first, then reads to check, or runs inside store.writeLocked, which takes the write lock first with BEGIN IMMEDIATE (the busy timeout applies) and rolls back after a failed write or a failed COMMIT; KeepRun, KeepJob, KeepCommit and KeepOpenPullRequest use it.
 - Apply when: Adding a transaction to store.Store that checks rows and then writes, or any count-then-insert in internal/store
-
 ## A number of days from a flag needs an upper bound before it becomes a time.Duration
 - Type: recurring-finding
 - Recorded: 2026-11-25
@@ -385,3 +384,59 @@
 - Observed: task 1 — see-the-pipeline-of-a-commit-as-a-graph-jobs-in-the-order-of-needs
 - Learning: actionlint gives the jobs of a workflow as a map by lower-case key, and workflow.Parse sorts them by their position in the file. The audit found that a sort by key lived, because the first matching job in the test also came first by key. Give the item that must win a key that sorts after the other items that also match.
 - Apply when: Testing code of gh-pipeline that orders the items of a Go map by their position in a file, such as the jobs of internal/workflow
+
+## Every writer of a run keeps it at the newer state, the backfill too
+- Type: recurring-finding
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: Once webhooks write runs and jobs, the backfill's old delete-and-insert of a run put back an older state that it read from GitHub before the webhook came, and dropped jobs that KeepJob had added; the audit reproduced it (high). store.keepRun is now the one keep of a run for KeepCommit, KeepOpenPullRequest and KeepRun: attempt first, then the rank, each job by its own rank, and the link to the workflow file in its own statement outside the rank gate.
+- Apply when: Adding another writer of rows that the backfill of internal/server also writes, such as a push or pull_request delivery that keeps commits, or the poll mode, or changing store.KeepCommit or KeepOpenPullRequest
+
+## A mark that a running pass of a schedule.Loop writes over must live in the job
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 4 — see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: Store.MarkToBackfill deletes the backfills row, and a backfill of the same repository that was already running wrote the row again at its end, so the mark was lost (audit, medium runtime). The backfiller records a mark under a lock, forgets it when its backfill of that repository starts, skips MarkBackfilled when a mark came since, and signals its own loop in the same call.
+- Apply when: Adding a mark, a flag or a request for another pass that a running job of internal/server clears or writes at its end, such as the repair of stuck runs, a mark from the poll mode, or a redelivery
+
+## A worker check outside the write lock must not lead to a keep that can insert
+- Type: recurring-finding
+- Recorded: 2026-11-26
+- Observed: task 4 — see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: The worker reads the store to decide whether to read GitHub, and GitHub reads cannot happen inside the write lock. When the check said the commit was not held, the worker still called Store.KeepRun, and a backfill that kept the commit in between made KeepRun insert the run with no jobs and no workflow file (audit, medium runtime, round 3). On the path where the check refuses, call no keep that can insert.
+- Apply when: Writing worker code of internal/server that reads the store, then reads GitHub, then writes, such as a push or pull_request delivery that keeps commits that the store did not hold
+
+## The rank of a run delivery is not pipeline.Run.State
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 2 — see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: pipeline.Run.State shows a queued run with a started job as in progress, but in the order of deliveries a queued state must not replace a started one, and a waiting run counts as started only after a job of it started. Task 2 (medium) needed a second attempt because the first rank used State with the held jobs; store.runRank reads the status and asks State only for a waiting run.
+- Apply when: Comparing two states of a run or a job from webhooks, the REST API or a poll, to decide which one wins, or deriving a display state from a stored status
+
+## A server test of a recorded workflow_run payload sets created_at relative to now
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 3 — see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: The recorded payloads carry fixed dates, and the worker keeps no run that GitHub created before the days to keep runs (90 in the test boards), so a test with the recorded created_at passes today and fails three months later. worker_test.go runPayload and postRunWith set workflow_run.created_at to time.Now minus an hour, and the expected run takes the same time.
+- Apply when: Writing a test of internal/server that posts a recorded workflow_run or workflow_job payload, or adding a cutoff by age to the worker
+
+## The deletion loop runs at start and hides a kept old run from a server test
+- Type: constraint
+- Recorded: 2026-11-26
+- Observed: task 3 — see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: schedule.Loop runs the deleter once at start, at the same time as the worker, so a server test that posts a run older than the days to keep runs can find no run row even when the worker kept it; a mutant that removed the age check lived for that reason. Assert that the worker read nothing from GitHub (fakeGitHub.requests) as well as the rows.
+- Apply when: Testing in internal/server that the worker or the backfill skips a run older than the days to keep runs, or closing a clerk mutants row on that check
+
+## A time limit of a criterion must hold the sum of the GitHub timeouts on its path
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: US-009 says a new run shows within 10 seconds, but the worker keeps a new run only after up to three GitHub requests (token, jobs, workflow file), each with a timeout of 10 seconds, so a slow GitHub breaks the limit while the tests with a fake pass. The plan gate approved the timeout without that sum. When a criterion names a time, plan the reads on its path to fit it, or keep the change first and add what the reads give after.
+- Apply when: Decomposing a story of gh-pipeline whose criterion names a time to show a change, such as within 10 seconds of a webhook, when the path to the store reads GitHub, such as the commits of a push or the head commit of a pull request
+
+## A store method that a later task adds puts store.go in two task commits
+- Type: pattern
+- Recorded: 2026-11-26
+- Observed: task 4 — see-the-board-change-while-runs-work-runs-from-webhooks
+- Learning: Task 4 added Store.MarkToBackfill to store.go, which task 2 owned, so every later audit fix of the store needed clerk fixup mark --onto, and the run recorded an ambiguous fixup. Put every new store.Store method of a story in the store task, and let the worker task only call it.
+- Apply when: Decomposing a story of gh-pipeline that adds methods to store.Store for a worker or a backfill task
