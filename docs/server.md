@@ -635,7 +635,8 @@ again after the next start.
 
 When GitHub refuses a read, or does not answer within 10 seconds, the worker keeps the run as the delivery gives it,
 with no jobs, and counts the delivery as worked. It marks the repository to backfill, so the backfill reads the
-repository again at once, or within the hour. The log names the repository, the delivery ID and the cause:
+repository again at once, or within the hour. A mark that comes during a backfill of the repository makes the backfill
+read the repository again after that backfill ends. The log names the repository, the delivery ID and the cause:
 
 ```
 level=WARN msg="the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill" repository=octo-org/payments delivery=72d3162e-cc78-11e3-81ab-4c9367dc0958 error="github.com answered 500: Server Error"

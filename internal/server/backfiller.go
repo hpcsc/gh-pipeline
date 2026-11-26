@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -23,12 +24,22 @@ type backfiller struct {
 	setup      *setup
 	store      *store.Store
 	httpClient http.Client
+
+	mu                  sync.Mutex
+	markedSinceBackfill map[int64]bool
 }
 
 func newBackfiller(config Config, setup *setup, store *store.Store) *backfiller {
 	httpClient := *config.HTTPClient
 	httpClient.Timeout = backfillCallTimeout
-	return &backfiller{config: config, setup: setup, store: store, httpClient: httpClient}
+	return &backfiller{config: config, setup: setup, store: store, httpClient: httpClient, markedSinceBackfill: map[int64]bool{}}
+}
+
+func (b *backfiller) markToBackfill(ctx context.Context, repositoryID int64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.markedSinceBackfill[repositoryID] = true
+	return b.store.MarkToBackfill(ctx, repositoryID)
 }
 
 func (b *backfiller) backfillEach(ctx context.Context) {
@@ -67,6 +78,7 @@ func (b *backfiller) backfill(ctx context.Context, app github.App, repository gi
 
 func (b *backfiller) keep(ctx context.Context, app github.App, repository github.Repository) (keptCounts, error) {
 	var kept keptCounts
+	b.forgetMark(repository.ID)
 	client, err := app.Client(&b.httpClient, repository)
 	if err != nil {
 		return kept, err
@@ -147,7 +159,22 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 		return kept, err
 	}
 
-	return kept, b.store.MarkBackfilled(ctx, repository.ID, keptSHAs)
+	return kept, b.markBackfilled(ctx, repository.ID, keptSHAs)
+}
+
+func (b *backfiller) forgetMark(repositoryID int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.markedSinceBackfill, repositoryID)
+}
+
+func (b *backfiller) markBackfilled(ctx context.Context, repositoryID int64, keptSHAs []string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.markedSinceBackfill[repositoryID] {
+		return nil
+	}
+	return b.store.MarkBackfilled(ctx, repositoryID, keptSHAs)
 }
 
 func (b *backfiller) workflowPathsOf(runs []pipeline.Run) []string {

@@ -25,10 +25,11 @@ type worker struct {
 	httpClient   http.Client
 	clients      map[github.Repository]*github.Client
 	signals      chan struct{}
+	backfiller   *backfiller
 	backfillLoop *schedule.Loop
 }
 
-func newWorker(config Config, setup *setup, store *store.Store, backfillLoop *schedule.Loop) *worker {
+func newWorker(config Config, setup *setup, store *store.Store, backfiller *backfiller, backfillLoop *schedule.Loop) *worker {
 	httpClient := *config.HTTPClient
 	httpClient.Timeout = gitHubCallTimeout
 	return &worker{
@@ -38,6 +39,7 @@ func newWorker(config Config, setup *setup, store *store.Store, backfillLoop *sc
 		httpClient:   httpClient,
 		clients:      map[github.Repository]*github.Client{},
 		signals:      make(chan struct{}, 1),
+		backfiller:   backfiller,
 		backfillLoop: backfillLoop,
 	}
 }
@@ -170,7 +172,7 @@ func (w *worker) runWithJobs(ctx context.Context, deliveryID string, change gith
 	}
 	if readErr != nil {
 		w.config.Log.Warn("the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
-		if err := w.store.MarkToBackfill(ctx, change.Repository.ID); err != nil {
+		if err := w.backfiller.markToBackfill(ctx, change.Repository.ID); err != nil {
 			return pipeline.Run{}, nil, err
 		}
 		w.backfillLoop.Signal()

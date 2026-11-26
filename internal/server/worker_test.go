@@ -470,6 +470,28 @@ func TestWorker(t *testing.T) {
 			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
 		})
 
+		t.Run("a mark to backfill during a backfill of the repository makes the backfill read the repository again after it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetryToPayments).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+			held := &holdingGitHub{gitHub: gitHub, held: "state=open", arrived: make(chan struct{}), release: make(chan struct{})}
+			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+			run(t, board)
+			within(t, held.arrived)
+			postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+			requireNoDeliveryToWork(t, dataFolder)
+
+			close(held.release)
+
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, "/actions/runs?head_sha=")) == 2 }, 5*time.Second, 10*time.Millisecond)
+		})
+
 		t.Run("a stop of the server ends a read of GitHub in progress, and the worker works the delivery again after a restart", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			held := gitHubWithCI()
@@ -508,6 +530,24 @@ func TestWorker(t *testing.T) {
 			requireNoDeliveryToWork(t, dataFolder)
 			requireLogged(t, log, `level=WARN msg="the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill" repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
 			requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+		})
+
+		t.Run("after a mark to backfill, the backfill reads the repository and marks it backfilled again", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := gitHubOfPayments().
+				answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetryToPayments).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
+			board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+
+			postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+			assert.Eventually(t, func() bool { return len(repositoriesToBackfillIn(t, dataFolder)) == 0 }, 5*time.Second, 10*time.Millisecond)
+			require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
 		})
 
 		t.Run("a new run that the worker keeps as the delivery gives it shares the workflow file that the store holds for its path", func(t *testing.T) {
