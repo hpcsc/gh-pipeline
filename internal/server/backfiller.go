@@ -88,7 +88,11 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 		if err != nil {
 			return kept, err
 		}
-		if err := b.store.KeepCommit(ctx, repository.ID, commit, runs, nil); err != nil {
+		files, err := client.WorkflowFiles(ctx, commit.SHA, b.workflowPathsOf(runs))
+		if err != nil {
+			return kept, err
+		}
+		if err := b.store.KeepCommit(ctx, repository.ID, commit, runs, files); err != nil {
 			return kept, err
 		}
 		keptSHAs = append(keptSHAs, commit.SHA)
@@ -105,6 +109,7 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 	for _, pullRequest := range open {
 		head, readBefore := readCommits[pullRequest.HeadSHA]
 		var runs []pipeline.Run
+		var files github.WorkflowFiles
 		if !readBefore {
 			head, err = client.Commit(ctx, pullRequest.HeadSHA)
 			if err != nil {
@@ -114,8 +119,12 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 			if err != nil {
 				return kept, err
 			}
+			files, err = client.WorkflowFiles(ctx, pullRequest.HeadSHA, b.workflowPathsOf(runs))
+			if err != nil {
+				return kept, err
+			}
 		}
-		if err := b.store.KeepOpenPullRequest(ctx, repository.ID, pullRequest, head, runs, nil); err != nil {
+		if err := b.store.KeepOpenPullRequest(ctx, repository.ID, pullRequest, head, runs, files); err != nil {
 			return kept, err
 		}
 		readCommits[head.SHA] = head
@@ -139,6 +148,14 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 	}
 
 	return kept, b.store.MarkBackfilled(ctx, repository.ID, keptSHAs)
+}
+
+func (b *backfiller) workflowPathsOf(runs []pipeline.Run) []string {
+	var paths []string
+	for _, run := range runs {
+		paths = append(paths, run.WorkflowPath)
+	}
+	return paths
 }
 
 func (b *backfiller) leftTheStore(ctx context.Context, repository github.Repository) bool {

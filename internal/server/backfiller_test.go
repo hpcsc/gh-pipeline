@@ -70,6 +70,20 @@ func TestBackfiller(t *testing.T) {
 			require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
 		})
 
+		t.Run("the backfill keeps the workflow files of the runs of the head commit of an open pull request, read at that commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			ciAtRefundRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: [push, pull_request]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+			gitHub := gitHubWithPullRequests().answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ".github/workflows/ci.yml", ciAtRefundRetry)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=4 open_pull_requests=2`)
+			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtRefundRetry}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, refundRetryHead.SHA))
+		})
+
 		t.Run("an open pull request whose head commit is a commit of the default branch keeps that commit among the commits of the default branch, with the runs that the backfill read once", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			log := &runningLog{}
@@ -208,6 +222,7 @@ func TestBackfiller(t *testing.T) {
 			{read: "the open pull requests", request: "GET " + openPullRequestsURL(paymentsOfOctoOrg), runs: 1, openPullRequests: 0},
 			{read: "a head commit", request: "GET https://api.github.com/repos/octo-org/payments/commits/" + refundLedgerHead.SHA + "?per_page=1", runs: 3, openPullRequests: 1, kept: []pipeline.PullRequest{refundRetry}},
 			{read: "the runs of a head commit", request: "GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha=" + refundLedgerHead.SHA + "&per_page=100", runs: 3, openPullRequests: 1, kept: []pipeline.PullRequest{refundRetry}},
+			{read: "a workflow file of a head commit", request: "GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref=" + refundLedgerHead.SHA, runs: 3, openPullRequests: 1, kept: []pipeline.PullRequest{refundRetry}},
 			{read: "the merged pull requests", request: "GET " + closedPullRequestsURL(paymentsOfOctoOrg), runs: 4, openPullRequests: 2, kept: []pipeline.PullRequest{refundRetry, refundLedger}},
 		}
 		for _, refusal := range pullRequestRefusals {
@@ -336,7 +351,7 @@ func TestBackfiller(t *testing.T) {
 			require.Equal(t, []pipeline.Run{deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
 		})
 
-		t.Run("the backfill keeps no run that GitHub created before the days to keep runs", func(t *testing.T) {
+		t.Run("the backfill keeps no run that GitHub created before the days to keep runs, and reads neither its jobs nor its workflow file", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			log := &runningLog{}
 			now := time.Now().UTC().Truncate(time.Second)
@@ -344,7 +359,7 @@ func TestBackfiller(t *testing.T) {
 				answerInstallationToken(52817394, tokenOfOctoOrg).
 				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
 				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, now.Add(-29*24*time.Hour)), ciRunAt(30433600, now.Add(-31*24*time.Hour))).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, now.Add(-29*24*time.Hour)), deployRunAt(30433600, now.Add(-31*24*time.Hour))).
 				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
 				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
 			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 30)
@@ -355,6 +370,104 @@ func TestBackfiller(t *testing.T) {
 			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
 			require.Equal(t, []pipeline.Run{ciRunAt(30433642, now.Add(-29*24*time.Hour))}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetry.SHA))
 			require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/actions/runs/30433600/jobs?filter=latest&per_page=100")
+			require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref="+addRetry.SHA)
+		})
+
+		t.Run("the backfill keeps the workflow file of each path of the runs of a commit, read at that commit, with the commit and its runs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			ciAtLogRetry := github.WorkflowFile{BlobSHA: "0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"}
+			ciAtAddRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+			deployAtAddRetry := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday.Add(time.Hour))).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
+				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ".github/workflows/ci.yml", ciAtLogRetry).
+				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/ci.yml", ciAtAddRetry).
+				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/deploy.yml", deployAtAddRetry).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=2 runs=3`)
+			opened := storeIn(t, dataFolder)
+			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtLogRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
+			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtAddRetry, ".github/workflows/deploy.yml": deployAtAddRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+		})
+
+		t.Run("two runs of a commit with the same path cost one read of the file", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			ciAtAddRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday), ciRunAt(30433643, yesterday.Add(time.Hour))).
+				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/ci.yml", ciAtAddRetry).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2`)
+			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtAddRetry}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetry.SHA))
+			require.Equal(t, 1, strings.Count(strings.Join(gitHub.requests(), "\n"), "contents/.github/workflows/ci.yml?ref="+addRetry.SHA))
+		})
+
+		t.Run("a workflow file that GitHub does not give leaves its runs with no file, and the backfill goes on", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			deployAtAddRetry := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
+				answer("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref="+addRetry.SHA+" Bearer "+tokenOfOctoOrg, http.StatusNotFound, `{"message":"Not Found","status":"404"}`).
+				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/deploy.yml", deployAtAddRetry).
+				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2`)
+			opened := storeIn(t, dataFolder)
+			require.Equal(t, github.WorkflowFiles{".github/workflows/deploy.yml": deployAtAddRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+			require.Equal(t, []pipeline.Run{deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+		})
+
+		t.Run("a refusal of GitHub while the backfill reads a workflow file of a commit stops the backfill of that repository, and the commits and runs that it kept stay", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := newFakeGitHub().
+				answerInstallationToken(52817394, tokenOfOctoOrg).
+				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday)).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+				answer("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref="+addRetry.SHA+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+			run(t, board)
+
+			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 error="github.com answered 500: Server Error"`)
+			opened := storeIn(t, dataFolder)
+			require.Equal(t, []pipeline.Commit{logRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+			require.Equal(t, []pipeline.Run{ciRunAt(30433700, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
+			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
 		})
 
 		t.Run("each request of a backfill ends after 30 seconds with no answer, counted from that request", func(t *testing.T) {
@@ -766,6 +879,7 @@ func ciRunAt(id int64, createdAt time.Time) pipeline.Run {
 	return pipeline.Run{
 		ID:           id,
 		WorkflowName: "CI",
+		WorkflowPath: ".github/workflows/ci.yml",
 		Event:        "push",
 		Actor:        "mona",
 		Status:       "completed",
@@ -785,6 +899,7 @@ func deployRunAt(id int64, createdAt time.Time) pipeline.Run {
 	return pipeline.Run{
 		ID:           id,
 		WorkflowName: "Deploy",
+		WorkflowPath: ".github/workflows/deploy.yml",
 		Event:        "push",
 		Actor:        "octocat",
 		Status:       "in_progress",
@@ -867,6 +982,12 @@ func runsIn(t *testing.T, opened *store.Store, repository github.Repository, sha
 	runs, err := opened.Runs(context.Background(), repository.ID, sha)
 	require.NoError(t, err)
 	return runs
+}
+
+func workflowFilesIn(t *testing.T, opened *store.Store, repository github.Repository, sha string) github.WorkflowFiles {
+	files, err := opened.WorkflowFiles(context.Background(), repository.ID, sha)
+	require.NoError(t, err)
+	return files
 }
 
 func pullRequestsIn(t *testing.T, opened *store.Store, repository github.Repository) []pipeline.PullRequest {

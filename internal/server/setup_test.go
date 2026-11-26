@@ -924,7 +924,7 @@ func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string,
 	listed := []map[string]any{}
 	for _, run := range runs {
 		listed = append(listed, map[string]any{
-			"id": run.ID, "name": run.WorkflowName, "event": run.Event, "status": run.Status, "conclusion": run.Conclusion,
+			"id": run.ID, "name": run.WorkflowName, "path": run.WorkflowPath, "event": run.Event, "status": run.Status, "conclusion": run.Conclusion,
 			"run_attempt": run.Attempt, "html_url": run.URL, "head_sha": sha, "actor": map[string]any{"login": run.Actor},
 			"created_at": run.CreatedAt, "run_started_at": run.StartedAt, "updated_at": run.EndedAt,
 		})
@@ -942,6 +942,14 @@ func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string,
 		fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs?head_sha=%s&per_page=100 Bearer %s", repository.FullName(), sha, token),
 		http.StatusOK,
 		mustJSON(map[string]any{"total_count": len(listed), "workflow_runs": listed}),
+	)
+}
+
+func (f *fakeGitHub) answerWorkflowFile(repository github.Repository, token, sha, path string, file github.WorkflowFile) *fakeGitHub {
+	return f.answer(
+		fmt.Sprintf("GET https://api.github.com/repos/%s/contents/%s?ref=%s Bearer %s", repository.FullName(), path, sha, token),
+		http.StatusOK,
+		mustJSON(map[string]any{"type": "file", "path": path, "sha": file.BlobSHA, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(file.Content))}),
 	)
 }
 

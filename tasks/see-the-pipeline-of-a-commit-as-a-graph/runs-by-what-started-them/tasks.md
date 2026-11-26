@@ -169,13 +169,13 @@ store already has.
 workflow file of each path of its runs once, and keeps the files with the commit.
 
 **Acceptance Criteria:**
-- [ ] For each commit that it keeps, the backfill reads the workflow file of each path of the runs of that commit at
+- [x] For each commit that it keeps, the backfill reads the workflow file of each path of the runs of that commit at
   that commit, and keeps the files with the commit and its runs.
-- [ ] Two runs of a commit with the same path cost one read of the file.
-- [ ] A file that GitHub does not give leaves its runs with no file, and the backfill goes on.
-- [ ] A refusal of GitHub while the backfill reads a file stops the backfill of that repository as other refusals
+- [x] Two runs of a commit with the same path cost one read of the file.
+- [x] A file that GitHub does not give leaves its runs with no file, and the backfill goes on.
+- [x] A refusal of GitHub while the backfill reads a file stops the backfill of that repository as other refusals
   do, and what it kept stays.
-- [ ] The backfill reads no file for a run that it does not keep, because GitHub created it before the days to keep
+- [x] The backfill reads no file for a run that it does not keep, because GitHub created it before the days to keep
   runs.
 
 **Affected Files/Modules:**
