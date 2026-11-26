@@ -3,12 +3,14 @@ package pipeline
 import "time"
 
 type Job struct {
-	ID         int64
-	Name       string
-	Status     string
-	Conclusion string
-	StartedAt  time.Time
-	EndedAt    time.Time
+	ID           int64
+	Name         string
+	Status       string
+	Conclusion   string
+	StartedAt    time.Time
+	EndedAt      time.Time
+	YAMLJob      *YAMLJob
+	MatrixValues string
 }
 
 func (j Job) RunTime(now time.Time) (time.Duration, bool) {

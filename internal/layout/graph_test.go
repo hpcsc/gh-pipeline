@@ -4,6 +4,7 @@ package layout_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,6 +29,11 @@ func TestGraph(t *testing.T) {
 		Jobs: []pipeline.Job{{ID: 221, Name: "write"}}}
 	rollback := pipeline.Run{ID: 31, WorkflowName: "Rollback", Event: "workflow_dispatch", Actor: "mona", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(30 * time.Minute), EndedAt: pushed.Add(31 * time.Minute),
 		Jobs: []pipeline.Job{{ID: 311, Name: "revert"}}}
+	ciWith := func(jobs ...pipeline.Job) pipeline.Run {
+		run := ci
+		run.Jobs = jobs
+		return run
+	}
 
 	t.Run("place", func(t *testing.T) {
 		t.Run("the start point of the commit stands at the left, and each run that the commit started gets a box in the first column to its right, in the order of creation", func(t *testing.T) {
@@ -186,7 +192,7 @@ func TestGraph(t *testing.T) {
 			}
 		})
 
-		t.Run("each box of a run holds a box for each of its jobs, one under another in the order of the run, and is tall enough for them", func(t *testing.T) {
+		t.Run("each job with no YAML job gets a box of its own, one under another in the order of the run, inside the box of its run", func(t *testing.T) {
 			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ci, deploy}, nil))
 
 			require.Equal(t, [][][]pipeline.Job{
@@ -208,11 +214,196 @@ func TestGraph(t *testing.T) {
 			}
 		})
 
+		t.Run("a job with no YAML job stands in a box of its own in the first column, with no line", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(
+				keyedJob(101, "build"),
+				pipeline.Job{ID: 102, Name: "Publish docs"},
+				keyedJob(103, "test", "build"),
+				pipeline.Job{ID: 104, Name: "Publish docs"},
+			)}, nil))
+
+			box := graph.RunBoxes[0]
+			require.Equal(t, map[string]int{"build": 0, "Publish docs": 0, "test": 1}, columnsOf(box))
+			require.Len(t, box.JobBoxes, 4)
+			require.Equal(t, []string{"build to test, solid"}, jobLinesOf(box))
+		})
+
+		t.Run("the jobs of a run with the same YAML key share one box, in the order of the run", func(t *testing.T) {
+			test := &pipeline.YAMLJob{Key: "test", Name: "test"}
+			testGo := pipeline.Job{ID: 101, Name: "test (go)", YAMLJob: test, MatrixValues: "go"}
+			build := keyedJob(102, "build")
+			testJS := pipeline.Job{ID: 103, Name: "test (js)", YAMLJob: test, MatrixValues: "js"}
+			lint := pipeline.Job{ID: 104, Name: "lint"}
+			testPy := pipeline.Job{ID: 105, Name: "test (py)", YAMLJob: test, MatrixValues: "py"}
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(testGo, build, testJS, lint, testPy)}, nil))
+
+			require.Equal(t, [][][]pipeline.Job{{{testGo, testJS, testPy}, {build}, {lint}}}, jobsOfBoxes(graph))
+			var yamlJobs []*pipeline.YAMLJob
+			for _, box := range graph.RunBoxes[0].JobBoxes {
+				yamlJobs = append(yamlJobs, box.YAMLJob)
+			}
+			require.Equal(t, []*pipeline.YAMLJob{test, build.YAMLJob, nil}, yamlJobs)
+		})
+
+		t.Run("a box whose jobs need no job of the run stands in the first column, any other box one column to the right of the deepest box that it needs, and a need of a key with no job in the run counts for nothing", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(
+				keyedJob(101, "build"),
+				keyedJob(102, "lint"),
+				keyedJob(103, "test", "build"),
+				keyedJob(104, "package", "lint", "docs", "test"),
+				keyedJob(105, "notify", "docs"),
+				keyedJob(106, "deploy", "build"),
+			)}, nil))
+
+			box := graph.RunBoxes[0]
+			require.Equal(t, map[string]int{"build": 0, "lint": 0, "notify": 0, "test": 1, "deploy": 1, "package": 2}, columnsOf(box))
+			requireSideBySide(t, box)
+			requireEvenMargins(t, box)
+		})
+
+		t.Run("a solid line goes from the right side of each box that a box needs to the left side of that box", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(
+				keyedJob(101, "build"),
+				keyedJob(102, "lint"),
+				keyedJob(103, "test", "build"),
+				keyedJob(104, "package", "test", "lint", "docs"),
+				keyedJob(105, "deploy", "build"),
+			)}, nil))
+
+			require.ElementsMatch(t, []string{
+				"build to test, solid",
+				"test to package, solid",
+				"lint to package, solid",
+				"build to deploy, solid",
+			}, jobLinesOf(graph.RunBoxes[0]))
+		})
+
+		t.Run("the boxes of one column follow the order of their first jobs in the run, and no two boxes stand over each other, also below a box of many jobs", func(t *testing.T) {
+			jobs := []pipeline.Job{keyedJob(101, "lint")}
+			for i := range 12 {
+				jobs = append(jobs, pipeline.Job{ID: int64(110 + i), Name: fmt.Sprintf("e2e (%d)", i), YAMLJob: &pipeline.YAMLJob{Key: "e2e", Name: "e2e"}})
+			}
+			jobs = append(jobs, keyedJob(102, "build"), keyedJob(103, "docs", "build"), keyedJob(104, "test", "build"), keyedJob(105, "test", "build"))
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(jobs...)}, nil))
+
+			box := graph.RunBoxes[0]
+			boxes := jobBoxesByName(box)
+			require.Equal(t, map[string]int{"lint": 0, "e2e (0)": 0, "build": 0, "docs": 1, "test": 1}, columnsOf(box))
+			require.Less(t, boxes["lint"].Y, boxes["e2e (0)"].Y)
+			require.Less(t, boxes["e2e (0)"].Y, boxes["build"].Y)
+			require.Less(t, boxes["docs"].Y, boxes["test"].Y)
+			var places []place
+			for _, job := range box.JobBoxes {
+				requireInside(t, jobPlace(job), runPlace(box))
+				places = append(places, jobPlace(job))
+			}
+			requireApart(t, places)
+		})
+
+		t.Run("a box of more than one job holds the icon of each job in rows, in the order of the run, inside the box, and a box of one job has none", func(t *testing.T) {
+			var e2e []pipeline.Job
+			for i := range 23 {
+				e2e = append(e2e, pipeline.Job{ID: int64(110 + i), Name: fmt.Sprintf("e2e (%d)", i), YAMLJob: &pipeline.YAMLJob{Key: "e2e", Name: "e2e"}})
+			}
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(append([]pipeline.Job{keyedJob(101, "build")}, e2e...)...)}, nil))
+
+			build, matrix := graph.RunBoxes[0].JobBoxes[0], graph.RunBoxes[0].JobBoxes[1]
+			require.Empty(t, build.Icons)
+			var jobs []pipeline.Job
+			var places []place
+			for i, icon := range matrix.Icons {
+				jobs = append(jobs, icon.Job)
+				require.Positive(t, icon.Width)
+				require.Positive(t, icon.Height)
+				requireInside(t, iconPlace(icon), jobPlace(matrix))
+				if i > 0 {
+					previous := matrix.Icons[i-1]
+					require.True(t, icon.Y > previous.Y || icon.Y == previous.Y && icon.X > previous.X, "icon %d does not follow icon %d", i, i-1)
+				}
+				places = append(places, iconPlace(icon))
+			}
+			require.Equal(t, e2e, jobs)
+			requireApart(t, places)
+			require.Greater(t, matrix.Icons[len(matrix.Icons)-1].Y, matrix.Icons[0].Y)
+		})
+
+		t.Run("a box of more than one job ends below its last row of icons, with no room for one more row", func(t *testing.T) {
+			for _, count := range []int{2, 20, 21} {
+				t.Run(fmt.Sprintf("%d jobs", count), func(t *testing.T) {
+					var e2e []pipeline.Job
+					for i := range count {
+						e2e = append(e2e, pipeline.Job{ID: int64(110 + i), Name: fmt.Sprintf("e2e (%d)", i), YAMLJob: &pipeline.YAMLJob{Key: "e2e", Name: "e2e"}})
+					}
+
+					graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(e2e...)}, nil))
+
+					matrix := graph.RunBoxes[0].JobBoxes[0]
+					last := matrix.Icons[len(matrix.Icons)-1]
+					requireInside(t, iconPlace(last), jobPlace(matrix))
+					require.Less(t, matrix.Y+matrix.Height-(last.Y+last.Height), last.Height)
+				})
+			}
+		})
+
+		t.Run("the box of a run is wide and tall enough for its columns, and the runs and bands of the graph make room for it", func(t *testing.T) {
+			wideCI := ciWith(keyedJob(101, "build"), keyedJob(102, "test", "build"), keyedJob(103, "package", "test"), keyedJob(104, "lint"))
+			wideDeploy := deploy
+			wideDeploy.Jobs = []pipeline.Job{keyedJob(131, "staging"), keyedJob(132, "production", "staging")}
+			wideRelease := release
+			wideRelease.Jobs = []pipeline.Job{keyedJob(211, "publish"), keyedJob(212, "announce", "publish")}
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{wideCI, codeQL, wideDeploy, wideRelease, releaseNotes}, nil))
+
+			var places []place
+			for _, start := range graph.StartPoints {
+				places = append(places, startPlace(start))
+			}
+			size := place{x: 0, y: 0, width: graph.Width, height: graph.Height}
+			for _, box := range graph.RunBoxes {
+				for _, job := range box.JobBoxes {
+					requireInside(t, jobPlace(job), runPlace(box))
+				}
+				requireInsideWithMargin(t, runPlace(box), size)
+				places = append(places, runPlace(box))
+			}
+			requireApart(t, places)
+			boxes := boxesByName(graph)
+			require.Greater(t, boxes["Deploy"].X, boxes["CI"].X+boxes["CI"].Width)
+			for _, box := range graph.RunBoxes {
+				requireEvenMargins(t, box)
+			}
+			commitBand := bandOf(graph, 0, "CI", "CodeQL", "Deploy")
+			releaseBand := bandOf(graph, 1, "Release", "Release notes")
+			require.LessOrEqual(t, commitBand.y+commitBand.height, releaseBand.y)
+		})
+
+		t.Run("needs that name each other in a loop do not stop the layout", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(
+				keyedJob(101, "a", "b"),
+				keyedJob(102, "b", "a"),
+				keyedJob(103, "c", "c"),
+				keyedJob(104, "d", "a"),
+			)}, nil))
+
+			box := graph.RunBoxes[0]
+			var places []place
+			for _, job := range box.JobBoxes {
+				requireInside(t, jobPlace(job), runPlace(box))
+				places = append(places, jobPlace(job))
+			}
+			require.Len(t, box.JobBoxes, 4)
+			requireApart(t, places)
+		})
+
 		t.Run("a run with no job gets a box with no box of a job", func(t *testing.T) {
 			graph := layout.Place(pipeline.New(commit, []pipeline.Run{notify}, nil))
 
 			require.Len(t, graph.RunBoxes, 1)
 			require.Empty(t, graph.RunBoxes[0].JobBoxes)
+			require.Positive(t, graph.RunBoxes[0].Width)
 			require.Positive(t, graph.RunBoxes[0].Height)
 		})
 
@@ -286,6 +477,10 @@ func jobPlace(box layout.JobBox) place {
 	return place{x: box.X, y: box.Y, width: box.Width, height: box.Height}
 }
 
+func iconPlace(icon layout.Icon) place {
+	return place{x: icon.X, y: icon.Y, width: icon.Width, height: icon.Height}
+}
+
 func requireApart(t *testing.T, places []place) {
 	t.Helper()
 	for i, a := range places {
@@ -293,6 +488,32 @@ func requireApart(t *testing.T, places []place) {
 			apart := a.x+a.width <= b.x || b.x+b.width <= a.x || a.y+a.height <= b.y || b.y+b.height <= a.y
 			require.True(t, apart, "%+v stands over %+v", a, b)
 		}
+	}
+}
+
+func requireEvenMargins(t *testing.T, box layout.RunBox) {
+	t.Helper()
+	left, right, bottom := box.X+box.Width, box.X, box.Y
+	for _, job := range box.JobBoxes {
+		left = min(left, job.X)
+		right = max(right, job.X+job.Width)
+		bottom = max(bottom, job.Y+job.Height)
+	}
+	margins := []int{left - box.X, box.X + box.Width - right, box.Y + box.Height - bottom}
+	require.Equal(t, []int{margins[0], margins[0], margins[0]}, margins, "the margins at the left, the right and the bottom of %s", box.Run.WorkflowName)
+}
+
+func requireSideBySide(t *testing.T, box layout.RunBox) {
+	t.Helper()
+	var xs []int
+	for _, job := range box.JobBoxes {
+		if !slices.Contains(xs, job.X) {
+			xs = append(xs, job.X)
+		}
+	}
+	slices.Sort(xs)
+	for i := 1; i < len(xs); i++ {
+		require.Less(t, xs[i]-xs[i-1], 2*box.JobBoxes[0].Width, "an empty column stands between two columns")
 	}
 }
 
@@ -371,6 +592,54 @@ func runIDs(graph layout.Graph) []int64 {
 		ids = append(ids, box.Run.ID)
 	}
 	return ids
+}
+
+func keyedJob(id int64, yamlKey string, needs ...string) pipeline.Job {
+	return pipeline.Job{ID: id, Name: yamlKey, YAMLJob: &pipeline.YAMLJob{Key: yamlKey, Name: yamlKey, Needs: needs}}
+}
+
+func jobBoxesByName(box layout.RunBox) map[string]layout.JobBox {
+	boxes := map[string]layout.JobBox{}
+	for _, job := range box.JobBoxes {
+		boxes[job.Jobs[0].Name] = job
+	}
+	return boxes
+}
+
+func columnsOf(box layout.RunBox) map[string]int {
+	var xs []int
+	for _, job := range box.JobBoxes {
+		if !slices.Contains(xs, job.X) {
+			xs = append(xs, job.X)
+		}
+	}
+	slices.Sort(xs)
+	columns := map[string]int{}
+	for _, job := range box.JobBoxes {
+		columns[job.Jobs[0].Name] = slices.Index(xs, job.X)
+	}
+	return columns
+}
+
+func jobLinesOf(box layout.RunBox) []string {
+	var lines []string
+	for _, line := range box.Lines {
+		from, to := "nothing", "nothing"
+		for _, job := range box.JobBoxes {
+			if line.FromX == job.X+job.Width && line.FromY > job.Y && line.FromY < job.Y+job.Height {
+				from = job.Jobs[0].Name
+			}
+			if line.ToX == job.X && line.ToY > job.Y && line.ToY < job.Y+job.Height {
+				to = job.Jobs[0].Name
+			}
+		}
+		kind := "solid"
+		if line.Dashed {
+			kind = "dashed"
+		}
+		lines = append(lines, from+" to "+to+", "+kind)
+	}
+	return lines
 }
 
 func jobsOfBoxes(graph layout.Graph) [][][]pipeline.Job {

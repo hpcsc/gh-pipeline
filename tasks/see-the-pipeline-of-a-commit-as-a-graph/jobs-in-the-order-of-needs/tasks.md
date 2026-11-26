@@ -131,17 +131,17 @@ depth of `needs`, and draws a line from each box that a box needs to that box. A
 place for the status icon of each job.
 
 **Acceptance Criteria:**
-- [ ] The jobs of a run with the same YAML key share one box, in the order of the run.
-- [ ] A box whose jobs need no job of the run is in the first column; any other box is one column to the right of the
+- [x] The jobs of a run with the same YAML key share one box, in the order of the run.
+- [x] A box whose jobs need no job of the run is in the first column; any other box is one column to the right of the
   deepest box that it needs. A `needs` that names a key with no job in the run counts for nothing.
-- [ ] A line goes from each box that a box needs to that box.
-- [ ] A job with no YAML key has a box of its own in the first column, with no line.
-- [ ] The boxes of one column follow the order of their first jobs in the run, and no two boxes stand over each
+- [x] A line goes from each box that a box needs to that box.
+- [x] A job with no YAML key has a box of its own in the first column, with no line.
+- [x] The boxes of one column follow the order of their first jobs in the run, and no two boxes stand over each
   other.
-- [ ] A box of more than one job holds the icon of each job in rows, in the order of the run, and is tall enough for
+- [x] A box of more than one job holds the icon of each job in rows, in the order of the run, and is tall enough for
   its rows.
-- [ ] The box of a run is wide and tall enough for its columns, and the runs and bands of the graph make room for it.
-- [ ] `needs` that name each other in a loop do not stop the layout.
+- [x] The box of a run is wide and tall enough for its columns, and the runs and bands of the graph make room for it.
+- [x] `needs` that name each other in a loop do not stop the layout.
 
 **Affected Files/Modules:**
 - `internal/pipeline/job.go` — the YAML key, the name of the YAML job, the needs and the matrix values of a job.
