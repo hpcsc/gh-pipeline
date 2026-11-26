@@ -9,6 +9,7 @@ import (
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
@@ -24,6 +25,7 @@ type backfiller struct {
 	setup      *setup
 	store      *store.Store
 	httpClient http.Client
+	loop       *schedule.Loop
 
 	mu                  sync.Mutex
 	markedSinceBackfill map[int64]bool
@@ -32,14 +34,28 @@ type backfiller struct {
 func newBackfiller(config Config, setup *setup, store *store.Store) *backfiller {
 	httpClient := *config.HTTPClient
 	httpClient.Timeout = backfillCallTimeout
-	return &backfiller{config: config, setup: setup, store: store, httpClient: httpClient, markedSinceBackfill: map[int64]bool{}}
+	b := &backfiller{config: config, setup: setup, store: store, httpClient: httpClient, markedSinceBackfill: map[int64]bool{}}
+	b.loop = schedule.New(time.Hour, b.backfillEach)
+	return b
+}
+
+func (b *backfiller) run(ctx context.Context) {
+	b.loop.Run(ctx)
+}
+
+func (b *backfiller) signal() {
+	b.loop.Signal()
 }
 
 func (b *backfiller) markToBackfill(ctx context.Context, repositoryID int64) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.markedSinceBackfill[repositoryID] = true
-	return b.store.MarkToBackfill(ctx, repositoryID)
+	if err := b.store.MarkToBackfill(ctx, repositoryID); err != nil {
+		return err
+	}
+	b.loop.Signal()
+	return nil
 }
 
 func (b *backfiller) backfillEach(ctx context.Context) {
@@ -159,7 +175,7 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 		return kept, err
 	}
 
-	return kept, b.markBackfilled(ctx, repository.ID, keptSHAs)
+	return kept, b.markBackfilledUnlessMarkedAgain(ctx, repository.ID, keptSHAs)
 }
 
 func (b *backfiller) forgetMark(repositoryID int64) {
@@ -168,7 +184,7 @@ func (b *backfiller) forgetMark(repositoryID int64) {
 	delete(b.markedSinceBackfill, repositoryID)
 }
 
-func (b *backfiller) markBackfilled(ctx context.Context, repositoryID int64, keptSHAs []string) error {
+func (b *backfiller) markBackfilledUnlessMarkedAgain(ctx context.Context, repositoryID int64, keptSHAs []string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.markedSinceBackfill[repositoryID] {

@@ -63,7 +63,7 @@ type Server struct {
 	signIns       *signIns
 	store         *store.Store
 	worker        *worker
-	backfillLoop  *schedule.Loop
+	backfiller    *backfiller
 	deletionLoop  *schedule.Loop
 }
 
@@ -109,10 +109,9 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
-	backfiller := newBackfiller(config, setup, s.store)
-	s.backfillLoop = schedule.New(time.Hour, backfiller.backfillEach)
+	s.backfiller = newBackfiller(config, setup, s.store)
 	s.deletionLoop = schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)
-	s.worker = newWorker(config, setup, s.store, backfiller, s.backfillLoop)
+	s.worker = newWorker(config, setup, s.store, s.backfiller)
 	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
 	return s, nil
 }
@@ -126,7 +125,7 @@ func (s *Server) Run(ctx context.Context) error {
 	working, stopWorking := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	background.Go(func() { s.worker.run(working) })
-	background.Go(func() { s.backfillLoop.Run(working) })
+	background.Go(func() { s.backfiller.run(working) })
 	background.Go(func() { s.deletionLoop.Run(working) })
 	defer func() {
 		stopWorking()

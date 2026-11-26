@@ -6,7 +6,6 @@ import (
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
-	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
@@ -16,22 +15,20 @@ const (
 )
 
 type worker struct {
-	config       Config
-	store        *store.Store
-	clients      *clients
-	signals      chan struct{}
-	backfiller   *backfiller
-	backfillLoop *schedule.Loop
+	config     Config
+	store      *store.Store
+	clients    *clients
+	signals    chan struct{}
+	backfiller *backfiller
 }
 
-func newWorker(config Config, setup *setup, store *store.Store, backfiller *backfiller, backfillLoop *schedule.Loop) *worker {
+func newWorker(config Config, setup *setup, store *store.Store, backfiller *backfiller) *worker {
 	return &worker{
-		config:       config,
-		store:        store,
-		clients:      newClients(config, setup),
-		signals:      make(chan struct{}, 1),
-		backfiller:   backfiller,
-		backfillLoop: backfillLoop,
+		config:     config,
+		store:      store,
+		clients:    newClients(config, setup),
+		signals:    make(chan struct{}, 1),
+		backfiller: backfiller,
 	}
 }
 
@@ -138,7 +135,8 @@ func (w *worker) keepRun(ctx context.Context, deliveryID string, change github.R
 			return ctx.Err()
 		}
 		if readErr != nil {
-			if err := w.markToBackfill(ctx, deliveryID, change.Repository, readErr); err != nil {
+			w.config.Log.Warn("the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
+			if err := w.backfiller.markToBackfill(ctx, change.Repository.ID); err != nil {
 				return err
 			}
 		} else {
@@ -183,15 +181,6 @@ func (w *worker) readFromGitHub(ctx context.Context, change github.RunChange, he
 	return run, read, nil
 }
 
-func (w *worker) markToBackfill(ctx context.Context, deliveryID string, repository github.Repository, cause error) error {
-	w.config.Log.Warn("the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill", "repository", repository.FullName(), "delivery", deliveryID, "error", cause)
-	if err := w.backfiller.markToBackfill(ctx, repository.ID); err != nil {
-		return err
-	}
-	w.backfillLoop.Signal()
-	return nil
-}
-
 func (w *worker) keepJob(ctx context.Context, deliveryID string, change github.JobChange) error {
 	if err := w.store.KeepJob(ctx, change.RunID, change.RunAttempt, change.Job); err != nil {
 		return err
@@ -203,7 +192,7 @@ func (w *worker) keepInstallationChange(ctx context.Context, deliveryID string, 
 	if err := w.store.MarkWorkedWith(ctx, deliveryID, change); err != nil {
 		return err
 	}
-	w.backfillLoop.Signal()
+	w.backfiller.signal()
 	w.config.Log.Info("an installation of the App changed", "installation", change.InstallationID, "account", change.Account, "added", len(change.Added), "removed", len(change.Removed))
 	return nil
 }
