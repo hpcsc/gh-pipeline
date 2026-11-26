@@ -198,13 +198,13 @@ shows the short SHA of the head commit, the title of the pull request, its numbe
 of the head commit.
 
 **Acceptance Criteria:**
-- [ ] The page lists the open pull requests of the repository under the pushes, newest number first.
-- [ ] A row shows the short SHA of the head commit, the title of the pull request, its number in place of the time,
+- [x] The page lists the open pull requests of the repository under the pushes, newest number first.
+- [x] A row shows the short SHA of the head commit, the title of the pull request, its number in place of the time,
   and one status icon for each run of the pipeline of the head commit, as the rows of the pushes do.
-- [ ] The head commit of a pull request does not show as a push.
-- [ ] A merged pull request does not show.
-- [ ] A repository with no open pull request shows no section of pull requests.
-- [ ] Each title shows as text, never as markup.
+- [x] The head commit of a pull request does not show as a push.
+- [x] A merged pull request does not show.
+- [x] A repository with no open pull request shows no section of pull requests.
+- [x] Each title shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go`

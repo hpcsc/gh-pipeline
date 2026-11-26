@@ -47,16 +47,25 @@
 <p class="back"><a href="/">All repositories</a></p>
 {{if .FullName}}<h2>{{.FullName}}</h2>
 {{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
-{{else if .Pushes}}<h3>Pushes to the default branch</h3>
+{{else}}{{if .Pushes}}<h3>Pushes to the default branch</h3>
 <ol>
 {{range .Pushes}}  <li>
-    <div class="top"><span class="sha">{{.ShortSHA}}</span><span>{{.CommittedAt}}</span></div>
+    <div class="top"><span class="sha">{{.Pipeline.ShortSHA}}</span><span>{{.CommittedAt}}</span></div>
     <div class="subject">{{.Subject}}</div>
-    <div class="bottom">{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State}}" role="img" aria-label="{{.Text}}" title="{{.Text}}">{{.Icon}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{if .OlderCount}}<span class="chip">+{{.OlderCount}} in push</span>{{end}}</div>
+    <div class="bottom">{{template "runs" .Pipeline}}{{if .OlderCount}}<span class="chip">+{{.OlderCount}} in push</span>{{end}}</div>
   </li>
 {{end}}</ol>
 {{else if .FullName}}<p>The board holds no commit of this repository yet.</p>
-{{end}}</main>
+{{end}}{{if .OpenPullRequests}}<h3>Open pull requests</h3>
+<ol>
+{{range .OpenPullRequests}}  <li>
+    <div class="top"><span class="sha">{{.Pipeline.ShortSHA}}</span><span>PR #{{.Number}}</span></div>
+    <div class="subject">{{.Title}}</div>
+    <div class="bottom">{{template "runs" .Pipeline}}</div>
+  </li>
+{{end}}</ol>
+{{end}}{{end}}</main>
 </body>
 </html>
 {{end}}
+{{define "runs"}}{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State}}" role="img" aria-label="{{.Text}}" title="{{.Text}}">{{.Icon}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{end}}

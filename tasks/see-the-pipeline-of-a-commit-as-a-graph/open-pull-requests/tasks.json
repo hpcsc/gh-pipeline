@@ -71,7 +71,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "List the open pull requests on the page of a repository",
       "language": "Go",
       "testable": true,

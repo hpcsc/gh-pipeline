@@ -40,10 +40,11 @@ func newCommitsView(config Config, publicAddress *url.URL, signIns *signIns, sto
 func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	in := signInOf(r)
 	data := struct {
-		Viewer   viewerHeader
-		FullName string
-		Message  string
-		Pushes   []pushRow
+		Viewer           viewerHeader
+		FullName         string
+		Message          string
+		Pushes           []pushRow
+		OpenPullRequests []pullRequestRow
 	}{
 		Viewer: in.header(),
 	}
@@ -76,7 +77,15 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
+	openPullRequests, err := v.openPullRequestsOf(r.Context(), repository)
+	if err != nil {
+		v.config.Log.Error("the board cannot read the pull requests of a repository", "repository", repository.FullName(), "error", err)
+		data.Message = "The board cannot read the pull requests of this repository from its store."
+		v.render(w, http.StatusInternalServerError, data)
+		return
+	}
 	data.Pushes = pushes
+	data.OpenPullRequests = openPullRequests
 	v.render(w, http.StatusOK, data)
 }
 
@@ -96,14 +105,36 @@ func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository
 	now := time.Now()
 	var rows []pushRow
 	for _, push := range pipeline.Pushes(commits, runs, v.config.oldestRunToKeep(now)) {
-		newestPipeline := pipeline.New(push.Newest, runs[push.Newest.SHA], nil)
 		rows = append(rows, pushRow{
-			ShortSHA:     push.Newest.ShortSHA(),
-			Subject:      push.Newest.Subject,
-			CommittedAt:  push.Newest.CommittedAt.UTC().Format(committedAtLayout),
-			Runs:         newShownRuns(newestPipeline.Runs, now),
-			HasOtherRuns: len(newestPipeline.OtherRuns) > 0,
-			OlderCount:   len(push.Older),
+			Pipeline:    newShownPipeline(pipeline.New(push.Newest, runs[push.Newest.SHA], nil), now),
+			Subject:     push.Newest.Subject,
+			CommittedAt: push.Newest.CommittedAt.UTC().Format(committedAtLayout),
+			OlderCount:  len(push.Older),
+		})
+	}
+	return rows, nil
+}
+
+func (v *commitsView) openPullRequestsOf(ctx context.Context, repository github.Repository) ([]pullRequestRow, error) {
+	pullRequests, err := v.store.PullRequests(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	var rows []pullRequestRow
+	for _, pullRequest := range pullRequests {
+		if pullRequest.Merged() {
+			continue
+		}
+		runs, err := v.store.Runs(ctx, repository.ID, pullRequest.HeadSHA)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, pullRequestRow{
+			Pipeline: newShownPipeline(pipeline.New(pipeline.Commit{SHA: pullRequest.HeadSHA}, runs, nil), now),
+			Number:   pullRequest.Number,
+			Title:    pullRequest.Title,
 		})
 	}
 	return rows, nil
@@ -119,12 +150,30 @@ func (v *commitsView) render(w http.ResponseWriter, status int, data any) {
 }
 
 type pushRow struct {
+	Pipeline    shownPipeline
+	Subject     string
+	CommittedAt string
+	OlderCount  int
+}
+
+type pullRequestRow struct {
+	Pipeline shownPipeline
+	Number   int
+	Title    string
+}
+
+type shownPipeline struct {
 	ShortSHA     string
-	Subject      string
-	CommittedAt  string
 	Runs         []shownRun
 	HasOtherRuns bool
-	OlderCount   int
+}
+
+func newShownPipeline(p pipeline.Pipeline, now time.Time) shownPipeline {
+	return shownPipeline{
+		ShortSHA:     p.Commit.ShortSHA(),
+		Runs:         newShownRuns(p.Runs, now),
+		HasOtherRuns: len(p.OtherRuns) > 0,
+	}
 }
 
 type shownRun struct {

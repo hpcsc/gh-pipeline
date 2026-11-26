@@ -430,6 +430,140 @@ func TestCommitsView(t *testing.T) {
 			requireLogged(t, log, `level=ERROR msg="the board cannot read the commits of a repository" repository=octo-org/payments`)
 		})
 	})
+
+	t.Run("open pull requests", func(t *testing.T) {
+		refundRetryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
+		refundLedgerHead := pipeline.Commit{SHA: "6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b", Subject: "Add the refunds to the ledger", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(30 * time.Minute), Parents: []string{addRetry.SHA}}
+		refundRetry := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: refundRetryHead.SHA}
+		refundLedger := pipeline.PullRequest{Number: 56, Title: "Show refunds in the ledger", URL: "https://github.com/octo-org/payments/pull/56", HeadSHA: refundLedgerHead.SHA}
+
+		t.Run("lists the open pull requests under the pushes, newest number first, each with the short SHA of its head commit, its title, and its number in place of the time", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundLedger, refundLedgerHead, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "failure")}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433703, "CI", "pull_request", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			requireInOrder(t, page.Body.String(),
+				"Pushes to the default branch", "3f2a1c9", "Add a retry to the payment client",
+				"Open pull requests",
+				"4a5b6c7", "PR #58", "Retry the refund client on a timeout",
+				"6a7b8c9", "PR #56", "Show refunds in the ledger",
+			)
+		})
+
+		t.Run("a row has one icon for each run of the pipeline of the head commit, with the name of the workflow and the state as its text, and the other runs on the SHA get no icon", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{
+				runOf(30433701, "CI", "pull_request", "completed", "failure"),
+				runOf(30433702, "Lint", "pull_request", "in_progress", ""),
+				runOf(30433703, "Review", "pull_request_review", "completed", "success"),
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "PR #58", "Retry the refund client on a timeout")
+			require.Equal(t, map[string]string{"CI: failure": "✗", "Lint: in progress": "●"}, iconsByText(page.Body.String()))
+		})
+
+		t.Run("a row whose head commit has no run shows that it has no runs, and a row whose head commit has only other runs shows that", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundLedger, refundLedgerHead, []pipeline.Run{runOf(30433703, "Review", "pull_request_review", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "PR #58", "No runs", "PR #56", "Only other runs on this SHA")
+			require.Empty(t, iconTexts(page.Body.String()))
+		})
+
+		t.Run("the head commit of a pull request does not show as a push, and the pushes stay as they are without it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433703, "CI", "push", "completed", "success")}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "Pushes to the default branch", "Add a retry to the payment client", "Start the payment client", "Open pull requests", "PR #58")
+			require.NotContains(t, page.Body.String(), "Retry on a timeout")
+		})
+
+		t.Run("a repository whose pull requests are all merged shows no section of pull requests, and no merged pull request", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{{Number: 54, Title: "Add the first retry", URL: "https://github.com/octo-org/payments/pull/54", MergeCommitSHA: addRetry.SHA}}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Contains(t, page.Body.String(), "Add a retry to the payment client")
+			require.NotContains(t, page.Body.String(), "Open pull requests")
+			require.NotContains(t, page.Body.String(), "PR #54")
+			require.NotContains(t, page.Body.String(), "Add the first retry")
+		})
+
+		t.Run("a repository with open pull requests and no commit of the default branch shows that it holds no commit, and lists the pull requests", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			requireInOrder(t, page.Body.String(), "The board holds no commit of this repository yet", "Open pull requests", "PR #58")
+		})
+
+		t.Run("each title shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			markup := refundRetry
+			markup.Title = "Show <script>alert(1)</script> as text"
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, markup, refundRetryHead, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Contains(t, page.Body.String(), "Show &lt;script&gt;alert(1)&lt;/script&gt; as text")
+			require.NotContains(t, page.Body.String(), "<script>")
+		})
+
+		failures := []struct {
+			name   string
+			change string
+		}{
+			{name: "the pull requests of the repository", change: `ALTER TABLE pull_requests RENAME TO pull_requests_aside`},
+			{name: "the runs of a head commit", change: `ALTER TABLE jobs RENAME TO jobs_aside`},
+		}
+		for _, failure := range failures {
+			t.Run("a store that cannot read "+failure.name+" shows a message and writes the error to the log", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+				board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}))
+				execute(t, asOperator(t, dataFolder), failure.change)
+
+				page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
+
+				require.Equal(t, http.StatusInternalServerError, page.Code)
+				require.Contains(t, page.Body.String(), "The board cannot read the pull requests of this repository")
+				require.NotContains(t, page.Body.String(), "Retry the refund client on a timeout")
+				requireLogged(t, log, `level=ERROR msg="the board cannot read the pull requests of a repository" repository=octo-org/payments`)
+			})
+		}
+	})
 }
 
 func boardWithPayments(t *testing.T, dataFolder string) (*server.Server, *http.Cookie) {
