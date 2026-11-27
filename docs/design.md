@@ -269,19 +269,28 @@ a failed delivery again. The receiver still keeps a signed delivery, so a delive
   repository starts its backfill at once.
 
 - A pass of the poll reads each repository of the store, one at a time and one request at a time: at start, and
-  then 15 seconds after the end of the pass before it. For each repository, it reads the SHA of the newest commit of
-  the default branch, with the SHA that it read before; the 100 open pull requests that GitHub updated last; the
-  newest 100 runs, and the runs in progress, which hold a run that someone runs again; for each run that the store holds
-  as not completed, the jobs of its last attempt, and the run itself when neither list holds it; each open pull request
-  of the store that the open list leaves out, alone, one time; and the 100 closed pull requests that GitHub updated
-  last. Each list asks with the ETag of the answer before. When nothing
-  changed, GitHub answers 304, and a 304 answer does not count against the rate limit. The first pass after a start
-  asks with no ETag, so it gets what changed while the board was stopped.
+  then after a wait, at least 15 seconds after the end of the pass before it. For each repository, it reads the SHA of
+  the newest commit of the default branch, with the SHA that it read before; the 100 open pull requests that GitHub
+  updated last; the newest 100 runs, and the runs in progress, which hold a run that someone runs again; for each run
+  that the store holds as not completed, the jobs of its last attempt, and the run itself when neither list holds it;
+  each open pull request of the store that the open list leaves out, alone, one time; and the 100 closed pull requests
+  that GitHub updated last. Each list asks with the ETag of the answer before. When nothing changed, GitHub answers 304,
+  and a 304 answer does not count against the rate limit. The first pass after a start asks with no ETag, so it gets
+  what changed while the board was stopped.
 - When an answer changed, the poll keeps the change as the worker keeps the change of a delivery: a push from the
   newest commit that the store holds, a pull request that opens, changes, closes or merges, and each run and job at the
   newer state. The new state of a run not completed waits for the keep of its jobs. A refused read that a change needs
   marks the repository to backfill, as for a delivery. Every page gets the same updates as with webhooks, within 60
-  seconds while a pass ends within 44 seconds.
+  seconds while a pass ends within 44 seconds and the poll waits 15 seconds between two passes.
+- The poll stays within the rate limit of each installation, which all its repositories share. After each pass, it reads
+  the rate limit of each installation whose repositories it read, a read that GitHub counts against no limit, and counts
+  the calls that GitHub counted for the reads of that installation in the pass. Each installation then waits the longest
+  of 15 seconds and the time that spreads the calls left above one fifth of its limit over the time to the reset, if
+  each next pass counts as many calls, and a pass reads only the installations whose wait has ended. The first read of a
+  repository asks with no ETag, so its calls do not count. The fifth that the poll leaves unused is for the backfill and
+  for a pass that finds more changes. A refusal for a used-up limit stops the reads of that installation until the time
+  that GitHub gives, and the other installations go on. A wait of more than 45 seconds goes to the log, because a change
+  can then take more than 60 seconds to show.
 - The poll reads no deployment. The deployments come with the environments view, the first page that shows them.
 - The backfill and the repair of stuck runs work in the same way with webhooks, in poll mode and in local mode.
 

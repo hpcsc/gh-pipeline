@@ -177,13 +177,13 @@ today; no data changes.
 when a change can take more than 60 seconds, and the log lines that say so. `docs/design.md` says the same in its words.
 
 **Acceptance Criteria:**
-- [ ] "The Calls to GitHub" tells that after each pass the poll reads the rate limit of each installation, which costs
+- [x] "The Calls to GitHub" tells that after each pass the poll reads the rate limit of each installation, which costs
   no call, and waits so that the calls left above one fifth of the limit last until the reset, never less than 15
   seconds; with a worked example of 20 repositories.
-- [ ] The section on the poll mode quotes the log line of a wait above 45 seconds, and of a used-up limit, and says that
+- [x] The section on the poll mode quotes the log line of a wait above 45 seconds, and of a used-up limit, and says that
   the backfill of many repositories at the first start can use up the limit, after which the poll waits for the reset.
-- [ ] `docs/design.md` "Poll Mode" says that the poll keeps within the rate limit of each installation, and how.
-- [ ] Each statement matches the code of tasks 1 to 3.
+- [x] `docs/design.md` "Poll Mode" says that the poll keeps within the rate limit of each installation, and how.
+- [x] Each statement matches the code of tasks 1 to 3.
 
 **Affected Files/Modules:**
 - `docs/server.md` — the calls and the rate limit of the poll mode

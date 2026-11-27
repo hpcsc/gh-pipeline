@@ -352,9 +352,10 @@ To move a board from the poll mode to webhooks, GitHub must reach the public add
    public address, for example `https://board.example.com/webhooks`.
 2. Under **Permissions & events**, then **Subscribe to events**, tick **Workflow run**, **Workflow job**, **Push**,
    **Deployment status** and **Pull request**.
-3. Wait until a pass of the poll has read each repository after step 2: the time of one pass and the 15 seconds before
-   it, which is one minute for a board of 20 repositories whose reads take a second each. GitHub sends a webhook for each
-   change after step 2, and that pass reads each change from before it.
+3. Wait until a pass of the poll has read each repository after step 2: the time of one pass and the wait before it,
+   which is one minute for a board of 20 repositories whose reads take a second each while the poll waits 15 seconds,
+   and longer when the rate limit asks for a longer wait, as [The Wait Between Two Passes](#the-wait-between-two-passes)
+   tells. GitHub sends a webhook for each change after step 2, and that pass reads each change from before it.
 4. Stop the board, and start it without `--poll`.
 
 The board keeps and works each delivery that comes while it still polls, as [The Signature](#the-signature) tells. After
@@ -521,7 +522,9 @@ backfill, and from each push to the default branch after it. With webhooks:
 
 In the poll mode, an open page shows each of these changes after the next pass of the poll that reads the repository,
 as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. A pass of 20 repositories whose reads take a
-second each shows a change within 60 seconds.
+second each shows a change within 60 seconds while the poll waits 15 seconds between two passes. A wait of more than 45
+seconds, which the rate limit can ask for, can make a change take longer, and the log says so, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells.
 
 The page changes with no reload, as [Updates With No Reload](#updates-with-no-reload) tells. The run time of each run
 and job in progress counts up each second.
@@ -569,7 +572,9 @@ The rule has these limits:
 An open page of a repository or of a commit follows the updates of its repository. After the worker, or in the poll
 mode the poll, keeps the change of a run, a job, a push or a pull request of the repository, the server sends an update
 to each open page of that repository. In the poll mode, a change shows after the next pass of the poll that reads the
-repository: a pass of 20 repositories whose reads take a second each shows a change within 60 seconds. An update carries no data. On each update, the page fetches the page of the commit that it shows, or the
+repository: a pass of 20 repositories whose reads take a second each shows a change within 60 seconds while the poll
+waits 15 seconds between two passes, as [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
+carries no data. On each update, the page fetches the page of the commit that it shows, or the
 page of the repository when it shows no commit, with the rules of the page. Then it changes four parts: the list of
 pushes and open pull requests, the header of the selected commit, the graph, and the other runs on the SHA. It also
 takes from the fetched page the address that it fetches on the next update.
@@ -1072,8 +1077,9 @@ A stop of the server ends a read in progress with no warning, and the next start
 ## The Poll of the Repositories
 
 In the poll mode, no webhook tells the server of a push, a pull request, a run or a job. After the setup ends, a pass of
-the poll reads each repository of the store from GitHub: at start, and then 15 seconds after the end of the pass before
-it. A board with webhooks polls no repository.
+the poll reads each repository of the store from GitHub: at start, and then after a wait that holds the polls of each
+installation within its rate limit, at least 15 seconds after the end of the pass before it, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells. A board with webhooks polls no repository.
 
 A pass reads one repository at a time, with one request at a time, in this order:
 
@@ -1154,11 +1160,73 @@ level=ERROR msg="the poll cannot use the store, ends the pass, and tries again i
 ```
 
 A change shows on an open page after the next pass that reads its repository. The time from a change to its update is at
-most the time of a pass, plus the 15 seconds between two passes, plus the second in which the stream of the page can
-wait, as [Updates With No Reload](#updates-with-no-reload) tells. For example, a pass of 20 repositories whose reads take
-a second each takes about 20 seconds, so a change shows within 60 seconds. The time of a pass grows with the number of
-repositories, with the runs not completed, and with a slow GitHub: each request can wait for its timeout of 10 seconds.
-A pass that takes more than 44 seconds can make a change take more than 60 seconds to show.
+most the time of a pass, plus the wait between two passes, plus the second in which the stream of the page can wait, as
+[Updates With No Reload](#updates-with-no-reload) tells. For example, a pass of 20 repositories whose reads take a second
+each takes about 20 seconds, so a change shows within 60 seconds while the poll waits 15 seconds between two passes. The
+time of a pass grows with the number of repositories, with the runs not completed, and with a slow GitHub: each request
+can wait for its timeout of 10 seconds. A pass that takes more than 44 seconds can make a change take more than 60
+seconds to show, and so can a wait of more than 45 seconds, which the rate limit can ask for.
+
+### The Wait Between Two Passes
+
+All the repositories of one installation share the rate limit of the installation, as
+[The Calls to GitHub](#the-calls-to-github) tells. After each pass, the poll reads the rate limit of each installation
+whose repositories the pass read, once, with an installation token of that installation. GitHub counts this read
+against no limit. Then each installation waits before its next pass: the longest of 15 seconds and the wait that its
+rate limit gives. A pass reads only the repositories of the installations whose wait has ended, and the next pass starts
+when the first of those waits ends. So an installation that needs a long wait does not hold back the repositories of
+another installation.
+
+The wait of an installation spreads the calls left over the time to the reset, and leaves one fifth of the limit unused,
+for the backfill and for a pass that counts more calls than the pass before it, for example a pass that finds new runs:
+
+- The calls of a pass are the calls that GitHub counted for the reads of the poll of that installation during the pass:
+  each answer except an answer of 304 and the read of the rate limit. They include the reads that a keep makes, for
+  example the jobs of a new run. They do not include the calls of the backfill or of the worker.
+- When a pass counted N calls, and M calls are left above one fifth of the limit, with the time T to the reset, the wait
+  is T × N ÷ M, and at most T. So passes that each count N calls use the calls left above one fifth of the limit, and no
+  more, until the reset.
+- When a pass counted calls and no call is left above one fifth of the limit, the wait lasts until the reset.
+- The first read of a repository asks with no ETag, so its calls tell nothing of the passes after it, and the poll does
+  not count them. That read comes in the first pass after a start, or in the first pass that reads a repository that
+  joins the store, or that a used-up limit left out of the first pass. When GitHub refuses the first read of a
+  repository, or does not answer it, the read stops early, and the next pass reads the rest of the repository with no
+  ETag. GitHub counts those calls, and so does the poll.
+- A pass that counted no call waits no time, so a pass in which GitHub answers 304 to each read waits 15 seconds, also
+  when few calls are left. A pass at or after the time of the reset waits no time too, because GitHub then gives the
+  calls of the next hour.
+
+[The Calls to GitHub](#the-calls-to-github) gives an example with 20 repositories.
+
+When the wait that the rate limit of an installation gives is more than 45 seconds, the log says so, because a change
+can then take more than 60 seconds to show. The line names the installation, the calls left, the time of the reset and
+the wait. A wait of 45 seconds or less logs nothing, and a used-up limit logs its own line, below:
+
+```
+level=WARN msg="the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show" installation=52817394 calls_left=4880 reset=2026-11-28T10:00:00.000+11:00 wait=55s
+```
+
+When GitHub refuses a read of the poll because the installation used up a rate limit, the pass reads no other
+repository of that installation. The next pass of that installation waits until the time that GitHub gives in the
+refusal: the reset of the
+limit, or for a secondary limit the end of the wait that GitHub asks for. The log names the installation, the repository
+and that time:
+
+```
+level=WARN msg="GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives" installation=52817394 repository=octo-org/payments until=2026-11-28T10:00:00.000+11:00
+```
+
+The backfill and the reads of the installations do not wait for the poll. The backfill of many repositories at the first
+start can use up the limit of an installation, as it can with webhooks, and the poll then waits for the reset.
+
+When GitHub refuses the read of the rate limit, or does not answer within 10 seconds, the poll waits as long as after the
+pass before of that installation, but not past the reset that the pass before read, or past the time that a refusal for a
+used-up limit gave. It waits 15 seconds when no pass of the installation ended before. The next pass then counts only its
+own calls. The log tells the cause once, while the reads of the rate limit of the installation fail:
+
+```
+level=WARN msg="the poll cannot read the rate limit of an installation from GitHub, and waits as long as after the pass before" installation=52817394 error="github.com answered 500: Server Error"
+```
 
 ## The Backfill
 
@@ -1319,9 +1387,25 @@ new run or a new attempt as [A New Run](#a-new-run) tells. For example, a board 
 progress among their newest runs makes 103 reads in each pass, and when nothing changed, GitHub counts none of them.
 While the 3 runs work, a pass in which their jobs and their runs changed costs about 5 calls.
 
+After each pass, the read of the rate limit of each installation costs no call, because GitHub counts no call for
+`GET /rate_limit`. The poll holds its calls within the rate limit of each installation, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells: it spreads the calls left above one fifth of the limit
+over the time to the reset, and it never starts a pass sooner than 15 seconds after the pass before ends. For example,
+take a board of 20 active repositories whose passes each count 60 calls, at the start of an hour with all 5,000 calls of
+the limit left:
+
+- The first pass after the start reads each repository for the first time, so it counts no call, and the poll waits 15
+  seconds after it.
+- After the second pass, 4,880 calls are left, 3,880 of them above the 1,000 that the poll leaves unused, and the reset
+  is about 60 minutes away. The wait is 60 minutes × 60 ÷ 3,880, about 55 seconds, and the log says so.
+- Each pass after it that counts 60 calls waits about as long. So the poll counts at most 4,000 calls in the hour, and
+  1,000 stay for the backfill and for passes that find more changes.
+- A pass that counts 20 calls waits about 18 seconds, and a pass that counts 10 calls waits 15 seconds.
+
 The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
 organization with many repositories or users. All the repositories of one installation share its limit, so a team
-with many repositories can use up the limit at its first start.
+with many repositories can use up the limit at its first start. In the poll mode, the poll then waits for the reset, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells.
 
 ### A Backfill That Stops
 
