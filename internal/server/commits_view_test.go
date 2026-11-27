@@ -1744,14 +1744,14 @@ jobs:
 		parts := []string{"commits", "commit-header", "graph", "other-runs", "follow"}
 		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
 
-		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit and swaps the list, the header, the graph, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
+		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit, in place of a fetch in progress, and swaps the list, the header, the graph, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
 
 			page := getAs(board, paymentsPath+"/commits/"+addRetry.SHA, viewer).Body.String()
 
-			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", swap: "none", parts: "#commits,#commit-header,#graph,#other-runs,#follow"}, followOf(t, page))
+			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#commits,#commit-header,#graph,#other-runs,#follow"}, followOf(t, page))
 			fetched := getAs(board, followOf(t, page).fetch, viewer)
 			require.Equal(t, http.StatusOK, fetched.Code)
 			for _, part := range parts {
@@ -1905,6 +1905,7 @@ type follow struct {
 	stream    string
 	fetch     string
 	trigger   string
+	sync      string
 	swap      string
 	parts     string
 }
@@ -1926,6 +1927,7 @@ func followOf(t *testing.T, page string) follow {
 		stream:    attributes(stream)["sse-connect"],
 		fetch:     attributes(fetch)["hx-get"],
 		trigger:   attributes(fetch)["hx-trigger"],
+		sync:      attributes(fetch)["hx-sync"],
 		swap:      attributes(fetch)["hx-swap"],
 		parts:     attributes(fetch)["hx-select-oob"],
 	}
