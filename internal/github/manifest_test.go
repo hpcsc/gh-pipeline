@@ -37,6 +37,30 @@ func TestManifest(t *testing.T) {
 			}`, encoded)
 		})
 
+		t.Run("with the webhook turned off keeps the hook URL, asks for no event, and keeps the name, the permissions and the returns", func(t *testing.T) {
+			manifest := github.NewManifest(&url.URL{Scheme: "https", Host: "board.example.com"}).WithWebhookTurnedOff()
+
+			_, encoded, err := manifest.Form("", "7QK2MZ")
+
+			require.NoError(t, err)
+			require.JSONEq(t, `{
+				"name": "gh-pipeline board.example.com",
+				"url": "https://board.example.com",
+				"hook_attributes": {"url": "https://board.example.com/webhooks", "active": false},
+				"redirect_url": "https://board.example.com/setup/done",
+				"callback_urls": ["https://board.example.com/signin/done"],
+				"setup_url": "https://board.example.com/",
+				"public": false,
+				"default_permissions": {
+					"actions": "read",
+					"contents": "read",
+					"deployments": "read",
+					"pull_requests": "read",
+					"metadata": "read"
+				}
+			}`, encoded)
+		})
+
 		t.Run("a public address with a port keeps the port in every address, and the name has the host without the port", func(t *testing.T) {
 			manifest := github.NewManifest(&url.URL{Scheme: "https", Host: "board.example.com:8443"})
 

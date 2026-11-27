@@ -187,6 +187,9 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 	if errors.Is(err, server.ErrKeepRunsDays) {
 		return fmt.Errorf("%w: give --keep-runs-days or set GH_PIPELINE_KEEP_RUNS_DAYS to a number in that range, or unset GH_PIPELINE_KEEP_RUNS_DAYS for 90", err)
 	}
+	if errors.Is(err, server.ErrNoWebhookSecret) {
+		return fmt.Errorf(`%w: start the board in the poll mode with --poll or GH_PIPELINE_POLL=true, or give the App a webhook as "After a Restart" in docs/server.md tells`, err)
+	}
 	if err != nil {
 		return err
 	}

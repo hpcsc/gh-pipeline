@@ -7,6 +7,8 @@ import (
 	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
+	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -25,11 +27,14 @@ const (
 	startAgain       = "Open the setup link from the server log to start the setup again."
 )
 
+var ErrNoWebhookSecret = errors.New("a board with webhooks needs a webhook secret to check a delivery")
+
 //go:embed templates/setup.html
 var setupHTML string
 
 type setup struct {
 	publicAddress   *url.URL
+	poll            bool
 	credentialsFile credentialsFile
 	httpClient      *http.Client
 	log             *slog.Logger
@@ -46,6 +51,7 @@ func newSetup(config Config, publicAddress *url.URL) (*setup, error) {
 	submitHash := sha256.Sum256([]byte(submitScript))
 	s := &setup{
 		publicAddress:   publicAddress,
+		poll:            config.Poll,
 		credentialsFile: newCredentialsFile(config.DataFolder),
 		httpClient:      config.HTTPClient,
 		log:             config.Log,
@@ -60,6 +66,9 @@ func newSetup(config Config, publicAddress *url.URL) (*setup, error) {
 		return nil, err
 	}
 	if app != nil {
+		if !s.canUse(*app) {
+			return nil, fmt.Errorf("the credentials file %s holds no webhook secret, and %w", s.credentialsFile.path, ErrNoWebhookSecret)
+		}
 		s.app = app
 		s.log.Info("the board uses the GitHub App of its credentials file", "app", app.Name, "owner", app.Owner)
 		return s, nil
@@ -118,8 +127,12 @@ func (s *setup) sendManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	manifest := github.NewManifest(s.publicAddress)
+	if s.poll {
+		manifest = manifest.WithWebhookTurnedOff()
+	}
 	state := rand.Text()
-	formAddress, manifest, err := github.NewManifest(s.publicAddress).Form(organization, state)
+	formAddress, encoded, err := manifest.Form(organization, state)
 	if err != nil {
 		s.showButton(w, http.StatusBadRequest, organization, err.Error())
 		return
@@ -139,7 +152,7 @@ func (s *setup) sendManifest(w http.ResponseWriter, r *http.Request) {
 		FormAddress string
 		Manifest    string
 		Script      template.JS
-	}{formAddress, manifest, submitScript})
+	}{formAddress, encoded, submitScript})
 }
 
 func (s *setup) complete(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +177,10 @@ func (s *setup) complete(w http.ResponseWriter, r *http.Request) {
 		s.showMessage(w, http.StatusBadGateway, "GitHub did not give the credentials of the App: "+err.Error()+". GitHub keeps the App that it created until you delete it in the settings of its owner on GitHub. "+startAgain)
 		return
 	}
+	if !s.canUse(app) {
+		s.showMessage(w, http.StatusBadGateway, "GitHub gave the App no webhook secret, and "+ErrNoWebhookSecret.Error()+". GitHub keeps the App that it created until you delete it in the settings of its owner on GitHub. "+startAgain)
+		return
+	}
 	if err := s.credentialsFile.write(app); err != nil {
 		s.showMessage(w, http.StatusInternalServerError, err.Error()+". GitHub keeps the App that it created until you delete it in the settings of its owner on GitHub. "+startAgain)
 		return
@@ -172,6 +189,10 @@ func (s *setup) complete(w http.ResponseWriter, r *http.Request) {
 	s.app = &app
 	s.log.Info("the setup of the board has ended", "app", app.Name, "owner", app.Owner)
 	s.showApp(w, r, http.StatusOK, "")
+}
+
+func (s *setup) canUse(app github.App) bool {
+	return s.poll || app.WebhookSecret != ""
 }
 
 func (s *setup) takeState(r *http.Request) bool {

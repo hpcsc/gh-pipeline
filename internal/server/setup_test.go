@@ -137,6 +137,22 @@ func TestSetup(t *testing.T) {
 			require.Equal(t, "https://board.example.com:8443/", manifest["setup_url"])
 		})
 
+		t.Run("in the poll mode the manifest that the button sends has the webhook turned off and no events, and the name, the permissions and the returns of the webhooks mode", func(t *testing.T) {
+			withWebhooks, webhooksLink := startBoard(t, t.TempDir())
+			polling, pollingLink := startPollingBoardWith(t, t.TempDir(), newFakeGitHub())
+
+			webhooksManifest := sentManifest(t, send(withWebhooks, webhooksLink, "").Body.String())
+			pollManifest := sentManifest(t, send(polling, pollingLink, "").Body.String())
+
+			require.Equal(t, map[string]any{"url": "https://board.example.com/webhooks", "active": false}, pollManifest["hook_attributes"])
+			require.NotContains(t, pollManifest, "default_events")
+			require.Equal(t, []any{"workflow_run", "workflow_job", "push", "deployment_status", "pull_request"}, webhooksManifest["default_events"])
+			delete(webhooksManifest, "hook_attributes")
+			delete(webhooksManifest, "default_events")
+			delete(pollManifest, "hook_attributes")
+			require.Equal(t, webhooksManifest, pollManifest)
+		})
+
 		t.Run("the page that sends the manifest submits it with a script that its content security policy allows", func(t *testing.T) {
 			board, setupLink := startBoard(t, t.TempDir())
 
@@ -282,24 +298,74 @@ func TestSetup(t *testing.T) {
 			require.NotContains(t, page.Body.String(), "<button")
 		})
 
-		t.Run("no page and no log line holds the client secret, the webhook secret or the private key", func(t *testing.T) {
-			var log bytes.Buffer
-			gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest).answerSignIn("d4e5f6", "ghu_octocat", "octocat")
-			board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
-			require.NoError(t, err)
-			setupLink := setupLinkInLog.FindStringSubmatch(log.String())[1]
+		for _, mode := range []struct {
+			name string
+			poll bool
+		}{{name: "with webhooks", poll: false}, {name: "in the poll mode", poll: true}} {
+			t.Run(mode.name+", no page and no log line holds the client secret, the webhook secret or the private key", func(t *testing.T) {
+				var log bytes.Buffer
+				gitHub := answerCode("a1b2c3", http.StatusCreated, appFromManifest).answerSignIn("d4e5f6", "ghu_octocat", "octocat")
+				board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient(), Poll: mode.poll})
+				require.NoError(t, err)
+				setupLink := setupLinkInLog.FindStringSubmatch(log.String())[1]
+				state := stateCookie(t, send(board, setupLink, ""))
+				returned := returnFromGitHub(board, "a1b2c3", state.Value, state).Body.String()
+
+				setupPage := getAs(board, "/setup", signIn(t, board, "d4e5f6")).Body.String()
+
+				pages := returned + setupPage
+				require.Contains(t, setupPage, "gh-pipeline board.example.com")
+				require.Contains(t, log.String(), "gh-pipeline board.example.com")
+				for _, secret := range []string{"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f", "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0", "private key of the test App"} {
+					require.NotContains(t, pages, secret)
+					require.NotContains(t, log.String(), secret)
+				}
+			})
+		}
+
+		t.Run("in the poll mode, a return with an App that has no webhook secret ends the setup: the server writes app.json with mode 0600, and the page shows the App and the link that installs it", func(t *testing.T) {
+			gitHub := answerCode("a1b2c3", http.StatusCreated, appWithNoWebhookSecret).answerSignIn("d4e5f6", "ghu_octocat", "octocat")
+			dataFolder := t.TempDir()
+			board, setupLink := startPollingBoardWith(t, dataFolder, gitHub)
 			state := stateCookie(t, send(board, setupLink, ""))
-			returned := returnFromGitHub(board, "a1b2c3", state.Value, state).Body.String()
 
-			setupPage := getAs(board, "/setup", signIn(t, board, "d4e5f6")).Body.String()
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
 
-			pages := returned + setupPage
-			require.Contains(t, setupPage, "gh-pipeline board.example.com")
-			require.Contains(t, log.String(), "gh-pipeline board.example.com")
-			for _, secret := range []string{"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f", "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0", "private key of the test App"} {
-				require.NotContains(t, pages, secret)
-				require.NotContains(t, log.String(), secret)
-			}
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Contains(t, response.Body.String(), "gh-pipeline board.example.com")
+			require.Contains(t, response.Body.String(), "octo-org")
+			require.Contains(t, response.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
+			info, err := os.Stat(filepath.Join(dataFolder, "app.json"))
+			require.NoError(t, err)
+			require.Equal(t, os.FileMode(0o600), info.Mode())
+			require.Equal(t, map[string]any{
+				"id":             float64(1042117),
+				"slug":           "gh-pipeline-board-example-com",
+				"name":           "gh-pipeline board.example.com",
+				"owner":          "octo-org",
+				"client_id":      "Iv23liQx7pT2wZr9KmNa",
+				"client_secret":  "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f",
+				"webhook_secret": "",
+				"private_key":    "private key of the test App",
+			}, credentials(t, dataFolder))
+			setupPage := getAs(board, "/setup", signIn(t, board, "d4e5f6"))
+			require.Contains(t, setupPage.Body.String(), "gh-pipeline board.example.com")
+			require.NotContains(t, setupPage.Body.String(), "Create the GitHub App")
+		})
+
+		t.Run("with webhooks, a return with an App that has no webhook secret writes no file, does not end the setup, and the page says that the App has no webhook secret and that GitHub keeps the App", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, appWithNoWebhookSecret))
+			state := stateCookie(t, send(board, setupLink, ""))
+
+			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+
+			require.Equal(t, http.StatusBadGateway, response.Code)
+			require.Contains(t, response.Body.String(), "GitHub gave the App no webhook secret")
+			require.Contains(t, response.Body.String(), "GitHub keeps the App that it created until you delete it")
+			require.Contains(t, response.Body.String(), "start the setup again")
+			require.Empty(t, filesOtherThanTheStore(t, dataFolder))
+			require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
 		})
 
 		t.Run("a browser that leaves during the call to GitHub still gets its App kept, because GitHub gives the credentials of a code only one time", func(t *testing.T) {
@@ -464,18 +530,26 @@ func TestSetup(t *testing.T) {
 			})
 		})
 
-		t.Run("an answer of GitHub without all the credentials of the App writes no file, and the setup does not end", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board, setupLink := startBoardWith(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":{"login":"octo-org"},"client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","pem":"private key of the test App"}`))
-			state := stateCookie(t, send(board, setupLink, ""))
+		withoutAPrivateKey := `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":{"login":"octo-org"},"client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0"}`
+		boardsOfEachMode := map[string]func(t *testing.T, dataFolder string, gitHub *fakeGitHub) (*server.Server, string){
+			"with webhooks":    startBoardWith,
+			"in the poll mode": startPollingBoardWith,
+		}
+		for mode, startBoardOfTheMode := range boardsOfEachMode {
+			t.Run(mode+", an answer of GitHub without all the credentials of the App writes no file, the setup does not end, and the page says that GitHub keeps the App", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, setupLink := startBoardOfTheMode(t, dataFolder, answerCode("a1b2c3", http.StatusCreated, withoutAPrivateKey))
+				state := stateCookie(t, send(board, setupLink, ""))
 
-			response := returnFromGitHub(board, "a1b2c3", state.Value, state)
+				response := returnFromGitHub(board, "a1b2c3", state.Value, state)
 
-			require.Equal(t, http.StatusBadGateway, response.Code)
-			require.Contains(t, response.Body.String(), "github.com answered without all the credentials of the App")
-			require.Empty(t, filesOtherThanTheStore(t, dataFolder))
-			require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
-		})
+				require.Equal(t, http.StatusBadGateway, response.Code)
+				require.Contains(t, response.Body.String(), "github.com answered without all the credentials of the App")
+				require.Contains(t, response.Body.String(), "GitHub keeps the App that it created until you delete it")
+				require.Empty(t, filesOtherThanTheStore(t, dataFolder))
+				require.Contains(t, get(board, path(t, setupLink)).Body.String(), "Create the GitHub App")
+			})
+		}
 
 		t.Run("a code that GitHub refuses writes no file, and the message gives the status code and the message of GitHub and says to start the setup again", func(t *testing.T) {
 			gitHub := answerCode("a1b2c3", http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
@@ -641,6 +715,22 @@ func TestSetup(t *testing.T) {
 				require.NotContains(t, log.String(), secret)
 			}
 		})
+
+		t.Run("a start in the poll mode whose app.json holds no webhook secret starts the board, and POST /webhooks refuses each request with 401", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			writeCredentials(t, dataFolder, credentialsFileWithNoWebhookSecret, 0o600)
+			polling := config(dataFolder, "https://board.example.com")
+			polling.Poll = true
+
+			board, err := newBoard(t, polling)
+
+			require.NoError(t, err)
+			for name, secret := range map[string]string{"a secret that the credentials file does not hold": webhookSecretOfTheApp, "an empty secret": ""} {
+				response := postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "ping", pingPayload, signedWith(secret, pingPayload))
+				require.Equal(t, http.StatusUnauthorized, response.Code, name)
+			}
+			require.Empty(t, keptDeliveries(t, dataFolder))
+		})
 	})
 }
 
@@ -737,9 +827,29 @@ const appFromManifest = `{
 	"pem": "private key of the test App"
 }`
 
+const appWithNoWebhookSecret = `{
+	"id": 1042117,
+	"slug": "gh-pipeline-board-example-com",
+	"owner": {"login": "octo-org", "type": "Organization"},
+	"name": "gh-pipeline board.example.com",
+	"client_id": "Iv23liQx7pT2wZr9KmNa",
+	"client_secret": "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f",
+	"webhook_secret": null,
+	"pem": "private key of the test App"
+}`
+
 func startBoardWith(t *testing.T, dataFolder string, gitHub *fakeGitHub) (*server.Server, string) {
+	return startBoardOf(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, HTTPClient: gitHub.httpClient()})
+}
+
+func startPollingBoardWith(t *testing.T, dataFolder string, gitHub *fakeGitHub) (*server.Server, string) {
+	return startBoardOf(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, HTTPClient: gitHub.httpClient(), Poll: true})
+}
+
+func startBoardOf(t *testing.T, config server.Config) (*server.Server, string) {
 	var log bytes.Buffer
-	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: gitHub.httpClient()})
+	config.Log = slog.New(slog.NewTextHandler(&log, nil))
+	board, err := newBoard(t, config)
 	require.NoError(t, err)
 
 	found := setupLinkInLog.FindStringSubmatch(log.String())

@@ -23,7 +23,7 @@ type Manifest struct {
 	SetupURL           string            `json:"setup_url"`
 	Public             bool              `json:"public"`
 	DefaultPermissions map[string]string `json:"default_permissions"`
-	DefaultEvents      []string          `json:"default_events"`
+	DefaultEvents      []string          `json:"default_events,omitempty"`
 }
 
 func NewManifest(publicAddress *url.URL) Manifest {
@@ -47,6 +47,12 @@ func NewManifest(publicAddress *url.URL) Manifest {
 	manifest.HookAttributes.URL = publicAddress.JoinPath("/webhooks").String()
 	manifest.HookAttributes.Active = true
 	return manifest
+}
+
+func (m Manifest) WithWebhookTurnedOff() Manifest {
+	m.HookAttributes.Active = false
+	m.DefaultEvents = nil
+	return m
 }
 
 func (m Manifest) Form(organization, state string) (formAddress, encoded string, err error) {

@@ -107,15 +107,42 @@ func TestApp(t *testing.T) {
 			require.EqualError(t, err, "the server cannot reach github.com: dial tcp 140.82.112.6:443: connect: connection refused")
 		})
 
-		t.Run("an answer without all the credentials of the App gives an error", func(t *testing.T) {
+		t.Run("an answer with no webhook secret gives the App with all its credentials and an empty webhook secret", func(t *testing.T) {
 			gitHub := newFakeGitHub(t)
-			gitHub.answers["https://api.github.com/app-manifests/a1b2c3/conversions"] = answer{status: http.StatusCreated, body: []byte(`{"id":1042117,"slug":"gh-pipeline-board-example-com","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":null,"pem":"private key of the test App"}`)}
+			gitHub.answers["https://api.github.com/app-manifests/a1b2c3/conversions"] = answer{status: http.StatusCreated, body: []byte(`{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":{"login":"octo-org"},"client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":null,"pem":"private key of the test App"}`)}
 
 			app, err := github.CompleteManifest(context.Background(), gitHub.httpClient(), "a1b2c3")
 
-			require.EqualError(t, err, "github.com answered without all the credentials of the App")
-			require.Equal(t, github.App{}, app)
+			require.NoError(t, err)
+			require.Equal(t, github.App{
+				ID:           1042117,
+				Slug:         "gh-pipeline-board-example-com",
+				Name:         "gh-pipeline board.example.com",
+				Owner:        "octo-org",
+				ClientID:     "Iv23liQx7pT2wZr9KmNa",
+				ClientSecret: "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f",
+				PrivateKey:   "private key of the test App",
+			}, app)
 		})
+
+		withoutACredential := map[string]string{
+			"an ID":           `{"slug":"gh-pipeline-board-example-com","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","pem":"private key of the test App"}`,
+			"a slug":          `{"id":1042117,"client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","pem":"private key of the test App"}`,
+			"a client ID":     `{"id":1042117,"slug":"gh-pipeline-board-example-com","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","pem":"private key of the test App"}`,
+			"a client secret": `{"id":1042117,"slug":"gh-pipeline-board-example-com","client_id":"Iv23liQx7pT2wZr9KmNa","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","pem":"private key of the test App"}`,
+			"a private key":   `{"id":1042117,"slug":"gh-pipeline-board-example-com","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","pem":null}`,
+		}
+		for name, body := range withoutACredential {
+			t.Run("an answer without "+name+" of the App gives an error", func(t *testing.T) {
+				gitHub := newFakeGitHub(t)
+				gitHub.answers["https://api.github.com/app-manifests/a1b2c3/conversions"] = answer{status: http.StatusCreated, body: []byte(body)}
+
+				app, err := github.CompleteManifest(context.Background(), gitHub.httpClient(), "a1b2c3")
+
+				require.EqualError(t, err, "github.com answered without all the credentials of the App")
+				require.Equal(t, github.App{}, app)
+			})
+		}
 
 		t.Run("no http client gives an error", func(t *testing.T) {
 			_, err := github.CompleteManifest(context.Background(), nil, "a1b2c3")
@@ -134,16 +161,23 @@ func TestApp(t *testing.T) {
 	})
 
 	t.Run("credentials", func(t *testing.T) {
-		t.Run("an App with an ID, a client ID, a client secret, a webhook secret and a private key has all its credentials", func(t *testing.T) {
+		t.Run("an App with an ID, a slug, a client ID, a client secret, a webhook secret and a private key has all its credentials", func(t *testing.T) {
 			require.True(t, wholeApp().HasAllCredentials())
 		})
 
+		t.Run("the webhook secret is not one of the credentials of an App, so an App with no webhook secret has all its credentials", func(t *testing.T) {
+			app := wholeApp()
+			app.WebhookSecret = ""
+
+			require.True(t, app.HasAllCredentials())
+		})
+
 		missing := map[string]func(app *github.App){
-			"an ID":            func(app *github.App) { app.ID = 0 },
-			"a client ID":      func(app *github.App) { app.ClientID = "" },
-			"a client secret":  func(app *github.App) { app.ClientSecret = "" },
-			"a webhook secret": func(app *github.App) { app.WebhookSecret = "" },
-			"a private key":    func(app *github.App) { app.PrivateKey = "" },
+			"an ID":           func(app *github.App) { app.ID = 0 },
+			"a slug":          func(app *github.App) { app.Slug = "" },
+			"a client ID":     func(app *github.App) { app.ClientID = "" },
+			"a client secret": func(app *github.App) { app.ClientSecret = "" },
+			"a private key":   func(app *github.App) { app.PrivateKey = "" },
 		}
 		for name, remove := range missing {
 			t.Run("an App without "+name+" does not have all its credentials", func(t *testing.T) {
@@ -486,7 +520,7 @@ func TestApp(t *testing.T) {
 }
 
 func wholeApp() github.App {
-	return github.App{ID: 1042117, ClientID: "Iv23liQx7pT2wZr9KmNa", ClientSecret: "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f", WebhookSecret: "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0", PrivateKey: "private key of the test App"}
+	return github.App{ID: 1042117, Slug: "gh-pipeline-board-example-com", ClientID: "Iv23liQx7pT2wZr9KmNa", ClientSecret: "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f", WebhookSecret: "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0", PrivateKey: "private key of the test App"}
 }
 
 func appWithPrivateKey(t *testing.T) (github.App, *rsa.PublicKey) {

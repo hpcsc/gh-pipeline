@@ -53,7 +53,7 @@ func CompleteManifest(ctx context.Context, httpClient *http.Client, code string)
 }
 
 func (a App) HasAllCredentials() bool {
-	return a.ID != 0 && a.ClientID != "" && a.ClientSecret != "" && a.WebhookSecret != "" && a.PrivateKey != ""
+	return a.ID != 0 && a.Slug != "" && a.ClientID != "" && a.ClientSecret != "" && a.PrivateKey != ""
 }
 
 func (a App) InstallAddress() string {

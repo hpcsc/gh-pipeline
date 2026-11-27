@@ -797,6 +797,17 @@ func TestRun(t *testing.T) {
 			})
 		}
 
+		t.Run("--poll starts the board with a credentials file that holds no webhook secret", func(t *testing.T) {
+			useServeEnv(t, nil)
+			dataFolder := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "app.json"), []byte(credentialsFileWithNoWebhookSecret), 0o600))
+
+			code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--data", dataFolder, "--public-address", "https://board.example.com", "--listen", freeAddress(t), "--poll")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stderr, `msg="the board uses the GitHub App of its credentials file"`)
+		})
+
 		daysToKeepRuns := []struct {
 			name    string
 			args    []string
@@ -910,6 +921,14 @@ func TestRun(t *testing.T) {
 				},
 			},
 			{
+				name: "a credentials file that holds no webhook secret, in a start with webhooks,",
+				refuse: func(t *testing.T) ([]string, string) {
+					dataFolder := t.TempDir()
+					require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "app.json"), []byte(credentialsFileWithNoWebhookSecret), 0o600))
+					return []string{"--data", dataFolder, "--public-address", "https://board.example.com"}, "the credentials file " + filepath.Join(dataFolder, "app.json") + ` holds no webhook secret, and a board with webhooks needs a webhook secret to check a delivery: start the board in the poll mode with --poll or GH_PIPELINE_POLL=true, or give the App a webhook as "After a Restart" in docs/server.md tells`
+				},
+			},
+			{
 				name: "a store that the server cannot open",
 				refuse: func(t *testing.T) ([]string, string) {
 					dataFolder := t.TempDir()
@@ -1016,6 +1035,8 @@ func keepRunsCreatedDaysAgo(t *testing.T, dataFolder string, daysAgo ...float64)
 	}
 	require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}, runs, nil))
 }
+
+const credentialsFileWithNoWebhookSecret = `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":"octo-org","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"","private_key":"private key of the test App"}`
 
 type lockedBuffer struct {
 	mu   sync.Mutex

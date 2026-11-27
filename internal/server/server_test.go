@@ -155,6 +155,17 @@ func TestServer(t *testing.T) {
 			})
 		}
 
+		t.Run("a start with webhooks whose credentials file holds no webhook secret stops with an error of the webhook secret that names the file, and leaves the store closed", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			writeCredentials(t, dataFolder, credentialsFileWithNoWebhookSecret, 0o600)
+
+			_, err := newBoard(t, config(dataFolder, "https://board.example.com"))
+
+			require.ErrorIs(t, err, server.ErrNoWebhookSecret)
+			require.ErrorContains(t, err, "the credentials file "+filepath.Join(dataFolder, "app.json")+" holds no webhook secret")
+			require.Equal(t, []string{"app.json", "board.db"}, fileNames(t, dataFolder))
+		})
+
 		t.Run("a credentials file that is a link to itself stops the start with a message that names the file", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			require.NoError(t, os.Symlink("app.json", filepath.Join(dataFolder, "app.json")))
@@ -532,6 +543,8 @@ func within[T any](t *testing.T, result <-chan T) T {
 }
 
 const wholeCredentials = `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":"octo-org","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","private_key":"private key of the test App"}`
+
+const credentialsFileWithNoWebhookSecret = `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":"octo-org","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"","private_key":"private key of the test App"}`
 
 func writeCredentials(t *testing.T, dataFolder, content string, mode os.FileMode) {
 	path := filepath.Join(dataFolder, "app.json")

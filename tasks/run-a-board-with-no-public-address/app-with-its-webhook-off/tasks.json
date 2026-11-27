@@ -27,7 +27,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Create the GitHub App with its webhook turned off in the poll mode",
       "language": "Go",
       "testable": true,

@@ -126,20 +126,20 @@ when GitHub gives the App no webhook secret, and a start with webhooks refuses s
 delivery.
 
 **Acceptance Criteria:**
-- [ ] In the poll mode the manifest that the button sends has the hook `{"url": "<public address>/webhooks",
+- [x] In the poll mode the manifest that the button sends has the hook `{"url": "<public address>/webhooks",
   "active": false}` and no `default_events`; its name, its permissions and its return addresses are those of the
   webhooks mode. With webhooks the manifest is as before.
-- [ ] A conversion that gives the ID, the slug, the client ID, the client secret and the private key of the App is a
+- [x] A conversion that gives the ID, the slug, the client ID, the client secret and the private key of the App is a
   whole set of credentials, with a webhook secret or without one. A conversion without one of those five is refused as
   before, and the page says that GitHub keeps the App that it created.
-- [ ] In the poll mode a return from GitHub with an App that has no webhook secret ends the setup: the server writes
+- [x] In the poll mode a return from GitHub with an App that has no webhook secret ends the setup: the server writes
   `app.json` with mode `0600`, and the page shows the App and its install link. With webhooks the same return does not
   end the setup: the server writes no file, and the page says that the App has no webhook secret and that GitHub keeps
   the App.
-- [ ] A start with webhooks whose `app.json` holds no webhook secret stops with a message that names the file and says
+- [x] A start with webhooks whose `app.json` holds no webhook secret stops with a message that names the file and says
   to start with `--poll`, or to give the App a webhook as `docs/server.md` tells. A start in the poll mode with the same
   file starts the board, and `POST /webhooks` refuses each request with 401.
-- [ ] No page and no log line holds the client secret, the webhook secret or the private key, in either mode.
+- [x] No page and no log line holds the client secret, the webhook secret or the private key, in either mode.
 
 **Affected Files/Modules:**
 - `internal/github/manifest.go` — the state of the hook, and no events with the hook turned off
