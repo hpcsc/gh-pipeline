@@ -568,3 +568,31 @@
 - Observed: task 2 — run-a-board-with-no-public-address-app-with-its-webhook-off
 - Learning: In gh-pipeline the credentials of the App are its ID, slug, client ID, client secret and private key, which github.App.HasAllCredentials checks; the webhook secret is apart, because GitHub keeps it with the webhook settings and a board in the poll mode needs none. So HasAllCredentials does not say that a board can check a delivery: setup.canUse holds that rule (a board with webhooks needs the webhook secret), and a test name or a message must not call the webhook secret a credential.
 - Apply when: Writing a check, a message or a test name about the credentials of the App or its webhook secret in internal/github or internal/server, such as a move between the poll mode and webhooks, the receiver, the redeliverer or the local mode
+
+## A test of a sort over the values of a Go map lists three items in an order that no rotation sorts
+- Type: pattern
+- Recorded: 2026-11-27
+- Observed: task 2 — run-a-board-with-no-public-address-repositories-from-polls
+- Learning: store.ReplaceInstallations collects its changes in a map and sorts them by installation ID; the mutant that removed the sort lived in one full clerk mutants run and died in the next, because Go iterates a small map as a rotation of its insertion order, so a test whose items were created in sorted order passes with the sort removed on some runs. A test that lists IDs A, C, B (52817394, 70000301, 61029384) has no rotation that is sorted, so it kills the mutant on every run.
+- Apply when: Writing a test of gh-pipeline code that sorts values it collected in a Go map, such as changes, repositories or runs grouped by an ID, or closing a clerk mutants row on such a sort that lived once and died once
+
+## A store method that deletes the rows its list leaves out is a Replace, not a Keep
+- Type: convention
+- Recorded: 2026-11-27
+- Observed: task 2 — run-a-board-with-no-public-address-repositories-from-polls
+- Learning: In store.Store, Keep names a write of the rows that the caller gives (KeepCommit, KeepRun, KeepOpenPullRequest); the audit raised KeepInstallations because it also deleted each installation and repository that the list left out, with a cascade to commits, runs and pull requests, and the run renamed it ReplaceInstallations. Name such a method Replace<Rows>, or Delete<Rows>Except as DeletePullRequestsExcept does, so that a caller sees the delete in the name.
+- Apply when: Planning or naming a method of store.Store that makes the store hold exactly a list that a poll or a backfill read, such as the open pull requests, the runs or the deployments of a repository in the poll mode
+
+## A poll-mode change makes statements of docs/server.md false that were true only with webhooks
+- Type: recurring-finding
+- Recorded: 2026-11-27
+- Observed: task 4 — run-a-board-with-no-public-address-repositories-from-polls
+- Learning: The docs task of repositories-from-polls changed the sections that its criteria named, and the audit found two other statements that the poll mode made false: that a renamed repository keeps its old name in the store (The Work of a Delivery, The Page of a Repository), and that the log line of a poll is the line of every installation delivery. Before the docs task of a poll-mode deliverable ends, search docs/server.md for what the store keeps, from deliveries or webhooks, and give each statement its mode.
+- Apply when: Planning or writing the docs task of a deliverable that adds or changes a poll of the poll mode of gh-pipeline, such as changes-from-polls or polls-within-the-rate-limit
+
+## clerk mutants --since-last-run reads no change to test files, so a new test closes a caller gap only in a full run
+- Type: constraint
+- Recorded: 2026-11-27
+- Observed: run-a-board-with-no-public-address-repositories-from-polls
+- Learning: After the audit, two board tests were added to close CALLER GAPS rows of internal/server; clerk mutants --since-last-run exited 3 because no source file changed, and the rows of the last run stood until a full clerk mutants --base <base> run, about 10 minutes for this branch. A lived row that a new test kills closes with clerk mutants --id <id>; a caller gap needs the full run, or an accept.
+- Apply when: Closing a CALLER GAPS row or a lived row of clerk mutants in gh-pipeline by adding tests only, above all after the audit step, when the run must still pass clerk audit accept
