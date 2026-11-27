@@ -332,23 +332,23 @@ costs, and how an operator moves a board between the poll mode and webhooks. `do
 words.
 
 **Acceptance Criteria:**
-- [ ] A section of `docs/server.md` on the poll mode tells the pass, its reads, the ETag and the 304, the first pass
+- [x] A section of `docs/server.md` on the poll mode tells the pass, its reads, the ETag and the 304, the first pass
   after a start, what each change does (with links to the work of each delivery), and what a refused read does, with
   its log line.
-- [ ] "The Page of a Repository" and "Updates With No Reload" say that in the poll mode a change shows after the next
+- [x] "The Page of a Repository" and "Updates With No Reload" say that in the poll mode a change shows after the next
   pass, and that a pass of 20 repositories whose reads take a second each shows a change within 60 seconds; and that
   the worker or the poll sends the update.
-- [ ] "The Calls to GitHub" counts the calls of a pass: three reads for each repository and two for each run not
+- [x] "The Calls to GitHub" counts the calls of a pass: three reads for each repository and two for each run not
   completed, none of them counted when GitHub answers 304, and the calls of a delivery of the same kind for each
   change.
-- [ ] A section "Move a Board Between Webhooks and Polls" tells both moves. To webhooks: while the board polls, turn the
+- [x] A section "Move a Board Between Webhooks and Polls" tells both moves. To webhooks: while the board polls, turn the
   webhook of the App on, check that its URL is `<public address>/webhooks`, tick the five events, then start the board
   without `--poll`. To polls: start the board with `--poll`, then turn the webhook off. It says that the store keeps
   every row in both moves, that a delivery that comes while the board polls is kept and worked, and what to do for an
   App with no webhook secret.
-- [ ] `docs/design.md` "Poll Mode" lists the reads of a pass as the code makes them, and says that the deployments come
+- [x] `docs/design.md` "Poll Mode" lists the reads of a pass as the code makes them, and says that the deployments come
   with the view that shows them.
-- [ ] Each statement matches the code of tasks 1 to 5.
+- [x] Each statement matches the code of tasks 1 to 5.
 
 **Affected Files/Modules:**
 - `docs/server.md` — the poll mode, the pages, the calls, the move
