@@ -5,13 +5,11 @@ import (
 	"fmt"
 
 	gogithub "github.com/google/go-github/v93/github"
-	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 )
 
 type RunChange struct {
 	Repository Repository
-	HeadSHA    string
-	Run        pipeline.Run
+	RunOfCommit
 }
 
 func ReadRunChange(delivery Delivery) (RunChange, bool, error) {
@@ -25,8 +23,7 @@ func ReadRunChange(delivery Delivery) (RunChange, bool, error) {
 	}
 
 	return RunChange{
-		Repository: newRepository(event.GetInstallation().GetID(), event.GetRepo()),
-		HeadSHA:    event.GetWorkflowRun().GetHeadSHA(),
-		Run:        pipelineRun(event.GetWorkflowRun()),
+		Repository:  newRepository(event.GetInstallation().GetID(), event.GetRepo()),
+		RunOfCommit: runOfCommit(event.GetWorkflowRun()),
 	}, true, nil
 }
