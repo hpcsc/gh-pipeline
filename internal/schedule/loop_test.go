@@ -37,6 +37,75 @@ func TestLoop(t *testing.T) {
 			})
 		})
 
+		t.Run("a loop whose work gives its wait does the work at start, then again after the wait that the last work gave, and not sooner", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				waits := []time.Duration{10 * time.Minute, 40 * time.Second, time.Hour}
+				var works atomic.Int32
+				loop := schedule.NewWithWaitFromWork(func(context.Context) time.Duration { return waits[works.Add(1)-1] })
+
+				runUntilTheEnd(t, loop)
+
+				synctest.Wait()
+				require.Equal(t, int32(1), works.Load())
+				time.Sleep(10*time.Minute - time.Nanosecond)
+				synctest.Wait()
+				require.Equal(t, int32(1), works.Load())
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+				require.Equal(t, int32(2), works.Load())
+				time.Sleep(40*time.Second - time.Nanosecond)
+				synctest.Wait()
+				require.Equal(t, int32(2), works.Load())
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+				require.Equal(t, int32(3), works.Load())
+			})
+		})
+
+		t.Run("a loop whose work gives its wait ends when the context ends during a wait, and does no more work", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var works atomic.Int32
+				loop := schedule.NewWithWaitFromWork(func(context.Context) time.Duration {
+					works.Add(1)
+					return time.Hour
+				})
+				ctx, stop := context.WithCancel(context.Background())
+				ended := make(chan struct{})
+				go func() {
+					defer close(ended)
+					loop.Run(ctx)
+				}()
+				synctest.Wait()
+
+				stop()
+
+				<-ended
+				time.Sleep(2 * time.Hour)
+				require.Equal(t, int32(1), works.Load())
+			})
+		})
+
+		t.Run("a loop whose work gives its wait ends when the context ends during a work, and does no more work, also after a work that gives no wait", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var works atomic.Int32
+				ctx, stop := context.WithCancel(context.Background())
+				loop := schedule.NewWithWaitFromWork(func(context.Context) time.Duration {
+					works.Add(1)
+					stop()
+					return 0
+				})
+				ended := make(chan struct{})
+				go func() {
+					defer close(ended)
+					loop.Run(ctx)
+				}()
+
+				<-ended
+				time.Sleep(time.Hour)
+				require.Equal(t, int32(1), works.Load())
+			})
+		})
+
 		t.Run("gives the work the context of the run", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				type key struct{}
@@ -116,6 +185,28 @@ func TestLoop(t *testing.T) {
 				synctest.Wait()
 				require.Equal(t, int32(2), works.Load())
 				time.Sleep(time.Hour - time.Nanosecond)
+				synctest.Wait()
+				require.Equal(t, int32(2), works.Load())
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+				require.Equal(t, int32(3), works.Load())
+			})
+		})
+
+		t.Run("ends the wait that the last work of a loop gave at once, and the next wait is the one that this work gives", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				waits := []time.Duration{time.Hour, 5 * time.Minute, time.Hour}
+				var works atomic.Int32
+				loop := schedule.NewWithWaitFromWork(func(context.Context) time.Duration { return waits[works.Add(1)-1] })
+				runUntilTheEnd(t, loop)
+				synctest.Wait()
+				time.Sleep(30 * time.Minute)
+
+				loop.Signal()
+
+				synctest.Wait()
+				require.Equal(t, int32(2), works.Load())
+				time.Sleep(5*time.Minute - time.Nanosecond)
 				synctest.Wait()
 				require.Equal(t, int32(2), works.Load())
 				time.Sleep(time.Nanosecond)

@@ -106,10 +106,10 @@ that it keeps is what this task decides.
 waits that time, or until a signal or the end of its context.
 
 **Acceptance Criteria:**
-- [ ] The loop works at start. After a work that gives a wait of W, it works again W later, and not sooner.
-- [ ] A signal during the wait ends the wait at once, as for a loop with a fixed time.
-- [ ] The end of the context ends the loop during a wait or after a work.
-- [ ] A loop made with a fixed time keeps that time.
+- [x] The loop works at start. After a work that gives a wait of W, it works again W later, and not sooner.
+- [x] A signal during the wait ends the wait at once, as for a loop with a fixed time.
+- [x] The end of the context ends the loop during a wait or after a work.
+- [x] A loop made with a fixed time keeps that time.
 
 **Affected Files/Modules:**
 - `internal/schedule/loop.go` — a loop whose work gives the wait

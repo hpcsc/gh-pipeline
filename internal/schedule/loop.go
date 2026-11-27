@@ -6,13 +6,19 @@ import (
 )
 
 type Loop struct {
-	every   time.Duration
-	work    func(context.Context)
+	work    func(context.Context) time.Duration
 	signals chan struct{}
 }
 
 func New(every time.Duration, work func(context.Context)) *Loop {
-	return &Loop{every: every, work: work, signals: make(chan struct{}, 1)}
+	return NewWithWaitFromWork(func(ctx context.Context) time.Duration {
+		work(ctx)
+		return every
+	})
+}
+
+func NewWithWaitFromWork(work func(context.Context) time.Duration) *Loop {
+	return &Loop{work: work, signals: make(chan struct{}, 1)}
 }
 
 func (l *Loop) Signal() {
@@ -24,11 +30,11 @@ func (l *Loop) Signal() {
 
 func (l *Loop) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		l.work(ctx)
+		wait := l.work(ctx)
 		select {
 		case <-ctx.Done():
 		case <-l.signals:
-		case <-time.After(l.every):
+		case <-time.After(wait):
 		}
 	}
 }

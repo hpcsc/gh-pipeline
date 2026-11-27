@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Run a job again after the wait that its work gives",
       "language": "Go",
       "testable": true,
