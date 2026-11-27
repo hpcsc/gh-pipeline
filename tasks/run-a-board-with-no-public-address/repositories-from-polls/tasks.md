@@ -206,19 +206,19 @@ change nothing.
 App and their repositories every minute, what that costs, and what a read that fails changes.
 
 **Acceptance Criteria:**
-- [ ] "A Repository That Is Not in the Store" tells that in the poll mode the board reads the installations and their
+- [x] "A Repository That Is Not in the Store" tells that in the poll mode the board reads the installations and their
   repositories at start and every minute, so a repository joins the store within a minute after the operator installs
   the App on it, and leaves it within a minute after the operator removes it.
-- [ ] "The Backfill" lists the read of the installations that adds a repository among the times when the server reads
+- [x] "The Backfill" lists the read of the installations that adds a repository among the times when the server reads
   a repository.
-- [ ] "The Calls to GitHub" tells the calls of one read: one with the signed token for each 100 installations, and one
+- [x] "The Calls to GitHub" tells the calls of one read: one with the signed token for each 100 installations, and one
   with the installation token for each 100 repositories of an installation, each minute, with one installation token
   for each installation each hour.
-- [ ] "The Data Folder" and "The Repositories on the Board" say that the store keeps its repositories from deliveries
+- [x] "The Data Folder" and "The Repositories on the Board" say that the store keeps its repositories from deliveries
   or from these reads.
-- [ ] `docs/design.md` "Poll Mode" says that the board reads the installations of the App and their repositories every
+- [x] `docs/design.md` "Poll Mode" says that the board reads the installations of the App and their repositories every
   minute, because no installation webhook comes.
-- [ ] Each statement matches the code of tasks 1 to 3.
+- [x] Each statement matches the code of tasks 1 to 3.
 
 **Affected Files/Modules:**
 - `docs/server.md` — the repositories of the poll mode, the backfill, the calls

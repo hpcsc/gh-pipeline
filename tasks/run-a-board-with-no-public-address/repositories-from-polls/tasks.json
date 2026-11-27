@@ -79,7 +79,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Document how a board in the poll mode gets its repositories",
       "language": "Markdown",
       "testable": false,

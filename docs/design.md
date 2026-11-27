@@ -263,6 +263,11 @@ through the browser of the user. The operator starts such a board with `gh-pipel
 setup page creates the App with its webhook turned off and with no event, and the server does not ask GitHub to send
 a failed delivery again. The receiver still keeps a signed delivery, so a delivery that comes in is not lost.
 
+- At start and every minute, the server reads the installations of the App and the repositories of each from the
+  REST API, because no `installation` or `installation_repositories` webhook comes. The store keeps the listed set: a
+  repository that GitHub no longer lists leaves the store, and a read that fails changes nothing. A read that adds a
+  repository starts its backfill at once.
+
 - Every 15 seconds, the worker asks for the list of runs and the list of deployments of each repository, with the
   ETag of the answer before. When nothing changed, GitHub answers 304, and a 304 answer does not count against the
   rate limit.

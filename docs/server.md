@@ -58,6 +58,7 @@ These jobs of the server run in each mode:
 | The backfill, as [The Backfill](#the-backfill) tells | Yes | Yes |
 | The deletion of old runs and deliveries, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells | Yes | Yes |
 | The passes that ask GitHub to send a failed delivery again, as [The Signature](#the-signature) tells | Yes | No |
+| The reads of the installations of the App and their repositories, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells | No | Yes |
 
 At start, the log names how the board learns of changes:
 
@@ -224,7 +225,7 @@ delivery:
 | File | Holds |
 | --- | --- |
 | `app.json` | The credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
-| `board.db` | The store: the installations of the App, their repositories, the commits, runs, jobs, workflow files and pull requests that the backfill of each repository and the worker keep, and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db` | The store: the installations of the App and their repositories, from the deliveries of webhooks or from the reads of the installations in the poll mode; the commits, runs, jobs, workflow files and pull requests that the backfill of each repository and the worker keep; and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
 The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
@@ -300,7 +301,9 @@ tables reads every repository again, as [The Store](#the-store) tells. At start,
 did not work before the stop, in the order received, before the deliveries that come in after the start. A delivery
 that the worker worked before the stop is not worked again. With webhooks, at start the server also asks GitHub to
 send again each delivery that failed in the last 3 days, for example while the server was stopped, as
-[The Signature](#the-signature) tells.
+[The Signature](#the-signature) tells. In the poll mode, at start the server reads the installations of the App and
+their repositories, so a change to an installation while the server was stopped reaches the store at start, as
+[A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells.
 
 A stop while the worker works an installation delivery leaves that delivery not worked, or worked with all of its
 changes. A stop while the worker works a `workflow_run` or `workflow_job` delivery can come after the store keeps the
@@ -396,7 +399,8 @@ The server asks GitHub for this list with the user token of the viewer, and keep
 change on GitHub, for example a new install of the App or a new permission of the viewer, shows on the page within
 10 minutes. Each sign-in keeps its own list. The server keeps no list of repositories of its own for the page.
 
-The page does not use the repositories that the store keeps from webhooks.
+The page does not use the repositories that the store keeps, from deliveries or from the reads of the installations
+in the poll mode.
 
 A viewer sees only the repositories that GitHub lists for them. The list shows fewer repositories than the viewer
 can read on GitHub, never more:
@@ -417,11 +421,13 @@ commit, as [The Page of a Commit](#the-page-of-a-commit) tells. Only a signed-in
 GitHub holds the repository can open it: the list of [The Repositories on the Board](#the-repositories-on-the-board),
 which the sign-in keeps for 10 minutes. The owner and the name match the list with no regard to case. Any other viewer
 gets the answer 404 with no data of the repository, also when the store holds commits of it. A repository that does not
-exist gets the same answer. The repositories that the store keeps from webhooks do not decide who can open the page.
+exist gets the same answer. The repositories that the store keeps do not decide who can open the page.
 
 The page reads the commits and runs from the store by the repository ID in the list of the viewer. A repository that
-changes its name on GitHub opens under its new name, with the commits that the store keeps under its old name. The
-page calls GitHub only to read the list of the viewer. When GitHub refuses that list, the page shows why, as the page
+changes its name on GitHub opens under its new name, with the commits that the store keeps for its ID. With webhooks,
+the store keeps the old name of the repository. In the poll mode, the store takes the new name at the next read of the
+installations, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells. The page
+calls GitHub only to read the list of the viewer. When GitHub refuses that list, the page shows why, as the page
 `/` does.
 
 The page lists the pushes of the 50 newest commits of the default branch that the store holds, newest first: the
@@ -817,8 +823,9 @@ removed:
 level=INFO msg="an installation of the App changed" installation=52817394 account=octo-org added=2 removed=0
 ```
 
-The store keeps a repository by its ID, with the name of the delivery that added it. A repository that changes its
-name on GitHub keeps its old name in the store.
+The store keeps a repository by its ID, with the name of the delivery that added it. With webhooks, a repository that
+changes its name on GitHub keeps its old name in the store. In the poll mode, the store takes the new name at the next
+read of the installations, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells.
 
 ### A New Run
 
@@ -945,16 +952,56 @@ or closed it. The backfill writes a pull request that a delivery changed before 
 
 ### A Repository That Is Not in the Store
 
-The repositories in the store come only from deliveries. The server does not ask GitHub for the installations of
-the App or their repositories. When GitHub fails to deliver an `installation` or `installation_repositories`
-webhook, for example while the server is stopped, the next pass of the server asks GitHub to send it again: the pass
-at start, or a pass within 10 minutes while the server runs. [The Signature](#the-signature) tells which deliveries a
-pass asks for.
+With webhooks, the repositories in the store come only from deliveries. The server does not ask GitHub for the
+installations of the App or their repositories. When GitHub fails to deliver an `installation` or
+`installation_repositories` webhook, for example while the server is stopped, the next pass of the server asks GitHub
+to send it again: the pass at start, or a pass within 10 minutes while the server runs. [The Signature](#the-signature)
+tells which deliveries a pass asks for.
 
 A failed delivery older than 3 days does not come again, for example after a stop of more than 3 days, because
 GitHub keeps no older try, and **Recent Deliveries** does not show it either. Then the store does not hold those
 repositories. To bring them to the store, open the installation of the App on GitHub, remove the repositories from
 it, and add them again. GitHub then sends a new `installation_repositories` delivery.
+
+In the poll mode, no `installation` or `installation_repositories` webhook comes. After the setup ends, the server reads
+the installations of the App and the repositories of each from the REST API, at start and then every minute, and the
+store keeps the listed set:
+
+- Each installation that GitHub lists is kept with its account, and each of its repositories with its ID, its owner and
+  its name. A repository that the operator renames, or moves to another account on which the App is installed, keeps
+  its commits, runs and pull requests.
+- Each repository that GitHub no longer lists leaves the store, and so does each installation that GitHub no longer
+  lists, with its repositories. A repository that leaves takes its commits, runs, jobs, workflow files, pull requests
+  and backfill with it, as after an installation delivery.
+- A suspended installation keeps the repositories that the store holds for it, because GitHub lists no repositories of
+  a suspended installation.
+
+So a repository joins the store within a minute after the operator installs the App on it, and leaves the store within
+a minute after the operator removes it from the installation. The first read of a board that ran with webhooks before
+keeps the repositories that GitHub still lists, with their commits, runs and pull requests, and removes only those that
+GitHub no longer lists. A read that adds a repository starts its backfill at once, as [The Backfill](#the-backfill)
+tells, so a reload of the page of the repository shows its commits after the backfill.
+
+The log names each installation that gained or lost a repository, or left the store, with its account and the numbers
+of repositories added and removed, in the line of an installation delivery. A read that only changes the account of an
+installation, or only adds an installation with no repository, writes no line:
+
+```
+level=INFO msg="an installation of the App changed" installation=52817394 account=octo-org added=1 removed=0
+```
+
+A read that GitHub refuses, a read that gets no answer within 10 seconds, and an error of the store change nothing in
+the store. The log tells the cause, and the next read, within a minute, tries again. A refusal for one installation
+fails the whole read, so a read never removes the repositories of an installation that it could not read:
+
+```
+level=WARN msg="the server cannot read the installations of the App, and tries again within a minute" error="github.com answered 500: Server Error"
+```
+
+For an error of the store, the line is `the server cannot keep the installations of the App, and tries again within a
+minute`, at level `ERROR`, with the error of the store.
+
+A stop of the server ends a read in progress with no warning, and the next start reads the installations again.
 
 ## The Backfill
 
@@ -973,6 +1020,9 @@ The server reads each repository of the store whose backfill did not finish:
 - At start.
 - After each delivery that changes the repositories of an installation, so a repository that joins the store gets
   its backfill at once.
+- In the poll mode, after each read of the installations of the App that adds a repository to the store, as
+  [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells. A read that only removes
+  repositories starts no backfill.
 - After the worker marks a repository to backfill, because GitHub refused a read of a new run, of a push or of a pull
   request, as [A New Run](#a-new-run), [A Push](#a-push) and [A Pull Request](#a-pull-request) tell.
 - Every hour, for a backfill that did not finish.
@@ -1078,6 +1128,18 @@ A pull request that opens, opens again or gets a new head commit costs these cal
 An `edited` delivery of an open pull request that the store holds, and a delivery of a closed pull request, cost no
 call.
 
+In the poll mode, each read of the installations of the App costs these calls, at start and then every minute:
+
+| Read | Calls |
+| --- | --- |
+| The installations of the App | 1 for each 100 installations, with the token that the private key of the App signs |
+| The installation token of each installation | 1 for each installation that is not suspended, at the first read and then 1 each hour, because the server keeps each installation token for its hour |
+| The repositories of each installation | 1 for each 100 repositories of an installation that is not suspended, with the installation token of that installation |
+
+For example, an App with 2 installations of fewer than 100 repositories each costs 3 calls each minute, 180 each hour,
+and 2 calls each hour for the installation tokens. The read of the repositories of an installation uses the rate limit
+of that installation: 60 calls each hour for an installation of 100 repositories or fewer.
+
 The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
 organization with many repositories or users. All the repositories of one installation share its limit, so a team
 with many repositories can use up the limit at its first start.
@@ -1095,10 +1157,11 @@ level=WARN msg="the backfill of a repository stopped, and starts again within an
 ```
 
 The server reads the repository again at the next start, after the next delivery that changes the repositories of an
-installation, after the worker marks a repository to backfill, or after an hour. That read starts again from the first
-commit. It keeps each commit and pull request again in place of the first copy, and each run and job at the newer
-state, as [The Work of a Delivery](#the-work-of-a-delivery) tells. A stop of the server during a backfill ends the
-backfill with no warning, and the next start reads the repository again.
+installation, after the next read of the installations in the poll mode that adds a repository, after the worker marks a
+repository to backfill, or after an hour. That read starts again from the first commit. It keeps each commit and pull
+request again in place of the first copy, and each run and job at the newer state, as
+[The Work of a Delivery](#the-work-of-a-delivery) tells. A stop of the server during a backfill ends the backfill with no
+warning, and the next start reads the repository again.
 
 ## Old Runs and Deliveries
 
