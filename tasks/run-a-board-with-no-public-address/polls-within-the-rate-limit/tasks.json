@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the rate limit of a token and the wait that spreads its calls left until the reset",
       "language": "Go",
       "testable": true,
@@ -59,7 +59,10 @@
         "task:1",
         "task:2"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/repository_poller.go",
         "internal/server/repository_poller_test.go",
@@ -78,7 +81,9 @@
         "docs/server.md:969-1017",
         "docs/server.md:1018-1035"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

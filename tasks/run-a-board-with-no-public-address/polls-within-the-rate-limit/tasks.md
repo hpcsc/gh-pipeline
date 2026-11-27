@@ -66,14 +66,14 @@ Story acceptance criterion that this change covers:
 reset, while it keeps a share of the limit that its caller names.
 
 **Acceptance Criteria:**
-- [ ] `Client.RateLimit` gives the limit, the calls left and the time of the reset of the core limit of the token from
+- [x] `Client.RateLimit` gives the limit, the calls left and the time of the reset of the core limit of the token from
   `GET /rate_limit`. A refusal or no answer gives the errors of the other reads of `Client`.
-- [ ] For a pass that counted N calls, with M calls left above the kept share and T to the reset, the wait is T × N ÷
+- [x] For a pass that counted N calls, with M calls left above the kept share and T to the reset, the wait is T × N ÷
   M. With no call left above the kept share, the wait lasts until the reset. A pass that counted no call waits no time,
   and so does any pass after the time of the reset.
-- [ ] With a limit of 5,000, one fifth kept, and 20 repositories whose passes each count 60 calls, the waits of one
+- [x] With a limit of 5,000, one fifth kept, and 20 repositories whose passes each count 60 calls, the waits of one
   hour keep the counted calls at or below 4,000, from any number of calls left at the start of the hour.
-- [ ] The kept share is a value that the caller gives, so another caller can keep one half of the limit.
+- [x] The kept share is a value that the caller gives, so another caller can keep one half of the limit.
 
 **Affected Files/Modules:**
 - `internal/github/rate_limit.go` — new type: the rate limit of a token, and its wait

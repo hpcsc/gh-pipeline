@@ -1627,6 +1627,70 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("rate limit", func(t *testing.T) {
+		rateLimitURL := "https://api.github.com/rate_limit"
+
+		t.Run("is the limit, the calls left and the time of the reset of the REST API for the token, and not of its other limits", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(rateLimitURL, http.StatusOK, "rate_limit_of_the_token.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			limit, err := client.RateLimit(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, github.RateLimit{Limit: 5000, Remaining: 4211, Reset: time.Unix(1795588200, 0)}, limit)
+			require.Equal(t, []string{rateLimitURL}, gitHub.requests)
+		})
+
+		t.Run("an answer with no limit of the REST API gives an error and no limit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(rateLimitURL, map[string]any{"resources": map[string]any{}}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			limit, err := client.RateLimit(context.Background())
+
+			require.Zero(t, limit)
+			require.ErrorContains(t, err, "github.com gave no rate limit of the REST API")
+		})
+
+		t.Run("a refusal for a rate limit tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(rateLimitURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			limit, err := client.RateLimit(context.Background())
+
+			require.Zero(t, limit)
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+
+		t.Run("any other refusal gives the status code and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(rateLimitURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			limit, err := client.RateLimit(context.Background())
+
+			require.Zero(t, limit)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+
+		t.Run("a read that does not reach GitHub gives the error of the connection", func(t *testing.T) {
+			client, err := github.NewClient(&http.Client{Transport: failedConnection{}}, "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			limit, err := client.RateLimit(context.Background())
+
+			require.Zero(t, limit)
+			require.ErrorContains(t, err, "connection refused")
+		})
+	})
+
 	t.Run("reads with the answer before", func(t *testing.T) {
 		reads := []struct {
 			name             string

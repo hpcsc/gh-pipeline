@@ -357,6 +357,19 @@ func (c *Client) JobsIfChanged(ctx context.Context, runID int64, etag string) ([
 	return jobs, "", nil
 }
 
+func (c *Client) RateLimit(ctx context.Context) (RateLimit, error) {
+	limits, _, err := c.rest.RateLimit.Get(ctx)
+	if err != nil {
+		return RateLimit{}, c.explain(err)
+	}
+
+	core := limits.GetCore()
+	if core == nil {
+		return RateLimit{}, fmt.Errorf("%s gave no rate limit of the REST API", c.host)
+	}
+	return RateLimit{Limit: core.Limit, Remaining: core.Remaining, Reset: core.Reset.Time}, nil
+}
+
 func (c *Client) PushedWith(ctx context.Context, sha string) (*pipeline.Commit, error) {
 	branch, err := c.DefaultBranch(ctx)
 	if err != nil {
