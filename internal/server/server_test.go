@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -441,6 +443,26 @@ func TestServer(t *testing.T) {
 			require.Equal(t, "text/javascript; charset=utf-8", script.Header().Get("Content-Type"))
 			require.Equal(t, "public, max-age=31536000, immutable", script.Header().Get("Cache-Control"))
 			require.Equal(t, string(published), script.Body.String())
+		})
+
+		t.Run("htmx 2.0.11 and htmx-ext-sse 2.2.4 are the files with the hashes that htmx.org publishes for them, and the board sends each from the binary", func(t *testing.T) {
+			board := boardAfterSetupAt(t, "https://board.example.com")
+			published := map[string]string{
+				"htmx.min.js":         "sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg",
+				"htmx-ext-sse.min.js": "sha384-A986SAtodyH8eg8x8irJnYUk7i9inVQqYigD6qZ9evobksGNIXfeFvDwLSHcp31N",
+			}
+
+			for file, hash := range published {
+				content, err := os.ReadFile(filepath.Join("scripts", file))
+				require.NoError(t, err)
+				sum := sha512.Sum384(content)
+				script := get(board, scriptAddressOfTheBoard(t, file))
+
+				require.Equal(t, hash, "sha384-"+base64.StdEncoding.EncodeToString(sum[:]), file)
+				require.Equal(t, http.StatusOK, script.Code, file)
+				require.Equal(t, "text/javascript; charset=utf-8", script.Header().Get("Content-Type"), file)
+				require.Equal(t, string(content), script.Body.String(), file)
+			}
 		})
 
 		t.Run("a script needs no sign-in before the setup ends", func(t *testing.T) {

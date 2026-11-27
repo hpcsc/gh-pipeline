@@ -224,25 +224,25 @@ update it fetches the page of the commit that it shows and swaps the parts that 
 run and job, and each change of state, with no reload.
 
 **Acceptance Criteria:**
-- [ ] On each update the page fetches the page of the commit that it shows, or the page of the repository when it shows
+- [x] On each update the page fetches the page of the commit that it shows, or the page of the repository when it shows
   no commit, and swaps the list of pushes and open pull requests, the header of the selected commit, the graph and the
   other runs.
-- [ ] A new push shows at the top of the list with no reload. The selected commit stays the commit that the page
+- [x] A new push shows at the top of the list with no reload. The selected commit stays the commit that the page
   shows, and its row stays marked. A page with no commit shows the newest push, selected, when the first push comes.
-- [ ] A new run or job, and each change of state, shows in the header, on the graph and in the icons of the rows with
+- [x] A new run or job, and each change of state, shows in the header, on the graph and in the icons of the rows with
   no reload, within 10 seconds after GitHub sends the webhook.
-- [ ] The zoom that the viewer chose and the scroll of the graph in its frame stay after an update: the zoom controls
+- [x] The zoom that the viewer chose and the scroll of the graph in its frame stay after an update: the zoom controls
   and the frame are not swapped. A selected commit that gets its first run shows its graph, fitted, with no reload.
-- [ ] The run times go on counting from the values of the swapped parts.
-- [ ] An answer other than 200, for example after the sign-in ended, leaves the page as it was.
-- [ ] When the connection to the board drops, the page shows that it lost the connection and connects again. When it
+- [x] The run times go on counting from the values of the swapped parts.
+- [x] An answer other than 200, for example after the sign-in ended, leaves the page as it was.
+- [x] When the connection to the board drops, the page shows that it lost the connection and connects again. When it
   connects again, the note goes and the page shows the newest state. While the connection stays lost, the note asks the
   viewer to reload the page, which signs in again after a restart of the server.
-- [ ] htmx and its SSE extension come from the binary as scripts of the board, and each is the file that its project
+- [x] htmx and its SSE extension come from the binary as scripts of the board, and each is the file that its project
   publishes for its version, as a test checks with the hash that the project publishes. htmx runs no expression of an
   attribute and no script of a swapped part, sends requests only to the board, and keeps no copy of the page in the
   storage of the browser.
-- [ ] The policy of the page of a repository adds `connect-src 'self'`; the other pages keep theirs.
+- [x] The policy of the page of a repository adds `connect-src 'self'`; the other pages keep theirs.
 
 **Affected Files/Modules:**
 - `internal/server/scripts/htmx.min.js` — new: the file of htmx 2, as published

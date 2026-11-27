@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{if .FullName}}{{.FullName}} · {{end}}gh-pipeline</title>
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyEnabled":false,"historyCacheSize":0,"refreshOnHistoryMiss":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"200","swap":true},{"code":".*","swap":false}]}'>
 {{range .Scripts}}<script src="{{.}}" defer></script>
 {{end}}<style>
   :root { --ink: #1f2328; --muted: #59636e; --line: #d1d9e0; --accent: #1f6feb; --alert: #cf222e; --page: #f6f8fa; }
@@ -28,7 +29,7 @@
   .subject a { color: inherit; text-decoration: none; }
   .subject a:hover { text-decoration: underline; }
   .columns > section { min-width: 0; }
-  .commit > .sha { overflow-wrap: anywhere; }
+  #commit-header > .sha { overflow-wrap: anywhere; }
   .commit h3 { margin: 4px 0 8px; font-size: 18px; }
   .meta, .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
   .stats { margin: 12px 0; color: var(--ink); }
@@ -43,6 +44,7 @@
   .zoom label { padding: 2px 10px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
   .zoom input:checked + label { color: var(--accent); background: #ddf4ff; border-color: var(--accent); font-weight: 600; }
   .zoom input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .zoomable:not(:has(.graph)) { display: none; }
   .frame { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 8px; }
   .graph { display: block; max-width: 100%; height: auto; }
   .zoomable:has(#zoom-50:checked) .graph { max-width: none; width: calc(var(--width) * 0.5); }
@@ -98,8 +100,11 @@
 <p class="back"><a href="/">All repositories</a></p>
 {{if .FullName}}<h2>{{.FullName}}</h2>
 {{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
-{{else}}<div class="columns">
-<section class="commits">
+{{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page: after a restart of the board, a reload signs you in again.</p>
+<div hx-ext="sse" sse-connect="{{.FollowAddress}}">
+<div id="follow" hidden hx-get="{{.ShownAddress}}" hx-trigger="sse:update" hx-swap="none" hx-select-oob="#commits,#commit-header,#graph,#other-runs,#follow"></div>
+<div class="columns">
+<section class="commits" id="commits">
 {{if .Pushes}}<h3>Pushes to the default branch</h3>
 <ol>
 {{range .Pushes}}  <li{{if .Pipeline.Selected}} class="selected" aria-current="true"{{end}}>
@@ -118,8 +123,8 @@
   </li>
 {{end}}</ol>
 {{end}}</section>
-{{with .Selected}}<section class="commit">
-<div class="sha">{{.SHA}}</div>
+<section class="commit">
+<div id="commit-header">{{with .Selected}}<div class="sha">{{.SHA}}</div>
 <h3>{{.Subject}}</h3>
 <div class="meta"><span>{{.Author}}</span>{{with .PullRequest}}<a href="{{.URL}}">PR #{{.Number}} {{.Title}}</a>{{end}}</div>
 {{if .RunCount}}<div class="stats">
@@ -128,9 +133,11 @@
   <span><b>{{.RunCount}}</b> {{if eq .RunCount 1}}run{{else}}runs{{end}}</span>
   <span><b>{{.JobCount}}</b> {{if eq .JobCount 1}}job{{else}}jobs{{end}}</span>
 </div>
-{{with .Graph}}<div class="zoomable">
+{{else}}<p>GitHub has no workflow run for this commit.</p>
+{{end}}{{end}}</div>
+<div class="zoomable">
 <fieldset class="zoom"><legend>Zoom</legend><input type="radio" name="zoom" id="zoom-fit" checked><label for="zoom-fit">Fit</label><input type="radio" name="zoom" id="zoom-50"><label for="zoom-50">50 %</label><input type="radio" name="zoom" id="zoom-75"><label for="zoom-75">75 %</label><input type="radio" name="zoom" id="zoom-100"><label for="zoom-100">100 %</label><input type="radio" name="zoom" id="zoom-150"><label for="zoom-150">150 %</label><input type="radio" name="zoom" id="zoom-200"><label for="zoom-200">200 %</label></fieldset>
-<div class="frame"><svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}" style="--width: {{.Width}}px">
+<div class="frame"><div id="graph">{{with .Selected}}{{if .RunCount}}{{with .Graph}}<svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}" style="--width: {{.Width}}px">
 <title>The runs and jobs of this commit</title>
 {{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
 {{end}}{{range .StartPoints}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}{{if .Actor}} by {{.Actor}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else if .Actor}}<text x="12" y="44">by {{.CutActor}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
@@ -139,16 +146,17 @@
 {{end}}{{range .JobBoxes}}{{if .Icons}}<g class="job" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{len .Icons}} jobs</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="name" x="10" y="20">{{.CutName}}</text><text class="time" x="{{.Width}}" dx="-10" y="20" text-anchor="end">{{len .Icons}} jobs</text></g>
 {{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><text class="icon" x="1" y="12">{{.State.Icon}}</text></g></a>
 {{end}}{{else}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time" x="28" y="38"{{if .RunTime.Running}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text></g></a>
-{{end}}{{end}}{{end}}</svg></div>
+{{end}}{{end}}{{end}}</svg>{{end}}{{end}}{{end}}</div></div>
 </div>
-{{end}}{{else}}<p>GitHub has no workflow run for this commit.</p>
-{{end}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
+<div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>
 <ul class="other-runs">
 {{range .}}  <li><span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{.State.Icon}}</span><span>{{.Name}}</span><span class="chip">{{.Event}}</span><a href="{{.Address}}">Open on GitHub</a></li>
 {{end}}</ul>
-{{end}}</section>
-{{end}}</div>
+{{end}}{{end}}</div>
+</section>
+</div>
+</div>
 {{end}}</main>
 </body>
 </html>

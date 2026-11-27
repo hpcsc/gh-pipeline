@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -1635,7 +1636,7 @@ jobs:
 			require.Len(t, size, 3)
 			require.Equal(t, size[1], size[2])
 			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, body)
-			require.Regexp(t, `(?s)<div class="zoomable">\s*<fieldset class="zoom">.*?</fieldset>\s*<div class="frame"><svg class="graph".*?</svg></div>\s*</div>`, body)
+			require.Regexp(t, `(?s)<div class="zoomable">\s*<fieldset class="zoom">.*?</fieldset>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>\s*</div>`, body)
 			controls := zoomControlsOf(body)
 			require.Len(t, controls, 6)
 			for _, control := range controls[1:] {
@@ -1654,7 +1655,7 @@ jobs:
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
 			body := page.Body.String()
-			require.Regexp(t, `<div class="frame"><svg class="graph"`, body)
+			require.Regexp(t, `<div class="frame"><div id="graph"><svg class="graph"`, body)
 			require.Regexp(t, `\.frame \{[^}]*overflow: auto;[^}]*max-height: \d+vh;`, body)
 		})
 
@@ -1738,13 +1739,151 @@ jobs:
 		})
 	})
 
+	t.Run("updates", func(t *testing.T) {
+		const paymentsPath = "/repositories/octo-org/payments"
+		parts := []string{"commits", "commit-header", "graph", "other-runs", "follow"}
+		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
+
+		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit and swaps the list, the header, the graph, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
+
+			page := getAs(board, paymentsPath+"/commits/"+addRetry.SHA, viewer).Body.String()
+
+			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", swap: "none", parts: "#commits,#commit-header,#graph,#other-runs,#follow"}, followOf(t, page))
+			fetched := getAs(board, followOf(t, page).fetch, viewer)
+			require.Equal(t, http.StatusOK, fetched.Code)
+			for _, part := range parts {
+				require.Equal(t, 1, strings.Count(page, `id="`+part+`"`), part)
+				require.Equal(t, 1, strings.Count(fetched.Body.String(), `id="`+part+`"`), part)
+			}
+		})
+
+		t.Run("the page of a repository fetches the page of the commit that it selects, so a new push shows at the top of the list and the selected commit and its marked row stay", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			page := getAs(board, paymentsPath, viewer).Body.String()
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{runOf(30433702, "CI", "push", "queued", "")}, nil))
+
+			fetched := getAs(board, followOf(t, page).fetch, viewer).Body.String()
+
+			require.Equal(t, paymentsPath+"/commits/"+addRetry.SHA, followOf(t, page).fetch)
+			requireInOrder(t, partOf(t, fetched, "commits"), "Log the retry of the payment client", "Add a retry to the payment client")
+			require.Equal(t, []string{"3f2a1c9"}, markedRows(fetched))
+			require.Contains(t, textOf(partOf(t, fetched, "commit-header")), "Add a retry to the payment client")
+		})
+
+		t.Run("the page of a repository with no commit fetches the page of the repository, so the first push shows selected, and the follow that comes with it fetches the page of that commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			page := getAs(board, paymentsPath, viewer).Body.String()
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "queued", "")}, nil))
+
+			fetched := getAs(board, followOf(t, page).fetch, viewer).Body.String()
+
+			require.Equal(t, paymentsPath, followOf(t, page).fetch)
+			require.Equal(t, []string{"3f2a1c9"}, markedRows(fetched))
+			require.Contains(t, textOf(partOf(t, fetched, "commit-header")), "Add a retry to the payment client")
+			require.NotEmpty(t, graphOf(partOf(t, fetched, "graph")))
+			require.Equal(t, paymentsPath+"/commits/"+addRetry.SHA, followOf(t, fetched).fetch)
+			for _, part := range parts {
+				require.Equal(t, 1, strings.Count(page, `id="`+part+`"`), part)
+			}
+		})
+
+		t.Run("the zoom controls and the frame stand outside the parts that an update swaps, so the zoom and the scroll of the graph stay", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
+
+			page := getAs(board, paymentsPath, viewer).Body.String()
+
+			require.Regexp(t, `(?s)<div class="zoomable">\s*<fieldset class="zoom">.*?</fieldset>\s*<div class="frame"><div id="graph"><svg class="graph"`, page)
+			for _, part := range parts {
+				require.NotContains(t, partOf(t, page, part), `name="zoom"`, part)
+				require.NotContains(t, partOf(t, page, part), `class="frame"`, part)
+			}
+			require.NotEmpty(t, graphOf(partOf(t, page, "graph")))
+		})
+
+		t.Run("a selected commit with no run has the zoom controls and the frame on the page with fit on, hidden while there is no graph, so its first run shows its graph fitted", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+
+			page := getAs(board, paymentsPath, viewer).Body.String()
+
+			require.Contains(t, textOf(partOf(t, page, "commit-header")), "GitHub has no workflow run for this commit.")
+			require.Empty(t, graphOf(page))
+			require.Equal(t, zoomControl{id: "zoom-fit", label: "Fit", on: true}, zoomControlsOf(page)[0])
+			require.Contains(t, page, `.zoomable:not(:has(.graph)) { display: none; }`)
+		})
+
+		t.Run("htmx runs no expression of an attribute and no script of a swapped part, sends requests only to the board, keeps no copy of the page in the storage of the browser, and swaps only an answer of 200", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, paymentsPath, viewer).Body.String()
+
+			found := regexp.MustCompile(`<meta name="htmx-config" content='([^']*)'>`).FindStringSubmatch(page)
+			require.Len(t, found, 2)
+			var settings map[string]any
+			require.NoError(t, json.Unmarshal([]byte(html.UnescapeString(found[1])), &settings))
+			require.Equal(t, map[string]any{
+				"allowEval":              false,
+				"allowScriptTags":        false,
+				"selfRequestsOnly":       true,
+				"historyEnabled":         false,
+				"historyCacheSize":       float64(0),
+				"refreshOnHistoryMiss":   false,
+				"includeIndicatorStyles": false,
+				"responseHandling":       []any{map[string]any{"code": "200", "swap": true}, map[string]any{"code": ".*", "swap": false}},
+			}, settings)
+		})
+
+		t.Run("the page loads htmx, its SSE extension and the script of the board, in that order", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, paymentsPath, viewer).Body.String()
+
+			var names []string
+			for _, found := range regexp.MustCompile(`<script src="/scripts/[0-9a-f]+/([^"]+)" defer></script>`).FindAllStringSubmatch(page, -1) {
+				names = append(names, found[1])
+			}
+			require.Equal(t, []string{"htmx.min.js", "htmx-ext-sse.min.js", "board.js"}, names)
+		})
+
+		t.Run("the page has a note of a lost connection, hidden until the connection drops, that asks the viewer to reload the page", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, paymentsPath, viewer).Body.String()
+
+			note := regexp.MustCompile(`<p id="connection-lost"[^>]*>([^<]*)</p>`).FindStringSubmatch(page)
+			require.Len(t, note, 2)
+			require.Contains(t, note[0], " hidden")
+			require.Contains(t, note[1], "reload the page")
+		})
+
+		t.Run("a page with a message follows no updates", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, paymentsPath+"/commits/"+addRetry.SHA, viewer)
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.NotContains(t, page.Body.String(), "sse-connect")
+			require.NotContains(t, page.Body.String(), "hx-get")
+		})
+	})
+
 	t.Run("scripts", func(t *testing.T) {
 		pages := map[string]string{
 			"the page of a repository": "/repositories/octo-org/payments",
 			"the page of a commit":     "/repositories/octo-org/payments/commits/" + addRetry.SHA,
 		}
 		for name, path := range pages {
-			t.Run(name+" loads the script of the board from the board's own address, has no inline script, and gets the policy that allows only the scripts of the board's own address", func(t *testing.T) {
+			t.Run(name+" loads the script of the board from the board's own address, has no inline script, and gets the policy that allows only the scripts of the board's own address and connections to it", func(t *testing.T) {
 				dataFolder := t.TempDir()
 				board, viewer := boardWithPayments(t, dataFolder)
 				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
@@ -1755,10 +1894,60 @@ jobs:
 				require.Equal(t, http.StatusOK, page.Code)
 				require.Regexp(t, `^/scripts/[0-9a-f]+/board\.js$`, scriptAddressOf(t, body, "board.js"))
 				require.Equal(t, scriptElementsOf(body), scriptsWithAddressOf(body))
-				require.Equal(t, []string{"base-uri 'none'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
+				require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
 			})
 		}
 	})
+}
+
+type follow struct {
+	extension string
+	stream    string
+	fetch     string
+	trigger   string
+	swap      string
+	parts     string
+}
+
+func followOf(t *testing.T, page string) follow {
+	attributes := func(tag string) map[string]string {
+		found := map[string]string{}
+		for _, attribute := range regexp.MustCompile(`([a-z-]+)="([^"]*)"`).FindAllStringSubmatch(tag, -1) {
+			found[attribute[1]] = html.UnescapeString(attribute[2])
+		}
+		return found
+	}
+	stream := regexp.MustCompile(`<[a-z]+ [^>]*sse-connect="[^"]*"[^>]*>`).FindString(page)
+	fetch := regexp.MustCompile(`<[a-z]+ [^>]*hx-get="[^"]*"[^>]*>`).FindString(page)
+	require.NotEmpty(t, stream, "the page follows no stream")
+	require.NotEmpty(t, fetch, "the page fetches nothing")
+	return follow{
+		extension: attributes(stream)["hx-ext"],
+		stream:    attributes(stream)["sse-connect"],
+		fetch:     attributes(fetch)["hx-get"],
+		trigger:   attributes(fetch)["hx-trigger"],
+		swap:      attributes(fetch)["hx-swap"],
+		parts:     attributes(fetch)["hx-select-oob"],
+	}
+}
+
+func partOf(t *testing.T, page, id string) string {
+	start := regexp.MustCompile(`<([a-z]+) [^>]*id="` + regexp.QuoteMeta(id) + `"[^>]*>`).FindStringSubmatchIndex(page)
+	require.NotNil(t, start, "the page has no part "+id)
+	tag := page[start[2]:start[3]]
+	depth := 0
+	for _, found := range regexp.MustCompile(`</?`+tag+`[ >]`).FindAllStringIndex(page[start[0]:], -1) {
+		if page[start[0]+found[0]+1] == '/' {
+			depth--
+		} else {
+			depth++
+		}
+		if depth == 0 {
+			return page[start[0] : start[0]+found[1]]
+		}
+	}
+	require.Fail(t, "the part "+id+" does not end")
+	return ""
 }
 
 type countedTime struct {
@@ -1884,7 +2073,7 @@ func textOf(page string) string {
 }
 
 func rowsOf(page string) string {
-	return regexp.MustCompile(`(?s)<section class="commits">.*?</section>`).FindString(page)
+	return regexp.MustCompile(`(?s)<section class="commits"[^>]*>.*?</section>`).FindString(page)
 }
 
 func otherRunsOf(page string) string {

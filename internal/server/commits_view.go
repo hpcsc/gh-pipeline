@@ -28,7 +28,7 @@ const (
 	runNameColumns    = 24
 	jobNameColumns    = 21
 	yamlNameColumns   = 15
-	commitsPolicy     = contentPolicy + "; script-src 'self'"
+	commitsPolicy     = contentPolicy + "; script-src 'self'; connect-src 'self'"
 	commentEvery      = 15 * time.Second
 	updateEvery       = time.Second
 	lineWriteTimeout  = 10 * time.Second
@@ -67,13 +67,15 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		Viewer           viewerHeader
 		Scripts          []string
 		FullName         string
+		FollowAddress    string
+		ShownAddress     string
 		Message          string
 		Pushes           []pushRow
 		OpenPullRequests []pullRequestRow
 		Selected         *selectedCommit
 	}{
 		Viewer:  in.header(),
-		Scripts: []string{v.scripts.addressOf("board.js")},
+		Scripts: []string{v.scripts.addressOf("htmx.min.js"), v.scripts.addressOf("htmx-ext-sse.min.js"), v.scripts.addressOf("board.js")},
 	}
 
 	repositories, message, signedIn := v.signIns.readList(w, r)
@@ -93,6 +95,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.FullName = repository.FullName()
+	data.FollowAddress = v.pathOf(repository, "updates")
 
 	now := time.Now()
 	pushes, runs, err := v.pushesOf(r.Context(), repository, now)
@@ -128,6 +131,10 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data.Selected = &selected
+	}
+	data.ShownAddress = v.pathOf(repository)
+	if selectedSHA != "" {
+		data.ShownAddress = v.pathOf(repository, "commits", selectedSHA)
 	}
 
 	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA)
@@ -318,6 +325,10 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 
 func (v *commitsView) commitAddressOf(repository github.Repository, sha string) string {
 	return v.publicAddress.JoinPath("repositories", repository.Owner, repository.Name, "commits", sha).String()
+}
+
+func (v *commitsView) pathOf(repository github.Repository, below ...string) string {
+	return (&url.URL{Path: "/"}).JoinPath(append([]string{"repositories", repository.Owner, repository.Name}, below...)...).String()
 }
 
 func (v *commitsView) addressOf(repository github.Repository) string {

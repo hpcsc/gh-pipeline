@@ -78,7 +78,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Change the parts of the page on each update, and keep the selected commit and the zoom",
       "language": "Go",
       "testable": true,

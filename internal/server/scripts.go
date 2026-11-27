@@ -7,8 +7,14 @@ import (
 	"net/http"
 )
 
-//go:embed scripts/board.js
-var boardScript []byte
+var (
+	//go:embed scripts/htmx.min.js
+	htmxScript []byte
+	//go:embed scripts/htmx-ext-sse.min.js
+	htmxSSEScript []byte
+	//go:embed scripts/board.js
+	boardScript []byte
+)
 
 type scripts struct {
 	addresses map[string]string
@@ -17,6 +23,8 @@ type scripts struct {
 
 func newScripts() *scripts {
 	s := &scripts{addresses: map[string]string{}, contents: map[string][]byte{}}
+	s.add("htmx.min.js", htmxScript)
+	s.add("htmx-ext-sse.min.js", htmxSSEScript)
 	s.add("board.js", boardScript)
 	return s
 }

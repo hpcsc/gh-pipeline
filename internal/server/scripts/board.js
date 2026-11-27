@@ -28,6 +28,20 @@
     });
   }
 
+  function showConnectionLost(lost) {
+    var note = document.getElementById("connection-lost");
+    if (note) {
+      note.hidden = !lost;
+    }
+  }
+
   countRunTimes();
   setInterval(countRunTimes, 1000);
+  document.addEventListener("htmx:oobAfterSwap", countRunTimes);
+  document.addEventListener("htmx:sseError", function () {
+    showConnectionLost(true);
+  });
+  document.addEventListener("htmx:sseOpen", function () {
+    showConnectionLost(false);
+  });
 })();
