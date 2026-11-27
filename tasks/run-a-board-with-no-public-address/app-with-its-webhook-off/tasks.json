@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Start the board in the poll mode with --poll",
       "language": "Go",
       "testable": true,
@@ -43,7 +43,9 @@
         "internal/server/setup_test.go:585-654",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/manifest.go",
         "internal/github/manifest_test.go",
@@ -67,7 +69,9 @@
         "docs/server.md:137-162",
         "docs/server.md:242-270"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

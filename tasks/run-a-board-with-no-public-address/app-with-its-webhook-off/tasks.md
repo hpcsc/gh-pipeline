@@ -85,14 +85,14 @@ learns of changes from webhooks, and it works as before. In both modes the recei
 worker works it.
 
 **Acceptance Criteria:**
-- [ ] `--poll` and `GH_PIPELINE_POLL=true` start the board in the poll mode; with neither, and with an empty
+- [x] `--poll` and `GH_PIPELINE_POLL=true` start the board in the poll mode; with neither, and with an empty
   `GH_PIPELINE_POLL`, the board uses webhooks. The flag wins over the variable. A value of the variable that is not a
   boolean stops the start with a message that names the variable, and the command exits with 1.
-- [ ] `gh-pipeline serve --help` lists `--poll` with its variable and what it does.
-- [ ] At start the log names how the board learns of changes: by polls of GitHub, or from webhooks.
-- [ ] After the setup, a board in the poll mode asks GitHub for no try of the webhook of its App, at start or later. A
+- [x] `gh-pipeline serve --help` lists `--poll` with its variable and what it does.
+- [x] At start the log names how the board learns of changes: by polls of GitHub, or from webhooks.
+- [x] After the setup, a board in the poll mode asks GitHub for no try of the webhook of its App, at start or later. A
   board with webhooks asks at start, as before.
-- [ ] In the poll mode, a signed delivery to `POST /webhooks` gets 202, and the worker works it, as with webhooks.
+- [x] In the poll mode, a signed delivery to `POST /webhooks` gets 202, and the worker works it, as with webhooks.
 
 **Affected Files/Modules:**
 - `internal/cli/root.go` — the flag, and the mode in `server.Config`

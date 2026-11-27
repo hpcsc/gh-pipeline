@@ -867,13 +867,24 @@ var privateKeyOfTheApp = sync.OnceValue(func() string {
 })
 
 func backfillingBoard(t *testing.T, dataFolder string, gitHub *http.Client, log io.Writer, keepRunsDays int) *server.Server {
-	var credentials map[string]any
-	require.NoError(t, json.Unmarshal([]byte(wholeCredentials), &credentials))
-	credentials["private_key"] = privateKeyOfTheApp()
-	writeCredentials(t, dataFolder, mustJSON(credentials), 0o600)
+	writeCredentials(t, dataFolder, credentialsWithAKeyThatParses(t), 0o600)
 	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: keepRunsDays, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub})
 	require.NoError(t, err)
 	return board
+}
+
+func pollingBoard(t *testing.T, dataFolder string, gitHub *http.Client, log io.Writer) *server.Server {
+	writeCredentials(t, dataFolder, credentialsWithAKeyThatParses(t), 0o600)
+	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub, Poll: true})
+	require.NoError(t, err)
+	return board
+}
+
+func credentialsWithAKeyThatParses(t *testing.T) string {
+	var credentials map[string]any
+	require.NoError(t, json.Unmarshal([]byte(wholeCredentials), &credentials))
+	credentials["private_key"] = privateKeyOfTheApp()
+	return mustJSON(credentials)
 }
 
 func ciRunAt(id int64, createdAt time.Time) pipeline.Run {

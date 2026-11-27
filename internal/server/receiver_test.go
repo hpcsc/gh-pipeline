@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,6 +38,18 @@ func TestReceiver(t *testing.T) {
 
 			require.Equal(t, http.StatusAccepted, response.Code)
 			require.Equal(t, []keptDelivery{{ID: "9a1c2f40-cb5e-11f0-8d3a-6f1e2b7c4d10", Event: "installation", Payload: payload}}, keptDeliveries(t, dataFolder))
+		})
+
+		t.Run("in the poll mode, a signed delivery gets 202, and the worker works it as with webhooks", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board := pollingBoard(t, dataFolder, newFakeGitHub().httpClient(), io.Discard)
+			run(t, board)
+			payload := recordedPayload(t, "installation_created.json")
+
+			response := postDelivery(board, "9a1c2f40-cb5e-11f0-8d3a-6f1e2b7c4d10", "installation", payload, signedWith(webhookSecretOfTheApp, payload))
+
+			require.Equal(t, http.StatusAccepted, response.Code)
+			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
 		})
 
 		t.Run("the time of receipt of a kept delivery is the time when its request came in", func(t *testing.T) {

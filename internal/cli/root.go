@@ -69,7 +69,7 @@ func newServeCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:    "public-address",
-				Usage:   "the https address at which GitHub and the browsers reach the board, for example https://board.example.com",
+				Usage:   "the https address at which the browsers of the team reach the board, for example https://board.example.com; with webhooks, GitHub must reach it too",
 				Sources: cli.EnvVars("GH_PIPELINE_PUBLIC_ADDRESS"),
 			},
 			&cli.StringFlag{
@@ -83,6 +83,11 @@ func newServeCommand() *cli.Command {
 				Usage:   "the number of days that the board keeps a run, from the time when GitHub created it",
 				Value:   90,
 				Sources: cli.EnvVars("GH_PIPELINE_KEEP_RUNS_DAYS"),
+			},
+			&cli.BoolFlag{
+				Name:    "poll",
+				Usage:   "learn of changes by polls of GitHub, not from webhooks, for a board whose public address GitHub cannot reach",
+				Sources: cli.EnvVars("GH_PIPELINE_POLL"),
 			},
 		},
 		Action: serve,
@@ -166,6 +171,7 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		KeepRunsDays:  cmd.Int("keep-runs-days"),
 		Log:           slog.New(slog.NewTextHandler(cmd.Root().ErrWriter, nil)),
 		HTTPClient:    &http.Client{},
+		Poll:          cmd.Bool("poll"),
 	}
 	if config.DataFolder == "" {
 		return errors.New("gh-pipeline serve needs a data folder: give --data or set GH_PIPELINE_DATA")

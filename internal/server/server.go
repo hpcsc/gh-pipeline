@@ -35,6 +35,7 @@ type Config struct {
 	KeepRunsDays  int
 	Log           *slog.Logger
 	HTTPClient    *http.Client
+	Poll          bool
 }
 
 func (c Config) oldestRunToKeep(now time.Time) time.Time {
@@ -57,17 +58,16 @@ func (c Config) publicAddress() (*url.URL, error) {
 }
 
 type Server struct {
-	config         Config
-	publicAddress  *url.URL
-	routes         *http.ServeMux
-	setup          *setup
-	signIns        *signIns
-	store          *store.Store
-	updates        *updates
-	worker         *worker
-	backfiller     *backfiller
-	deletionLoop   *schedule.Loop
-	redeliveryLoop *schedule.Loop
+	config        Config
+	publicAddress *url.URL
+	routes        *http.ServeMux
+	setup         *setup
+	signIns       *signIns
+	store         *store.Store
+	updates       *updates
+	worker        *worker
+	backfiller    *backfiller
+	loops         []*schedule.Loop
 }
 
 func New(config Config) (*Server, error) {
@@ -117,8 +117,10 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
 	s.backfiller = newBackfiller(config, setup, s.store)
-	s.deletionLoop = schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)
-	s.redeliveryLoop = schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed)
+	s.loops = []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
+	if !config.Poll {
+		s.loops = append(s.loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
+	}
 	s.worker = newWorker(config, setup, s.store, s.backfiller, s.updates)
 	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
 	return s, nil
@@ -134,8 +136,9 @@ func (s *Server) Run(ctx context.Context) error {
 	var background sync.WaitGroup
 	background.Go(func() { s.worker.run(working) })
 	background.Go(func() { s.backfiller.run(working) })
-	background.Go(func() { s.deletionLoop.Run(working) })
-	background.Go(func() { s.redeliveryLoop.Run(working) })
+	for _, loop := range s.loops {
+		background.Go(func() { loop.Run(working) })
+	}
 	defer func() {
 		stopWorking()
 		background.Wait()
@@ -157,7 +160,11 @@ func (s *Server) Run(ctx context.Context) error {
 		stopped <- server.Shutdown(grace)
 	}()
 
-	s.config.Log.Info("the board listens", "address", listener.Addr().String(), "public_address", s.publicAddress.String())
+	learnsOfChanges := "from webhooks"
+	if s.config.Poll {
+		learnsOfChanges = "by polls of GitHub"
+	}
+	s.config.Log.Info("the board listens", "address", listener.Addr().String(), "public_address", s.publicAddress.String(), "learns_of_changes", learnsOfChanges)
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

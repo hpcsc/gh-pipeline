@@ -186,6 +186,20 @@ func TestRedeliverer(t *testing.T) {
 			}, 500*time.Millisecond, 10*time.Millisecond)
 		})
 
+		t.Run("after the setup, a board in the poll mode asks GitHub for no try of its webhook", func(t *testing.T) {
+			failed := listedTry{id: 12077208800, deliveryID: "5f1e1a70-cb3a-11f0-8d1b-2b7e4f8e9a10", at: time.Now().Add(-time.Hour), statusCode: 502}
+			gitHub := newFakeGitHub().answerTries(failed).answerRedelivery(failed)
+			log := &runningLog{}
+			board := pollingBoard(t, t.TempDir(), gitHub.httpClient(), log)
+
+			run(t, board)
+
+			requireLogged(t, log, `msg="the board listens"`)
+			require.Never(t, func() bool {
+				return len(gitHub.webhookRequests()) > 0 || strings.Contains(log.String(), "failed deliveries again")
+			}, 500*time.Millisecond, 10*time.Millisecond)
+		})
+
 		t.Run("a pass that asks for no delivery writes no line of the deliveries asked for again", func(t *testing.T) {
 			refused := listedTry{id: 12077150420, deliveryID: "c4d2b8e0-cb38-11f0-8a6e-3f9b1e2d7c44", at: time.Now().Add(-time.Hour), statusCode: 401}
 			gitHub := newFakeGitHub().answerTries(refused).answerRedelivery(refused)

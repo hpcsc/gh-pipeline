@@ -759,6 +759,7 @@ func TestRun(t *testing.T) {
 			require.Contains(t, stdout, "$GH_PIPELINE_DATA")
 			require.Contains(t, stdout, "--public-address string")
 			require.Contains(t, stdout, "$GH_PIPELINE_PUBLIC_ADDRESS")
+			require.Contains(t, stdout, "the browsers of the team reach the board")
 			require.Contains(t, stdout, `--listen string`)
 			require.Contains(t, stdout, `(default: ":8080")`)
 			require.Contains(t, stdout, "$GH_PIPELINE_LISTEN")
@@ -766,7 +767,35 @@ func TestRun(t *testing.T) {
 			require.Contains(t, stdout, "the number of days that the board keeps a run")
 			require.Contains(t, stdout, "(default: 90)")
 			require.Contains(t, stdout, "$GH_PIPELINE_KEEP_RUNS_DAYS")
+			require.Contains(t, stdout, "--poll ")
+			require.Contains(t, stdout, "learn of changes by polls of GitHub, not from webhooks")
+			require.Contains(t, stdout, "$GH_PIPELINE_POLL")
 		})
+
+		modes := []struct {
+			name    string
+			args    []string
+			env     map[string]string
+			learnBy string
+		}{
+			{name: "--poll starts the board in the poll mode", args: []string{"--poll"}, learnBy: `learns_of_changes="by polls of GitHub"`},
+			{name: "GH_PIPELINE_POLL=true starts the board in the poll mode", env: map[string]string{"GH_PIPELINE_POLL": "true"}, learnBy: `learns_of_changes="by polls of GitHub"`},
+			{name: "--poll wins over GH_PIPELINE_POLL=false, and starts the board in the poll mode", args: []string{"--poll"}, env: map[string]string{"GH_PIPELINE_POLL": "false"}, learnBy: `learns_of_changes="by polls of GitHub"`},
+			{name: "--poll=false wins over GH_PIPELINE_POLL=true, and starts the board with webhooks", args: []string{"--poll=false"}, env: map[string]string{"GH_PIPELINE_POLL": "true"}, learnBy: `learns_of_changes="from webhooks"`},
+			{name: "no flag and no variable start the board with webhooks", learnBy: `learns_of_changes="from webhooks"`},
+			{name: "an empty GH_PIPELINE_POLL starts the board with webhooks", env: map[string]string{"GH_PIPELINE_POLL": ""}, learnBy: `learns_of_changes="from webhooks"`},
+		}
+		for _, mode := range modes {
+			t.Run(mode.name+", which the log of the start names", func(t *testing.T) {
+				useServeEnv(t, mode.env)
+				listen := freeAddress(t)
+
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--data", t.TempDir(), "--public-address", "https://board.example.com", "--listen", listen}, mode.args...)...)
+
+				require.Equal(t, 0, code, stderr)
+				require.Contains(t, stderr, mode.learnBy)
+			})
+		}
 
 		daysToKeepRuns := []struct {
 			name    string
@@ -848,6 +877,13 @@ func TestRun(t *testing.T) {
 				refuse: func(t *testing.T) ([]string, string) {
 					t.Setenv("GH_PIPELINE_KEEP_RUNS_DAYS", "ninety")
 					return []string{"--data", "data", "--public-address", "https://board.example.com"}, `could not parse "ninety" as int value from environment variable "GH_PIPELINE_KEEP_RUNS_DAYS" for flag keep-runs-days`
+				},
+			},
+			{
+				name: "a GH_PIPELINE_POLL that is not a boolean",
+				refuse: func(t *testing.T) ([]string, string) {
+					t.Setenv("GH_PIPELINE_POLL", "yes")
+					return []string{"--data", "data", "--public-address", "https://board.example.com"}, `could not parse "yes" as bool value from environment variable "GH_PIPELINE_POLL" for flag poll`
 				},
 			},
 			{
@@ -999,7 +1035,7 @@ func (b *lockedBuffer) String() string {
 }
 
 func useServeEnv(t *testing.T, env map[string]string) {
-	for _, name := range []string{"GH_PIPELINE_DATA", "GH_PIPELINE_PUBLIC_ADDRESS", "GH_PIPELINE_LISTEN", "GH_PIPELINE_KEEP_RUNS_DAYS"} {
+	for _, name := range []string{"GH_PIPELINE_DATA", "GH_PIPELINE_PUBLIC_ADDRESS", "GH_PIPELINE_LISTEN", "GH_PIPELINE_KEEP_RUNS_DAYS", "GH_PIPELINE_POLL"} {
 		t.Setenv(name, "")
 		require.NoError(t, os.Unsetenv(name))
 	}

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/stretchr/testify/require"
 )
@@ -295,6 +296,45 @@ func TestServer(t *testing.T) {
 
 			require.Contains(t, log.String(), "address="+listen)
 			require.Contains(t, log.String(), "public_address=https://board.example.com")
+		})
+
+		modes := []struct {
+			name    string
+			poll    bool
+			learnBy string
+		}{
+			{name: "a board with webhooks writes to its log that it learns of changes from webhooks", poll: false, learnBy: `learns_of_changes="from webhooks"`},
+			{name: "a board in the poll mode writes to its log that it learns of changes by polls of GitHub", poll: true, learnBy: `learns_of_changes="by polls of GitHub"`},
+		}
+		for _, mode := range modes {
+			t.Run(mode.name, func(t *testing.T) {
+				var log bytes.Buffer
+				board, err := newBoard(t, server.Config{DataFolder: t.TempDir(), PublicAddress: "https://board.example.com", Listen: freeAddress(t), KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(&log, nil)), HTTPClient: &http.Client{}, Poll: mode.poll})
+				require.NoError(t, err)
+				ctx, stop := context.WithCancel(context.Background())
+				stop()
+
+				require.NoError(t, board.Run(ctx))
+
+				require.Contains(t, log.String(), `msg="the board listens"`)
+				require.Contains(t, log.String(), mode.learnBy)
+			})
+		}
+
+		t.Run("a board in the poll mode deletes at start each run older than the days to keep runs, as a board with webhooks does", func(t *testing.T) {
+			addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
+			dataFolder := t.TempDir()
+			now := time.Now().UTC().Truncate(time.Second)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, paymentsOfOctoOrg)
+			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetry, []pipeline.Run{ciRunAt(30433600, now.Add(-91*24*time.Hour)), ciRunAt(30433642, now.Add(-89*24*time.Hour))}, nil))
+			log := &runningLog{}
+			board := pollingBoard(t, dataFolder, newFakeGitHub().httpClient(), log)
+
+			run(t, board)
+
+			requireLogged(t, log, `level=INFO msg="the server deleted old runs and deliveries" runs=1 deliveries=0`)
+			require.Equal(t, []pipeline.Run{ciRunAt(30433642, now.Add(-89*24*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
 		})
 	})
 
