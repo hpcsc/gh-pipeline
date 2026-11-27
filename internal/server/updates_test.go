@@ -412,6 +412,55 @@ func TestUpdates(t *testing.T) {
 			})
 		})
 
+		t.Run("a stream ends at its next line after the list of its viewer, which the board reads again after 10 minutes, no longer holds the repository", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				stream := openStream(board, "/repositories/octo-org/payments/updates", signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				synctest.Wait()
+				gitHub.answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/ledger"}})
+				listReadAgainAt := time.Now().Add(10 * time.Minute)
+
+				time.Sleep(10*time.Minute + 15*time.Second)
+				synctest.Wait()
+
+				require.True(t, stream.ended())
+				for _, line := range stream.lines() {
+					require.True(t, line.at.Before(listReadAgainAt), line.text)
+				}
+			})
+		})
+
+		lateAnswers := map[string]struct {
+			status int
+			body   string
+		}{
+			"refuses the user token of the viewer":        {status: http.StatusUnauthorized, body: `{"message":"Bad credentials","status":"401"}`},
+			"cannot list the installations of the viewer": {status: http.StatusForbidden, body: `{"message":"Resource not accessible by integration","status":"403"}`},
+		}
+		for name, answer := range lateAnswers {
+			t.Run("a stream ends at its next line after GitHub, when the board reads the list of the viewer again after 10 minutes, "+name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+					board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+					stream := openStream(board, "/repositories/octo-org/payments/updates", signIn(t, board, "a1b2c3"))
+					defer stream.close(t)
+					synctest.Wait()
+					gitHub.answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", answer.status, answer.body)
+					listReadAgainAt := time.Now().Add(10 * time.Minute)
+
+					time.Sleep(10*time.Minute + 15*time.Second)
+					synctest.Wait()
+
+					require.True(t, stream.ended())
+					for _, line := range stream.lines() {
+						require.True(t, line.at.Before(listReadAgainAt), line.text)
+					}
+				})
+			})
+		}
+
 		t.Run("a stop of the server ends each open stream of each repository at once, and Run returns no error well within the grace of a stop", func(t *testing.T) {
 			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments", "octo-org/ledger"}})
 			board, listen := boardListening(t, gitHub)

@@ -807,12 +807,12 @@ type installation struct {
 }
 
 type fakeGitHub struct {
-	answers map[string]fakeAnswer
 	arrived chan struct{}
 	release chan struct{}
 	hang    bool
 
 	mu                 sync.Mutex
+	answers            map[string]fakeAnswer
 	received           []string
 	timesLeft          []time.Duration
 	toWebhook          []string
@@ -828,11 +828,15 @@ func answerCode(code string, status int, body string) *fakeGitHub {
 }
 
 func (f *fakeGitHub) answer(request string, status int, body string) *fakeGitHub {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.answers[request] = fakeAnswer{status: status, body: body}
 	return f
 }
 
 func (f *fakeGitHub) answerWithHeader(request string, status int, body string, header http.Header) *fakeGitHub {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.answers[request] = fakeAnswer{status: status, body: body, header: header}
 	return f
 }
@@ -1064,7 +1068,10 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 
 	recorder := httptest.NewRecorder()
 	recorder.Header().Set("Content-Type", "application/json; charset=utf-8")
-	if found, ok := f.answers[f.key(r)]; ok {
+	f.mu.Lock()
+	found, ok := f.answers[f.key(r)]
+	f.mu.Unlock()
+	if ok {
 		for name, values := range found.header {
 			recorder.Header()[name] = values
 		}

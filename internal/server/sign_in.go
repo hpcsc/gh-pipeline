@@ -233,6 +233,12 @@ func (s *signIns) repositoryOf(r *http.Request, repositories []github.Repository
 	return repositories[found], true
 }
 
+func (s *signIns) canRead(r *http.Request) bool {
+	repositories, _, _ := s.listOf(r)
+	_, found := s.repositoryOf(r, repositories)
+	return found
+}
+
 func (s *signIns) takeState(w http.ResponseWriter, r *http.Request) (page string, fromThisBrowser bool) {
 	state := r.URL.Query().Get("state")
 	if state == "" {

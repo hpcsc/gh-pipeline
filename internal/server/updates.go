@@ -51,7 +51,7 @@ func (u *updates) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	writeLine := func(line string) bool {
-		if u.signIns.ended(in) {
+		if u.signIns.ended(in) || !u.signIns.canRead(r) {
 			return false
 		}
 		_ = stream.SetWriteDeadline(time.Now().Add(lineWriteTimeout))
