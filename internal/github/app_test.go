@@ -508,6 +508,45 @@ func TestApp(t *testing.T) {
 		})
 	})
 
+	t.Run("installations", func(t *testing.T) {
+		t.Run("a private key that does not parse gives an error that names the App, without the key, and GitHub gets no request", func(t *testing.T) {
+			app := wholeApp()
+			app.PrivateKey = "-----BEGIN RSA PRIVATE KEY-----\nbm90IGEga2V5IG9mIHRoZSBBcHA=\n-----END RSA PRIVATE KEY-----\n"
+			gitHub := newFakeGitHub(t)
+
+			installations, err := app.Installations(gitHub.httpClient())
+
+			require.Nil(t, installations)
+			require.ErrorContains(t, err, "the private key of the App 1042117 does not parse")
+			require.NotContains(t, err.Error(), "bm90IGEga2V5IG9mIHRoZSBBcHA")
+			require.Empty(t, gitHub.requests)
+		})
+
+		t.Run("an HTTP client with no transport of its own sends the reads and the request for each installation token through the default transport of Go", func(t *testing.T) {
+			const installationsURL = "https://api.github.com/app/installations?per_page=100"
+			const tokenURL = "https://api.github.com/app/installations/51234567/access_tokens"
+			const repositoriesURL = "https://api.github.com/installation/repositories?per_page=100"
+			app, _ := appWithPrivateKey(t)
+			gitHub := newFakeGitHub(t).
+				answer(installationsURL, http.StatusOK, "app_installations_page_1.json", nil).
+				answerFor("ghs_org", repositoriesURL, http.StatusOK, "installation_repositories_page_2.json", nil)
+			gitHub.answers[tokenURL] = installationToken(t, "ghs_org", time.Now().Add(time.Hour))
+			defaultTransport := http.DefaultTransport
+			http.DefaultTransport = gitHub
+			t.Cleanup(func() { http.DefaultTransport = defaultTransport })
+			installations, err := app.Installations(&http.Client{})
+			require.NoError(t, err)
+
+			listed, err := installations.List(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Installation{{ID: 51234567, Account: "octo-org", Repositories: []github.Repository{
+				{ID: 70001251, InstallationID: 51234567, Owner: "octo-org", Name: "api"},
+			}}}, listed)
+			require.Equal(t, []string{installationsURL, tokenURL, repositoriesURL}, gitHub.requests)
+		})
+	})
+
 	t.Run("sign-in address", func(t *testing.T) {
 		t.Run("is the authorize page of GitHub with the client ID of the App, the return address and the state", func(t *testing.T) {
 			app := github.App{ClientID: "Iv23liQx7pT2wZr9KmNa"}

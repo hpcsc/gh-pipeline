@@ -1381,6 +1381,11 @@ func (f *fakeGitHub) answer(url string, status int, file string, header http.Hea
 	return f
 }
 
+func (f *fakeGitHub) answerFor(token string, url string, status int, file string, header http.Header) *fakeGitHub {
+	f.answers[url+" Bearer "+token] = answer{status: status, file: file, header: header}
+	return f
+}
+
 func (f *fakeGitHub) answerWorkflowFile(url string, content string) *fakeGitHub {
 	body, err := json.Marshal(map[string]string{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(content))})
 	require.NoError(f.t, err)
@@ -1409,7 +1414,10 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	f.headers = append(f.headers, req.Header.Clone())
 	f.forms = append(f.forms, f.form(req))
 
-	found, ok := f.answers[url]
+	found, ok := f.answers[url+" "+req.Header.Get("Authorization")]
+	if !ok {
+		found, ok = f.answers[url]
+	}
 	require.True(f.t, ok, "the fake GitHub has no answer for %s", url)
 	if found.err != nil {
 		return nil, found.err

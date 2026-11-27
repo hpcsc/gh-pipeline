@@ -76,14 +76,14 @@ repositories from GitHub with no webhook.
 repositories of each installation, with an installation token of that installation.
 
 **Acceptance Criteria:**
-- [ ] A read gives each installation of the App with its ID and the login of its account, and each repository of the
+- [x] A read gives each installation of the App with its ID and the login of its account, and each repository of the
   installation with its ID, its installation, its owner and its name, from every page of both lists.
-- [ ] A suspended installation comes as suspended, with no repositories, and the read asks for no token of it.
-- [ ] Reads one after the other ask GitHub for one installation token for each installation each hour, not one for
+- [x] A suspended installation comes as suspended, with no repositories, and the read asks for no token of it.
+- [x] Reads one after the other ask GitHub for one installation token for each installation each hour, not one for
   each read.
-- [ ] The signed token and each installation token go only to `https://api.github.com`, also after a redirect to
+- [x] The signed token and each installation token go only to `https://api.github.com`, also after a redirect to
   another host.
-- [ ] A refusal of GitHub, or no answer, fails the whole read with an error that names the cause, as the other reads of
+- [x] A refusal of GitHub, or no answer, fails the whole read with an error that names the cause, as the other reads of
   the App do; a rate limit names the time when it resets. A refusal for one installation gives no partial list.
 
 **Affected Files/Modules:**

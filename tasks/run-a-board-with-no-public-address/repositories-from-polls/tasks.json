@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the installations of the App and the repositories of each from GitHub",
       "language": "Go",
       "testable": true,
@@ -42,7 +42,9 @@
         "internal/store/store_test.go:2521-2596",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go"
@@ -65,7 +67,9 @@
         "internal/server/backfiller_test.go:869-878",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/installation_poller.go",
         "internal/server/installation_poller_test.go",
@@ -85,7 +89,9 @@
         "docs/server.md:879-891",
         "docs/server.md:969-1017"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

@@ -133,6 +133,15 @@ func (a App) Webhook(httpClient *http.Client) (*Webhook, error) {
 	return newWebhook(&withSignedToken, a.ID)
 }
 
+func (a App) Installations(httpClient *http.Client) (*Installations, error) {
+	base := a.baseTransport(httpClient)
+	signed, err := ghinstallation.NewAppsTransport(base, a.ID, []byte(a.PrivateKey))
+	if err != nil {
+		return nil, a.privateKeyUnparsed(err)
+	}
+	return newInstallations(httpClient, a.ID, base, signed)
+}
+
 func (a App) baseTransport(httpClient *http.Client) http.RoundTripper {
 	if httpClient.Transport == nil {
 		return http.DefaultTransport
