@@ -200,7 +200,7 @@ func (s *signIns) end(w http.ResponseWriter, in *signIn) {
 	http.SetCookie(w, &http.Cookie{Name: signInCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }
 
-func (s *signIns) readList(w http.ResponseWriter, r *http.Request) (list []github.Repository, message string, signedIn bool) {
+func (s *signIns) listOrEndSignIn(w http.ResponseWriter, r *http.Request) (list []github.Repository, message string, signedIn bool) {
 	list, message, refused := s.listOf(r)
 	if refused {
 		s.end(w, signInOf(r))

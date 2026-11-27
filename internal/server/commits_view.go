@@ -69,7 +69,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		Scripts: []string{v.scripts.pathOf("htmx.min.js"), v.scripts.pathOf("htmx-ext-sse.min.js"), v.scripts.pathOf("board.js")},
 	}
 
-	repositories, message, signedIn := v.signIns.readList(w, r)
+	repositories, message, signedIn := v.signIns.listOrEndSignIn(w, r)
 	if !signedIn {
 		return
 	}

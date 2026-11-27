@@ -38,7 +38,7 @@ func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
 		InstallAddress: app.InstallAddress(),
 	}
 
-	repositories, message, signedIn := v.signIns.readList(w, r)
+	repositories, message, signedIn := v.signIns.listOrEndSignIn(w, r)
 	if !signedIn {
 		return
 	}
