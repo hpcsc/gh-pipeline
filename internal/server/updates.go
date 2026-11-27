@@ -12,6 +12,17 @@ func newUpdates() *updates {
 	return &updates{streams: map[int64]map[chan struct{}]bool{}}
 }
 
+func (u *updates) send(repositoryID int64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for updated := range u.streams[repositoryID] {
+		select {
+		case updated <- struct{}{}:
+		default:
+		}
+	}
+}
+
 func (u *updates) follow(repositoryID int64) (<-chan struct{}, func()) {
 	updated := make(chan struct{}, 1)
 	u.mu.Lock()

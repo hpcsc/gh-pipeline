@@ -398,14 +398,30 @@ func (s *Store) heldRun(ctx context.Context, conn *sql.Conn, runID int64) (pipel
 	return held, true, rows.Err()
 }
 
-func (s *Store) KeepJob(ctx context.Context, runID int64, runAttempt int, job pipeline.Job) error {
-	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
-		return s.keepJob(ctx, conn, runID, runAttempt, job)
+func (s *Store) KeepJob(ctx context.Context, runID int64, runAttempt int, job pipeline.Job) (repositoryID int64, held bool, err error) {
+	err = s.writeLocked(ctx, func(conn *sql.Conn) error {
+		if err := s.keepJob(ctx, conn, runID, runAttempt, job); err != nil {
+			return err
+		}
+		repositoryID, held, err = s.repositoryOfJob(ctx, conn, job.ID)
+		return err
 	})
 	if err != nil {
-		return fmt.Errorf("the server cannot keep the job %d of the run %d: %w", job.ID, runID, err)
+		return 0, false, fmt.Errorf("the server cannot keep the job %d of the run %d: %w", job.ID, runID, err)
 	}
-	return nil
+	return repositoryID, held, nil
+}
+
+func (s *Store) repositoryOfJob(ctx context.Context, conn *sql.Conn, jobID int64) (int64, bool, error) {
+	var repositoryID int64
+	err := conn.QueryRowContext(ctx, `SELECT runs.repository_id FROM jobs JOIN runs ON runs.id = jobs.run_id AND runs.attempt = jobs.run_attempt WHERE jobs.id = ?`, jobID).Scan(&repositoryID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return repositoryID, true, nil
 }
 
 func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAttempt int, job pipeline.Job) error {

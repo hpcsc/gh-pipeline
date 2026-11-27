@@ -20,15 +20,17 @@ type worker struct {
 	clients    *clients
 	signals    chan struct{}
 	backfiller *backfiller
+	updates    *updates
 }
 
-func newWorker(config Config, setup *setup, store *store.Store, backfiller *backfiller) *worker {
+func newWorker(config Config, setup *setup, store *store.Store, backfiller *backfiller, updates *updates) *worker {
 	return &worker{
 		config:     config,
 		store:      store,
 		clients:    newClients(config, setup),
 		signals:    make(chan struct{}, 1),
 		backfiller: backfiller,
+		updates:    updates,
 	}
 }
 
@@ -162,6 +164,7 @@ func (w *worker) keepRun(ctx context.Context, deliveryID string, change github.R
 	if err := w.store.KeepRun(ctx, change.Repository.ID, change.HeadSHA, run, files); err != nil {
 		return err
 	}
+	w.updates.send(change.Repository.ID)
 	return w.store.MarkWorked(ctx, deliveryID)
 }
 
@@ -198,8 +201,12 @@ func (w *worker) readFromGitHub(ctx context.Context, change github.RunChange, he
 }
 
 func (w *worker) keepJob(ctx context.Context, deliveryID string, change github.JobChange) error {
-	if err := w.store.KeepJob(ctx, change.RunID, change.RunAttempt, change.Job); err != nil {
+	repositoryID, runHeld, err := w.store.KeepJob(ctx, change.RunID, change.RunAttempt, change.Job)
+	if err != nil {
 		return err
+	}
+	if runHeld {
+		w.updates.send(repositoryID)
 	}
 	return w.store.MarkWorked(ctx, deliveryID)
 }
@@ -246,6 +253,9 @@ func (w *worker) keepPush(ctx context.Context, deliveryID string, change github.
 		if err := w.store.KeepCommit(ctx, change.Repository.ID, commit, runs, files); err != nil {
 			return err
 		}
+	}
+	if len(commits) > 0 {
+		w.updates.send(change.Repository.ID)
 	}
 	return w.store.MarkWorked(ctx, deliveryID)
 }
@@ -310,6 +320,7 @@ func (w *worker) keepOpenPullRequest(ctx context.Context, deliveryID string, cha
 	if err != nil {
 		return err
 	}
+	w.updates.send(change.Repository.ID)
 	return w.store.MarkWorked(ctx, deliveryID)
 }
 
@@ -323,6 +334,7 @@ func (w *worker) closePullRequest(ctx context.Context, deliveryID string, change
 	if err != nil {
 		return err
 	}
+	w.updates.send(change.Repository.ID)
 	return w.store.MarkWorked(ctx, deliveryID)
 }
 

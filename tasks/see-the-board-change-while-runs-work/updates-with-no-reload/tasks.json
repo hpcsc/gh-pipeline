@@ -55,7 +55,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Send an update to the open pages of a repository after each change that the worker keeps",
       "language": "Go",
       "testable": true,

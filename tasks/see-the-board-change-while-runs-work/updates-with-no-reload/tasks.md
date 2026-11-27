@@ -151,7 +151,7 @@ stream of server-sent events: one update at once, then an update each time the b
   copy in a cache, and no buffer in a proxy. The first event of the stream is an update.
 - [x] Any other signed-in viewer gets 404 and no stream, also when the store holds the repository. A request with no
   sign-in gets 401, sets no cookie and does not go to `/signin`.
-- [ ] Updates that come while a stream writes count as one, and a stream sends at most one update each second. An
+- [x] Updates that come while a stream writes count as one, and a stream sends at most one update each second. An
   update of one repository reaches only the streams of that repository.
 - [x] A stream sends a comment line at least every 30 seconds, and stays open past the write timeout of the server.
 - [x] A stream ends at its next line after the sign-in of its viewer ends, by a sign-out or the expiry of the token.
@@ -188,12 +188,12 @@ comment lines.
 repository gets an update within a second.
 
 **Acceptance Criteria:**
-- [ ] After the worker keeps the change of a `workflow_run`, `workflow_job`, `push` or `pull_request` delivery, each
+- [x] After the worker keeps the change of a `workflow_run`, `workflow_job`, `push` or `pull_request` delivery, each
   stream of the repository of the change gets an update within a second.
-- [ ] A delivery that changes nothing, for example a run of a commit that the store does not hold, sends no update.
+- [x] A delivery that changes nothing, for example a run of a commit that the store does not hold, sends no update.
   The streams of other repositories get none.
-- [ ] Fifty `workflow_job` deliveries of one run in a few seconds give at most one update each second on a stream.
-- [ ] An update takes the ID of a repository, so any part of the server that changes the store can send one.
+- [x] Fifty `workflow_job` deliveries of one run in a few seconds give at most one update each second on a stream.
+- [x] An update takes the ID of a repository, so any part of the server that changes the store can send one.
 
 **Affected Files/Modules:**
 - `internal/server/worker.go` — send an update after each kept change

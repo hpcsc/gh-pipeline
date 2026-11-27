@@ -119,7 +119,7 @@ func New(config Config) (*Server, error) {
 	s.backfiller = newBackfiller(config, setup, s.store)
 	s.deletionLoop = schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)
 	s.redeliveryLoop = schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed)
-	s.worker = newWorker(config, setup, s.store, s.backfiller)
+	s.worker = newWorker(config, setup, s.store, s.backfiller, s.updates)
 	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
 	return s, nil
 }

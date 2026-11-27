@@ -30,6 +30,7 @@ const (
 	yamlNameColumns   = 15
 	commitsPolicy     = contentPolicy + "; script-src 'self'"
 	commentEvery      = 15 * time.Second
+	updateEvery       = time.Second
 	lineWriteTimeout  = 10 * time.Second
 	updateLine        = "event: update\ndata:\n\n"
 	commentLine       = ": open\n\n"
@@ -173,17 +174,31 @@ func (v *commitsView) followUpdates(w http.ResponseWriter, r *http.Request) {
 		return stream.Flush() == nil
 	}
 
-	if !writeLine(updateLine) {
-		return
-	}
 	comments := time.NewTicker(commentEvery)
 	defer comments.Stop()
+	mustUpdate := true
+	var updatedAt time.Time
 	for {
+		var nextUpdate <-chan time.Time
+		if mustUpdate {
+			if wait := time.Until(updatedAt.Add(updateEvery)); wait > 0 {
+				nextUpdate = time.After(wait)
+			} else {
+				if !writeLine(updateLine) {
+					return
+				}
+				mustUpdate, updatedAt = false, time.Now()
+			}
+		}
 		select {
 		case <-r.Context().Done():
 			return
-		case <-updated:
-			return
+		case _, open := <-updated:
+			if !open {
+				return
+			}
+			mustUpdate = true
+		case <-nextUpdate:
 		case <-comments.C:
 			if !writeLine(commentLine) {
 				return

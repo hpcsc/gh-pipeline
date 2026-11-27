@@ -679,9 +679,10 @@ func TestStore(t *testing.T) {
 			completed.Jobs = nil
 			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, completed, nil))
 			production := pipeline.Job{ID: 86201103, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 16, 0, time.UTC)}
-			require.NoError(t, opened.KeepJob(context.Background(), deployRun().ID, 2, production))
+			_, _, err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+			require.NoError(t, err)
 
-			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil)
+			err = opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil)
 
 			require.NoError(t, err)
 			completed.Jobs = append(deployRun().Jobs, production)
@@ -1237,9 +1238,11 @@ func TestStore(t *testing.T) {
 			installRepositories(t, opened, payments)
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, nil))
 
-			err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+			repositoryID, held, err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
 
 			require.NoError(t, err)
+			require.False(t, held)
+			require.Zero(t, repositoryID)
 			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, 1, rowsIn(t, path, "jobs"))
 		})
@@ -1250,24 +1253,28 @@ func TestStore(t *testing.T) {
 			installRepositories(t, opened, payments)
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
 
-			err := opened.KeepJob(context.Background(), deployRun().ID, 1, production)
+			_, held, err := opened.KeepJob(context.Background(), deployRun().ID, 1, production)
 
 			require.NoError(t, err)
+			require.False(t, held)
 			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, 2, rowsIn(t, path, "jobs"))
 		})
 
-		t.Run("a job that the store did not hold comes after the jobs of its run that the store holds", func(t *testing.T) {
+		t.Run("a job that the store did not hold comes after the jobs of its run that the store holds, and the keep gives the repository of the run", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
-			installRepositories(t, opened, payments)
-			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
 
-			err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+			repositoryID, held, err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
 
 			require.NoError(t, err)
+			require.True(t, held)
+			require.Equal(t, ledger.ID, repositoryID)
 			expected := deployRun()
 			expected.Jobs = append(expected.Jobs, production)
-			require.Equal(t, []pipeline.Run{expected}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, []pipeline.Run{expected}, runsIn(t, opened, ledger.ID, retryCommit.SHA))
 		})
 
 		t.Run("the completed state of a job in progress replaces it, and the job keeps its place among the jobs of its run", func(t *testing.T) {
@@ -1279,7 +1286,7 @@ func TestStore(t *testing.T) {
 			staging.Conclusion = "failure"
 			staging.EndedAt = time.Date(2026, 11, 20, 9, 39, 58, 0, time.UTC)
 
-			err := opened.KeepJob(context.Background(), deployRun().ID, 2, staging)
+			_, _, err := opened.KeepJob(context.Background(), deployRun().ID, 2, staging)
 
 			require.NoError(t, err)
 			expected := deployRun()
@@ -1316,7 +1323,7 @@ func TestStore(t *testing.T) {
 				installRepositories(t, opened, payments)
 				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{withJob(states.held)}, nil))
 
-				err := opened.KeepJob(context.Background(), deployRun().ID, 2, states.given)
+				_, _, err := opened.KeepJob(context.Background(), deployRun().ID, 2, states.given)
 
 				require.NoError(t, err)
 				require.Equal(t, []pipeline.Run{withJob(states.held)}, runsIn(t, opened, payments.ID, retryCommit.SHA))
@@ -1337,7 +1344,7 @@ func TestStore(t *testing.T) {
 				installRepositories(t, opened, payments)
 				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{withJob(states.held)}, nil))
 
-				err := opened.KeepJob(context.Background(), deployRun().ID, 2, states.given)
+				_, _, err := opened.KeepJob(context.Background(), deployRun().ID, 2, states.given)
 
 				require.NoError(t, err)
 				require.Equal(t, []pipeline.Run{withJob(states.given)}, runsIn(t, opened, payments.ID, retryCommit.SHA))
@@ -1349,9 +1356,10 @@ func TestStore(t *testing.T) {
 			opened := openStore(t, path)
 			installRepositories(t, opened, payments)
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
-			require.NoError(t, opened.KeepJob(context.Background(), deployRun().ID, 2, production))
+			_, _, err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+			require.NoError(t, err)
 
-			err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+			_, _, err = opened.KeepJob(context.Background(), deployRun().ID, 2, production)
 
 			require.NoError(t, err)
 			expected := deployRun()
@@ -1371,7 +1379,7 @@ func TestStore(t *testing.T) {
 			staging.Status = "completed"
 			staging.Conclusion = "success"
 
-			err = opened.KeepJob(context.Background(), deployRun().ID, 2, staging)
+			_, _, err = opened.KeepJob(context.Background(), deployRun().ID, 2, staging)
 
 			require.ErrorContains(t, err, "the server cannot keep the job 86201102 of the run 30433650")
 			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
@@ -1385,7 +1393,7 @@ func TestStore(t *testing.T) {
 			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`)
 			require.NoError(t, err)
 
-			err = opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+			_, _, err = opened.KeepJob(context.Background(), deployRun().ID, 2, production)
 
 			require.ErrorContains(t, err, "the server cannot keep the job 86201099 of the run 30433650")
 			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
@@ -1399,9 +1407,25 @@ func TestStore(t *testing.T) {
 			_, err := asOperator(t, path).Exec(`ALTER TABLE jobs RENAME TO jobs_aside`)
 			require.NoError(t, err)
 
-			err = opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+			_, _, err = opened.KeepJob(context.Background(), deployRun().ID, 2, production)
 
 			require.ErrorContains(t, err, "the server cannot keep the job 86201099 of the run 30433650")
+		})
+
+		t.Run("a store that cannot read the run of the job after the keep gives an error that names the job and the run", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE runs RENAME TO runs_aside`)
+			require.NoError(t, err)
+			staging := deployRun().Jobs[1]
+			staging.Status = "completed"
+			staging.Conclusion = "success"
+
+			_, _, err = opened.KeepJob(context.Background(), deployRun().ID, 2, staging)
+
+			require.ErrorContains(t, err, "the server cannot keep the job 86201102 of the run 30433650")
 		})
 
 		t.Run("waits while another connection holds the write lock of the store, and then keeps the job", func(t *testing.T) {
@@ -1411,7 +1435,7 @@ func TestStore(t *testing.T) {
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
 			holdWriteLock(t, path, 300*time.Millisecond)
 
-			err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
+			_, _, err := opened.KeepJob(context.Background(), deployRun().ID, 2, production)
 
 			require.NoError(t, err)
 			expected := deployRun()
@@ -1424,7 +1448,7 @@ func TestStore(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, closed.Close())
 
-			err = closed.KeepJob(context.Background(), deployRun().ID, 2, production)
+			_, _, err = closed.KeepJob(context.Background(), deployRun().ID, 2, production)
 
 			require.ErrorContains(t, err, "the server cannot keep the job 86201099 of the run 30433650")
 		})
