@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -220,6 +221,16 @@ func (s *signIns) listOf(r *http.Request) (list []github.Repository, message str
 		return nil, "The board cannot read your repositories from GitHub: " + err.Error(), false
 	}
 	return list, "", false
+}
+
+func (s *signIns) repositoryOf(r *http.Request, repositories []github.Repository) (github.Repository, bool) {
+	found := slices.IndexFunc(repositories, func(repository github.Repository) bool {
+		return repository.Named(r.PathValue("owner"), r.PathValue("name"))
+	})
+	if found < 0 {
+		return github.Repository{}, false
+	}
+	return repositories[found], true
 }
 
 func (s *signIns) takeState(w http.ResponseWriter, r *http.Request) (page string, fromThisBrowser bool) {

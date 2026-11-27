@@ -5,10 +5,8 @@ import (
 	_ "embed"
 	"fmt"
 	"html/template"
-	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,11 +27,6 @@ const (
 	jobNameColumns    = 21
 	yamlNameColumns   = 15
 	commitsPolicy     = contentPolicy + "; script-src 'self'; connect-src 'self'"
-	commentEvery      = 15 * time.Second
-	updateEvery       = time.Second
-	lineWriteTimeout  = 10 * time.Second
-	updateLine        = "event: update\ndata:\n\n"
-	commentLine       = ": open\n\n"
 )
 
 //go:embed templates/commits.html
@@ -45,18 +38,16 @@ type commitsView struct {
 	signIns       *signIns
 	store         *store.Store
 	scripts       *scripts
-	updates       *updates
 	pages         *template.Template
 }
 
-func newCommitsView(config Config, publicAddress *url.URL, signIns *signIns, store *store.Store, scripts *scripts, updates *updates) *commitsView {
+func newCommitsView(config Config, publicAddress *url.URL, signIns *signIns, store *store.Store, scripts *scripts) *commitsView {
 	return &commitsView{
 		config:        config,
 		publicAddress: publicAddress,
 		signIns:       signIns,
 		store:         store,
 		scripts:       scripts,
-		updates:       updates,
 		pages:         template.Must(template.New("commits").Parse(commitsHTML)),
 	}
 }
@@ -88,7 +79,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repository, found := v.repositoryOf(r, repositories)
+	repository, found := v.signIns.repositoryOf(r, repositories)
 	if !found {
 		data.Message = noSuchRepository
 		v.render(w, http.StatusNotFound, data)
@@ -147,81 +138,6 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data.Pushes = v.pushRowsOf(repository, pushes, runs, selectedSHA)
 	data.OpenPullRequests = openPullRequests
 	v.render(w, http.StatusOK, data)
-}
-
-func (v *commitsView) followUpdates(w http.ResponseWriter, r *http.Request) {
-	in := signInOf(r)
-	repositories, message, refused := v.signIns.listOf(r)
-	if refused {
-		v.signIns.end(w, in)
-		v.signIns.refuse(w)
-		return
-	}
-	if message != "" {
-		http.Error(w, message, http.StatusBadGateway)
-		return
-	}
-	repository, found := v.repositoryOf(r, repositories)
-	if !found {
-		http.Error(w, noSuchRepository, http.StatusNotFound)
-		return
-	}
-
-	updated, stopFollowing := v.updates.follow(repository.ID)
-	defer stopFollowing()
-	stream := http.NewResponseController(w)
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("X-Accel-Buffering", "no")
-	writeLine := func(line string) bool {
-		if v.signIns.ended(in) {
-			return false
-		}
-		_ = stream.SetWriteDeadline(time.Now().Add(lineWriteTimeout))
-		_, _ = io.WriteString(w, line)
-		return stream.Flush() == nil
-	}
-
-	comments := time.NewTicker(commentEvery)
-	defer comments.Stop()
-	mustUpdate := true
-	var updatedAt time.Time
-	for {
-		var nextUpdate <-chan time.Time
-		if mustUpdate {
-			if wait := time.Until(updatedAt.Add(updateEvery)); wait > 0 {
-				nextUpdate = time.After(wait)
-			} else {
-				if !writeLine(updateLine) {
-					return
-				}
-				mustUpdate, updatedAt = false, time.Now()
-			}
-		}
-		select {
-		case <-r.Context().Done():
-			return
-		case _, open := <-updated:
-			if !open {
-				return
-			}
-			mustUpdate = true
-		case <-nextUpdate:
-		case <-comments.C:
-			if !writeLine(commentLine) {
-				return
-			}
-		}
-	}
-}
-
-func (v *commitsView) repositoryOf(r *http.Request, repositories []github.Repository) (github.Repository, bool) {
-	found := slices.IndexFunc(repositories, func(repository github.Repository) bool {
-		return repository.Named(r.PathValue("owner"), r.PathValue("name"))
-	})
-	if found < 0 {
-		return github.Repository{}, false
-	}
-	return repositories[found], true
 }
 
 func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository, now time.Time) ([]pipeline.Push, map[string][]pipeline.Run, error) {
