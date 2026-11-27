@@ -92,6 +92,16 @@ board.example.com {
 
 GitHub sends the webhooks of the App to the public address, so GitHub must reach it from the internet.
 
+The proxy must send the stream of updates of a page as the server writes it, with no buffer, as
+[Updates With No Reload](#updates-with-no-reload) tells. Caddy sends server-sent events with no buffer. nginx keeps no
+buffer for the stream, because the server sends the header `X-Accel-Buffering: no`. A proxy that closes an idle
+connection must wait more than 15 seconds, the time between two comment lines of a stream.
+
+Each open page of a repository holds one connection for its stream. Over HTTP/1.1, a browser opens at most six
+connections to one host, so a seventh page of the board in the same browser waits. A proxy that answers with HTTP/2, as
+Caddy does, puts the streams of a browser on one connection, so the browser can keep more than six pages of the board
+open.
+
 ## Set Up the GitHub App
 
 The board reads GitHub through its own GitHub App. The setup page creates the App with one button.
@@ -278,6 +288,7 @@ signs in is a viewer. These pages need no sign-in:
 
 - `/signin` and `/signin/done`, which sign a viewer in.
 - Before the setup ends, the setup pages. After the setup, the setup page needs a sign-in too.
+- The scripts of the board, under `/scripts/`, which hold no data, as [The Graph](#the-graph) tells.
 
 A viewer signs in in these steps:
 
@@ -291,7 +302,8 @@ A viewer signs in in these steps:
 4. The browser goes back to the page that it asked for. A path that is not a path of the board, for example an
    address of another host, sends the browser to `/`.
 
-A request with no sign-in that is not a `GET`, for example a click on a button, gets 401 and changes nothing. When
+A request with no sign-in that is not a `GET`, for example a click on a button, gets 401 and changes nothing. The
+stream of the updates of a repository also gets 401 with no sign-in, and does not go to `/signin`. When
 GitHub refuses the return, for example when the viewer cancels on GitHub, the page shows why, with a link that
 signs in again.
 
@@ -377,14 +389,16 @@ repository with no open pull request shows no section of pull requests. The head
 request whose merge commit it is, as [The Header](#the-header) tells.
 
 A repository with no commit in the store shows that the board holds no commit of it yet. The commits come from the
-backfill, and from each push to the default branch after it: a reload of the page shows a new push at the top of the
-list, selected, within a few seconds after GitHub sends its webhook, as [A Push](#a-push) tells. The open pull requests
-follow their webhooks too: a reload of the page lists a pull request that opens or opens again, shows the new head
-commit or the new title of a pull request, and no longer lists a pull request that closes, within a few seconds after
-GitHub sends the webhook, as [A Pull Request](#a-pull-request) tells. The runs and jobs of the commits and of the head
-commits follow their webhooks: a reload of the page shows each new run and job, and the state of each, within a few
-seconds after GitHub sends the webhook, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The page does not
-change while it is open.
+backfill, and from each push to the default branch after it: an open page shows a new push at the top of the list
+within a few seconds after GitHub sends its webhook, as [A Push](#a-push) tells. The open pull requests follow their
+webhooks too: an open page lists a pull request that opens or opens again, shows the new head commit or the new title
+of a pull request, and no longer lists a pull request that closes, within a few seconds after GitHub sends the webhook,
+as [A Pull Request](#a-pull-request) tells. The runs and jobs of the commits and of the head commits follow their
+webhooks: an open page shows each new run and job, and the state of each, within a few seconds after GitHub sends the
+webhook, as [The Work of a Delivery](#the-work-of-a-delivery) tells.
+
+The page changes with no reload, as [Updates With No Reload](#updates-with-no-reload) tells. The run time of each run
+and job in progress counts up each second.
 
 ### The Pushes
 
@@ -424,6 +438,43 @@ The rule has these limits:
 - A force push keeps the commits that it brought. The commits that it took off the branch stay in the store as commits
   of the default branch, so the page can still list them as pushes, until 50 newer commits come.
 
+### Updates With No Reload
+
+An open page of a repository or of a commit follows the updates of its repository. After the worker keeps the change
+of a run, a job, a push or a pull request of the repository, the server sends an update to each open page of that
+repository. An update carries no data. On each update, the page fetches the page of the commit that it shows, or the
+page of the repository when it shows no commit, with the rules of the page. Then it changes four parts: the list of
+pushes and open pull requests, the header of the selected commit, the graph, and the other runs on the SHA. It also
+takes from the fetched page the address that it fetches on the next update.
+
+- The selected commit stays the commit that the page shows, and its row stays marked. A new push shows at the top of
+  the list. A page that shows no commit shows the newest push, selected, when the first push comes.
+- The zoom and the scroll of the graph stay, because an update does not change the zoom controls or the frame. A
+  selected commit that gets its first run shows its graph, fitted.
+- The run time of each run and job in progress, and "Running for" in the header, count up each second from the time
+  of the page. The count adds to the seconds that the server gives, so a clock of the viewer that is wrong does not
+  change it.
+- An answer other than 200, for example after the sign-in ends, changes nothing on the page.
+- A delivery of a run of a commit that the store does not hold, of a job of a run that the store does not hold, or of
+  a push whose compare lists no commit, sends no update. A delivery of an older state of a run or a job that the store holds still sends an update, and the page then
+  fetches the same state. A backfill sends no update: a reload shows what it kept.
+
+The page reads the updates from the stream `/repositories/{owner}/{name}/updates`, as server-sent events:
+
+- Only a signed-in viewer who can open the page of the repository can open its stream. Any other viewer gets 404, also
+  when the store holds the repository. A request with no sign-in gets 401, and does not go to `/signin`.
+- The stream sends one update at once. After that, it sends one update after each change of the repository, and at
+  most one update each second: the changes of one second give one update.
+- The stream sends a comment line every 15 seconds, so that a proxy does not close it as idle.
+- The stream ends at its next line after the sign-in of its viewer ends, by a sign-out or by the expiry of the user
+  token. It also ends at its next line after the list of the viewer, which the board reads from GitHub again after 10
+  minutes, no longer holds the repository, or when GitHub refuses that read or fails. A stop of the server ends each
+  stream at once.
+
+When the connection to the board drops, the page shows a note and connects again. When it connects again, the note
+goes, and the page shows the newest state, because the stream sends an update at once. While the note stays, reload the
+page. After a restart of the board, each viewer signs in again, and a reload of the page does that.
+
 ## The Page of a Commit
 
 The page `/repositories/{owner}/{name}/commits/{sha}`, for example
@@ -452,7 +503,7 @@ The selected commit shows:
   merged pull request is not its merge commit, so it names no pull request.
 - The overall state of its pipeline, with its icon.
 - The time from the first queued run to the last end of a run or a job. While a run of the pipeline has not completed,
-  the time runs to the time of the page, as "Running for".
+  the time runs to the time of the page, as "Running for", and counts up each second.
 - The number of runs and the number of their jobs.
 
 A commit with no run shows that GitHub has no workflow run for it, and no graph.
@@ -516,12 +567,21 @@ Under the header, the page draws the graph of the pipeline:
 - A name too long for its box is cut, with "…" at the end. The whole name shows as the title of the box, which the
   browser shows when the pointer is on the box.
 
-The server draws the graph as SVG, and the page has no script. The graph opens fitted to the width of the page: a
-graph wider than the page shrinks to it, and a narrower graph keeps its size. The controls "Zoom" above the graph set
-the zoom to Fit, or to 50 %, 75 %, 100 %, 150 % or 200 % of the natural size of the graph, and mark the control that
-is on. The graph stands in a frame: a graph larger than the frame scrolls in both directions inside it, and the page
-around it does not get wider. Each link of the graph works at every zoom. Radio buttons and CSS rules set the zoom,
-so the content security policy allows no script. The page does not keep the zoom: the next page opens fitted again.
+The server draws the graph as SVG. The graph opens fitted to the width of the page: a graph wider than the page
+shrinks to it, and a narrower graph keeps its size. The controls "Zoom" above the graph set the zoom to Fit, or to
+50 %, 75 %, 100 %, 150 % or 200 % of the natural size of the graph, and mark the control that is on. The graph stands
+in a frame: a graph larger than the frame scrolls in both directions inside it, and the page around it does not get
+wider. Each link of the graph works at every zoom. Radio buttons and CSS rules set the zoom, so the zoom needs no
+script. The page does not keep the zoom: the next page opens fitted again. An update keeps the zoom, as
+[Updates With No Reload](#updates-with-no-reload) tells.
+
+The page runs only the scripts of the board: htmx, its SSE extension, and the script that counts the run times and
+shows the note of a lost connection. The server sends each from the binary at `/scripts/{hash}/{name}`, where the hash
+comes from the content of the script. A script needs no sign-in, and the browser keeps it for one year, because a new
+content gets a new address. The content security policy of the page allows only the scripts of the address of the
+board and connections to it (`script-src 'self'; connect-src 'self'`), and the page has no inline script. The other
+pages allow no script, except the setup page, which allows only its one inline script. Every answer of the server
+carries `X-Content-Type-Options: nosniff`.
 
 A line shows no rule: no mark "derived" or "earlier attempt", and no wait between two runs. `gh pipeline` shows those
 marks, as [The Upstream Run](cli.md#the-upstream-run) tells.

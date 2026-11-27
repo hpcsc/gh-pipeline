@@ -108,7 +108,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document the updates of the board",
       "language": "Markdown",
       "testable": false,

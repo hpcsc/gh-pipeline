@@ -335,10 +335,11 @@ only the repositories that the token of that person can read.
 
 ## The Board
 
-The server makes the pages as HTML with `html/template`. htmx changes the parts of a page that an update touches,
-and the server sends the updates as server-sent events. Plain JavaScript shows times in the time zone of the
-viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The board has no build step for
-the frontend.
+The server makes the pages as HTML with `html/template`, and sends the updates as server-sent events. An update
+carries no data. On each update, the page fetches the page that it shows, and htmx changes the parts that the update
+touches. So the page shows only what the rules of the page let its viewer see. Plain JavaScript shows times in the
+time zone of the viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The board has no
+build step for the frontend: htmx, its SSE extension and the script of the board come from the binary.
 
 [prototype/board.html](prototype/board.html) is a prototype of the board, with made-up data for an example
 repository. Open the file in a browser to try the views.
@@ -371,7 +372,7 @@ from `created_at` to `started_at`, and the run time, from `started_at` to `compl
 | GitHub API | `google/go-github`, with `cli/go-gh` for the token of `gh` (the CLI and the local mode) and `bradleyfalzon/ghinstallation` for the App |
 | Workflow files | `rhysd/actionlint`, pinned to one exact version, because its library API does not follow semantic versions |
 | Database | SQLite, through `modernc.org/sqlite` |
-| Pages | `html/template`, htmx, server-sent events |
+| Pages | `html/template`, server-sent events, and htmx with its SSE extension (`htmx-ext-sse`), served from the binary |
 | Release | GoReleaser: bare binaries for `gh extension install`, and a container image for the server |
 
 ## Tests

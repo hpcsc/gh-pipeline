@@ -282,16 +282,16 @@ changes the graph with the zoom kept, and a stop and a start of the connection s
 the scripts and the policy of the page; `docs/design.md` tells how an update reaches a page.
 
 **Acceptance Criteria:**
-- [ ] "The Page of a Repository" says that the page changes with no reload, and that the run times in progress count
+- [x] "The Page of a Repository" says that the page changes with no reload, and that the run times in progress count
   up.
-- [ ] A section tells the stream of the updates of a repository: its address, who can open it, the answer with no
+- [x] A section tells the stream of the updates of a repository: its address, who can open it, the answer with no
   sign-in, one update at once and at most one each second, the comment lines, its end, and what the page does when the
   connection drops.
-- [ ] "The Graph" no longer says that the page has no script: the zoom needs no script, and the page runs only the
+- [x] "The Graph" no longer says that the page has no script: the zoom needs no script, and the page runs only the
   scripts of the board, with the policy of the page.
-- [ ] "The Proxy in Front of the Server" says that the proxy must not buffer the stream, and that a proxy with HTTP/2
+- [x] "The Proxy in Front of the Server" says that the proxy must not buffer the stream, and that a proxy with HTTP/2
   lets a browser keep more than six pages of the board open.
-- [ ] `docs/design.md` "The Board" tells that an update carries no data and that the page fetches the parts that it
+- [x] `docs/design.md` "The Board" tells that an update carries no data and that the page fetches the parts that it
   shows, and "The Stack" names the SSE extension of htmx, served from the binary.
 
 **Affected Files/Modules:**
