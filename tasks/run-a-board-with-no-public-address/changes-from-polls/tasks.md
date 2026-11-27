@@ -279,25 +279,25 @@ and keeps a push or a pull request as the worker keeps the change of a `push` or
 pages show a new push at the top of the list, and the pull requests as they open, change and close.
 
 **Acceptance Criteria:**
-- [ ] A pass reads the SHA of the newest commit of the default branch with the SHA that it read before. When the SHA
+- [x] A pass reads the SHA of the newest commit of the default branch with the SHA that it read before. When the SHA
   moves, the store keeps the commits of the push from the commit before, and the runs of the newest commit with their
   jobs and workflow files, as for a push delivery. The first pass after a start takes the commit before from the
   newest commit of the default branch that the store holds.
-- [ ] A newest commit that the store holds already as a commit of the default branch changes nothing. A move back to an
+- [x] A newest commit that the store holds already as a commit of the default branch changes nothing. A move back to an
   older commit keeps no commit, and two commits with no common ancestor keep the newest commit alone, as for a push
   delivery.
-- [ ] A pass reads the open pull requests with the ETag of the answer before. A pull request that opens, opens again,
+- [x] A pass reads the open pull requests with the ETag of the answer before. A pull request that opens, opens again,
   or gets a new head commit or a new title is kept with its head commit, which the pass reads with its runs when the
   store does not hold it, as for a `pull_request` delivery.
-- [ ] A pull request that the store holds as open and that the open pull requests no longer hold is read alone:
+- [x] A pull request that the store holds as open and that the open pull requests no longer hold is read alone:
   merged, it is kept as merged with its merge commit; closed with no merge, it leaves the store with its head commit, as
   for a closed delivery. This holds also for a pull request that closed while the board was stopped.
-- [ ] Each write of a pull request goes through the guard of the backfill, so a backfill in progress does not write
+- [x] Each write of a pull request goes through the guard of the backfill, so a backfill in progress does not write
   over it or delete it.
-- [ ] A refused read of the commits of a push, or of the head commit of a pull request, keeps none of it, marks the
+- [x] A refused read of the commits of a push, or of the head commit of a pull request, keeps none of it, marks the
   repository to backfill, and the next pass reads it again. A pass that keeps a push or a pull request sends an update
   to the open pages of the repository.
-- [ ] On a store that a board with webhooks filled, the first pass in the poll mode keeps each push and each change of
+- [x] On a store that a board with webhooks filled, the first pass in the poll mode keeps each push and each change of
   a pull request that GitHub made while the board was stopped, and every row of the store stays.
 
 **Affected Files/Modules:**

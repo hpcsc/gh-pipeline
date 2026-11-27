@@ -95,7 +95,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Poll the pushes to the default branch and the pull requests of each repository",
       "language": "Go",
       "testable": true,

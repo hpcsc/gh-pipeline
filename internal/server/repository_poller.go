@@ -4,14 +4,21 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
-const repositoriesPollEvery = 15 * time.Second
+const (
+	repositoriesPollEvery         = 15 * time.Second
+	readFailedForARunKeep         = "the poll cannot read the jobs or the workflow file of a run from GitHub, keeps the run as GitHub gives it, and marks the repository to backfill"
+	readFailedForAPushKeep        = "the poll cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill"
+	readFailedForAPullRequestKeep = "the poll cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill"
+)
 
 type repositoryPoller struct {
 	config        Config
@@ -20,7 +27,7 @@ type repositoryPoller struct {
 	clients       *clients
 	keeper        *keeper
 	answersBefore map[int64]*answersBefore
-	refused       map[int64]bool
+	unreadable    map[int64]bool
 	gone          map[int64]bool
 }
 
@@ -33,7 +40,7 @@ func newRepositoryPoller(config Config, setup *setup, store *store.Store, backfi
 		clients:       clients,
 		keeper:        newKeeper(config, clients, store, backfiller, updates),
 		answersBefore: map[int64]*answersBefore{},
-		refused:       map[int64]bool{},
+		unreadable:    map[int64]bool{},
 		gone:          map[int64]bool{},
 	}
 }
@@ -64,7 +71,7 @@ func (p *repositoryPoller) pollRepository(ctx context.Context, repository github
 	client, readErr := p.clients.forRepository(repository)
 	if readErr == nil {
 		var err error
-		if readErr, err = p.pollRuns(ctx, client, repository, before); err != nil {
+		if readErr, err = p.pollChanges(ctx, client, repository, before); err != nil {
 			return err
 		}
 	}
@@ -72,15 +79,156 @@ func (p *repositoryPoller) pollRepository(ctx context.Context, repository github
 		return nil
 	}
 	if readErr != nil {
-		if !p.refused[repository.ID] {
-			p.config.Log.Warn("the poll cannot read a repository from GitHub, and reads it again with no ETag in the next pass", "repository", repository.FullName(), "error", readErr)
+		if !p.unreadable[repository.ID] {
+			p.config.Log.Warn("the poll cannot read a repository from GitHub, and reads it again in the next pass", "repository", repository.FullName(), "error", readErr)
 		}
-		p.refused[repository.ID] = true
-		delete(p.answersBefore, repository.ID)
+		p.unreadable[repository.ID] = true
 		return nil
 	}
-	delete(p.refused, repository.ID)
+	delete(p.unreadable, repository.ID)
 	return nil
+}
+
+func (p *repositoryPoller) pollChanges(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+	for _, pollChange := range []func(context.Context, *github.Client, github.Repository, *answersBefore) (error, error){
+		p.pollPush,
+		p.pollOpenPullRequests,
+		p.pollRuns,
+		p.pollPullRequestsLeftOut,
+		p.pollClosedPullRequests,
+	} {
+		if readErr, err := pollChange(ctx, client, repository, before); readErr != nil || err != nil {
+			return readErr, err
+		}
+	}
+	return nil, nil
+}
+
+func (p *repositoryPoller) pollPush(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+	newest, readErr := client.NewestCommitIfChanged(ctx, before.newestCommitSHA)
+	if errors.Is(readErr, github.ErrNotChanged) {
+		return nil, nil
+	}
+	if readErr != nil {
+		return readErr, nil
+	}
+	if newest == "" {
+		return nil, nil
+	}
+	pushedFrom, err := p.newestHeldCommit(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+	if newest != pushedFrom {
+		readErr, err := p.keeper.keepPush(ctx, github.PushChange{Repository: repository, Before: pushedFrom, After: newest})
+		if err != nil {
+			return nil, err
+		}
+		p.logReadFailedForKeep(repository, readFailedForAPushKeep, readErr)
+	}
+	before.newestCommitSHA = newest
+	return nil, nil
+}
+
+func (p *repositoryPoller) newestHeldCommit(ctx context.Context, repository github.Repository) (string, error) {
+	newest, err := p.store.Commits(ctx, repository.ID, 1)
+	if err != nil || len(newest) == 0 {
+		return "", err
+	}
+	return newest[0].SHA, nil
+}
+
+func (p *repositoryPoller) pollOpenPullRequests(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+	listed, etag, readErr := client.OpenPullRequestsIfChanged(ctx, before.openPullRequestsETag)
+	changed := !errors.Is(readErr, github.ErrNotChanged)
+	if changed && readErr != nil {
+		return readErr, nil
+	}
+	if !changed {
+		listed = before.openPullRequests
+	}
+	held, err := p.store.PullRequests(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	var kept []pipeline.PullRequest
+	for _, pullRequest := range listed {
+		if !slices.Contains(held, pullRequest) {
+			readErr, err := p.keeper.keepPullRequest(ctx, github.PullRequestChange{Repository: repository, PullRequest: pullRequest})
+			if err != nil {
+				return nil, err
+			}
+			if readErr != nil {
+				p.logReadFailedForKeep(repository, readFailedForAPullRequestKeep, readErr)
+				continue
+			}
+		}
+		kept = append(kept, pullRequest)
+	}
+	if changed {
+		before.openPullRequestsETag = etag
+	}
+	before.openPullRequests = kept
+	return nil, nil
+}
+
+func (p *repositoryPoller) pollPullRequestsLeftOut(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+	held, err := p.store.PullRequests(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, pullRequest := range held {
+		if pullRequest.Merged() || before.listsOpenPullRequest(pullRequest.Number) || before.openWhenReadAlone[pullRequest.Number] {
+			continue
+		}
+		read, closed, readErr := client.PullRequest(ctx, pullRequest.Number)
+		gone := errors.Is(readErr, github.ErrNotFound)
+		if readErr != nil && !gone {
+			return readErr, nil
+		}
+		left := github.PullRequestChange{Repository: repository, PullRequest: read, Closed: closed}
+		switch {
+		case gone:
+			left.PullRequest, left.Closed = pipeline.PullRequest{Number: pullRequest.Number}, true
+		case !closed:
+			before.readAloneAsOpen(pullRequest.Number)
+			if read == pullRequest {
+				continue
+			}
+		}
+		readErr, err := p.keeper.keepPullRequest(ctx, left)
+		if err != nil {
+			return nil, err
+		}
+		p.logReadFailedForKeep(repository, readFailedForAPullRequestKeep, readErr)
+	}
+	return nil, nil
+}
+
+func (p *repositoryPoller) pollClosedPullRequests(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+	closed, etag, readErr := client.ClosedPullRequestsIfChanged(ctx, before.closedPullRequestsETag)
+	if errors.Is(readErr, github.ErrNotChanged) {
+		return nil, nil
+	}
+	if readErr != nil {
+		return readErr, nil
+	}
+	held, err := p.store.PullRequests(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, pullRequest := range closed {
+		heldAt := slices.IndexFunc(held, func(heldOne pipeline.PullRequest) bool { return heldOne.Number == pullRequest.Number })
+		unchanged := heldAt >= 0 && held[heldAt] == pullRequest
+		if unchanged || (!pullRequest.Merged() && heldAt < 0) {
+			continue
+		}
+		if _, err := p.keeper.keepPullRequest(ctx, github.PullRequestChange{Repository: repository, PullRequest: pullRequest, Closed: true}); err != nil {
+			return nil, err
+		}
+	}
+	before.closedPullRequestsETag = etag
+	return nil, nil
 }
 
 func (p *repositoryPoller) pollRuns(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
@@ -88,74 +236,140 @@ func (p *repositoryPoller) pollRuns(ctx context.Context, client *github.Client, 
 	if err != nil {
 		return nil, err
 	}
+	followed := slices.DeleteFunc(notCompleted, func(run github.RunOfCommit) bool { return p.gone[run.Run.ID] })
+	following := p.byID(followed)
 
-	listed, etag, readErr := client.NewestRunsIfChanged(ctx, before.newestRuns)
-	if !errors.Is(readErr, github.ErrNotChanged) {
-		if readErr != nil {
-			return readErr, nil
+	newest, newestETag, readErr := client.NewestRunsIfChanged(ctx, before.newestRunsETag)
+	newestChanged := !errors.Is(readErr, github.ErrNotChanged)
+	if newestChanged && readErr != nil {
+		return readErr, nil
+	}
+	inProgress, inProgressETag, readErr := client.RunsInProgressIfChanged(ctx, before.runsInProgressETag)
+	inProgressChanged := !errors.Is(readErr, github.ErrNotChanged)
+	if inProgressChanged && readErr != nil {
+		return readErr, nil
+	}
+	if !newestChanged {
+		newest = before.newestRuns
+	}
+	if !inProgressChanged {
+		inProgress = before.runsInProgress
+	}
+	listedBefore := p.byID(slices.Concat(before.newestRuns, before.runsInProgress))
+	listed := p.byID(slices.Concat(newest, inProgress))
+
+	kept := map[int64]bool{}
+	for _, run := range slices.Concat(newest, inProgress) {
+		_, isFollowed := following[run.Run.ID]
+		if kept[run.Run.ID] || isFollowed || reflect.DeepEqual(listedBefore[run.Run.ID], run) {
+			continue
 		}
-		for _, run := range listed {
-			if readErr, err := p.keeper.keepRun(ctx, github.RunChange{Repository: repository, RunOfCommit: run}); readErr != nil || err != nil {
-				return readErr, err
-			}
+		kept[run.Run.ID] = true
+		readErr, err := p.keeper.keepRun(ctx, github.RunChange{Repository: repository, RunOfCommit: run})
+		if err != nil {
+			return nil, err
 		}
-		before.setNewestRuns(listed, etag)
+		p.logReadFailedForKeep(repository, readFailedForARunKeep, readErr)
 	}
 
-	followed := slices.DeleteFunc(notCompleted, func(run github.RunOfCommit) bool { return p.gone[run.Run.ID] })
 	before.followRuns(followed)
 	for _, run := range followed {
 		etags := before.etagsOf(run.Run.ID)
-		if before.leftOutOfNewestRuns(run.Run.ID) {
-			if readErr, err := p.pollRunAlone(ctx, client, repository, run.Run.ID, etags); readErr != nil || err != nil {
-				return readErr, err
+		listedRun, inLists := listed[run.Run.ID]
+		changedSinceBefore := !reflect.DeepEqual(listedBefore[run.Run.ID], listedRun)
+		var runETag string
+		if !inLists {
+			read, etag, readErr := client.RunIfChanged(ctx, run.Run.ID, etags.run)
+			if errors.Is(readErr, github.ErrNotFound) {
+				p.gone[run.Run.ID] = true
+				p.config.Log.Info("GitHub no longer gives a run that the store holds as not completed, and the poll reads it no more", "repository", repository.FullName(), "run", run.Run.ID)
+				continue
+			}
+			if !errors.Is(readErr, github.ErrNotChanged) {
+				if readErr != nil {
+					return readErr, nil
+				}
+				listedRun, changedSinceBefore, runETag = read, true, etag
 			}
 		}
-		if p.gone[run.Run.ID] {
-			continue
-		}
-		if readErr, err := p.pollJobs(ctx, client, run.Run.ID, etags); readErr != nil || err != nil {
+
+		if readErr, err := p.pollJobs(ctx, client, repository, run, etags); readErr != nil || err != nil {
 			return readErr, err
 		}
+		if !changedSinceBefore {
+			continue
+		}
+		readErr, err := p.keeper.keepRun(ctx, github.RunChange{Repository: repository, RunOfCommit: listedRun})
+		if err != nil {
+			return nil, err
+		}
+		p.logReadFailedForKeep(repository, readFailedForARunKeep, readErr)
+		if runETag != "" {
+			etags.run = runETag
+		}
+	}
+
+	if newestChanged {
+		before.newestRunsETag, before.newestRuns = newestETag, newest
+	}
+	if inProgressChanged {
+		before.runsInProgressETag, before.runsInProgress = inProgressETag, inProgress
 	}
 	return nil, nil
 }
 
-func (p *repositoryPoller) pollRunAlone(ctx context.Context, client *github.Client, repository github.Repository, runID int64, etags *runETags) (readErr, err error) {
-	read, etag, readErr := client.RunIfChanged(ctx, runID, etags.run)
-	if errors.Is(readErr, github.ErrNotFound) {
-		p.gone[runID] = true
-		p.config.Log.Info("GitHub no longer gives a run that the store holds as not completed, and the poll reads it no more", "repository", repository.FullName(), "run", runID)
-		return nil, nil
-	}
+func (p *repositoryPoller) pollJobs(ctx context.Context, client *github.Client, repository github.Repository, run github.RunOfCommit, etags *runETags) (readErr, err error) {
+	jobs, etag, readErr := client.JobsIfChanged(ctx, run.Run.ID, etags.jobs)
 	if errors.Is(readErr, github.ErrNotChanged) {
 		return nil, nil
 	}
 	if readErr != nil {
 		return readErr, nil
 	}
-	if readErr, err := p.keeper.keepRun(ctx, github.RunChange{Repository: repository, RunOfCommit: read}); readErr != nil || err != nil {
-		return readErr, err
-	}
-	etags.run = etag
-	return nil, nil
-}
-
-func (p *repositoryPoller) pollJobs(ctx context.Context, client *github.Client, runID int64, etags *runETags) (readErr, err error) {
-	jobs, etag, readErr := client.JobsIfChanged(ctx, runID, etags.jobs)
-	if errors.Is(readErr, github.ErrNotChanged) {
-		return nil, nil
-	}
-	if readErr != nil {
-		return readErr, nil
+	held, err := p.heldJobs(ctx, repository, run.HeadSHA)
+	if err != nil {
+		return nil, err
 	}
 	for _, job := range jobs {
+		if held[job.Job.ID] == job.Job {
+			continue
+		}
 		if err := p.keeper.keepJob(ctx, job); err != nil {
 			return nil, err
 		}
 	}
 	etags.jobs = etag
 	return nil, nil
+}
+
+func (p *repositoryPoller) heldJobs(ctx context.Context, repository github.Repository, headSHA string) (map[int64]pipeline.Job, error) {
+	runs, err := p.store.Runs(ctx, repository.ID, headSHA)
+	if err != nil {
+		return nil, err
+	}
+	held := map[int64]pipeline.Job{}
+	for _, heldRun := range runs {
+		for _, job := range heldRun.Jobs {
+			held[job.ID] = job
+		}
+	}
+	return held, nil
+}
+
+func (p *repositoryPoller) logReadFailedForKeep(repository github.Repository, message string, readErr error) {
+	if readErr != nil {
+		p.config.Log.Warn(message, "repository", repository.FullName(), "error", readErr)
+	}
+}
+
+func (p *repositoryPoller) byID(runs []github.RunOfCommit) map[int64]github.RunOfCommit {
+	byID := map[int64]github.RunOfCommit{}
+	for _, run := range runs {
+		if _, found := byID[run.Run.ID]; !found {
+			byID[run.Run.ID] = run
+		}
+	}
+	return byID
 }
 
 func (p *repositoryPoller) logStoreError(ctx context.Context, err error) {
@@ -165,21 +379,27 @@ func (p *repositoryPoller) logStoreError(ctx context.Context, err error) {
 }
 
 type answersBefore struct {
-	newestRuns       string
-	newestRunsListed map[int64]bool
-	etagsOfRuns      map[int64]*runETags
+	newestCommitSHA        string
+	openPullRequestsETag   string
+	openPullRequests       []pipeline.PullRequest
+	openWhenReadAlone      map[int]bool
+	closedPullRequestsETag string
+	newestRunsETag         string
+	newestRuns             []github.RunOfCommit
+	runsInProgressETag     string
+	runsInProgress         []github.RunOfCommit
+	etagsOfRuns            map[int64]*runETags
 }
 
-func (a *answersBefore) setNewestRuns(listed []github.RunOfCommit, etag string) {
-	a.newestRuns = etag
-	a.newestRunsListed = map[int64]bool{}
-	for _, run := range listed {
-		a.newestRunsListed[run.Run.ID] = true
+func (a *answersBefore) readAloneAsOpen(number int) {
+	if a.openWhenReadAlone == nil {
+		a.openWhenReadAlone = map[int]bool{}
 	}
+	a.openWhenReadAlone[number] = true
 }
 
-func (a *answersBefore) leftOutOfNewestRuns(runID int64) bool {
-	return !a.newestRunsListed[runID]
+func (a *answersBefore) listsOpenPullRequest(number int) bool {
+	return slices.ContainsFunc(a.openPullRequests, func(pullRequest pipeline.PullRequest) bool { return pullRequest.Number == number })
 }
 
 func (a *answersBefore) followRuns(runs []github.RunOfCommit) {

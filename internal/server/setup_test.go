@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -932,6 +933,7 @@ type fakeGitHub struct {
 	mu                 sync.Mutex
 	answers            map[string]fakeAnswer
 	received           []string
+	receivedAt         []time.Time
 	ifNoneMatch        []string
 	timesLeft          []time.Duration
 	toWebhook          []string
@@ -1087,6 +1089,18 @@ func (f *fakeGitHub) answerMergedPullRequests(repository github.Repository, toke
 	return f.answer(fmt.Sprintf("GET %s Bearer %s", closedPullRequestsURL(repository), token), http.StatusOK, mustJSON(listed))
 }
 
+func (f *fakeGitHub) answerClosedPullRequests(repository github.Repository, token, etag string, pullRequests ...pipeline.PullRequest) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, pullRequest := range pullRequests {
+		closed := map[string]any{"number": pullRequest.Number, "title": pullRequest.Title, "html_url": pullRequest.URL, "state": "closed", "merged_at": nil, "merge_commit_sha": "e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2"}
+		if pullRequest.Merged() {
+			closed["merged_at"], closed["merge_commit_sha"] = "2026-11-20T09:20:01Z", pullRequest.MergeCommitSHA
+		}
+		listed = append(listed, closed)
+	}
+	return f.answerWithHeader(fmt.Sprintf("GET %s Bearer %s", closedPullRequestsURL(repository), token), http.StatusOK, mustJSON(listed), http.Header{"Etag": {etag}})
+}
+
 func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string, runs ...pipeline.Run) *fakeGitHub {
 	listed := []map[string]any{}
 	for _, run := range runs {
@@ -1108,6 +1122,14 @@ func (f *fakeGitHub) answerNewestRuns(repository github.Repository, token, etag 
 	return f.answerWithHeader(newestRunsRequest(repository, token), http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "workflow_runs": listed}), http.Header{"Etag": {etag}})
 }
 
+func (f *fakeGitHub) answerRunsInProgress(repository github.Repository, token, etag string, runs ...github.RunOfCommit) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, run := range runs {
+		listed = append(listed, runJSON(run))
+	}
+	return f.answerWithHeader(runsInProgressRequest(repository, token), http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "workflow_runs": listed}), http.Header{"Etag": {etag}})
+}
+
 func (f *fakeGitHub) answerRun(repository github.Repository, token, etag string, run github.RunOfCommit) *fakeGitHub {
 	return f.answerWithHeader(runRequest(repository, token, run.Run.ID), http.StatusOK, mustJSON(runJSON(run)), http.Header{"Etag": {etag}})
 }
@@ -1118,6 +1140,22 @@ func (f *fakeGitHub) answerJobsOf(repository github.Repository, token string, ru
 		listed = append(listed, jobJSON(run.ID, run.Attempt, job))
 	}
 	return f.answerWithHeader(jobsRequest(repository, token, run.ID), http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "jobs": listed}), http.Header{"Etag": {etag}})
+}
+
+func (f *fakeGitHub) answerNewestCommit(repository github.Repository, token, sha string) *fakeGitHub {
+	return f.answerWithHeader(newestCommitRequest(repository, token), http.StatusOK, sha, http.Header{"Etag": {`"` + sha + `"`}})
+}
+
+func (f *fakeGitHub) answerPolledPullRequests(repository github.Repository, token, etag string, pullRequests ...pipeline.PullRequest) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, pullRequest := range pullRequests {
+		listed = append(listed, pullRequestJSON(pullRequest, "open"))
+	}
+	return f.answerWithHeader(polledPullRequestsRequest(repository, token), http.StatusOK, mustJSON(listed), http.Header{"Etag": {etag}})
+}
+
+func (f *fakeGitHub) answerPullRequest(repository github.Repository, token string, pullRequest pipeline.PullRequest, state string) *fakeGitHub {
+	return f.answer(pullRequestRequest(repository, token, pullRequest.Number), http.StatusOK, mustJSON(pullRequestJSON(pullRequest, state)))
 }
 
 func (f *fakeGitHub) answerNotChanged(request, etag string) *fakeGitHub {
@@ -1172,6 +1210,18 @@ func (f *fakeGitHub) requests() []string {
 	return f.received
 }
 
+func (f *fakeGitHub) timesOf(request string) []time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var times []time.Time
+	for n, received := range f.received {
+		if received == request {
+			times = append(times, f.receivedAt[n])
+		}
+	}
+	return times
+}
+
 func (f *fakeGitHub) ifNoneMatchOf(request string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1215,6 +1265,7 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 		f.timesLeftOfWebhook = append(f.timesLeftOfWebhook, timeLeft)
 	} else {
 		f.received = append(f.received, r.Method+" "+r.URL.String())
+		f.receivedAt = append(f.receivedAt, time.Now())
 		f.ifNoneMatch = append(f.ifNoneMatch, r.Header.Get("If-None-Match"))
 		f.timesLeft = append(f.timesLeft, timeLeft)
 	}
@@ -1331,8 +1382,31 @@ func jobJSON(runID int64, runAttempt int, job pipeline.Job) map[string]any {
 	return map[string]any{"id": job.ID, "run_id": runID, "run_attempt": runAttempt, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "started_at": job.StartedAt, "completed_at": job.EndedAt}
 }
 
+func pullRequestJSON(pullRequest pipeline.PullRequest, state string) map[string]any {
+	return map[string]any{
+		"number": pullRequest.Number, "title": pullRequest.Title, "html_url": pullRequest.URL, "state": state,
+		"head": map[string]any{"sha": pullRequest.HeadSHA}, "merged": pullRequest.Merged(), "merge_commit_sha": cmp.Or(pullRequest.MergeCommitSHA, "c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0"),
+	}
+}
+
+func newestCommitRequest(repository github.Repository, token string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/commits/HEAD Bearer %s", repository.FullName(), token)
+}
+
+func polledPullRequestsRequest(repository github.Repository, token string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/pulls?direction=desc&per_page=100&sort=updated&state=open Bearer %s", repository.FullName(), token)
+}
+
+func pullRequestRequest(repository github.Repository, token string, number int) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/pulls/%d Bearer %s", repository.FullName(), number, token)
+}
+
 func newestRunsRequest(repository github.Repository, token string) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs?per_page=100 Bearer %s", repository.FullName(), token)
+}
+
+func runsInProgressRequest(repository github.Repository, token string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs?per_page=100&status=in_progress Bearer %s", repository.FullName(), token)
 }
 
 func runRequest(repository github.Repository, token string, runID int64) string {

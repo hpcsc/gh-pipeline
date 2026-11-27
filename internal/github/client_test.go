@@ -1521,6 +1521,29 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	closedPullRequestsURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&per_page=100&sort=updated&state=closed"
+
+	t.Run("closed pull requests if changed", func(t *testing.T) {
+		t.Run("gives the 100 closed pull requests that GitHub updated last, in one read, each with its number, its title and its address on GitHub, a merged one with the SHA of its merge commit, and one closed with no merge with no merge commit, although GitHub names the commit of its test merge", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(closedPullRequestsURL, http.StatusOK, "closed_pull_requests.json", http.Header{
+				"Etag": {`W/"61c0e2a9"`},
+				"Link": {`<https://api.github.com/repositories/2020202/pulls?direction=desc&page=2&per_page=100&sort=updated&state=closed>; rel="next"`},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, _, err := client.ClosedPullRequestsIfChanged(context.Background(), "")
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{
+				{Number: 54, Title: "Add a retry to the payment client", URL: "https://github.com/octo-org/payments/pull/54", MergeCommitSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"},
+				{Number: 53, Title: "Try a second payment provider", URL: "https://github.com/octo-org/payments/pull/53"},
+				{Number: 49, Title: "Log the retry of the payment client", URL: "https://github.com/octo-org/payments/pull/49", MergeCommitSHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"},
+			}, pullRequests)
+			require.Equal(t, []string{closedPullRequestsURL}, gitHub.requests)
+		})
+	})
+
 	t.Run("pull request", func(t *testing.T) {
 		pullRequestURL := "https://api.github.com/repos/octo-org/payments/pulls/61"
 
@@ -1651,6 +1674,13 @@ func TestClient(t *testing.T) {
 				etagHeader: `W/"2d7f0c41"`, fromAnswerBefore: `W/"90ab17ce"`, ifNoneMatch: `W/"90ab17ce"`, ofAnswer: `W/"2d7f0c41"`,
 				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
 					return client.RunsInProgressIfChanged(context.Background(), fromAnswerBefore)
+				},
+			},
+			{
+				name: "the closed pull requests", owner: "octo-org", repository: "payments", url: closedPullRequestsURL, file: "closed_pull_requests.json",
+				etagHeader: `W/"61c0e2a9"`, fromAnswerBefore: `W/"0e4d9b72"`, ifNoneMatch: `W/"0e4d9b72"`, ofAnswer: `W/"61c0e2a9"`,
+				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
+					return client.ClosedPullRequestsIfChanged(context.Background(), fromAnswerBefore)
 				},
 			},
 			{

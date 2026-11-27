@@ -179,20 +179,30 @@ func (c *Client) MergedPullRequests(ctx context.Context, closedCount int) ([]pip
 		return nil, err
 	}
 
-	var merged []pipeline.PullRequest
-	for _, pullRequest := range listed {
-		if pullRequest.MergedAt == nil || pullRequest.GetMergeCommitSHA() == "" {
-			continue
-		}
-		merged = append(merged, pipeline.PullRequest{
-			Number:         pullRequest.GetNumber(),
-			Title:          pullRequest.GetTitle(),
-			URL:            pullRequest.GetHTMLURL(),
-			MergeCommitSHA: pullRequest.GetMergeCommitSHA(),
-		})
+	return slices.DeleteFunc(c.closedOf(listed), func(pullRequest pipeline.PullRequest) bool { return !pullRequest.Merged() }), nil
+}
+
+func (c *Client) ClosedPullRequestsIfChanged(ctx context.Context, etag string) ([]pipeline.PullRequest, string, error) {
+	var listed []*gogithub.PullRequest
+	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/pulls?direction=desc&per_page=100&sort=updated&state=closed", c.owner, c.name), etag, &listed)
+	if err != nil {
+		return nil, "", err
 	}
 
-	return merged, nil
+	return c.closedOf(listed), response.Header.Get("ETag"), nil
+}
+
+func (c *Client) closedOf(listed []*gogithub.PullRequest) []pipeline.PullRequest {
+	var closed []pipeline.PullRequest
+	for _, pullRequest := range listed {
+		read := pipeline.PullRequest{Number: pullRequest.GetNumber(), Title: pullRequest.GetTitle(), URL: pullRequest.GetHTMLURL()}
+		if pullRequest.MergedAt != nil {
+			read.MergeCommitSHA = pullRequest.GetMergeCommitSHA()
+		}
+		closed = append(closed, read)
+	}
+
+	return closed
 }
 
 func (c *Client) pullRequestsUpdatedLast(ctx context.Context, state string, count int) ([]*gogithub.PullRequest, error) {
