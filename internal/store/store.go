@@ -649,18 +649,59 @@ func (s *Store) runsWithoutJobs(ctx context.Context, repositoryID int64, sha str
 		if err := rows.Scan(&run.ID, &run.Attempt, &run.WorkflowName, &run.WorkflowPath, &run.Event, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
 			return nil, err
 		}
-		if run.CreatedAt, err = s.timeOf(createdAt); err != nil {
-			return nil, err
-		}
-		if run.StartedAt, err = s.timeOf(startedAt); err != nil {
-			return nil, err
-		}
-		if run.EndedAt, err = s.timeOf(endedAt); err != nil {
+		if err := s.readRunTimes(&run, createdAt, startedAt, endedAt); err != nil {
 			return nil, err
 		}
 		runs = append(runs, run)
 	}
 	return runs, rows.Err()
+}
+
+func (s *Store) RunsNotCompleted(ctx context.Context, repositoryID int64) ([]github.RunOfCommit, error) {
+	runs, err := s.runsNotCompleted(ctx, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the runs that are not completed of the repository %d: %w", repositoryID, err)
+	}
+	return runs, nil
+}
+
+func (s *Store) runsNotCompleted(ctx context.Context, repositoryID int64) ([]github.RunOfCommit, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT head_sha, id, attempt, workflow_name, workflow_path, event, actor, status, conclusion, url, created_at, started_at, ended_at
+			FROM runs WHERE repository_id = ? AND status != 'completed' ORDER BY rowid`,
+		repositoryID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var runs []github.RunOfCommit
+	for rows.Next() {
+		var held github.RunOfCommit
+		run := &held.Run
+		var createdAt, startedAt, endedAt string
+		if err := rows.Scan(&held.HeadSHA, &run.ID, &run.Attempt, &run.WorkflowName, &run.WorkflowPath, &run.Event, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
+			return nil, err
+		}
+		if err := s.readRunTimes(run, createdAt, startedAt, endedAt); err != nil {
+			return nil, err
+		}
+		runs = append(runs, held)
+	}
+	return runs, rows.Err()
+}
+
+func (s *Store) readRunTimes(run *pipeline.Run, createdAt, startedAt, endedAt string) error {
+	var err error
+	if run.CreatedAt, err = s.timeOf(createdAt); err != nil {
+		return err
+	}
+	if run.StartedAt, err = s.timeOf(startedAt); err != nil {
+		return err
+	}
+	run.EndedAt, err = s.timeOf(endedAt)
+	return err
 }
 
 func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, error) {

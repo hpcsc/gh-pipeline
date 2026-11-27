@@ -27,7 +27,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Give the runs that the store holds as not completed",
       "language": "Go",
       "testable": true,

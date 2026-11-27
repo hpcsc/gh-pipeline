@@ -2013,6 +2013,112 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("runs not completed", func(t *testing.T) {
+		withoutJobs := func(run pipeline.Run) pipeline.Run {
+			run.Jobs = nil
+			return run
+		}
+		runWithStatus := func(id int64, status string) pipeline.Run {
+			run := ciRun()
+			run.ID = id
+			run.Status = status
+			run.Conclusion = ""
+			run.EndedAt = time.Time{}
+			run.Jobs = nil
+			return run
+		}
+
+		t.Run("gives each run of the repository whose status is not completed, queued, in progress, waiting or any other, with the SHA of its commit and without its jobs, and no completed run and no run of another repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{runWithStatus(30433700, "queued"), runWithStatus(30433710, "waiting"), runWithStatus(30433720, "requested")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, []pipeline.Run{runWithStatus(30433800, "in_progress")}, nil))
+
+			runs, err := opened.RunsNotCompleted(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []github.RunOfCommit{
+				{HeadSHA: retryCommit.SHA, Run: withoutJobs(deployRun())},
+				{HeadSHA: logRetry.SHA, Run: runWithStatus(30433700, "queued")},
+				{HeadSHA: logRetry.SHA, Run: runWithStatus(30433710, "waiting")},
+				{HeadSHA: logRetry.SHA, Run: runWithStatus(30433720, "requested")},
+			}, runs)
+		})
+
+		t.Run("a run counts by its last attempt: a run whose first attempt completed counts at a second attempt that is queued", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, nil))
+			secondAttempt := runWithStatus(ciRun().ID, "queued")
+			secondAttempt.Attempt = 2
+			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, secondAttempt, nil))
+
+			runs, err := opened.RunsNotCompleted(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []github.RunOfCommit{{HeadSHA: retryCommit.SHA, Run: secondAttempt}}, runs)
+		})
+
+		t.Run("a run of the head commit of an open pull request counts, as a run of a commit of the default branch does", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runWithStatus(30433900, "in_progress")}, nil))
+
+			runs, err := opened.RunsNotCompleted(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []github.RunOfCommit{{HeadSHA: refundRetryHead.SHA, Run: runWithStatus(30433900, "in_progress")}}, runs)
+		})
+
+		t.Run("a repository with no run that is not completed gives none, and no error", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, nil))
+
+			runs, err := opened.RunsNotCompleted(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Empty(t, runs)
+		})
+
+		t.Run("a store that cannot read its runs gives an error that names the repository", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.RunsNotCompleted(context.Background(), payments.ID)
+
+			require.ErrorContains(t, err, "the server cannot read the runs that are not completed of the repository 718302541")
+		})
+
+		damages := []struct {
+			name   string
+			change string
+		}{
+			{name: "an attempt that is not a number", change: `UPDATE runs SET attempt = 'second' WHERE id = 30433650`},
+			{name: "a creation time that does not parse", change: `UPDATE runs SET created_at = 'yesterday' WHERE id = 30433650`},
+			{name: "a start time that does not parse", change: `UPDATE runs SET started_at = 'yesterday' WHERE id = 30433650`},
+			{name: "an end time that does not parse", change: `UPDATE runs SET ended_at = 'yesterday' WHERE id = 30433650`},
+		}
+		for _, damage := range damages {
+			t.Run(damage.name+" in the store gives an error that names the repository, and no runs", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+				_, err := asOperator(t, path).Exec(damage.change)
+				require.NoError(t, err)
+
+				runs, err := opened.RunsNotCompleted(context.Background(), payments.ID)
+
+				require.Nil(t, runs)
+				require.ErrorContains(t, err, "the server cannot read the runs that are not completed of the repository 718302541")
+			})
+		}
+	})
+
 	t.Run("workflow files", func(t *testing.T) {
 		t.Run("gives the workflow file of each run of the commit by its path, with the blob SHA and the content that the commit was kept with", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))

@@ -148,11 +148,11 @@ with `If-None-Match` and a 304 answer, which go-github gives as an error respons
 commit, so that a poll can read each one again.
 
 **Acceptance Criteria:**
-- [ ] The store gives each run of the repository, at its last attempt, whose status is `queued`, `in_progress`,
+- [x] The store gives each run of the repository, at its last attempt, whose status is `queued`, `in_progress`,
   `waiting` or any other status but `completed`, with its ID, attempt, workflow path and the SHA of its commit, and no
   run of another repository.
-- [ ] A run of the head commit of an open pull request counts, as a run of a commit of the default branch does.
-- [ ] A repository with no run that is not completed gives none, with no error. An error of the store names the
+- [x] A run of the head commit of an open pull request counts, as a run of a commit of the default branch does.
+- [x] A repository with no run that is not completed gives none, with no error. An error of the store names the
   repository.
 
 **Affected Files/Modules:**
