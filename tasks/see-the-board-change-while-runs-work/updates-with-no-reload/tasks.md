@@ -190,8 +190,11 @@ repository gets an update within a second.
 **Acceptance Criteria:**
 - [x] After the worker keeps the change of a `workflow_run`, `workflow_job`, `push` or `pull_request` delivery, each
   stream of the repository of the change gets an update within a second.
-- [x] A delivery that changes nothing, for example a run of a commit that the store does not hold, sends no update.
+- [ ] A delivery that changes nothing, for example a run of a commit that the store does not hold, sends no update.
   The streams of other repositories get none.
+  Not met in full: a delivery of an older or repeated state of a run or a job that the store holds still sends an
+  update, and the page fetches the same state. The example holds, and docs/server.md states the limit. Decision 14
+  of the orchestrator lands the branch with it.
 - [x] Fifty `workflow_job` deliveries of one run in a few seconds give at most one update each second on a stream.
 - [x] An update takes the ID of a repository, so any part of the server that changes the store can send one.
 
