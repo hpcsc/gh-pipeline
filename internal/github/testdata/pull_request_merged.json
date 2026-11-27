@@ -1,0 +1,115 @@
+{
+  "url": "https://api.github.com/repos/octo-org/payments/pulls/61",
+  "id": 2981734112,
+  "node_id": "PR_kwDOKs9vTc6xuP7g",
+  "html_url": "https://github.com/octo-org/payments/pull/61",
+  "diff_url": "https://github.com/octo-org/payments/pull/61.diff",
+  "patch_url": "https://github.com/octo-org/payments/pull/61.patch",
+  "issue_url": "https://api.github.com/repos/octo-org/payments/issues/61",
+  "number": 61,
+  "state": "closed",
+  "locked": false,
+  "title": "Send the refund receipt to the card holder",
+  "user": {
+    "login": "mona",
+    "id": 2154321,
+    "node_id": "U_kgDOACDfUQ",
+    "url": "https://api.github.com/users/mona",
+    "html_url": "https://github.com/mona",
+    "type": "User",
+    "site_admin": false
+  },
+  "body": "The receipt goes to the email of the card holder.",
+  "created_at": "2026-11-27T01:14:08Z",
+  "updated_at": "2026-11-27T03:20:44Z",
+  "closed_at": "2026-11-27T03:20:44Z",
+  "merged_at": "2026-11-27T03:20:44Z",
+  "merge_commit_sha": "a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8",
+  "assignee": null,
+  "assignees": [],
+  "requested_reviewers": [],
+  "requested_teams": [],
+  "labels": [
+    {
+      "id": 7718235566,
+      "node_id": "LA_kwDOKs9vTc8AAAABzAb1rg",
+      "url": "https://api.github.com/repos/octo-org/payments/labels/refunds",
+      "name": "refunds",
+      "color": "0e8a16",
+      "default": false,
+      "description": "The refund flow"
+    }
+  ],
+  "milestone": null,
+  "draft": false,
+  "commits_url": "https://api.github.com/repos/octo-org/payments/pulls/61/commits",
+  "review_comments_url": "https://api.github.com/repos/octo-org/payments/pulls/61/comments",
+  "review_comment_url": "https://api.github.com/repos/octo-org/payments/pulls/comments{/number}",
+  "comments_url": "https://api.github.com/repos/octo-org/payments/issues/61/comments",
+  "statuses_url": "https://api.github.com/repos/octo-org/payments/statuses/8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e",
+  "head": {
+    "label": "octo-org:refund-receipt",
+    "ref": "refund-receipt",
+    "sha": "8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e",
+    "user": {
+      "login": "octo-org",
+      "id": 9919,
+      "node_id": "O_kgDOAAAmvw",
+      "type": "Organization",
+      "site_admin": false
+    },
+    "repo": {
+      "id": 718302541,
+      "node_id": "R_kgDOKs9vTQ",
+      "name": "payments",
+      "full_name": "octo-org/payments",
+      "private": true,
+      "html_url": "https://github.com/octo-org/payments",
+      "default_branch": "main"
+    }
+  },
+  "base": {
+    "label": "octo-org:main",
+    "ref": "main",
+    "sha": "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
+    "user": {
+      "login": "octo-org",
+      "id": 9919,
+      "node_id": "O_kgDOAAAmvw",
+      "type": "Organization",
+      "site_admin": false
+    },
+    "repo": {
+      "id": 718302541,
+      "node_id": "R_kgDOKs9vTQ",
+      "name": "payments",
+      "full_name": "octo-org/payments",
+      "private": true,
+      "html_url": "https://github.com/octo-org/payments",
+      "default_branch": "main"
+    }
+  },
+  "author_association": "MEMBER",
+  "auto_merge": null,
+  "active_lock_reason": null,
+  "merged": true,
+  "mergeable": null,
+  "rebaseable": null,
+  "mergeable_state": "unknown",
+  "merged_by": {
+    "login": "mona",
+    "id": 2154321,
+    "node_id": "U_kgDOACDfUQ",
+    "url": "https://api.github.com/users/mona",
+    "html_url": "https://github.com/mona",
+    "type": "User",
+    "site_admin": false
+  },
+  "comments": 0,
+  "review_comments": 0,
+  "maintainer_can_modify": false,
+  "commits": 2,
+  "additions": 61,
+  "deletions": 3,
+  "changed_files": 2
+}

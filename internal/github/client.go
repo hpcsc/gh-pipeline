@@ -14,7 +14,10 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 )
 
-var ErrUnknownRef = errors.New("names no commit")
+var (
+	ErrUnknownRef = errors.New("names no commit")
+	ErrNotChanged = errors.New("GitHub answered that nothing changed since the answer before")
+)
 
 type Client struct {
 	rest  *gogithub.Client
@@ -81,6 +84,23 @@ func (c *Client) Commits(ctx context.Context, branch string, count int) ([]pipel
 	return commits, nil
 }
 
+func (c *Client) NewestCommitIfChanged(ctx context.Context, before string) (string, error) {
+	// GitHub resolves HEAD to the newest commit of the default branch
+	sha, _, err := c.rest.Repositories.GetCommitSHA1(ctx, c.owner, c.name, "HEAD", before)
+	refusal, refused := errors.AsType[*gogithub.ErrorResponse](err)
+	switch {
+	case refused && refusal.Response.StatusCode == http.StatusNotModified:
+		return "", ErrNotChanged
+	case refused && refusal.Response.StatusCode == http.StatusConflict:
+		// GitHub answers 409 for a repository with no commits
+		return "", nil
+	case err != nil:
+		return "", c.explain(err)
+	}
+
+	return sha, nil
+}
+
 func (c *Client) CommitsOfPush(ctx context.Context, before, after string) ([]pipeline.Commit, error) {
 	if before == "" {
 		return c.commitAlone(ctx, after)
@@ -119,15 +139,37 @@ func (c *Client) OpenPullRequests(ctx context.Context, count int) ([]pipeline.Pu
 
 	var open []pipeline.PullRequest
 	for _, pullRequest := range listed {
-		open = append(open, pipeline.PullRequest{
-			Number:  pullRequest.GetNumber(),
-			Title:   pullRequest.GetTitle(),
-			URL:     pullRequest.GetHTMLURL(),
-			HeadSHA: pullRequest.GetHead().GetSHA(),
-		})
+		read, _ := pipelinePullRequest(pullRequest)
+		open = append(open, read)
 	}
 
 	return open, nil
+}
+
+func (c *Client) OpenPullRequestsIfChanged(ctx context.Context, etag string) ([]pipeline.PullRequest, string, error) {
+	var listed []*gogithub.PullRequest
+	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/pulls?direction=desc&per_page=100&sort=updated&state=open", c.owner, c.name), etag, &listed)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var open []pipeline.PullRequest
+	for _, pullRequest := range listed {
+		read, _ := pipelinePullRequest(pullRequest)
+		open = append(open, read)
+	}
+
+	return open, response.Header.Get("ETag"), nil
+}
+
+func (c *Client) PullRequest(ctx context.Context, number int) (pullRequest pipeline.PullRequest, closed bool, err error) {
+	read, _, err := c.rest.PullRequests.Get(ctx, c.owner, c.name, number)
+	if err != nil {
+		return pipeline.PullRequest{}, false, c.explain(err)
+	}
+
+	pullRequest, closed = pipelinePullRequest(read)
+	return pullRequest, closed, nil
 }
 
 func (c *Client) MergedPullRequests(ctx context.Context, closedCount int) ([]pipeline.PullRequest, error) {
@@ -242,6 +284,58 @@ func (c *Client) Jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) 
 	}
 
 	return jobs, nil
+}
+
+func (c *Client) NewestRunsIfChanged(ctx context.Context, etag string) ([]RunOfCommit, string, error) {
+	var listed gogithub.WorkflowRuns
+	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/actions/runs?per_page=100", c.owner, c.name), etag, &listed)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var runs []RunOfCommit
+	for _, run := range listed.WorkflowRuns {
+		runs = append(runs, runOfCommit(run))
+	}
+
+	return runs, response.Header.Get("ETag"), nil
+}
+
+func (c *Client) RunIfChanged(ctx context.Context, runID int64, etag string) (RunOfCommit, string, error) {
+	var run gogithub.WorkflowRun
+	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/actions/runs/%d", c.owner, c.name, runID), etag, &run)
+	if err != nil {
+		return RunOfCommit{}, "", err
+	}
+
+	return runOfCommit(&run), response.Header.Get("ETag"), nil
+}
+
+func (c *Client) JobsIfChanged(ctx context.Context, runID int64, etag string) ([]pipeline.Job, string, error) {
+	var firstPage gogithub.Jobs
+	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/actions/runs/%d/jobs?filter=latest&per_page=100", c.owner, c.name, runID), etag, &firstPage)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var jobs []pipeline.Job
+	for _, job := range firstPage.Jobs {
+		jobs = append(jobs, pipelineJob(job))
+	}
+	if response.NextPage == 0 {
+		return jobs, response.Header.Get("ETag"), nil
+	}
+
+	// GitHub gives each page its own ETag, so a job that changes on a later page leaves the ETag of the first page
+	laterPages := &gogithub.ListWorkflowJobsOptions{Filter: "latest", ListOptions: gogithub.ListOptions{Page: response.NextPage, PerPage: 100}}
+	for job, err := range c.rest.Actions.ListWorkflowJobsIter(ctx, c.owner, c.name, runID, laterPages) {
+		if err != nil {
+			return nil, "", c.explain(err)
+		}
+		jobs = append(jobs, pipelineJob(job))
+	}
+
+	return jobs, "", nil
 }
 
 func (c *Client) PushedWith(ctx context.Context, sha string) (*pipeline.Commit, error) {
@@ -373,6 +467,26 @@ func (c *Client) commit(commit *gogithub.RepositoryCommit) pipeline.Commit {
 	}
 }
 
+func (c *Client) getIfChanged(ctx context.Context, path, etag string, answer any) (*gogithub.Response, error) {
+	request, err := c.rest.NewRequest(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if etag != "" {
+		request.Header.Set("If-None-Match", etag)
+	}
+
+	response, err := c.rest.Do(request, answer)
+	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotModified {
+		return nil, ErrNotChanged
+	}
+	if err != nil {
+		return nil, c.explain(err)
+	}
+
+	return response, nil
+}
+
 func (c *Client) explain(err error) error {
 	if reset, limited := rateLimitReset(err); limited {
 		return c.rateLimited(reset)
@@ -419,6 +533,10 @@ func pipelineRun(run *gogithub.WorkflowRun) pipeline.Run {
 	}
 }
 
+func runOfCommit(run *gogithub.WorkflowRun) RunOfCommit {
+	return RunOfCommit{HeadSHA: run.GetHeadSHA(), Run: pipelineRun(run)}
+}
+
 func pipelineJob(job *gogithub.WorkflowJob) pipeline.Job {
 	return pipeline.Job{
 		ID:         job.GetID(),
@@ -428,4 +546,16 @@ func pipelineJob(job *gogithub.WorkflowJob) pipeline.Job {
 		StartedAt:  job.GetStartedAt().Time,
 		EndedAt:    job.GetCompletedAt().Time,
 	}
+}
+
+func pipelinePullRequest(pullRequest *gogithub.PullRequest) (read pipeline.PullRequest, closed bool) {
+	read = pipeline.PullRequest{Number: pullRequest.GetNumber(), Title: pullRequest.GetTitle(), URL: pullRequest.GetHTMLURL()}
+	if pullRequest.GetState() != "closed" {
+		read.HeadSHA = pullRequest.GetHead().GetSHA()
+		return read, false
+	}
+	if pullRequest.GetMerged() {
+		read.MergeCommitSHA = pullRequest.GetMergeCommitSHA()
+	}
+	return read, true
 }

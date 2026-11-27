@@ -1304,6 +1304,432 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	newestRunsURL := "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?per_page=100"
+	deployRun := github.RunOfCommit{
+		HeadSHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+		Run: pipeline.Run{
+			ID:           30433650,
+			WorkflowName: "Deploy",
+			WorkflowPath: ".github/workflows/deploy.yml",
+			Event:        "workflow_run",
+			Actor:        "octocat",
+			Status:       "in_progress",
+			Attempt:      2,
+			URL:          "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+			CreatedAt:    time.Date(2026, 11, 20, 9, 20, 15, 0, time.UTC),
+			StartedAt:    time.Date(2026, 11, 20, 9, 31, 2, 0, time.UTC),
+		},
+	}
+
+	t.Run("newest runs if changed", func(t *testing.T) {
+		t.Run("gives the 100 newest runs of the repository in one read, each with the SHA of its commit, the path of its workflow file and the login of the person who started the run, the end of a completed run, and no jobs", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(newestRunsURL, http.StatusOK, "runs_of_the_repository.json", http.Header{
+				"Etag": {`W/"7c41d0e2"`},
+				"Link": {`<https://api.github.com/repositories/1010101/actions/runs?page=2&per_page=100>; rel="next"`},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, _, err := client.NewestRunsIfChanged(context.Background(), "")
+
+			require.NoError(t, err)
+			require.Equal(t, []github.RunOfCommit{
+				{
+					HeadSHA: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
+					Run: pipeline.Run{
+						ID:           30433677,
+						WorkflowName: "CI",
+						WorkflowPath: ".github/workflows/ci.yml",
+						Event:        "pull_request",
+						Actor:        "octocat",
+						Status:       "queued",
+						Attempt:      1,
+						URL:          "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677",
+						CreatedAt:    time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
+						StartedAt:    time.Date(2026, 11, 20, 9, 31, 45, 0, time.UTC),
+					},
+				},
+				deployRun,
+				{
+					HeadSHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+					Run: pipeline.Run{
+						ID:           30433642,
+						WorkflowName: "CI",
+						WorkflowPath: ".github/workflows/ci.yml",
+						Event:        "push",
+						Actor:        "mona",
+						Status:       "completed",
+						Conclusion:   "success",
+						Attempt:      1,
+						URL:          "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+						CreatedAt:    time.Date(2026, 11, 20, 9, 14, 10, 0, time.UTC),
+						StartedAt:    time.Date(2026, 11, 20, 9, 14, 12, 0, time.UTC),
+						EndedAt:      time.Date(2026, 11, 20, 9, 20, 12, 0, time.UTC),
+					},
+				},
+			}, runs)
+			require.Equal(t, []string{newestRunsURL}, gitHub.requests)
+		})
+	})
+
+	t.Run("run if changed", func(t *testing.T) {
+		t.Run("gives one run by its ID, with the SHA of its commit, as the newest runs give it", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650", http.StatusOK, "run_30433650.json", http.Header{"Etag": {`W/"5b2e9a14"`}})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			run, _, err := client.RunIfChanged(context.Background(), 30433650, "")
+
+			require.NoError(t, err)
+			require.Equal(t, deployRun, run)
+		})
+	})
+
+	t.Run("jobs if changed", func(t *testing.T) {
+		t.Run("gives the jobs of the last attempt of the run, each with the ID that GitHub gives it", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(jobsURL(30433642), http.StatusOK, "jobs_30433642.json", http.Header{"Etag": {`W/"a90c3e57"`}})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, _, err := client.JobsIfChanged(context.Background(), 30433642, "")
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{
+				{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC)},
+			}, jobs)
+		})
+
+		t.Run("a run with more than 100 jobs gives the jobs of every page and no ETag, because a job that changes on a later page leaves the ETag of the first page as it was", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
+					"Etag": {`W/"e41b77d0"`},
+					"Link": {`<https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=3&per_page=100>; rel="last"`},
+				}).
+				answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100", http.StatusOK, "jobs_30433650_page_2.json", http.Header{
+					"Etag": {`W/"0d5f2c88"`},
+					"Link": {`<https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=3&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=3&per_page=100>; rel="last"`},
+				}).
+				answerJSON("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=3&per_page=100", map[string]any{
+					"total_count": 4,
+					"jobs":        []any{map[string]any{"id": 86201104, "name": "smoke", "status": "queued", "started_at": "2026-11-20T09:31:12Z"}},
+				}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, etag, err := client.JobsIfChanged(context.Background(), 30433650, "")
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{
+				{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)},
+				{ID: 86201102, Name: "staging", Status: "in_progress", StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)},
+				{ID: 86201103, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC)},
+				{ID: 86201104, Name: "smoke", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC)},
+			}, jobs)
+			require.Empty(t, etag)
+		})
+
+		t.Run("a refusal on a later page gives its error and no jobs", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
+					"Link": {`<https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="next"`},
+				}).
+				answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100", http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, _, err := client.JobsIfChanged(context.Background(), 30433650, "")
+
+			require.Empty(t, jobs)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+	})
+
+	t.Run("newest commit if changed", func(t *testing.T) {
+		newestCommitURL := "https://api.github.com/repos/hpcsc/gh-pipeline/commits/HEAD"
+
+		t.Run("gives the SHA of the newest commit of the default branch in one read", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(newestCommitURL, http.StatusOK, "newest_commit_sha.txt", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitIfChanged(context.Background(), "")
+
+			require.NoError(t, err)
+			require.Equal(t, "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", sha)
+			require.Equal(t, []string{newestCommitURL}, gitHub.requests)
+		})
+
+		t.Run("an empty repository, which GitHub answers with 409, gives no SHA and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(newestCommitURL, http.StatusConflict, "empty_repository.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitIfChanged(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Empty(t, sha)
+		})
+	})
+
+	openPullRequestsURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&per_page=100&sort=updated&state=open"
+
+	t.Run("open pull requests if changed", func(t *testing.T) {
+		t.Run("gives the open pull requests that GitHub updated last, up to 100 in one read, each with its number, its title, its address on GitHub and the SHA of its head commit, with no merge commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(openPullRequestsURL, http.StatusOK, "open_pull_requests.json", http.Header{
+				"Etag": {`W/"3e8a51c6"`},
+				"Link": {`<https://api.github.com/repositories/2020202/pulls?direction=desc&page=2&per_page=100&sort=updated&state=open>; rel="next"`},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequests, _, err := client.OpenPullRequestsIfChanged(context.Background(), "")
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.PullRequest{
+				{
+					Number:  58,
+					Title:   "Retry the refund client on a timeout",
+					URL:     "https://github.com/octo-org/payments/pull/58",
+					HeadSHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d",
+				},
+				{
+					Number:  56,
+					Title:   "Show <b>refunds</b> in the ledger & the report",
+					URL:     "https://github.com/octo-org/payments/pull/56",
+					HeadSHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b",
+				},
+			}, pullRequests)
+			require.Equal(t, []string{openPullRequestsURL}, gitHub.requests)
+		})
+	})
+
+	t.Run("pull request", func(t *testing.T) {
+		pullRequestURL := "https://api.github.com/repos/octo-org/payments/pulls/61"
+
+		t.Run("an open pull request comes as open, with its number, its title, its address on GitHub and the SHA of its head commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusOK, "pull_request_open.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, closed, err := client.PullRequest(context.Background(), 61)
+
+			require.NoError(t, err)
+			require.False(t, closed)
+			require.Equal(t, pipeline.PullRequest{
+				Number:  61,
+				Title:   "Send the refund receipt by email",
+				URL:     "https://github.com/octo-org/payments/pull/61",
+				HeadSHA: "4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a",
+			}, pullRequest)
+		})
+
+		t.Run("a merged pull request comes as closed, with the SHA of its merge commit and no head commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusOK, "pull_request_merged.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, closed, err := client.PullRequest(context.Background(), 61)
+
+			require.NoError(t, err)
+			require.True(t, closed)
+			require.Equal(t, pipeline.PullRequest{
+				Number:         61,
+				Title:          "Send the refund receipt to the card holder",
+				URL:            "https://github.com/octo-org/payments/pull/61",
+				MergeCommitSHA: "a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8",
+			}, pullRequest)
+		})
+
+		t.Run("a pull request closed with no merge comes as closed, with no merge commit, although GitHub names the commit of its test merge", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusOK, "pull_request_closed.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, closed, err := client.PullRequest(context.Background(), 61)
+
+			require.NoError(t, err)
+			require.True(t, closed)
+			require.Equal(t, pipeline.PullRequest{
+				Number: 61,
+				Title:  "Send the refund receipt to the card holder",
+				URL:    "https://github.com/octo-org/payments/pull/61",
+			}, pullRequest)
+		})
+
+		t.Run("a refusal for the rate limit tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, closed, err := client.PullRequest(context.Background(), 61)
+
+			require.Zero(t, pullRequest)
+			require.False(t, closed)
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+
+		t.Run("a repository that does not exist or that the token cannot read gives an error that names the repository", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, closed, err := client.PullRequest(context.Background(), 61)
+
+			require.Zero(t, pullRequest)
+			require.False(t, closed)
+			require.ErrorContains(t, err, "octo-org/payments on github.com does not exist")
+		})
+	})
+
+	t.Run("reads with the answer before", func(t *testing.T) {
+		reads := []struct {
+			name             string
+			owner            string
+			repository       string
+			url              string
+			file             string
+			etagHeader       string
+			fromAnswerBefore string
+			ifNoneMatch      string
+			ofAnswer         string
+			read             func(client *github.Client, fromAnswerBefore string) (any, string, error)
+		}{
+			{
+				name: "the newest runs", owner: "hpcsc", repository: "gh-pipeline", url: newestRunsURL, file: "runs_of_the_repository.json",
+				etagHeader: `W/"7c41d0e2"`, fromAnswerBefore: `W/"19be04aa"`, ifNoneMatch: `W/"19be04aa"`, ofAnswer: `W/"7c41d0e2"`,
+				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
+					return client.NewestRunsIfChanged(context.Background(), fromAnswerBefore)
+				},
+			},
+			{
+				name: "one run", owner: "hpcsc", repository: "gh-pipeline", url: "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650", file: "run_30433650.json",
+				etagHeader: `W/"5b2e9a14"`, fromAnswerBefore: `W/"c07d1e93"`, ifNoneMatch: `W/"c07d1e93"`, ofAnswer: `W/"5b2e9a14"`,
+				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
+					return client.RunIfChanged(context.Background(), 30433650, fromAnswerBefore)
+				},
+			},
+			{
+				name: "the jobs of a run", owner: "hpcsc", repository: "gh-pipeline", url: jobsURL(30433642), file: "jobs_30433642.json",
+				etagHeader: `W/"a90c3e57"`, fromAnswerBefore: `W/"66f0b2d1"`, ifNoneMatch: `W/"66f0b2d1"`, ofAnswer: `W/"a90c3e57"`,
+				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
+					return client.JobsIfChanged(context.Background(), 30433642, fromAnswerBefore)
+				},
+			},
+			{
+				name: "the newest commit", owner: "hpcsc", repository: "gh-pipeline", url: "https://api.github.com/repos/hpcsc/gh-pipeline/commits/HEAD", file: "newest_commit_sha.txt",
+				etagHeader: `"9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c"`, fromAnswerBefore: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", ifNoneMatch: `"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"`, ofAnswer: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
+				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
+					sha, err := client.NewestCommitIfChanged(context.Background(), fromAnswerBefore)
+					return sha, sha, err
+				},
+			},
+			{
+				name: "the open pull requests", owner: "octo-org", repository: "payments", url: openPullRequestsURL, file: "open_pull_requests.json",
+				etagHeader: `W/"3e8a51c6"`, fromAnswerBefore: `W/"8d42f7b0"`, ifNoneMatch: `W/"8d42f7b0"`, ofAnswer: `W/"3e8a51c6"`,
+				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
+					return client.OpenPullRequestsIfChanged(context.Background(), fromAnswerBefore)
+				},
+			},
+		}
+		for _, read := range reads {
+			t.Run("with no answer before, a read of "+read.name+" sends no If-None-Match and gives the ETag of its answer, or for the newest commit its SHA", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusOK, read.file, http.Header{"Etag": {read.etagHeader}})
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				_, ofAnswer, err := read.read(client, "")
+
+				require.NoError(t, err)
+				require.Equal(t, read.ofAnswer, ofAnswer)
+				require.Empty(t, gitHub.headers[0].Values("If-None-Match"))
+			})
+
+			t.Run("with an answer before that GitHub no longer matches, a read of "+read.name+" sends its ETag, or for the newest commit its SHA, in If-None-Match and gives the new answer with its ETag or SHA", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusOK, read.file, http.Header{"Etag": {read.etagHeader}})
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				value, ofAnswer, err := read.read(client, read.fromAnswerBefore)
+
+				require.NoError(t, err)
+				require.NotEmpty(t, value)
+				require.Equal(t, read.ofAnswer, ofAnswer)
+				require.Equal(t, []string{read.ifNoneMatch}, gitHub.headers[0].Values("If-None-Match"))
+			})
+
+			t.Run("with an answer before that did not change, which GitHub answers with 304, a read of "+read.name+" gives ErrNotChanged, no value, and no ETag or SHA", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).
+					answer(read.url, http.StatusOK, read.file, http.Header{"Etag": {read.etagHeader}}).
+					answerNotChanged(read.url, read.ifNoneMatch)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				value, ofAnswer, err := read.read(client, read.fromAnswerBefore)
+
+				require.ErrorIs(t, err, github.ErrNotChanged)
+				require.Empty(t, value)
+				require.Empty(t, ofAnswer)
+				require.Equal(t, []string{read.url}, gitHub.requests)
+			})
+
+			t.Run("a refusal of "+read.name+" for the rate limit tells when the limit resets", func(t *testing.T) {
+				useTimeZone(t, sydney)
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusForbidden, "rate_limit.json", http.Header{
+					"X-Ratelimit-Limit":     {"5000"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {"1795588200"},
+				})
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				value, _, err := read.read(client, read.fromAnswerBefore)
+
+				require.Empty(t, value)
+				require.NotErrorIs(t, err, github.ErrNotChanged)
+				require.ErrorContains(t, err, "rate limit")
+				require.ErrorContains(t, err, "17:30:00 AEDT")
+			})
+
+			t.Run("a read of "+read.name+" of a repository that does not exist or that the token cannot read gives an error that names the repository", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusNotFound, "not_found.json", nil)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				value, _, err := read.read(client, read.fromAnswerBefore)
+
+				require.Empty(t, value)
+				require.ErrorContains(t, err, read.owner+"/"+read.repository+" on github.com does not exist")
+			})
+
+			t.Run("a read of "+read.name+" of a repository whose name is a parent folder sends no request and gives an error", func(t *testing.T) {
+				gitHub := newFakeGitHub(t)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, "..")
+				require.NoError(t, err)
+
+				value, _, err := read.read(client, read.fromAnswerBefore)
+
+				require.Empty(t, value)
+				require.Error(t, err)
+				require.Empty(t, gitHub.requests)
+			})
+
+			t.Run("a read of "+read.name+" that does not reach GitHub gives the error of the connection", func(t *testing.T) {
+				client, err := github.NewClient(&http.Client{Transport: failedConnection{}}, "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				value, _, err := read.read(client, read.fromAnswerBefore)
+
+				require.Empty(t, value)
+				require.ErrorContains(t, err, "connection refused")
+			})
+		}
+	})
+
 	t.Run("new client", func(t *testing.T) {
 		t.Run("a host that is not a host name gives an error that names the host", func(t *testing.T) {
 			_, err := github.NewClient(newFakeGitHub(t).httpClient(), "ghe example.com", "hpcsc", "gh-pipeline")
@@ -1381,6 +1807,11 @@ func (f *fakeGitHub) answer(url string, status int, file string, header http.Hea
 	return f
 }
 
+func (f *fakeGitHub) answerNotChanged(url string, ifNoneMatch string) *fakeGitHub {
+	f.answers[url+" If-None-Match "+ifNoneMatch] = answer{status: http.StatusNotModified}
+	return f
+}
+
 func (f *fakeGitHub) answerFor(token string, url string, status int, file string, header http.Header) *fakeGitHub {
 	f.answers[url+" Bearer "+token] = answer{status: status, file: file, header: header}
 	return f
@@ -1414,7 +1845,10 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	f.headers = append(f.headers, req.Header.Clone())
 	f.forms = append(f.forms, f.form(req))
 
-	found, ok := f.answers[url+" "+req.Header.Get("Authorization")]
+	found, ok := f.answers[url+" If-None-Match "+req.Header.Get("If-None-Match")]
+	if !ok {
+		found, ok = f.answers[url+" "+req.Header.Get("Authorization")]
+	}
 	if !ok {
 		found, ok = f.answers[url]
 	}

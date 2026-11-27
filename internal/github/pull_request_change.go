@@ -28,22 +28,16 @@ func ReadPullRequestChange(delivery Delivery) (PullRequestChange, bool, error) {
 		return PullRequestChange{}, false, nil
 	}
 
-	change := PullRequestChange{
-		Repository:  newRepository(event.GetInstallation().GetID(), event.GetRepo()),
-		PullRequest: pipeline.PullRequest{Number: reported.GetNumber(), Title: reported.GetTitle(), URL: reported.GetHTMLURL()},
-	}
 	switch event.GetAction() {
 	case "opened", "reopened", "synchronize", "edited", "closed":
 	default:
 		return PullRequestChange{}, false, nil
 	}
-	if reported.GetState() == "closed" {
-		change.Closed = true
-		if reported.GetMerged() {
-			change.PullRequest.MergeCommitSHA = reported.GetMergeCommitSHA()
-		}
-		return change, true, nil
-	}
-	change.PullRequest.HeadSHA = reported.GetHead().GetSHA()
-	return change, true, nil
+
+	pullRequest, closed := pipelinePullRequest(reported)
+	return PullRequestChange{
+		Repository:  newRepository(event.GetInstallation().GetID(), event.GetRepo()),
+		PullRequest: pullRequest,
+		Closed:      closed,
+	}, true, nil
 }

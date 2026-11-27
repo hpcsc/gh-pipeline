@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the runs, the jobs, the newest commit and the pull requests of a repository with the answer before",
       "language": "Go",
       "testable": true,
@@ -34,14 +34,13 @@
       "certainty": "high",
       "blast_radius": "low",
       "patterns_to_follow": [
-        "internal/store/held_commit.go:1-8",
+        "internal/github/run_of_commit.go",
         "internal/store/store.go:589-634",
         "internal/store/store_test.go:1623-1694"
       ],
       "depends_on": [],
       "affected_files": [
         "internal/store/store.go",
-        "internal/store/held_run.go",
         "internal/store/store_test.go"
       ]
     },
@@ -82,7 +81,11 @@
         "task:2",
         "task:3"
       ],
-      "depends_on": [1, 2, 3],
+      "depends_on": [
+        1,
+        2,
+        3
+      ],
       "affected_files": [
         "internal/server/repository_poller.go",
         "internal/server/repository_poller_test.go",
@@ -105,7 +108,9 @@
         "internal/server/setup_test.go:880-950",
         "task:4"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "internal/server/repository_poller.go",
         "internal/server/repository_poller_test.go",
@@ -126,7 +131,9 @@
         "docs/server.md:969-1017",
         "docs/server.md:271-282"
       ],
-      "depends_on": [5],
+      "depends_on": [
+        5
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

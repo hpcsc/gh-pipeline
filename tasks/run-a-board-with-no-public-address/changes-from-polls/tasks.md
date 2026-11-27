@@ -101,18 +101,18 @@ newest commit of the default branch, the open pull requests, and one pull reques
 answer before, and the newest commit with the SHA read before, and a 304 answer says that nothing changed.
 
 **Acceptance Criteria:**
-- [ ] The newest 100 runs of the repository come each with the SHA of its commit and the fields and rules of a run of
+- [x] The newest 100 runs of the repository come each with the SHA of its commit and the fields and rules of a run of
   `Client.Runs`, with the ETag of the answer. One run comes by its ID in the same form.
-- [ ] The jobs of the last attempt of a run come with the fields of `Client.Jobs` and the ETag of the answer; a run with
+- [x] The jobs of the last attempt of a run come with the fields of `Client.Jobs` and the ETag of the answer; a run with
   more than 100 jobs gives every page.
-- [ ] The SHA of the newest commit of the default branch comes from one read; asked with the SHA read before, an
+- [x] The SHA of the newest commit of the default branch comes from one read; asked with the SHA read before, an
   unchanged branch answers 304.
-- [ ] The open pull requests that GitHub updated last, up to 100, come with the fields of `Client.OpenPullRequests`
+- [x] The open pull requests that GitHub updated last, up to 100, come with the fields of `Client.OpenPullRequests`
   and the ETag of the answer. One pull request comes by its number, as open with its head commit, as merged with its
   merge commit, or as closed with no merge.
-- [ ] A read with the ETag or the SHA of the answer before that GitHub answers 304 gives `github.ErrNotChanged` and no
+- [x] A read with the ETag or the SHA of the answer before that GitHub answers 304 gives `github.ErrNotChanged` and no
   value. A read with no ETag sends no `If-None-Match`.
-- [ ] A refusal or no answer gives the errors of the other reads of `Client`: a rate limit names its reset, and 404
+- [x] A refusal or no answer gives the errors of the other reads of `Client`: a rate limit names its reset, and 404
   names the repository.
 
 **Affected Files/Modules:**
@@ -156,12 +156,12 @@ commit, so that a poll can read each one again.
   repository.
 
 **Affected Files/Modules:**
-- `internal/store/store.go` — the read of the runs that are not completed
-- `internal/store/held_run.go` — new: a run that the store holds, with the SHA of its commit
+- `internal/store/store.go` — the read of the runs that are not completed, each as a `github.RunOfCommit`, the
+  run with the SHA of its commit that task 1 adds
 - `internal/store/store_test.go` — a new group for the read
 
 **Patterns to Follow:**
-- `internal/store/held_commit.go:1-8`
+- `internal/github/run_of_commit.go`
 - `internal/store/store.go:589-634`
 - `internal/store/store_test.go:1623-1694`
 
