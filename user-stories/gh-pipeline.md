@@ -23,7 +23,7 @@ The stories follow the plan in the proposal:
 
 | Phase | Stories |
 | --- | --- |
-| The CLI | US-001 to US-006, US-015, US-016 |
+| The CLI | US-001 to US-006, US-015, US-016, US-020 |
 | The board | US-007 to US-012, US-017 to US-019 |
 | The environments view | US-013, US-014 |
 
@@ -50,6 +50,7 @@ flowchart LR
     F["US-006<br/>Install with gh"]
     G["US-007<br/>Run a board"]
     H["US-008<br/>Pipeline graph"]
+    T["US-020<br/>Jobs by needs in the CLI"]
     I["US-009<br/>Live updates"]
     Q["US-017<br/>Poll mode"]
     S["US-019<br/>Local mode"]
@@ -79,6 +80,7 @@ flowchart LR
     H --> K
     E --> K
     H --> R
+    H --> T
     H --> M
     M --> N
 
@@ -86,9 +88,10 @@ flowchart LR
     class A,B,H,I,Q,S critical
 ```
 
-17 of the other 18 stories wait for US-001, because they show the runs that it lists. On the board, eight stories
-wait for US-008, the graph, so it is the story to start first after the CLI. US-007, the board server, has no
-prerequisite, so it can start at the same time as the CLI.
+18 of the other 19 stories wait for US-001, because they show the runs that it lists. Nine stories wait for US-008,
+the graph: eight on the board, and US-020, which puts the jobs of the CLI in the same order as the graph. So US-008
+is the story to start first after the CLI. US-007, the board server, has no prerequisite, so it can start at the
+same time as the CLI.
 
 The critical path is six stories long: US-001, US-002, US-008, live updates, the poll mode and the local mode. The
 chain of the environments view is one story shorter: after US-008, it adds the live commit of each environment and
@@ -316,6 +319,36 @@ where it stopped.
 - [ ] The graph fits the width of the page. The viewer can zoom in and out, and scroll a large graph.
 
 **Depends on:** US-002, US-007
+
+### US-020: See the jobs of each run in the order of their needs in the terminal
+
+**Goals:** G1
+
+**Description:** As a developer, I want the CLI to show the jobs of each run in the order of their `needs`, with
+each matrix on one line, so that I see in the terminal which job waits for which, as on the board.
+
+**Acceptance Criteria:**
+- [ ] The jobs of a run show in the order of their stages. The stage of a job is its `needs` depth in the workflow
+  file: a job with no `needs` is stage 1, and a job that needs a stage 1 job is stage 2. The number of the stage
+  shows at the left of the first job of each stage, for example `1 ✓ build` and then `2 ✓ test`.
+- [ ] A job with `needs` shows `after` and the names of the jobs that it needs, for example `after build`.
+- [ ] The jobs of one matrix show as one line: the name of the job in the workflow file, one status icon for each job
+  of the matrix, the number of jobs, and the time from the start of the first job to the end of the last job, for
+  example `2 ✓ test  ✓ ✓ ✓ ✓  4 jobs  1m 43s  after build`.
+- [ ] Each job of a matrix that failed also shows on its own line under the matrix line, with its full name and its
+  run time, for example `✗ test (1.27, macos)  1m 21s`.
+- [ ] When the command cannot read the workflow file of a run, the jobs of that run show in the order that GitHub
+  gives, with no stage numbers.
+- [ ] The run lines, their marks, the tree of runs and the URLs stay as they are.
+- [ ] The command reads each workflow file of the commit at most once, also when more than one run uses it.
+
+**Context:** The graph of the board puts the jobs of a run in columns by their `needs`, and the jobs of one matrix
+in one box (US-008). The CLI uses the same rule, so the terminal and the board show the same order.
+[The YAML Key of a Job](../docs/design.md#the-yaml-key-of-a-job) applies here too, with its limits: for example, a
+job name that holds only `${{ }}` matches every name. A tree of text fits a narrow terminal, where a graph of boxes
+does not.
+
+**Depends on:** US-008
 
 ### US-009: See the board change while runs work
 
