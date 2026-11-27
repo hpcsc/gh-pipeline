@@ -84,11 +84,10 @@
 
 ## An empty GH_PIPELINE variable replaces the default of its flag
 - Type: constraint
-- Recorded: 2026-11-25
-- Observed: task 1 — run-a-board-for-the-repositories-of-a-team-app-from-the-setup-page
-- Learning: urfave/cli v3 applies an environment variable that is set but empty, so GH_PIPELINE_LISTEN= gave serve the listen address "" and a random port on all interfaces in place of :8080. serve refuses an empty value, and a test that must see the default unsets the variable with t.Setenv then os.Unsetenv, never t.Setenv(name, "").
-- Apply when: Adding a flag with a default and a GH_PIPELINE_* source to a command of internal/cli, or a test helper that clears those variables
-
+- Recorded: 2026-11-27
+- Observed: task 1 — run-a-board-with-no-public-address-app-with-its-webhook-off
+- Learning: urfave/cli v3.14 applies an environment variable that is set but empty to a string flag and to a bool flag: GH_PIPELINE_LISTEN= gave serve the listen address "" and a random port on all interfaces in place of :8080, and an empty GH_PIPELINE_POLL reads as false. It skips an empty variable for an int flag, so an empty GH_PIPELINE_KEEP_RUNS_DAYS keeps 90. serve refuses an empty listen address, and a test that must see the default unsets the variable with t.Setenv then os.Unsetenv, never t.Setenv(name, "").
+- Apply when: Adding a flag with a default and a GH_PIPELINE_* source to a command of internal/cli, above all a bool flag whose default is true, or a test helper that clears those variables
 ## A handler of internal/server that calls GitHub has a timeout below shutdownGrace
 - Type: convention
 - Recorded: 2026-11-25
@@ -452,13 +451,6 @@
 - Learning: The planned design gave the redeliverer github.DeliveryAttempt with every field of a listed try, the choice of one try for each failed delivery in internal/server, and App methods that took the HTTP client on each call. Four design checks moved the rule to Webhook.FailedDeliveries, the result to FailedDelivery{ID, FailedAt, unexported tryID} that Redeliver takes back, and the calls to a Webhook that App.Webhook returns, as App.Client returns a Client.
 - Apply when: Decomposing a story of gh-pipeline in which a job of internal/server reads a list of GitHub and acts on part of it, or writing its design.yaml
 
-## Every board with an App reads the tries of its webhook at start, and the fake GitHub keeps those requests apart
-- Type: convention
-- Recorded: 2026-11-26
-- Observed: task 2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
-- Learning: Each server test with a private key that parses now gets a GET of /app/hook/deliveries from the redeliverer at start. fakeGitHub.requests() and timesLeftOfRequests() leave out every request under /app/hook/, which webhookRequests() and timesLeftOfWebhookRequests() give, and neither the release hold of the fake nor contextIgnoringGitHub holds them.
-- Apply when: Writing a test of internal/server that reads fakeGitHub.requests(), holds requests of the fake, or adds a job that calls GitHub at start
-
 ## GitHub keeps the tries of a webhook delivery for 3 days
 - Type: constraint
 - Recorded: 2026-11-26
@@ -562,3 +554,17 @@
 - Observed: task 2 — see-the-board-change-while-runs-work-updates-with-no-reload
 - Learning: In updates-with-no-reload, task 2 owned the merge of updates and the limit of one update each second, but nothing could send an update before the worker did in task 3, so its tests and its loop landed in task 3 and the verifier flagged task 2 as split over commits. The breakdown should have put that criterion under task 3.
 - Apply when: Decomposing a story of gh-pipeline into tasks where a mechanism (a stream, a queue, a loop) comes in one task and its first producer or caller in a later one
+
+## A board with webhooks reads the tries of its webhook at start, and the fake GitHub keeps those requests apart
+- Type: convention
+- Recorded: 2026-11-27
+- Observed: task 1 — run-a-board-with-no-public-address-app-with-its-webhook-off
+- Learning: Each server test of a board with webhooks and a private key that parses gets a GET of /app/hook/deliveries from the redeliverer at start; a board with Config.Poll starts no redeliverer and asks for no try. fakeGitHub.requests() and timesLeftOfRequests() leave out every request under /app/hook/, which webhookRequests() and timesLeftOfWebhookRequests() give, and neither the release hold of the fake nor contextIgnoringGitHub holds them.
+- Apply when: Writing a test of internal/server that reads fakeGitHub.requests() or webhookRequests(), holds requests of the fake, adds a job that calls GitHub at start, or starts a board in the poll mode
+
+## The webhook secret is not one of the credentials of the GitHub App
+- Type: convention
+- Recorded: 2026-11-27
+- Observed: task 2 — run-a-board-with-no-public-address-app-with-its-webhook-off
+- Learning: In gh-pipeline the credentials of the App are its ID, slug, client ID, client secret and private key, which github.App.HasAllCredentials checks; the webhook secret is apart, because GitHub keeps it with the webhook settings and a board in the poll mode needs none. So HasAllCredentials does not say that a board can check a delivery: setup.canUse holds that rule (a board with webhooks needs the webhook secret), and a test name or a message must not call the webhook secret a credential.
+- Apply when: Writing a check, a message or a test name about the credentials of the App or its webhook secret in internal/github or internal/server, such as a move between the poll mode and webhooks, the receiver, the redeliverer or the local mode
