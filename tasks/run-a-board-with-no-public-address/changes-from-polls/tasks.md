@@ -184,13 +184,13 @@ delivery into its change, gives the change to its keeper, and marks the delivery
 webhooks does changes.
 
 **Acceptance Criteria:**
-- [ ] The tests of the worker for runs, jobs, new runs, pushes, pull requests, errors of the store, the restart and the
+- [x] The tests of the worker for runs, jobs, new runs, pushes, pull requests, errors of the store, the restart and the
   log pass with no change to what they check.
-- [ ] A keeper keeps a run, a job, a push or a pull request change with the rules of the worker: what it reads from
+- [x] A keeper keeps a run, a job, a push or a pull request change with the rules of the worker: what it reads from
   GitHub, the mark to backfill after a refused read, the writes of pull requests through the guard of the backfill, and
   one update to the open pages of the repository.
-- [ ] The log lines of a board with webhooks keep their text and name the delivery.
-- [ ] Each keeper reads GitHub through clients of its own, so two keepers in two goroutines share no client.
+- [x] The log lines of a board with webhooks keep their text and name the delivery.
+- [x] Each keeper reads GitHub through clients of its own, so two keepers in two goroutines share no client.
 
 **Affected Files/Modules:**
 - `internal/server/keeper.go` — new: the keeps of each change, moved from the worker

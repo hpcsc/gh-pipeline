@@ -1,0 +1,242 @@
+package server
+
+import (
+	"context"
+	"time"
+
+	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/store"
+)
+
+type keeper struct {
+	config     Config
+	store      *store.Store
+	clients    *clients
+	backfiller *backfiller
+	updates    *updates
+}
+
+func newKeeper(config Config, setup *setup, store *store.Store, backfiller *backfiller, updates *updates) *keeper {
+	return &keeper{
+		config:     config,
+		store:      store,
+		clients:    newClients(config, setup),
+		backfiller: backfiller,
+		updates:    updates,
+	}
+}
+
+func (k *keeper) keepRun(ctx context.Context, change github.RunChange) (readErr, err error) {
+	if change.Run.CreatedAt.Before(k.config.oldestRunToKeep(time.Now())) {
+		return nil, nil
+	}
+	_, commitHeld, err := k.store.Commit(ctx, change.Repository.ID, change.HeadSHA)
+	if err != nil {
+		return nil, err
+	}
+	if !commitHeld {
+		return nil, nil
+	}
+
+	mustReadFromGitHub, err := k.mustReadFromGitHub(ctx, change)
+	if err != nil {
+		return nil, err
+	}
+	run := change.Run
+	var files github.WorkflowFiles
+	if mustReadFromGitHub {
+		held, err := k.store.WorkflowFiles(ctx, change.Repository.ID, change.HeadSHA)
+		if err != nil {
+			return nil, err
+		}
+		var withJobs pipeline.Run
+		var read github.WorkflowFiles
+		withJobs, read, readErr = k.readFromGitHub(ctx, change, held)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if readErr != nil {
+			if err := k.backfiller.markToBackfill(ctx, change.Repository.ID); err != nil {
+				return readErr, err
+			}
+		} else {
+			run, files = withJobs, read
+		}
+	}
+	if err := k.store.KeepRun(ctx, change.Repository.ID, change.HeadSHA, run, files); err != nil {
+		return readErr, err
+	}
+	k.updates.send(change.Repository.ID)
+	return readErr, nil
+}
+
+func (k *keeper) mustReadFromGitHub(ctx context.Context, change github.RunChange) (bool, error) {
+	runs, err := k.store.Runs(ctx, change.Repository.ID, change.HeadSHA)
+	if err != nil {
+		return false, err
+	}
+	for _, held := range runs {
+		if held.ID == change.Run.ID {
+			return held.Attempt < change.Run.Attempt, nil
+		}
+	}
+	return true, nil
+}
+
+func (k *keeper) readFromGitHub(ctx context.Context, change github.RunChange, held github.WorkflowFiles) (pipeline.Run, github.WorkflowFiles, error) {
+	client, err := k.clients.forRepository(change.Repository)
+	if err != nil {
+		return pipeline.Run{}, nil, err
+	}
+	run := change.Run
+	if run.Jobs, err = client.Jobs(ctx, run.ID); err != nil {
+		return pipeline.Run{}, nil, err
+	}
+	if _, found := held[run.WorkflowPath]; found {
+		return run, nil, nil
+	}
+	read, err := client.WorkflowFiles(ctx, change.HeadSHA, []string{run.WorkflowPath})
+	if err != nil {
+		return pipeline.Run{}, nil, err
+	}
+	return run, read, nil
+}
+
+func (k *keeper) keepJob(ctx context.Context, change github.JobChange) error {
+	repositoryID, runHeld, err := k.store.KeepJob(ctx, change.RunID, change.RunAttempt, change.Job)
+	if err != nil {
+		return err
+	}
+	if runHeld {
+		k.updates.send(repositoryID)
+	}
+	return nil
+}
+
+func (k *keeper) keepPush(ctx context.Context, change github.PushChange) (readErr, err error) {
+	repositoryHeld, err := k.store.HoldsRepository(ctx, change.Repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !repositoryHeld {
+		return nil, nil
+	}
+	_, newestHeld, err := k.store.Commit(ctx, change.Repository.ID, change.After)
+	if err != nil {
+		return nil, err
+	}
+
+	var commits []pipeline.Commit
+	var newestRuns []pipeline.Run
+	var newestFiles github.WorkflowFiles
+	client, readErr := k.clients.forRepository(change.Repository)
+	if readErr == nil {
+		commits, readErr = client.CommitsOfPush(ctx, change.Before, change.After)
+	}
+	if len(commits) > 0 && !newestHeld {
+		newestRuns, newestFiles, readErr = k.readRunsOf(ctx, client, change.After)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if readErr != nil {
+		return readErr, k.backfiller.markToBackfill(ctx, change.Repository.ID)
+	}
+	if err := k.store.KeepPush(ctx, change.Repository.ID, commits, newestRuns, newestFiles); err != nil {
+		return nil, err
+	}
+	if len(commits) > 0 {
+		k.updates.send(change.Repository.ID)
+	}
+	return nil, nil
+}
+
+func (k *keeper) readRunsOf(ctx context.Context, client *github.Client, sha string) ([]pipeline.Run, github.WorkflowFiles, error) {
+	runs, err := client.Runs(ctx, sha, k.config.oldestRunToKeep(time.Now()))
+	if err != nil {
+		return nil, nil, err
+	}
+	var paths []string
+	for _, run := range runs {
+		paths = append(paths, run.WorkflowPath)
+	}
+	files, err := client.WorkflowFiles(ctx, sha, paths)
+	if err != nil {
+		return nil, nil, err
+	}
+	return runs, files, nil
+}
+
+func (k *keeper) keepPullRequest(ctx context.Context, change github.PullRequestChange) (readErr, err error) {
+	repositoryHeld, err := k.store.HoldsRepository(ctx, change.Repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !repositoryHeld:
+		return nil, nil
+	case change.Closed:
+		return nil, k.closePullRequest(ctx, change)
+	default:
+		return k.keepOpenPullRequest(ctx, change)
+	}
+}
+
+func (k *keeper) keepOpenPullRequest(ctx context.Context, change github.PullRequestChange) (readErr, err error) {
+	held, headHeld, err := k.store.Commit(ctx, change.Repository.ID, change.PullRequest.HeadSHA)
+	if err != nil {
+		return nil, err
+	}
+
+	head := held.Commit
+	var runs []pipeline.Run
+	var files github.WorkflowFiles
+	if !headHeld {
+		head, runs, files, readErr = k.readHeadCommit(ctx, change)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if readErr != nil {
+			return readErr, k.backfiller.markToBackfill(ctx, change.Repository.ID)
+		}
+	}
+	err = k.backfiller.writeDelivered(change.Repository.ID, change.PullRequest.Number, func() error {
+		return k.store.KeepOpenPullRequest(ctx, change.Repository.ID, change.PullRequest, head, runs, files)
+	})
+	if err != nil {
+		return nil, err
+	}
+	k.updates.send(change.Repository.ID)
+	return nil, nil
+}
+
+func (k *keeper) closePullRequest(ctx context.Context, change github.PullRequestChange) error {
+	err := k.backfiller.writeDelivered(change.Repository.ID, change.PullRequest.Number, func() error {
+		if change.PullRequest.Merged() {
+			return k.store.KeepMergedPullRequests(ctx, change.Repository.ID, []pipeline.PullRequest{change.PullRequest})
+		}
+		return k.store.DeletePullRequest(ctx, change.Repository.ID, change.PullRequest.Number)
+	})
+	if err != nil {
+		return err
+	}
+	k.updates.send(change.Repository.ID)
+	return nil
+}
+
+func (k *keeper) readHeadCommit(ctx context.Context, change github.PullRequestChange) (pipeline.Commit, []pipeline.Run, github.WorkflowFiles, error) {
+	client, err := k.clients.forRepository(change.Repository)
+	if err != nil {
+		return pipeline.Commit{}, nil, nil, err
+	}
+	head, err := client.Commit(ctx, change.PullRequest.HeadSHA)
+	if err != nil {
+		return pipeline.Commit{}, nil, nil, err
+	}
+	runs, files, err := k.readRunsOf(ctx, client, change.PullRequest.HeadSHA)
+	if err != nil {
+		return pipeline.Commit{}, nil, nil, err
+	}
+	return head, runs, files, nil
+}

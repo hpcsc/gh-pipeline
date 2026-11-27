@@ -46,7 +46,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep a change of a run, a job, a push or a pull request with no delivery",
       "language": "Go",
       "testable": false,

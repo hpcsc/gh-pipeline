@@ -291,20 +291,45 @@ func (s *Store) MarkBackfilled(ctx context.Context, repositoryID int64, keptSHAs
 
 func (s *Store) KeepCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
 	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
-		_, err := conn.ExecContext(ctx,
-			`INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 1)
-				ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents, on_default_branch = 1`,
-			s.commitArgs(repositoryID, commit)...,
-		)
-		if err != nil {
-			return err
-		}
-		return s.keepRuns(ctx, conn, repositoryID, commit.SHA, runs, files)
+		return s.keepCommit(ctx, conn, repositoryID, commit, runs, files)
 	})
 	if err != nil {
 		return fmt.Errorf("the server cannot keep the commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
 	}
 	return nil
+}
+
+func (s *Store) KeepPush(ctx context.Context, repositoryID int64, newestFirst []pipeline.Commit, runsOfNewest []pipeline.Run, filesOfNewest github.WorkflowFiles) error {
+	if len(newestFirst) == 0 {
+		return nil
+	}
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		if err := s.keepCommit(ctx, conn, repositoryID, newestFirst[0], runsOfNewest, filesOfNewest); err != nil {
+			return err
+		}
+		for _, commit := range newestFirst[1:] {
+			if err := s.keepCommit(ctx, conn, repositoryID, commit, nil, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the push to %s of the repository %d: %w", newestFirst[0].SHA, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) keepCommit(ctx context.Context, conn *sql.Conn, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 1)
+			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents, on_default_branch = 1`,
+		s.commitArgs(repositoryID, commit)...,
+	)
+	if err != nil {
+		return err
+	}
+	return s.keepRuns(ctx, conn, repositoryID, commit.SHA, runs, files)
 }
 
 func (s *Store) KeepRun(ctx context.Context, repositoryID int64, sha string, run pipeline.Run, files github.WorkflowFiles) error {

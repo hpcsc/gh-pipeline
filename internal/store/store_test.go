@@ -1175,6 +1175,56 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("keep push", func(t *testing.T) {
+		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Ada Lovelace", CommittedAt: retryCommit.CommittedAt.Add(time.Minute), Parents: []string{retryCommit.SHA}}
+		mergeOfLog := pipeline.Commit{SHA: mergeCommit.SHA, Subject: mergeCommit.Subject, Author: mergeCommit.Author, CommittedAt: retryCommit.CommittedAt.Add(2 * time.Minute), Parents: []string{logRetry.SHA, "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"}}
+
+		t.Run("keeps each commit of the push as a commit of the default branch, and the runs and the workflow files with the newest commit, the first one given", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepPush(context.Background(), payments.ID, []pipeline.Commit{mergeOfLog, logRetry, retryCommit}, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Commit{mergeOfLog, logRetry, retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, mergeOfLog.SHA))
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, mergeOfLog.SHA))
+			require.Empty(t, runsIn(t, opened, payments.ID, logRetry.SHA))
+		})
+
+		t.Run("a push with no commit keeps nothing, and no error", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepPush(context.Background(), payments.ID, nil, nil, nil)
+
+			require.NoError(t, err)
+			require.Empty(t, commitsIn(t, opened, payments.ID))
+		})
+
+		for _, refused := range []struct {
+			name string
+			sha  string
+		}{
+			{name: "the newest commit", sha: mergeOfLog.SHA},
+			{name: "the oldest commit", sha: retryCommit.SHA},
+		} {
+			t.Run("an error of the store at "+refused.name+" keeps no commit of the push, and names the newest commit and the repository", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse_a_commit BEFORE INSERT ON commits WHEN NEW.sha = '` + refused.sha + `' BEGIN SELECT RAISE(ABORT, 'the store refuses the commit'); END`)
+				require.NoError(t, err)
+
+				err = opened.KeepPush(context.Background(), payments.ID, []pipeline.Commit{mergeOfLog, logRetry, retryCommit}, []pipeline.Run{deployRun()}, nil)
+
+				require.ErrorContains(t, err, "the server cannot keep the push to "+mergeOfLog.SHA+" of the repository 718302541")
+				require.Empty(t, commitsIn(t, opened, payments.ID))
+				require.Equal(t, 0, rowsIn(t, path, "runs"))
+			})
+		}
+	})
+
 	t.Run("keep run", func(t *testing.T) {
 		t.Run("a run of a commit that the store does not hold changes nothing, with no error, and keeps none of its workflow files", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
