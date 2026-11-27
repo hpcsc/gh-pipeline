@@ -52,7 +52,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Read the installations of the App at start and every minute in the poll mode",
       "language": "Go",
       "testable": true,

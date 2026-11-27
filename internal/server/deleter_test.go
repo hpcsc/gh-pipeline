@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -83,8 +84,9 @@ func TestDeleter(t *testing.T) {
 }
 
 func installRepositories(t *testing.T, opened *store.Store, repositories ...github.Repository) {
-	require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: "installed", Event: "installation", Payload: []byte(`{}`)}, time.Now()))
-	require.NoError(t, opened.MarkWorkedWith(context.Background(), "installed", github.InstallationChange{InstallationID: repositories[0].InstallationID, Account: repositories[0].Owner, Added: repositories}))
+	id := fmt.Sprintf("installed-%d", repositories[0].ID)
+	require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: id, Event: "installation", Payload: []byte(`{}`)}, time.Now()))
+	require.NoError(t, opened.MarkWorkedWith(context.Background(), id, github.InstallationChange{InstallationID: repositories[0].InstallationID, Account: repositories[0].Owner, Added: repositories}))
 }
 
 func deliveriesIn(t *testing.T, dataFolder string) []string {

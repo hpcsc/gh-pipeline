@@ -161,17 +161,17 @@ requests, which the backfill reads again only for the last 50 commits.
 minute, and keeps them in the store. A repository that joins the store gets its backfill at once.
 
 **Acceptance Criteria:**
-- [ ] In the poll mode, after the setup, the board reads the installations at start and then every minute, and the
+- [x] In the poll mode, after the setup, the board reads the installations at start and then every minute, and the
   store keeps the listed set. With webhooks, or before the setup ends, the board reads no installation.
-- [ ] After a read that adds a repository, the backfill reads it at once, as after an installation delivery, and a
+- [x] After a read that adds a repository, the backfill reads it at once, as after an installation delivery, and a
   reload of the page of the repository shows its commits.
-- [ ] The log names each installation that changed, its account, and the numbers of repositories added and removed, as
+- [x] The log names each installation that changed, its account, and the numbers of repositories added and removed, as
   for an installation delivery.
-- [ ] A refused read, a read with no answer within 10 seconds, or an error of the store changes nothing in the store;
+- [x] A refused read, a read with no answer within 10 seconds, or an error of the store changes nothing in the store;
   the log tells the cause, and the next read, within a minute, tries again.
-- [ ] On a store that a board with webhooks filled, the first read keeps the repositories that GitHub still lists, with
+- [x] On a store that a board with webhooks filled, the first read keeps the repositories that GitHub still lists, with
   their commits, runs and pull requests, and removes only those that GitHub no longer lists.
-- [ ] A stop of the server ends a read in progress.
+- [x] A stop of the server ends a read in progress.
 
 **Affected Files/Modules:**
 - `internal/server/installation_poller.go` — new: the read of the installations and its loop

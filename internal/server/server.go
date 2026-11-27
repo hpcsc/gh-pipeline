@@ -118,7 +118,9 @@ func New(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
 	s.backfiller = newBackfiller(config, setup, s.store)
 	s.loops = []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
-	if !config.Poll {
+	if config.Poll {
+		s.loops = append(s.loops, schedule.New(installationsPollEvery, newInstallationPoller(config, setup, s.store, s.backfiller).poll))
+	} else {
 		s.loops = append(s.loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
 	}
 	s.worker = newWorker(config, setup, s.store, s.backfiller, s.updates)

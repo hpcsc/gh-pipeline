@@ -916,6 +916,14 @@ type installation struct {
 	repositories []string
 }
 
+type installationOfTheApp struct {
+	id           int64
+	account      string
+	token        string
+	suspended    bool
+	repositories []github.Repository
+}
+
 type fakeGitHub struct {
 	arrived chan struct{}
 	release chan struct{}
@@ -963,6 +971,24 @@ func (f *fakeGitHub) answerInstallations(userToken string, installations ...inst
 		f.answer(fmt.Sprintf("GET https://api.github.com/user/installations/%d/repositories?per_page=100 Bearer %s", each.id, userToken), http.StatusOK, mustJSON(map[string]any{"total_count": len(repositories), "repositories": repositories}))
 	}
 	return f.answer("GET https://api.github.com/user/installations?per_page=100 Bearer "+userToken, http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "installations": listed}))
+}
+
+func (f *fakeGitHub) answerInstallationsOfTheApp(installations ...installationOfTheApp) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, each := range installations {
+		if each.suspended {
+			listed = append(listed, map[string]any{"id": each.id, "account": map[string]any{"login": each.account}, "suspended_at": "2026-11-27T05:12:09Z"})
+			continue
+		}
+		listed = append(listed, map[string]any{"id": each.id, "account": map[string]any{"login": each.account}, "suspended_at": nil})
+		repositories := []map[string]any{}
+		for _, repository := range each.repositories {
+			repositories = append(repositories, map[string]any{"id": repository.ID, "name": repository.Name, "full_name": repository.FullName(), "owner": map[string]any{"login": repository.Owner}})
+		}
+		f.answerInstallationToken(each.id, each.token)
+		f.answer(installationRepositoriesRequest+" Bearer "+each.token, http.StatusOK, mustJSON(map[string]any{"total_count": len(repositories), "repositories": repositories}))
+	}
+	return f.answer(installationsOfTheAppRequest+" signed by the App", http.StatusOK, mustJSON(listed))
 }
 
 func (f *fakeGitHub) answerSignIn(code, userToken, login string) *fakeGitHub {
@@ -1238,6 +1264,11 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 const triesRequest = "GET https://api.github.com/app/hook/deliveries?per_page=100"
+
+const (
+	installationsOfTheAppRequest    = "GET https://api.github.com/app/installations?per_page=100"
+	installationRepositoriesRequest = "GET https://api.github.com/installation/repositories?per_page=100"
+)
 
 type listedTry struct {
 	id         int64
