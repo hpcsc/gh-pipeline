@@ -7,7 +7,7 @@
     return value < 10 ? "0" + value : String(value);
   }
 
-  function duration(seconds) {
+  function durationText(seconds) {
     if (seconds < 60) {
       return seconds + "s";
     }
@@ -17,14 +17,14 @@
     return Math.floor(seconds / (60 * 60)) + "h " + twoDigits(Math.floor((seconds % (60 * 60)) / 60)) + "m";
   }
 
-  function countRunTimes() {
+  function countDurations() {
     var now = performance.now();
-    document.querySelectorAll("[data-seconds]").forEach(function (runTime) {
-      if (!firstSeenAt.has(runTime)) {
-        firstSeenAt.set(runTime, now);
+    document.querySelectorAll("[data-seconds]").forEach(function (duration) {
+      if (!firstSeenAt.has(duration)) {
+        firstSeenAt.set(duration, now);
       }
-      var seconds = Number(runTime.getAttribute("data-seconds")) + Math.floor((now - firstSeenAt.get(runTime)) / 1000);
-      runTime.textContent = duration(seconds);
+      var seconds = Number(duration.getAttribute("data-seconds")) + Math.floor((now - firstSeenAt.get(duration)) / 1000);
+      duration.textContent = durationText(seconds);
     });
   }
 
@@ -35,9 +35,9 @@
     }
   }
 
-  countRunTimes();
-  setInterval(countRunTimes, 1000);
-  document.addEventListener("htmx:oobAfterSwap", countRunTimes);
+  countDurations();
+  setInterval(countDurations, 1000);
+  document.addEventListener("htmx:oobAfterSwap", countDurations);
   document.addEventListener("htmx:sseError", function () {
     showConnectionLost(true);
   });

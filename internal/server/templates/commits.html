@@ -101,8 +101,8 @@
 {{if .FullName}}<h2>{{.FullName}}</h2>
 {{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
 {{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page: after a restart of the board, a reload signs you in again.</p>
-<div hx-ext="sse" sse-connect="{{.FollowAddress}}">
-<div id="follow" hidden hx-get="{{.ShownAddress}}" hx-trigger="sse:update" hx-swap="none" hx-select-oob="#commits,#commit-header,#graph,#other-runs,#follow"></div>
+<div hx-ext="sse" sse-connect="{{.FollowPath}}">
+<div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-swap="none" hx-select-oob="#commits,#commit-header,#graph,#other-runs,#follow"></div>
 <div class="columns">
 <section class="commits" id="commits">
 {{if .Pushes}}<h3>Pushes to the default branch</h3>
@@ -129,7 +129,7 @@
 <div class="meta"><span>{{.Author}}</span>{{with .PullRequest}}<a href="{{.URL}}">PR #{{.Number}} {{.Title}}</a>{{end}}</div>
 {{if .RunCount}}<div class="stats">
   <span class="pill {{.State.Class}}">{{.State.Icon}} {{.State.Text}}</span>
-  <span>{{if .Completed}}First queued run to last job:{{else}}Running for{{end}} <b{{if .Duration.Running}} data-seconds="{{.Duration.Seconds}}"{{end}}>{{.Duration.Text}}</b></span>
+  <span>{{if .Completed}}First queued run to last job:{{else}}Running for{{end}} <b{{if .Duration.CountsUp}} data-seconds="{{.Duration.Seconds}}"{{end}}>{{.Duration.Text}}</b></span>
   <span><b>{{.RunCount}}</b> {{if eq .RunCount 1}}run{{else}}runs{{end}}</span>
   <span><b>{{.JobCount}}</b> {{if eq .JobCount 1}}job{{else}}jobs{{end}}</span>
 </div>
@@ -141,11 +141,11 @@
 <title>The runs and jobs of this commit</title>
 {{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
 {{end}}{{range .StartPoints}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}{{if .Actor}} by {{.Actor}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else if .Actor}}<text x="12" y="44">by {{.CutActor}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
-{{end}}{{range .RunBoxes}}<a href="{{.Address}}"><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46"{{if .RunTime.Running}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a>
+{{end}}{{range .RunBoxes}}<a href="{{.Address}}"><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a>
 {{range .Lines}}<line class="line" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
 {{end}}{{range .JobBoxes}}{{if .Icons}}<g class="job" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{len .Icons}} jobs</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="name" x="10" y="20">{{.CutName}}</text><text class="time" x="{{.Width}}" dx="-10" y="20" text-anchor="end">{{len .Icons}} jobs</text></g>
 {{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><text class="icon" x="1" y="12">{{.State.Icon}}</text></g></a>
-{{end}}{{else}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time" x="28" y="38"{{if .RunTime.Running}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text></g></a>
+{{end}}{{else}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time" x="28" y="38"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text></g></a>
 {{end}}{{end}}{{end}}</svg>{{end}}{{end}}{{end}}</div></div>
 </div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>

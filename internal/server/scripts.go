@@ -17,12 +17,12 @@ var (
 )
 
 type scripts struct {
-	addresses map[string]string
-	contents  map[string][]byte
+	paths    map[string]string
+	contents map[string][]byte
 }
 
 func newScripts() *scripts {
-	s := &scripts{addresses: map[string]string{}, contents: map[string][]byte{}}
+	s := &scripts{paths: map[string]string{}, contents: map[string][]byte{}}
 	s.add("htmx.min.js", htmxScript)
 	s.add("htmx-ext-sse.min.js", htmxSSEScript)
 	s.add("board.js", boardScript)
@@ -31,13 +31,13 @@ func newScripts() *scripts {
 
 func (s *scripts) add(name string, content []byte) {
 	hash := sha256.Sum256(content)
-	address := "/scripts/" + hex.EncodeToString(hash[:]) + "/" + name
-	s.addresses[name] = address
-	s.contents[address] = content
+	path := "/scripts/" + hex.EncodeToString(hash[:]) + "/" + name
+	s.paths[name] = path
+	s.contents[path] = content
 }
 
-func (s *scripts) addressOf(name string) string {
-	return s.addresses[name]
+func (s *scripts) pathOf(name string) string {
+	return s.paths[name]
 }
 
 func (s *scripts) serve(w http.ResponseWriter, r *http.Request) {

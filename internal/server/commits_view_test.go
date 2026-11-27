@@ -1661,7 +1661,7 @@ jobs:
 
 	})
 
-	t.Run("run times", func(t *testing.T) {
+	t.Run("durations that count up", func(t *testing.T) {
 		t.Run("a run and a job in progress and a pipeline that has not completed carry their whole seconds at the time of the page, and a completed, queued or skipped run time carries none", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
@@ -1682,7 +1682,7 @@ jobs:
 				page := getAs(board, "/repositories/octo-org/payments", viewer)
 
 				body := page.Body.String()
-				require.Equal(t, []countedTime{{seconds: 600, text: "10m 00s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedTimesOf(t, body))
+				require.Equal(t, []countedDuration{{seconds: 600, text: "10m 00s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedDurationsOf(t, body))
 				require.Contains(t, textOf(body), "Running for 10m 00s")
 				require.Contains(t, visibleTextOf(graphOf(body)), "✓ CI 1m 00s ✓ build 45s ● Deploy 3m 07s ● production 2m 05s ○ smoke queued – docs skipped")
 			})
@@ -1700,7 +1700,7 @@ jobs:
 				page := getAs(board, "/repositories/octo-org/payments", viewer)
 
 				body := page.Body.String()
-				require.Equal(t, []countedTime{{seconds: 50, text: "50s"}}, countedTimesOf(t, body))
+				require.Equal(t, []countedDuration{{seconds: 50, text: "50s"}}, countedDurationsOf(t, body))
 				require.Contains(t, visibleTextOf(graphOf(body)), "○ Deploy queued ○ production queued")
 			})
 		})
@@ -1716,11 +1716,11 @@ jobs:
 
 				page := getAs(board, "/repositories/octo-org/payments", viewer)
 
-				require.Equal(t, []countedTime{{seconds: 30, text: "30s"}, {seconds: 20, text: "20s"}, {seconds: 0, text: "0s"}}, countedTimesOf(t, page.Body.String()))
+				require.Equal(t, []countedDuration{{seconds: 30, text: "30s"}, {seconds: 20, text: "20s"}, {seconds: 0, text: "0s"}}, countedDurationsOf(t, page.Body.String()))
 			})
 		})
 
-		t.Run("a pipeline that has completed counts no run time", func(t *testing.T) {
+		t.Run("a pipeline that has completed counts up no duration", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				board, viewer := boardWithPayments(t, dataFolder)
@@ -1734,7 +1734,7 @@ jobs:
 
 				body := page.Body.String()
 				require.Contains(t, textOf(body), "First queued run to last job: 4m 00s")
-				require.Empty(t, countedTimesOf(t, body))
+				require.Empty(t, countedDurationsOf(t, body))
 			})
 		})
 	})
@@ -1892,8 +1892,8 @@ jobs:
 
 				body := page.Body.String()
 				require.Equal(t, http.StatusOK, page.Code)
-				require.Regexp(t, `^/scripts/[0-9a-f]+/board\.js$`, scriptAddressOf(t, body, "board.js"))
-				require.Equal(t, scriptElementsOf(body), scriptsWithAddressOf(body))
+				require.Regexp(t, `^/scripts/[0-9a-f]+/board\.js$`, scriptPathOf(t, body, "board.js"))
+				require.Equal(t, scriptElementCount(body), boardScriptCount(body))
 				require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
 			})
 		}
@@ -1950,22 +1950,22 @@ func partOf(t *testing.T, page, id string) string {
 	return ""
 }
 
-type countedTime struct {
+type countedDuration struct {
 	seconds int
 	text    string
 }
 
-func countedTimesOf(t *testing.T, page string) []countedTime {
-	var counted []countedTime
+func countedDurationsOf(t *testing.T, page string) []countedDuration {
+	var counted []countedDuration
 	for _, found := range regexp.MustCompile(`<[^>]* data-seconds="(\d+)"[^>]*>([^<]*)<`).FindAllStringSubmatch(page, -1) {
 		seconds, err := strconv.Atoi(found[1])
 		require.NoError(t, err)
-		counted = append(counted, countedTime{seconds: seconds, text: found[2]})
+		counted = append(counted, countedDuration{seconds: seconds, text: found[2]})
 	}
 	return counted
 }
 
-func scriptAddressOf(t *testing.T, page, file string) string {
+func scriptPathOf(t *testing.T, page, file string) string {
 	for _, found := range regexp.MustCompile(`<script src="([^"]*)" defer></script>`).FindAllStringSubmatch(page, -1) {
 		if strings.HasSuffix(found[1], "/"+file) {
 			return found[1]
@@ -1975,11 +1975,11 @@ func scriptAddressOf(t *testing.T, page, file string) string {
 	return ""
 }
 
-func scriptElementsOf(page string) int {
+func scriptElementCount(page string) int {
 	return strings.Count(page, "<script")
 }
 
-func scriptsWithAddressOf(page string) int {
+func boardScriptCount(page string) int {
 	return len(regexp.MustCompile(`<script src="/scripts/[^"]+" defer></script>`).FindAllString(page, -1))
 }
 

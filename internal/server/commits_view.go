@@ -58,15 +58,15 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		Viewer           viewerHeader
 		Scripts          []string
 		FullName         string
-		FollowAddress    string
-		ShownAddress     string
+		FollowPath       string
+		ShownPath        string
 		Message          string
 		Pushes           []pushRow
 		OpenPullRequests []pullRequestRow
 		Selected         *selectedCommit
 	}{
 		Viewer:  in.header(),
-		Scripts: []string{v.scripts.addressOf("htmx.min.js"), v.scripts.addressOf("htmx-ext-sse.min.js"), v.scripts.addressOf("board.js")},
+		Scripts: []string{v.scripts.pathOf("htmx.min.js"), v.scripts.pathOf("htmx-ext-sse.min.js"), v.scripts.pathOf("board.js")},
 	}
 
 	repositories, message, signedIn := v.signIns.readList(w, r)
@@ -86,7 +86,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.FullName = repository.FullName()
-	data.FollowAddress = v.pathOf(repository, "updates")
+	data.FollowPath = v.pathOf(repository, "updates")
 
 	now := time.Now()
 	pushes, runs, err := v.pushesOf(r.Context(), repository, now)
@@ -123,9 +123,9 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Selected = &selected
 	}
-	data.ShownAddress = v.pathOf(repository)
+	data.ShownPath = v.pathOf(repository)
 	if selectedSHA != "" {
-		data.ShownAddress = v.pathOf(repository, "commits", selectedSHA)
+		data.ShownPath = v.pathOf(repository, "commits", selectedSHA)
 	}
 
 	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA)
@@ -229,7 +229,7 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		selected.Completed = state.Completed()
 	}
 	if duration, ok := p.Duration(now); ok {
-		selected.Duration = newShownRunTime(text.Duration(duration), duration, !selected.Completed)
+		selected.Duration = newShownDuration(text.Duration(duration), duration, !selected.Completed)
 	}
 	var startedBy *pipeline.PullRequest
 	if !held.OnDefaultBranch {
@@ -317,14 +317,14 @@ func newShownRuns(runs []pipeline.Run) []shownRun {
 	return shown
 }
 
-type shownRunTime struct {
-	Text    string
-	Seconds int
-	Running bool
+type shownDuration struct {
+	Text     string
+	Seconds  int
+	CountsUp bool
 }
 
-func newShownRunTime(text string, runTime time.Duration, running bool) shownRunTime {
-	return shownRunTime{Text: text, Seconds: int(max(runTime, 0) / time.Second), Running: running}
+func newShownDuration(text string, duration time.Duration, countsUp bool) shownDuration {
+	return shownDuration{Text: text, Seconds: int(max(duration, 0) / time.Second), CountsUp: countsUp}
 }
 
 type selectedCommit struct {
@@ -335,7 +335,7 @@ type selectedCommit struct {
 	State       shownState
 	RunCount    int
 	JobCount    int
-	Duration    shownRunTime
+	Duration    shownDuration
 	Completed   bool
 	Graph       shownGraph
 	OtherRuns   []otherRunRow
@@ -428,7 +428,7 @@ type shownRunBox struct {
 	Name             string
 	CutName          string
 	State            shownState
-	RunTime          shownRunTime
+	RunTime          shownDuration
 	UpstreamNotFound bool
 	Address          string
 	JobBoxes         []shownJobBox
@@ -445,7 +445,7 @@ func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
 		Name:             box.Run.WorkflowName,
 		CutName:          cut(box.Run.WorkflowName, runNameColumns),
 		State:            shownStates[box.Run.State()],
-		RunTime:          newShownRunTime(text.RunTimeOrStatus(box.Run, now), runTime, box.Run.State() == pipeline.InProgress),
+		RunTime:          newShownDuration(text.RunTimeOrStatus(box.Run, now), runTime, box.Run.State() == pipeline.InProgress),
 		UpstreamNotFound: box.Run.UpstreamNotFound(),
 		Address:          box.Run.URL,
 		Lines:            box.Lines,
@@ -464,7 +464,7 @@ type shownJobBox struct {
 	Name    string
 	CutName string
 	State   shownState
-	RunTime shownRunTime
+	RunTime shownDuration
 	Address string
 	Icons   []shownIcon
 }
@@ -480,7 +480,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJob
 		shown.CutName = cut(job.Name, jobNameColumns)
 		shown.State = shownStates[job.State()]
 		runTime, _ := job.RunTime(now)
-		shown.RunTime = newShownRunTime(text.JobRunTimeOrStatus(job, now), runTime, job.State() == pipeline.InProgress)
+		shown.RunTime = newShownDuration(text.JobRunTimeOrStatus(job, now), runTime, job.State() == pipeline.InProgress)
 		shown.Address = addressOf(job)
 		return shown
 	}
