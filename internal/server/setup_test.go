@@ -1008,6 +1008,11 @@ func (f *fakeGitHub) answerInstallationToken(installationID int64, token string)
 	)
 }
 
+func (f *fakeGitHub) answerRateLimit(token string, limit, remaining int, reset time.Time) *fakeGitHub {
+	core := map[string]any{"limit": limit, "used": limit - remaining, "remaining": remaining, "reset": reset.Unix(), "resource": "core"}
+	return f.answer(rateLimitRequest+" Bearer "+token, http.StatusOK, mustJSON(map[string]any{"resources": map[string]any{"core": core}, "rate": core}))
+}
+
 func (f *fakeGitHub) answerDefaultBranch(repository github.Repository, token, branch string) *fakeGitHub {
 	return f.answer(
 		fmt.Sprintf("GET https://api.github.com/repos/%s Bearer %s", repository.FullName(), token),
@@ -1356,6 +1361,7 @@ const triesRequest = "GET https://api.github.com/app/hook/deliveries?per_page=10
 
 const (
 	installationsOfTheAppRequest    = "GET https://api.github.com/app/installations?per_page=100"
+	rateLimitRequest                = "GET https://api.github.com/rate_limit"
 	installationRepositoriesRequest = "GET https://api.github.com/installation/repositories?per_page=100"
 )
 

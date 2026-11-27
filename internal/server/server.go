@@ -121,7 +121,7 @@ func New(config Config) (*Server, error) {
 	if config.Poll {
 		s.loops = append(s.loops,
 			schedule.New(installationsPollEvery, newInstallationPoller(config, setup, s.store, s.backfiller).poll),
-			schedule.New(repositoriesPollEvery, newRepositoryPoller(config, setup, s.store, s.backfiller, s.updates).poll),
+			schedule.NewWithWaitFromWork(newRepositoryPoller(config, setup, s.store, s.backfiller, s.updates).poll),
 		)
 	} else {
 		s.loops = append(s.loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))

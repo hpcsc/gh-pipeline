@@ -1691,6 +1691,77 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("counted calls", func(t *testing.T) {
+		t.Run("are the answers of GitHub that count against the rate limit: each page of a list and each refusal, but no answer of 304 and no read of the rate limit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
+					"Link": {`<https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="next"`},
+				}).
+				answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100", http.StatusOK, "jobs_30433650_page_2.json", nil).
+				answerNotChanged("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?per_page=100", `W/"7c41d0e2"`).
+				answer("https://api.github.com/repos/hpcsc/gh-pipeline", http.StatusNotFound, "not_found.json", nil).
+				answer("https://api.github.com/rate_limit", http.StatusOK, "rate_limit_of_the_token.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			_, err = client.Jobs(context.Background(), 30433650)
+			require.NoError(t, err)
+			_, _, err = client.NewestRunsIfChanged(context.Background(), `W/"7c41d0e2"`)
+			require.ErrorIs(t, err, github.ErrNotChanged)
+			_, err = client.DefaultBranch(context.Background())
+			require.ErrorIs(t, err, github.ErrNotFound)
+			_, err = client.RateLimit(context.Background())
+			require.NoError(t, err)
+
+			require.Equal(t, 3, client.CallsCountedSoFar())
+		})
+
+		t.Run("a read of a repository named rate_limit counts, because only GET /rate_limit itself counts against no limit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/rate_limit", http.StatusOK, "repository.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "rate_limit")
+			require.NoError(t, err)
+
+			_, err = client.DefaultBranch(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, 1, client.CallsCountedSoFar())
+		})
+
+		t.Run("a read of the rate limit of a GitHub Enterprise Server counts no call", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/rate_limit", http.StatusOK, "rate_limit_of_the_token.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "ghe.example.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			_, err = client.RateLimit(context.Background())
+
+			require.NoError(t, err)
+			require.Zero(t, client.CallsCountedSoFar())
+		})
+
+		t.Run("a request that does not reach GitHub counts no call", func(t *testing.T) {
+			client, err := github.NewClient(&http.Client{Transport: failedConnection{}}, "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			_, err = client.DefaultBranch(context.Background())
+
+			require.ErrorContains(t, err, "connection refused")
+			require.Zero(t, client.CallsCountedSoFar())
+		})
+
+		t.Run("a client made from an HTTP client with no transport sends its requests through the default transport of Go, and counts them", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/payments", http.StatusOK, "repository.json", nil)
+			useDefaultTransport(t, gitHub)
+			client, err := github.NewClient(&http.Client{}, "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branch, err := client.DefaultBranch(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, "trunk", branch)
+			require.Equal(t, 1, client.CallsCountedSoFar())
+		})
+	})
+
 	t.Run("reads with the answer before", func(t *testing.T) {
 		reads := []struct {
 			name             string
@@ -1814,6 +1885,48 @@ func TestClient(t *testing.T) {
 				require.ErrorContains(t, err, "17:30:00 AEDT")
 			})
 
+			t.Run("a refusal of "+read.name+" for the rate limit gives a RateLimitRefusal until the time of the reset that GitHub gives", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusForbidden, "rate_limit.json", http.Header{
+					"X-Ratelimit-Limit":     {"5000"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {"1795588200"},
+				})
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				_, _, err = read.read(client, read.fromAnswerBefore)
+
+				refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+				require.True(t, limited)
+				require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+			})
+
+			t.Run("a refusal of "+read.name+" for the secondary rate limit gives a RateLimitRefusal until the end of the wait that GitHub gives", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusForbidden, "secondary_rate_limit.json", http.Header{"Retry-After": {"90"}})
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				before := time.Now()
+				_, _, err = read.read(client, read.fromAnswerBefore)
+				after := time.Now()
+
+				refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+				require.True(t, limited)
+				require.WithinRange(t, refusal.Until, before.Add(90*time.Second), after.Add(90*time.Second))
+			})
+
+			t.Run("any other refusal of "+read.name+" gives no RateLimitRefusal", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusInternalServerError, "server_error.json", nil)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
+				require.NoError(t, err)
+
+				_, _, err = read.read(client, read.fromAnswerBefore)
+
+				require.ErrorContains(t, err, "500: Server Error")
+				_, limited := errors.AsType[*github.RateLimitRefusal](err)
+				require.False(t, limited)
+			})
+
 			t.Run("a read of "+read.name+" that GitHub answers with 404 gives ErrNotFound, with an error that names the repository, because GitHub also answers 404 for a repository that does not exist or that the token cannot read", func(t *testing.T) {
 				gitHub := newFakeGitHub(t).answer(read.url, http.StatusNotFound, "not_found.json", nil)
 				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
@@ -1889,6 +2002,12 @@ func useTimeZone(t *testing.T, zone *time.Location) {
 	local := time.Local
 	time.Local = zone
 	t.Cleanup(func() { time.Local = local })
+}
+
+func useDefaultTransport(t *testing.T, transport http.RoundTripper) {
+	defaultTransport := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = defaultTransport })
 }
 
 func requireOneOf(t *testing.T, message string, texts ...string) {

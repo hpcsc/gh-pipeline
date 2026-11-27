@@ -80,8 +80,8 @@ func (v *Viewer) repositoriesIn(ctx context.Context, installationID int64) ([]Re
 }
 
 func (v *Viewer) explain(err error) error {
-	if reset, limited := rateLimitReset(err); limited {
-		return v.rateLimited(reset)
+	if refusal, limited := rateLimitRefusalOf(err); limited {
+		return v.rateLimited(refusal.Until)
 	}
 
 	refusal, ok := errors.AsType[*gogithub.ErrorResponse](err)

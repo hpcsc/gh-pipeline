@@ -22,16 +22,25 @@ var (
 
 type Client struct {
 	rest  *gogithub.Client
+	calls *callCounter
 	host  string
 	owner string
 	name  string
 }
 
 func NewClient(httpClient *http.Client, host, owner, name string) (*Client, error) {
-	options := []gogithub.ClientOptionsFunc{gogithub.WithHTTPClient(httpClient)}
+	calls := &callCounter{base: httpClient.Transport, rateLimitPath: "/rate_limit"}
+	if calls.base == nil {
+		calls.base = http.DefaultTransport
+	}
+	counting := *httpClient
+	counting.Transport = calls
+	options := []gogithub.ClientOptionsFunc{gogithub.WithHTTPClient(&counting)}
 	if host != "github.com" {
-		enterpriseURL := (&url.URL{Scheme: "https", Host: host, Path: "/api/v3/"}).String()
-		options = append(options, gogithub.WithURLs(&enterpriseURL, nil))
+		enterpriseURL := &url.URL{Scheme: "https", Host: host, Path: "/api/v3/"}
+		enterpriseAddress := enterpriseURL.String()
+		options = append(options, gogithub.WithURLs(&enterpriseAddress, nil))
+		calls.rateLimitPath = enterpriseURL.JoinPath("rate_limit").Path
 	}
 
 	rest, err := gogithub.NewClient(options...)
@@ -39,7 +48,11 @@ func NewClient(httpClient *http.Client, host, owner, name string) (*Client, erro
 		return nil, fmt.Errorf("make a client for the REST API of %s: %w", host, err)
 	}
 
-	return &Client{rest: rest, host: host, owner: owner, name: name}, nil
+	return &Client{rest: rest, calls: calls, host: host, owner: owner, name: name}, nil
+}
+
+func (c *Client) CallsCountedSoFar() int {
+	return c.calls.total()
 }
 
 func (c *Client) Commit(ctx context.Context, ref string) (pipeline.Commit, error) {
@@ -520,8 +533,8 @@ func (c *Client) getIfChanged(ctx context.Context, path, etag string, answer any
 }
 
 func (c *Client) explain(err error) error {
-	if reset, limited := rateLimitReset(err); limited {
-		return c.rateLimited(reset)
+	if refusal, limited := rateLimitRefusalOf(err); limited {
+		return refusal
 	}
 
 	refusal, ok := errors.AsType[*gogithub.ErrorResponse](err)
@@ -536,10 +549,6 @@ func (c *Client) explain(err error) error {
 		message = http.StatusText(refusal.Response.StatusCode)
 	}
 	return fmt.Errorf("%s answered %d: %s", c.host, refusal.Response.StatusCode, message)
-}
-
-func (c *Client) rateLimited(reset time.Time) error {
-	return fmt.Errorf("the token used up a rate limit of GitHub, which resets at %s", reset.Local().Format("15:04:05 MST"))
 }
 
 func pipelineRun(run *gogithub.WorkflowRun) pipeline.Run {

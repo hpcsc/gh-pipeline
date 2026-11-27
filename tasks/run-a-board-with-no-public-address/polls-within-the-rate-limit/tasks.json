@@ -46,7 +46,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Pace the polls of each installation by its rate limit",
       "language": "Go",
       "testable": true,

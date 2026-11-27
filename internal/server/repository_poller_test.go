@@ -1148,6 +1148,258 @@ func TestRepositoryPoller(t *testing.T) {
 		})
 	})
 
+	t.Run("rate limit", func(t *testing.T) {
+		waitLine := `msg="the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show"`
+		usedUpLine := `msg="GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives"`
+		unreadLine := `msg="the poll cannot read the rate limit of an installation from GitHub, and waits as long as after the pass before"`
+		loggedTime := func(reset time.Time) string {
+			return time.Unix(reset.Unix(), 0).Format("2006-01-02T15:04:05.000Z07:00")
+		}
+		widgetsOfUmbrella := github.Repository{ID: 718400017, InstallationID: 61234567, Owner: "umbrella", Name: "widgets"}
+		tokenOfUmbrella := "ghs_9aF3c71E0b2D4e6F8a1B3c5D7e9F0a2B4c6D"
+		install := func(t *testing.T, dataFolder string, repositories ...github.Repository) {
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, repositories...)
+			for _, repository := range repositories {
+				require.NoError(t, opened.MarkBackfilled(context.Background(), repository.ID, nil))
+			}
+		}
+		answerEachReadNotChanged := func(gitHub *fakeGitHub, repository github.Repository, token string) {
+			for _, request := range []string{
+				newestCommitRequest(repository, token),
+				polledPullRequestsRequest(repository, token),
+				newestRunsRequest(repository, token),
+				runsInProgressRequest(repository, token),
+				fmt.Sprintf("GET %s Bearer %s", closedPullRequestsURL(repository), token),
+			} {
+				gitHub.answerNotChanged(request, "")
+			}
+		}
+
+		t.Run("after each pass, the poll reads the rate limit once for each installation whose repositories it read, with a token of that installation; an installation that its second pass leaves with few calls waits until the reset, while the other installation goes on with a pass every 15 seconds, and the log tells the installation, the calls left and the time of the reset of a wait above 45 seconds", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			resetOfUmbrella := time.Now().Add(30 * time.Minute)
+			gitHub := gitHubOfPolledPayments().
+				answerInstallationToken(widgetsOfUmbrella.InstallationID, tokenOfUmbrella).
+				answerRateLimit(tokenOfUmbrella, 5000, 1001, resetOfUmbrella)
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+			install(t, dataFolder, ledgerOfOctoOrg)
+			install(t, dataFolder, widgetsOfUmbrella)
+
+			run(t, board)
+
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, rateLimitRequest)) == 2 }, 5*time.Second, 10*time.Millisecond)
+			require.Eventually(t, func() bool {
+				return strings.Contains(log.String(), `level=WARN `+waitLine+` installation=61234567 calls_left=1001 reset=`+loggedTime(resetOfUmbrella))
+			}, 20*time.Second, 50*time.Millisecond)
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, newestCommitOfPayments)) == 3 }, 20*time.Second, 50*time.Millisecond)
+			require.Len(t, requestsOf(gitHub, "/repos/umbrella/widgets/commits/HEAD"), 2)
+			require.NotContains(t, log.String(), "installation=52817394 calls_left=")
+		})
+
+		t.Run("the first pass after a start counts as no call, because it reads with no ETag, so it waits 15 seconds and logs no wait, although no call is left above the unused share; the second pass, whose reads GitHub counts, waits until the reset and logs it", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPolledPayments().answerRateLimit(tokenOfOctoOrg, 5000, 1000, time.Now().Add(30*time.Minute))
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+
+			run(t, board)
+
+			require.Eventually(t, func() bool { return len(gitHub.timesOf(rateLimitRequest)) == 2 }, 20*time.Second, 50*time.Millisecond)
+			readsOfTheRateLimit := gitHub.timesOf(rateLimitRequest)
+			require.GreaterOrEqual(t, readsOfTheRateLimit[1].Sub(readsOfTheRateLimit[0]), 14900*time.Millisecond)
+			require.Less(t, readsOfTheRateLimit[1].Sub(readsOfTheRateLimit[0]), 20*time.Second)
+			require.Eventually(t, func() bool { return strings.Contains(log.String(), waitLine) }, 5*time.Second, 10*time.Millisecond)
+			require.Equal(t, 1, strings.Count(log.String(), waitLine))
+		})
+
+		t.Run("a pass that leaves 100 calls above one fifth of the limit waits less than 45 seconds and logs nothing, and a wait of about 55 seconds until the reset is logged", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			resetOfOctoOrg := time.Now().Add(70 * time.Second)
+			gitHub := gitHubOfPolledPayments().
+				answerRateLimit(tokenOfOctoOrg, 5000, 1000, resetOfOctoOrg).
+				answerInstallationToken(widgetsOfUmbrella.InstallationID, tokenOfUmbrella).
+				answerRateLimit(tokenOfUmbrella, 5000, 1100, time.Now().Add(30*time.Minute))
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+			install(t, dataFolder, widgetsOfUmbrella)
+
+			run(t, board)
+
+			require.Eventually(t, func() bool {
+				return strings.Contains(log.String(), `level=WARN `+waitLine+` installation=52817394 calls_left=1000 reset=`+loggedTime(resetOfOctoOrg))
+			}, 20*time.Second, 50*time.Millisecond)
+			require.Never(t, func() bool { return strings.Contains(log.String(), "installation=61234567 calls_left=") }, 300*time.Millisecond, 10*time.Millisecond)
+		})
+
+		t.Run("the next pass of an installation starts when its wait ends, also when the wait is longer than 15 seconds", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPolledPayments().answerRateLimit(tokenOfOctoOrg, 5000, 1000, time.Now().Add(36*time.Second))
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+
+			run(t, board)
+
+			require.Eventually(t, func() bool { return len(gitHub.timesOf(rateLimitRequest)) == 3 }, 45*time.Second, 50*time.Millisecond)
+			readsOfTheRateLimit := gitHub.timesOf(rateLimitRequest)
+			require.GreaterOrEqual(t, readsOfTheRateLimit[2].Sub(readsOfTheRateLimit[1]), 18*time.Second)
+			require.Less(t, readsOfTheRateLimit[2].Sub(readsOfTheRateLimit[1]), 26*time.Second)
+		})
+
+		t.Run("a pass in which GitHub answers 304 to each read of an installation counts no call for it, also when GitHub counts the reads of another installation, so the next pass starts 15 seconds after it ends, and the log tells no wait, although no call is left above the unused share", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPolledPayments().
+				answerRateLimit(tokenOfOctoOrg, 5000, 1000, time.Now().Add(30*time.Minute)).
+				answerInstallationToken(widgetsOfUmbrella.InstallationID, tokenOfUmbrella).
+				answerRateLimit(tokenOfUmbrella, 5000, 5000, time.Now().Add(time.Hour))
+			answerEachReadNotChanged(gitHub, paymentsOfOctoOrg, tokenOfOctoOrg)
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+			install(t, dataFolder, widgetsOfUmbrella)
+
+			run(t, board)
+
+			require.Eventually(t, func() bool { return len(gitHub.timesOf(rateLimitRequest)) == 6 }, 35*time.Second, 50*time.Millisecond)
+			readsOfTheRateLimit := gitHub.timesOf(rateLimitRequest)
+			require.GreaterOrEqual(t, readsOfTheRateLimit[4].Sub(readsOfTheRateLimit[3]), 14900*time.Millisecond)
+			require.Less(t, readsOfTheRateLimit[4].Sub(readsOfTheRateLimit[3]), 20*time.Second)
+			require.NotContains(t, log.String(), waitLine)
+		})
+
+		t.Run("the calls of a pass are only those that GitHub counted during it, so after a pass that counted calls, a pass in which GitHub answers 304 to each read logs no wait, although no call is left above the unused share", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPolledPayments().
+				answerRateLimit(tokenOfOctoOrg, 5000, 1000, time.Now().Add(30*time.Minute)).
+				answerClosedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"closed-1"`).
+				answerNotChanged(newestCommitRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `"`+addRetryToPayments.SHA+`"`).
+				answerNotChanged(polledPullRequestsRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `W/"open-1"`).
+				answerNotChanged(newestRunsRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `W/"newest-1"`).
+				answerNotChanged(runsInProgressRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `W/"in-progress-1"`).
+				answerNotChanged(fmt.Sprintf("GET %s Bearer %s", closedPullRequestsURL(paymentsOfOctoOrg), tokenOfOctoOrg), `W/"closed-1"`)
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+
+			run(t, board)
+
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, rateLimitRequest)) == 2 }, 20*time.Second, 50*time.Millisecond)
+			require.Never(t, func() bool { return strings.Contains(log.String(), waitLine) }, 300*time.Millisecond, 10*time.Millisecond)
+			require.Equal(t, []string{"", `"` + addRetryToPayments.SHA + `"`}, gitHub.ifNoneMatchOf(newestCommitOfPayments))
+		})
+
+		t.Run("a pass whose read of the rate limit GitHub refuses ends its count, so the pass after it counts only its own calls, and a pass in which GitHub answers 304 to each read logs no wait, although no call is left above the unused share", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPolledPayments().
+				answerClosedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"closed-1"`).
+				answerWithHeader(newestRunsRequest(paymentsOfOctoOrg, tokenOfOctoOrg)+` If-None-Match W/"newest-1"`, http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, http.Header{"Etag": {`W/"newest-2"`}}).
+				answerNotChanged(newestRunsRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `W/"newest-2"`).
+				answerNotChanged(newestCommitRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `"`+addRetryToPayments.SHA+`"`).
+				answerNotChanged(polledPullRequestsRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `W/"open-1"`).
+				answerNotChanged(runsInProgressRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `W/"in-progress-1"`).
+				answerNotChanged(fmt.Sprintf("GET %s Bearer %s", closedPullRequestsURL(paymentsOfOctoOrg), tokenOfOctoOrg), `W/"closed-1"`)
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+
+			run(t, board)
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, rateLimitRequest)) == 1 }, 5*time.Second, 10*time.Millisecond)
+			time.Sleep(time.Second)
+			gitHub.answer(rateLimitRequest+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error"}`)
+			require.Eventually(t, func() bool { return strings.Contains(log.String(), unreadLine) }, 20*time.Second, 50*time.Millisecond)
+			gitHub.answerRateLimit(tokenOfOctoOrg, 5000, 1000, time.Now().Add(30*time.Minute))
+
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, rateLimitRequest)) == 3 }, 20*time.Second, 50*time.Millisecond)
+			require.Never(t, func() bool { return strings.Contains(log.String(), waitLine) }, 300*time.Millisecond, 10*time.Millisecond)
+			require.Equal(t, []string{"", `W/"newest-1"`, `W/"newest-2"`}, gitHub.ifNoneMatchOf(newestRunsOfPayments))
+		})
+
+		t.Run("the first read of a repository counts no call also when it comes after the first pass, for example after a used-up limit stopped the first pass before it", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPolledPayments().
+				answerWithHeader(newestCommitRequest(ledgerOfOctoOrg, tokenOfOctoOrg), http.StatusForbidden, `{"message":"API rate limit exceeded for installation ID 52817394."}`, http.Header{
+					"X-Ratelimit-Limit":     {"5000"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {strconv.FormatInt(time.Now().Add(3*time.Second).Unix(), 10)},
+				}).
+				answerRateLimit(tokenOfOctoOrg, 5000, 1000, time.Now().Add(30*time.Minute))
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+			install(t, dataFolder, ledgerOfOctoOrg)
+
+			run(t, board)
+			requireLogged(t, log, usedUpLine)
+			answerEachReadNotChanged(gitHub, ledgerOfOctoOrg, tokenOfOctoOrg)
+
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, rateLimitRequest)) == 1 }, 20*time.Second, 50*time.Millisecond)
+			require.Never(t, func() bool { return strings.Contains(log.String(), waitLine) }, 300*time.Millisecond, 10*time.Millisecond)
+			require.Equal(t, []string{"GET https://api.github.com/repos/octo-org/payments/commits/HEAD"}, requestsOf(gitHub, "/repos/octo-org/payments/commits/HEAD"))
+		})
+
+		t.Run("a wait of 45 seconds or less logs nothing", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPolledPayments().answerRateLimit(tokenOfOctoOrg, 5000, 1000, time.Now().Add(60*time.Second))
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+
+			run(t, board)
+
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, rateLimitRequest)) == 2 }, 20*time.Second, 50*time.Millisecond)
+			require.Never(t, func() bool { return strings.Contains(log.String(), waitLine) }, 300*time.Millisecond, 10*time.Millisecond)
+		})
+
+		t.Run("when GitHub refuses a read because an installation used up its limit, the pass reads no other repository of that installation, its next pass waits for the reset that GitHub gives while another installation goes on with its passes, and the log tells the installation and the time of the reset", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			reset := time.Now().Add(20 * time.Minute)
+			gitHub := gitHubOfPolledPayments().
+				answerWithHeader(newestCommitRequest(ledgerOfOctoOrg, tokenOfOctoOrg), http.StatusForbidden, `{"message":"API rate limit exceeded for installation ID 52817394."}`, http.Header{
+					"X-Ratelimit-Limit":     {"5000"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {strconv.FormatInt(reset.Unix(), 10)},
+				}).
+				answerInstallationToken(widgetsOfUmbrella.InstallationID, tokenOfUmbrella).
+				answerRateLimit(tokenOfUmbrella, 5000, 5000, time.Now().Add(time.Hour))
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+			install(t, dataFolder, ledgerOfOctoOrg)
+			install(t, dataFolder, widgetsOfUmbrella)
+
+			run(t, board)
+
+			requireLogged(t, log, `level=WARN `+usedUpLine+` installation=52817394 repository=octo-org/ledger until=`+loggedTime(reset))
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, "/repos/umbrella/widgets/")) > 0 }, 5*time.Second, 10*time.Millisecond)
+			require.Never(t, func() bool {
+				return len(requestsOf(gitHub, "/repos/octo-org/payments/")) > 0 || strings.Count(log.String(), usedUpLine) > 1
+			}, 16*time.Second, 100*time.Millisecond)
+			require.Eventually(t, func() bool { return len(requestsOf(gitHub, "/repos/umbrella/widgets/commits/HEAD")) >= 2 }, 5*time.Second, 10*time.Millisecond)
+			require.NotContains(t, log.String(), `msg="the poll cannot read a repository from GitHub, and reads it again in the next pass" repository=octo-org/ledger`)
+		})
+
+		t.Run("a refused read of the rate limit is logged once while the reads fail, with the cause, and a pass with no wait before it waits 15 seconds", func(t *testing.T) {
+			t.Parallel()
+			dataFolder := t.TempDir()
+			gitHub := gitHubOfPolledPayments().answer(rateLimitRequest+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error"}`)
+			log := &runningLog{}
+			board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+
+			run(t, board)
+
+			requireLogged(t, log, `level=WARN `+unreadLine+` installation=52817394 error="github.com answered 500: Server Error"`)
+			require.Eventually(t, func() bool { return len(gitHub.timesOf(rateLimitRequest)) == 2 }, 20*time.Second, 50*time.Millisecond)
+			time.Sleep(500 * time.Millisecond)
+			readsOfTheRateLimit := gitHub.timesOf(rateLimitRequest)
+			require.GreaterOrEqual(t, readsOfTheRateLimit[1].Sub(readsOfTheRateLimit[0]), 14900*time.Millisecond)
+			require.Equal(t, 1, strings.Count(log.String(), unreadLine))
+		})
+	})
+
 	t.Run("mode", func(t *testing.T) {
 		t.Run("a board with webhooks polls no repository", func(t *testing.T) {
 			gitHub := gitHubOfPolledPayments().answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`)

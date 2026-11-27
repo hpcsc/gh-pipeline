@@ -34,3 +34,13 @@ func (c *clients) forRepository(repository github.Repository) (*github.Client, e
 	c.byRepository[repository] = client
 	return client, nil
 }
+
+func (c *clients) callsCountedSoFar(installationID int64) int {
+	counted := 0
+	for repository, client := range c.byRepository {
+		if repository.InstallationID == installationID {
+			counted += client.CallsCountedSoFar()
+		}
+	}
+	return counted
+}

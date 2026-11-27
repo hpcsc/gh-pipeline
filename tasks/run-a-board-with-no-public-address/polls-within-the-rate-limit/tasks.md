@@ -136,15 +136,15 @@ wait that each work gives.
 the longest of 15 seconds and the wait that each installation needs to keep one fifth of its limit.
 
 **Acceptance Criteria:**
-- [ ] After a pass, the poll reads the rate limit once for each installation whose repositories it read, and waits
+- [x] After a pass, the poll reads the rate limit once for each installation whose repositories it read, and waits
   before the next pass the longest of 15 seconds and the wait of each installation, with one fifth of the limit kept.
-- [ ] The calls of a pass are the calls that GitHub counted for the installation during the pass, so a pass in which
+- [x] The calls of a pass are the calls that GitHub counted for the installation during the pass, so a pass in which
   GitHub answers 304 to each read keeps the wait at 15 seconds.
-- [ ] When GitHub refuses a read because the limit is used up, the pass reads no other repository of that
+- [x] When GitHub refuses a read because the limit is used up, the pass reads no other repository of that
   installation, and the next pass of it waits for the reset that GitHub gives; the log tells the time of the reset.
-- [ ] When the wait passes 45 seconds, the log says so, with the installation, the calls left and the time of the reset,
+- [x] When the wait passes 45 seconds, the log says so, with the installation, the calls left and the time of the reset,
   because a change can then take more than 60 seconds to show. A wait of 45 seconds or less logs nothing.
-- [ ] A refused read of the rate limit keeps the wait of the pass before, and the log tells the cause.
+- [x] A refused read of the rate limit keeps the wait of the pass before, and the log tells the cause.
 
 **Affected Files/Modules:**
 - `internal/server/repository_poller.go` — the rate limit of each installation after a pass, and the wait

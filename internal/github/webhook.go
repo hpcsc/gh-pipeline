@@ -80,8 +80,8 @@ func (w *Webhook) cannotRedeliver(statusCode int) bool {
 }
 
 func (w *Webhook) explain(err error) error {
-	if reset, limited := rateLimitReset(err); limited {
-		return fmt.Errorf("the App %d used up a rate limit of GitHub, which resets at %s", w.appID, reset.UTC().Format("15:04:05 UTC"))
+	if refusal, limited := rateLimitRefusalOf(err); limited {
+		return fmt.Errorf("the App %d used up a rate limit of GitHub, which resets at %s", w.appID, refusal.Until.UTC().Format("15:04:05 UTC"))
 	}
 	if unreached, ok := errors.AsType[*url.Error](err); ok {
 		return fmt.Errorf("the server cannot reach github.com: %w", unreached.Err)

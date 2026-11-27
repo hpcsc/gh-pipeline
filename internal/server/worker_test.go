@@ -2038,6 +2038,7 @@ func gitHubOfPayments() *fakeGitHub {
 		answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusOK, `{"total_count":1,"installations":[{"id":52817394}]}`).
 		answer("GET https://api.github.com/user/installations/52817394/repositories?per_page=100 Bearer ghu_octocat", http.StatusOK, `{"total_count":1,"repositories":[{"id":718302541,"name":"payments","full_name":"octo-org/payments","owner":{"login":"octo-org"}}]}`).
 		answerInstallationToken(52817394, tokenOfOctoOrg).
+		answerRateLimit(tokenOfOctoOrg, 5000, 5000, time.Now().Add(time.Hour)).
 		answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642)
 }
 

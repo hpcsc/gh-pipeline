@@ -118,8 +118,8 @@ func (i *Installations) explainRepositories(installationID int64, err error) err
 }
 
 func (i *Installations) explain(err error, limitHolder string) error {
-	if reset, limited := rateLimitReset(err); limited {
-		return fmt.Errorf("%s used up a rate limit of GitHub, which resets at %s", limitHolder, reset.UTC().Format("15:04:05 UTC"))
+	if refusal, limited := rateLimitRefusalOf(err); limited {
+		return fmt.Errorf("%s used up a rate limit of GitHub, which resets at %s", limitHolder, refusal.Until.UTC().Format("15:04:05 UTC"))
 	}
 	if unreached, ok := errors.AsType[*url.Error](err); ok {
 		return fmt.Errorf("the server cannot reach github.com: %w", unreached.Err)
