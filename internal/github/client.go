@@ -17,6 +17,7 @@ import (
 var (
 	ErrUnknownRef = errors.New("names no commit")
 	ErrNotChanged = errors.New("GitHub answered that nothing changed since the answer before")
+	ErrNotFound   = errors.New("does not exist")
 )
 
 type Client struct {
@@ -84,9 +85,9 @@ func (c *Client) Commits(ctx context.Context, branch string, count int) ([]pipel
 	return commits, nil
 }
 
-func (c *Client) NewestCommitIfChanged(ctx context.Context, before string) (string, error) {
+func (c *Client) NewestCommitIfChanged(ctx context.Context, shaBefore string) (string, error) {
 	// GitHub resolves HEAD to the newest commit of the default branch
-	sha, _, err := c.rest.Repositories.GetCommitSHA1(ctx, c.owner, c.name, "HEAD", before)
+	sha, _, err := c.rest.Repositories.GetCommitSHA1(ctx, c.owner, c.name, "HEAD", shaBefore)
 	refusal, refused := errors.AsType[*gogithub.ErrorResponse](err)
 	switch {
 	case refused && refusal.Response.StatusCode == http.StatusNotModified:
@@ -287,8 +288,16 @@ func (c *Client) Jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) 
 }
 
 func (c *Client) NewestRunsIfChanged(ctx context.Context, etag string) ([]RunOfCommit, string, error) {
+	return c.runsIfChanged(ctx, "per_page=100", etag)
+}
+
+func (c *Client) RunsInProgressIfChanged(ctx context.Context, etag string) ([]RunOfCommit, string, error) {
+	return c.runsIfChanged(ctx, "per_page=100&status=in_progress", etag)
+}
+
+func (c *Client) runsIfChanged(ctx context.Context, query, etag string) ([]RunOfCommit, string, error) {
 	var listed gogithub.WorkflowRuns
-	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/actions/runs?per_page=100", c.owner, c.name), etag, &listed)
+	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/actions/runs?%s", c.owner, c.name, query), etag, &listed)
 	if err != nil {
 		return nil, "", err
 	}
@@ -311,16 +320,16 @@ func (c *Client) RunIfChanged(ctx context.Context, runID int64, etag string) (Ru
 	return runOfCommit(&run), response.Header.Get("ETag"), nil
 }
 
-func (c *Client) JobsIfChanged(ctx context.Context, runID int64, etag string) ([]pipeline.Job, string, error) {
+func (c *Client) JobsIfChanged(ctx context.Context, runID int64, etag string) ([]JobChange, string, error) {
 	var firstPage gogithub.Jobs
 	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/actions/runs/%d/jobs?filter=latest&per_page=100", c.owner, c.name, runID), etag, &firstPage)
 	if err != nil {
 		return nil, "", err
 	}
 
-	var jobs []pipeline.Job
+	var jobs []JobChange
 	for _, job := range firstPage.Jobs {
-		jobs = append(jobs, pipelineJob(job))
+		jobs = append(jobs, jobChange(job))
 	}
 	if response.NextPage == 0 {
 		return jobs, response.Header.Get("ETag"), nil
@@ -332,7 +341,7 @@ func (c *Client) JobsIfChanged(ctx context.Context, runID int64, etag string) ([
 		if err != nil {
 			return nil, "", c.explain(err)
 		}
-		jobs = append(jobs, pipelineJob(job))
+		jobs = append(jobs, jobChange(job))
 	}
 
 	return jobs, "", nil
@@ -497,7 +506,7 @@ func (c *Client) explain(err error) error {
 		return err
 	}
 	if refusal.Response.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("the repository %s/%s on %s does not exist, or the token cannot read it", c.owner, c.name, c.host)
+		return fmt.Errorf("the repository %s/%s on %s %w, or the token cannot read it", c.owner, c.name, c.host, ErrNotFound)
 	}
 	message := refusal.Message
 	if message == "" {
@@ -531,10 +540,6 @@ func pipelineRun(run *gogithub.WorkflowRun) pipeline.Run {
 		StartedAt:    run.GetRunStartedAt().Time,
 		EndedAt:      ended,
 	}
-}
-
-func runOfCommit(run *gogithub.WorkflowRun) RunOfCommit {
-	return RunOfCommit{HeadSHA: run.GetHeadSHA(), Run: pipelineRun(run)}
 }
 
 func pipelineJob(job *gogithub.WorkflowJob) pipeline.Job {

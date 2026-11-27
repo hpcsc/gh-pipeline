@@ -932,6 +932,7 @@ type fakeGitHub struct {
 	mu                 sync.Mutex
 	answers            map[string]fakeAnswer
 	received           []string
+	ifNoneMatch        []string
 	timesLeft          []time.Duration
 	toWebhook          []string
 	timesLeftOfWebhook []time.Duration
@@ -1089,11 +1090,7 @@ func (f *fakeGitHub) answerMergedPullRequests(repository github.Repository, toke
 func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string, runs ...pipeline.Run) *fakeGitHub {
 	listed := []map[string]any{}
 	for _, run := range runs {
-		listed = append(listed, map[string]any{
-			"id": run.ID, "name": run.WorkflowName, "path": run.WorkflowPath, "event": run.Event, "status": run.Status, "conclusion": run.Conclusion,
-			"run_attempt": run.Attempt, "html_url": run.URL, "head_sha": sha, "actor": map[string]any{"login": run.Actor},
-			"created_at": run.CreatedAt, "run_started_at": run.StartedAt, "updated_at": run.EndedAt,
-		})
+		listed = append(listed, runJSON(github.RunOfCommit{HeadSHA: sha, Run: run}))
 		f.answerJobs(repository, token, run.ID, run.Jobs...)
 	}
 	return f.answer(
@@ -1103,10 +1100,34 @@ func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string,
 	)
 }
 
+func (f *fakeGitHub) answerNewestRuns(repository github.Repository, token, etag string, runs ...github.RunOfCommit) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, run := range runs {
+		listed = append(listed, runJSON(run))
+	}
+	return f.answerWithHeader(newestRunsRequest(repository, token), http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "workflow_runs": listed}), http.Header{"Etag": {etag}})
+}
+
+func (f *fakeGitHub) answerRun(repository github.Repository, token, etag string, run github.RunOfCommit) *fakeGitHub {
+	return f.answerWithHeader(runRequest(repository, token, run.Run.ID), http.StatusOK, mustJSON(runJSON(run)), http.Header{"Etag": {etag}})
+}
+
+func (f *fakeGitHub) answerJobsOf(repository github.Repository, token string, run pipeline.Run, etag string) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, job := range run.Jobs {
+		listed = append(listed, jobJSON(run.ID, run.Attempt, job))
+	}
+	return f.answerWithHeader(jobsRequest(repository, token, run.ID), http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "jobs": listed}), http.Header{"Etag": {etag}})
+}
+
+func (f *fakeGitHub) answerNotChanged(request, etag string) *fakeGitHub {
+	return f.answer(request+" If-None-Match "+etag, http.StatusNotModified, "")
+}
+
 func (f *fakeGitHub) answerJobs(repository github.Repository, token string, runID int64, jobs ...pipeline.Job) *fakeGitHub {
 	listed := []map[string]any{}
 	for _, job := range jobs {
-		listed = append(listed, map[string]any{"id": job.ID, "run_id": runID, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "started_at": job.StartedAt, "completed_at": job.EndedAt})
+		listed = append(listed, jobJSON(runID, 0, job))
 	}
 	return f.answer(
 		jobsRequest(repository, token, runID),
@@ -1151,6 +1172,18 @@ func (f *fakeGitHub) requests() []string {
 	return f.received
 }
 
+func (f *fakeGitHub) ifNoneMatchOf(request string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var sent []string
+	for n, received := range f.received {
+		if received == request {
+			sent = append(sent, f.ifNoneMatch[n])
+		}
+	}
+	return sent
+}
+
 func (f *fakeGitHub) webhookRequests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1182,6 +1215,7 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 		f.timesLeftOfWebhook = append(f.timesLeftOfWebhook, timeLeft)
 	} else {
 		f.received = append(f.received, r.Method+" "+r.URL.String())
+		f.ifNoneMatch = append(f.ifNoneMatch, r.Header.Get("If-None-Match"))
 		f.timesLeft = append(f.timesLeft, timeLeft)
 	}
 	f.mu.Unlock()
@@ -1204,8 +1238,12 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 
 	recorder := httptest.NewRecorder()
 	recorder.Header().Set("Content-Type", "application/json; charset=utf-8")
+	key := f.key(r)
 	f.mu.Lock()
-	found, ok := f.answers[f.key(r)]
+	found, ok := f.answers[key+" If-None-Match "+r.Header.Get("If-None-Match")]
+	if !ok {
+		found, ok = f.answers[key]
+	}
 	f.mu.Unlock()
 	if ok {
 		for name, values := range found.header {
@@ -1279,6 +1317,26 @@ type listedTry struct {
 
 func redeliveryRequest(try listedTry) string {
 	return fmt.Sprintf("POST https://api.github.com/app/hook/deliveries/%d/attempts", try.id)
+}
+
+func runJSON(run github.RunOfCommit) map[string]any {
+	return map[string]any{
+		"id": run.Run.ID, "name": run.Run.WorkflowName, "path": run.Run.WorkflowPath, "event": run.Run.Event, "status": run.Run.Status, "conclusion": run.Run.Conclusion,
+		"run_attempt": run.Run.Attempt, "html_url": run.Run.URL, "head_sha": run.HeadSHA, "actor": map[string]any{"login": run.Run.Actor},
+		"created_at": run.Run.CreatedAt, "run_started_at": run.Run.StartedAt, "updated_at": run.Run.EndedAt,
+	}
+}
+
+func jobJSON(runID int64, runAttempt int, job pipeline.Job) map[string]any {
+	return map[string]any{"id": job.ID, "run_id": runID, "run_attempt": runAttempt, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "started_at": job.StartedAt, "completed_at": job.EndedAt}
+}
+
+func newestRunsRequest(repository github.Repository, token string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs?per_page=100 Bearer %s", repository.FullName(), token)
+}
+
+func runRequest(repository github.Repository, token string, runID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d Bearer %s", repository.FullName(), runID, token)
 }
 
 func jobsRequest(repository github.Repository, token string, runID int64) string {

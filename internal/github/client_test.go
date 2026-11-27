@@ -1372,6 +1372,24 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("runs in progress if changed", func(t *testing.T) {
+		t.Run("gives the runs that GitHub lists as in progress, up to 100 in one read, each with the SHA of its commit, as the newest runs give them", func(t *testing.T) {
+			runsInProgressURL := "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?per_page=100&status=in_progress"
+			gitHub := newFakeGitHub(t).answerJSON(runsInProgressURL, map[string]any{"total_count": 1, "workflow_runs": []any{json.RawMessage(readTestdata(t, "run_30433650.json"))}}, http.Header{
+				"Etag": {`W/"2d7f0c41"`},
+				"Link": {`<https://api.github.com/repositories/1010101/actions/runs?page=2&per_page=100&status=in_progress>; rel="next"`},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			runs, _, err := client.RunsInProgressIfChanged(context.Background(), "")
+
+			require.NoError(t, err)
+			require.Equal(t, []github.RunOfCommit{deployRun}, runs)
+			require.Equal(t, []string{runsInProgressURL}, gitHub.requests)
+		})
+	})
+
 	t.Run("run if changed", func(t *testing.T) {
 		t.Run("gives one run by its ID, with the SHA of its commit, as the newest runs give it", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650", http.StatusOK, "run_30433650.json", http.Header{"Etag": {`W/"5b2e9a14"`}})
@@ -1386,7 +1404,7 @@ func TestClient(t *testing.T) {
 	})
 
 	t.Run("jobs if changed", func(t *testing.T) {
-		t.Run("gives the jobs of the last attempt of the run, each with the ID that GitHub gives it", func(t *testing.T) {
+		t.Run("gives the jobs of the last attempt of the run, each with the ID that GitHub gives it, and with the ID and the attempt of its run", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer(jobsURL(30433642), http.StatusOK, "jobs_30433642.json", http.Header{"Etag": {`W/"a90c3e57"`}})
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
@@ -1394,8 +1412,8 @@ func TestClient(t *testing.T) {
 			jobs, _, err := client.JobsIfChanged(context.Background(), 30433642, "")
 
 			require.NoError(t, err)
-			require.Equal(t, []pipeline.Job{
-				{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC)},
+			require.Equal(t, []github.JobChange{
+				{RunID: 30433642, RunAttempt: 1, Job: pipeline.Job{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC)}},
 			}, jobs)
 		})
 
@@ -1411,7 +1429,7 @@ func TestClient(t *testing.T) {
 				}).
 				answerJSON("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=3&per_page=100", map[string]any{
 					"total_count": 4,
-					"jobs":        []any{map[string]any{"id": 86201104, "name": "smoke", "status": "queued", "started_at": "2026-11-20T09:31:12Z"}},
+					"jobs":        []any{map[string]any{"id": 86201104, "run_id": 30433650, "run_attempt": 2, "name": "smoke", "status": "queued", "started_at": "2026-11-20T09:31:12Z"}},
 				}, nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
@@ -1419,11 +1437,11 @@ func TestClient(t *testing.T) {
 			jobs, etag, err := client.JobsIfChanged(context.Background(), 30433650, "")
 
 			require.NoError(t, err)
-			require.Equal(t, []pipeline.Job{
-				{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)},
-				{ID: 86201102, Name: "staging", Status: "in_progress", StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)},
-				{ID: 86201103, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC)},
-				{ID: 86201104, Name: "smoke", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC)},
+			require.Equal(t, []github.JobChange{
+				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)}},
+				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201102, Name: "staging", Status: "in_progress", StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)}},
+				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201103, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC)}},
+				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201104, Name: "smoke", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC)}},
 			}, jobs)
 			require.Empty(t, etag)
 		})
@@ -1629,6 +1647,13 @@ func TestClient(t *testing.T) {
 				},
 			},
 			{
+				name: "the runs in progress", owner: "hpcsc", repository: "gh-pipeline", url: "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?per_page=100&status=in_progress", file: "runs_of_the_repository.json",
+				etagHeader: `W/"2d7f0c41"`, fromAnswerBefore: `W/"90ab17ce"`, ifNoneMatch: `W/"90ab17ce"`, ofAnswer: `W/"2d7f0c41"`,
+				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
+					return client.RunsInProgressIfChanged(context.Background(), fromAnswerBefore)
+				},
+			},
+			{
 				name: "the open pull requests", owner: "octo-org", repository: "payments", url: openPullRequestsURL, file: "open_pull_requests.json",
 				etagHeader: `W/"3e8a51c6"`, fromAnswerBefore: `W/"8d42f7b0"`, ifNoneMatch: `W/"8d42f7b0"`, ofAnswer: `W/"3e8a51c6"`,
 				read: func(client *github.Client, fromAnswerBefore string) (any, string, error) {
@@ -1695,7 +1720,7 @@ func TestClient(t *testing.T) {
 				require.ErrorContains(t, err, "17:30:00 AEDT")
 			})
 
-			t.Run("a read of "+read.name+" of a repository that does not exist or that the token cannot read gives an error that names the repository", func(t *testing.T) {
+			t.Run("a read of "+read.name+" that GitHub answers with 404 gives ErrNotFound, with an error that names the repository, because GitHub also answers 404 for a repository that does not exist or that the token cannot read", func(t *testing.T) {
 				gitHub := newFakeGitHub(t).answer(read.url, http.StatusNotFound, "not_found.json", nil)
 				client, err := github.NewClient(gitHub.httpClient(), "github.com", read.owner, read.repository)
 				require.NoError(t, err)
@@ -1703,6 +1728,7 @@ func TestClient(t *testing.T) {
 				value, _, err := read.read(client, read.fromAnswerBefore)
 
 				require.Empty(t, value)
+				require.ErrorIs(t, err, github.ErrNotFound)
 				require.ErrorContains(t, err, read.owner+"/"+read.repository+" on github.com does not exist")
 			})
 
@@ -1737,6 +1763,12 @@ func TestClient(t *testing.T) {
 			require.ErrorContains(t, err, "ghe example.com")
 		})
 	})
+}
+
+func readTestdata(t *testing.T, file string) []byte {
+	content, err := os.ReadFile(filepath.Join("testdata", file))
+	require.NoError(t, err)
+	return content
 }
 
 func jobsURL(runID int) string {

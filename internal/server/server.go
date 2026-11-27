@@ -119,7 +119,10 @@ func New(config Config) (*Server, error) {
 	s.backfiller = newBackfiller(config, setup, s.store)
 	s.loops = []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
 	if config.Poll {
-		s.loops = append(s.loops, schedule.New(installationsPollEvery, newInstallationPoller(config, setup, s.store, s.backfiller).poll))
+		s.loops = append(s.loops,
+			schedule.New(installationsPollEvery, newInstallationPoller(config, setup, s.store, s.backfiller).poll),
+			schedule.New(repositoriesPollEvery, newRepositoryPoller(config, setup, s.store, s.backfiller, s.updates).poll),
+		)
 	} else {
 		s.loops = append(s.loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
 	}

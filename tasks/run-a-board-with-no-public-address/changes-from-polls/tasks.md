@@ -218,30 +218,30 @@ run that has not completed, and keeps each change through its keeper. The open p
 reload when its runs or jobs change.
 
 **Acceptance Criteria:**
-- [ ] In the poll mode, after the setup, a pass starts at start and 15 seconds after the end of the pass before it, and
+- [x] In the poll mode, after the setup, a pass starts at start and 15 seconds after the end of the pass before it, and
   reads each repository of the store one at a time, with one request at a time. With webhooks, or before the setup
   ends, the board polls nothing.
-- [ ] A pass reads the newest 100 runs of each repository. A run of a commit that the store holds is kept at the newer
+- [x] A pass reads the newest 100 runs of each repository. A run of a commit that the store holds is kept at the newer
   state; a run that the store did not hold, or a higher attempt, gets its jobs and its workflow file from GitHub, as for
   a delivery. A run of a commit that the store does not hold, or one that GitHub created before the days to keep runs,
   changes nothing.
-- [ ] For each run that the store holds as not completed, a pass reads its jobs, and the run itself when the newest 100
+- [x] For each run that the store holds as not completed, a pass reads its jobs, and the run itself when the newest 100
   runs leave it out; the store keeps the run and each job at the newer state. So a run that ends between two passes
   shows its end and the end of each of its jobs, also when it is no longer among the newest 100 runs.
-- [ ] Each read asks with the ETag of the answer before, and a 304 answer changes nothing. A pass that keeps a change
+- [x] Each read asks with the ETag of the answer before, and a 304 answer changes nothing. A pass that keeps a change
   of a repository sends an update to its open pages; a pass in which GitHub answers 304 to each read of a repository
   sends it no update.
-- [ ] The first pass after a start asks with no ETag, so on a store that a board kept before a stop, with webhooks or
+- [x] The first pass after a start asks with no ETag, so on a store that a board kept before a stop, with webhooks or
   with polls, it keeps each change that GitHub made in the meantime to the newest 100 runs and to each run not
   completed. Every row of the store stays.
-- [ ] A refused read of a repository, or no answer within 10 seconds, does not stop the pass: the log names the
+- [x] A refused read of a repository, or no answer within 10 seconds, does not stop the pass: the log names the
   repository and the cause, once until a read of that repository works again, and the next pass reads it again with no
   ETag. A refused read of the jobs or the workflow file of a new run keeps the run as listed and marks the repository to
   backfill, as for a delivery.
-- [ ] An error of the store ends the pass, the log tells it, and the next pass tries again.
-- [ ] The poll asks GitHub for one installation token for each repository each hour. The worker and the poll keep
+- [x] An error of the store ends the pass, the log tells it, and the next pass tries again.
+- [x] The poll asks GitHub for one installation token for each repository each hour. The worker and the poll keep
   changes at the same time with no data race.
-- [ ] A stop of the server ends a pass in progress.
+- [x] A stop of the server ends a pass in progress.
 
 **Affected Files/Modules:**
 - `internal/server/repository_poller.go` — new: the pass over the repositories and its loop

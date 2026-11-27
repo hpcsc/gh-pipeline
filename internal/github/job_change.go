@@ -14,6 +14,10 @@ type JobChange struct {
 	Job        pipeline.Job
 }
 
+func jobChange(job *gogithub.WorkflowJob) JobChange {
+	return JobChange{RunID: job.GetRunID(), RunAttempt: int(job.GetRunAttempt()), Job: pipelineJob(job)}
+}
+
 func ReadJobChange(delivery Delivery) (JobChange, bool, error) {
 	if delivery.Event != "workflow_job" {
 		return JobChange{}, false, nil
@@ -24,9 +28,5 @@ func ReadJobChange(delivery Delivery) (JobChange, bool, error) {
 		return JobChange{}, false, fmt.Errorf("the payload of the delivery %s is not a workflow_job payload: %w", delivery.ID, err)
 	}
 
-	return JobChange{
-		RunID:      event.GetWorkflowJob().GetRunID(),
-		RunAttempt: int(event.GetWorkflowJob().GetRunAttempt()),
-		Job:        pipelineJob(event.GetWorkflowJob()),
-	}, true, nil
+	return jobChange(event.GetWorkflowJob()), true, nil
 }

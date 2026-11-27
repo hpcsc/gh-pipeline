@@ -65,7 +65,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Poll the runs and the jobs of each repository in the poll mode",
       "language": "Go",
       "testable": true,

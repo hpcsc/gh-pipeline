@@ -17,11 +17,11 @@ type keeper struct {
 	updates    *updates
 }
 
-func newKeeper(config Config, setup *setup, store *store.Store, backfiller *backfiller, updates *updates) *keeper {
+func newKeeper(config Config, clients *clients, store *store.Store, backfiller *backfiller, updates *updates) *keeper {
 	return &keeper{
 		config:     config,
 		store:      store,
-		clients:    newClients(config, setup),
+		clients:    clients,
 		backfiller: backfiller,
 		updates:    updates,
 	}
