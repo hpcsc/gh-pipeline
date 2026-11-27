@@ -182,16 +182,16 @@ hook URL.
 and which jobs of the server run in each mode. `docs/design.md` says the same in its words.
 
 **Acceptance Criteria:**
-- [ ] The table of flags of "Start the Board" lists `--poll` and `GH_PIPELINE_POLL`, with the default (webhooks) and
+- [x] The table of flags of "Start the Board" lists `--poll` and `GH_PIPELINE_POLL`, with the default (webhooks) and
   what an empty variable gives. A paragraph tells that a board whose public address GitHub cannot reach, for example
   inside a private network, starts with `--poll`, and that the address is still an https address that the browsers of
   the team reach.
-- [ ] "The App" tells that in the poll mode the App has its webhook turned off and subscribes to no event, and that the
+- [x] "The App" tells that in the poll mode the App has its webhook turned off and subscribes to no event, and that the
   server then asks GitHub to send no delivery again. "The Signature" tells that the passes that ask GitHub to send a
   failed delivery again run only with webhooks, and that `POST /webhooks` keeps a signed delivery in both modes.
-- [ ] "After a Restart" tells that a start with webhooks stops when `app.json` holds no webhook secret, with the fix.
-- [ ] `docs/design.md` "Security" says that the server asks GitHub to send a failed delivery again only with webhooks.
-- [ ] Each statement matches the code: the flag, the variable, the manifest and the jobs that each mode starts.
+- [x] "After a Restart" tells that a start with webhooks stops when `app.json` holds no webhook secret, with the fix.
+- [x] `docs/design.md` "Security" says that the server asks GitHub to send a failed delivery again only with webhooks.
+- [x] Each statement matches the code: the flag, the variable, the manifest and the jobs that each mode starts.
 
 **Affected Files/Modules:**
 - `docs/server.md` — the flag, the App of the poll mode, the passes of the redeliverer, the restart

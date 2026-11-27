@@ -58,7 +58,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Document how to start a board that GitHub cannot reach",
       "language": "Markdown",
       "testable": false,

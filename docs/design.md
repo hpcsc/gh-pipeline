@@ -219,8 +219,10 @@ GitHub installs a private App only on the account that owns it. A field of the s
 that owns the App. Without an organization, GitHub creates the App for the account of the user who clicks.
 
 GitHub then sends the browser back to the server with a code. The server sends the code to GitHub and gets the ID,
-the client ID, the client secret, the private key and the webhook secret of the App. The server writes them to
-`app.json` in its data folder, with mode `0600`. At each start, the server reads `app.json`, and the setup stays.
+the slug, the client ID, the client secret, the private key and the webhook secret of the App. The server writes them
+to `app.json` in its data folder, with mode `0600`. At each start, the server reads `app.json`, and the setup stays.
+A board with webhooks needs the webhook secret to check a delivery, so its setup does not end without one, and its
+start stops when `app.json` holds none. A board in poll mode needs no webhook secret.
 [server.md](server.md) tells an operator how to start the server and set up the App.
 
 ### Webhooks
@@ -257,7 +259,9 @@ sequenceDiagram
 
 A server inside a private network gets no webhooks, because GitHub cannot reach it. The board still has an address
 that the browsers of the team reach. The setup and the sign-in work, because GitHub sends both back to that address
-through the browser of the user. In poll mode, the setup page creates the App with its webhook turned off.
+through the browser of the user. The operator starts such a board with `gh-pipeline serve --poll`. In poll mode, the
+setup page creates the App with its webhook turned off and with no event, and the server does not ask GitHub to send
+a failed delivery again. The receiver still keeps a signed delivery, so a delivery that comes in is not lost.
 
 - Every 15 seconds, the worker asks for the list of runs and the list of deployments of each repository, with the
   ETag of the answer before. When nothing changed, GitHub answers 304, and a 304 answer does not count against the
@@ -396,9 +400,10 @@ from `created_at` to `started_at`, and the run time, from `started_at` to `compl
 
 ## Security
 
-- The App asks only for read permissions. gh-pipeline changes nothing in a repository. The server asks GitHub only to
-  send a failed delivery of the webhook of the App again, with a token that the private key of the App signs, and
-  sends that token only to `https://api.github.com`.
+- The App asks only for read permissions. gh-pipeline changes nothing in a repository. Only with webhooks, the server
+  asks GitHub to send a failed delivery of the webhook of the App again, with a token that the private key of the App
+  signs, and sends that token only to `https://api.github.com`. In poll mode, the server asks GitHub to send no
+  delivery again.
 - The receiver refuses a webhook with no valid signature.
 - The private key and the webhook secret stay in a file with mode `0600`, not in the database.
 - With a GitHub App, every page needs a signed-in viewer who can read the repository.

@@ -16,13 +16,15 @@ gh-pipeline serve --data /var/lib/gh-pipeline --public-address https://board.exa
 | Flag | Variable | Default | Value |
 | --- | --- | --- | --- |
 | `--data` | `GH_PIPELINE_DATA` | None. The command needs it. | The data folder. It holds the credentials file of the GitHub App and the store of the board, as [The Data Folder](#the-data-folder) tells. |
-| `--public-address` | `GH_PIPELINE_PUBLIC_ADDRESS` | None. The command needs it. | The https address at which GitHub and the browsers of the team reach the board, for example `https://board.example.com`. |
+| `--public-address` | `GH_PIPELINE_PUBLIC_ADDRESS` | None. The command needs it. | The https address at which the browsers of the team reach the board, for example `https://board.example.com`. With webhooks, GitHub must reach it too. |
 | `--listen` | `GH_PIPELINE_LISTEN` | `:8080` | The address on which the server answers HTTP. |
 | `--keep-runs-days` | `GH_PIPELINE_KEEP_RUNS_DAYS` | `90` | The number of days that the server keeps a run, from the time when GitHub created it, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells. |
+| `--poll` | `GH_PIPELINE_POLL` | Off: the board learns of changes from webhooks. | The poll mode, in which the board learns of changes by polls of GitHub and not from webhooks, as [A Board That GitHub Cannot Reach](#a-board-that-github-cannot-reach) tells. |
 
 A flag wins over its variable. `gh-pipeline serve --help` lists the flags. An empty `GH_PIPELINE_LISTEN` stops the
 start: unset it to get the default. An empty `GH_PIPELINE_KEEP_RUNS_DAYS` gives the default, 90. A number of days
-that is not a whole number from 1 to 36500 stops the start.
+that is not a whole number from 1 to 36500 stops the start. An empty `GH_PIPELINE_POLL` gives the default, webhooks.
+A `GH_PIPELINE_POLL` that is not a boolean, such as `true` or `false`, stops the start.
 
 - The server creates a data folder that does not exist, with mode `0700`. The start stops when the server cannot
   create the data folder or write to it.
@@ -34,6 +36,36 @@ that is not a whole number from 1 to 36500 stops the start.
 - An interrupt (`Ctrl-C`) or a terminate signal (`SIGTERM`) stops the server. The server first lets the requests in
   progress end, for up to 20 seconds, and then closes the store. The command then exits with 0, or with 1 when a
   request is still in progress after the 20 seconds.
+
+### A Board That GitHub Cannot Reach
+
+A board whose public address GitHub cannot reach, for example a board inside a private network, starts with
+`--poll`:
+
+```shell
+gh-pipeline serve --data /var/lib/gh-pipeline --public-address https://board.internal.example.com --poll
+```
+
+The public address is still an https address that the browsers of the team reach. GitHub sends the browser back to
+it after the setup and after each sign-in, so the setup and the sign-in work in the poll mode too. In the poll mode,
+the setup page creates the App with its webhook turned off, as [The App](#the-app) tells.
+
+These jobs of the server run in each mode:
+
+| Job | With webhooks | In the poll mode |
+| --- | --- | --- |
+| The receiver of `POST /webhooks` and the worker, as [Webhooks](#webhooks) tells | Yes | Yes |
+| The backfill, as [The Backfill](#the-backfill) tells | Yes | Yes |
+| The deletion of old runs and deliveries, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells | Yes | Yes |
+| The passes that ask GitHub to send a failed delivery again, as [The Signature](#the-signature) tells | Yes | No |
+
+At start, the log names how the board learns of changes:
+
+```
+level=INFO msg="the board listens" address=[::]:8080 public_address=https://board.example.com learns_of_changes="from webhooks"
+```
+
+In the poll mode, the value is `learns_of_changes="by polls of GitHub"`.
 
 ### Start the Board From the Image
 
@@ -90,7 +122,8 @@ board.example.com {
 }
 ```
 
-GitHub sends the webhooks of the App to the public address, so GitHub must reach it from the internet.
+With webhooks, GitHub sends the webhooks of the App to the public address, so GitHub must reach it from the internet.
+In the poll mode, only the browsers of the team must reach it.
 
 The proxy must send the stream of updates of a page as the server writes it, with no buffer, as
 [Updates With No Reload](#updates-with-no-reload) tells. Caddy sends server-sent events with no buffer. nginx keeps no
@@ -148,11 +181,17 @@ repository:
 | Pull requests | Read |
 | Metadata | Read |
 
-GitHub sends the webhooks `workflow_run`, `workflow_job`, `push`, `deployment_status` and `pull_request` to
-`/webhooks` at the public address. GitHub also sends `installation` and `installation_repositories` to every App.
-[Webhooks](#webhooks) tells what the server does with them. The server also asks GitHub to send a failed delivery of
-the webhook of the App again, as [The Signature](#the-signature) tells. That request needs no permission, and it
-changes nothing in a repository. GitHub sends a browser back to these addresses at the public address:
+With webhooks, GitHub sends the webhooks `workflow_run`, `workflow_job`, `push`, `deployment_status` and
+`pull_request` to `/webhooks` at the public address. GitHub also sends `installation` and `installation_repositories`
+to every App whose webhook is on. [Webhooks](#webhooks) tells what the server does with them. The server also asks
+GitHub to send a failed delivery of the webhook of the App again, as [The Signature](#the-signature) tells. That
+request needs no permission, and it changes nothing in a repository.
+
+In the poll mode, the App has its webhook turned off and subscribes to no event, so GitHub sends the board no
+webhook. The webhook keeps its URL, `/webhooks` at the public address. The server then asks GitHub to send no delivery
+again. The setup page shows the same button and the same text in both modes.
+
+GitHub sends a browser back to these addresses at the public address:
 
 | Address | When |
 | --- | --- |
@@ -172,6 +211,14 @@ for the answer of GitHub. When GitHub refuses the code or does not answer, the p
 before it sends your browser back, so after a return that fails, GitHub keeps an App that the board does not use.
 Delete it as [Start the Setup Again](#start-the-setup-again) tells, then open the setup link again.
 
+The credentials of the App are its ID, its slug, its client ID, its client secret and its private key. A return
+without one of them fails. GitHub also gives the webhook secret of the App, which the server needs to check a
+delivery:
+
+- In the poll mode, the setup ends also when GitHub gives no webhook secret.
+- With webhooks, a return with no webhook secret fails: the server writes no file, and the page says that GitHub gave
+  the App no webhook secret and that GitHub keeps the App.
+
 ## The Data Folder
 
 | File | Holds |
@@ -188,7 +235,8 @@ has mode `0700` when the server creates it. The credentials file and the store s
 
 The server writes the credentials of the App to `app.json` in the data folder, with mode `0600`: only the user of
 the server can read it. The file holds the ID, the slug, the name and the owner of the App, its client ID, its
-client secret, its webhook secret and its private key. The server writes the file in one step, so a stop during the
+client secret, its webhook secret and its private key. The webhook secret is empty when GitHub gave none, as
+[The Return From GitHub](#the-return-from-github) tells. The server writes the file in one step, so a stop during the
 write leaves no file or the whole file. No page and no log line of the server holds the client secret, the webhook
 secret or the private key.
 
@@ -250,8 +298,8 @@ backfills that finished, and the deliveries. A repository whose backfill finishe
 marked it to backfill, as [A New Run](#a-new-run) tells. The first start of a server that makes a newer version of the
 tables reads every repository again, as [The Store](#the-store) tells. At start, the worker works each delivery that it
 did not work before the stop, in the order received, before the deliveries that come in after the start. A delivery
-that the worker worked before the stop is not worked again. At start, the server also asks GitHub to send again each
-delivery that failed in the last 3 days, for example while the server was stopped, as
+that the worker worked before the stop is not worked again. With webhooks, at start the server also asks GitHub to
+send again each delivery that failed in the last 3 days, for example while the server was stopped, as
 [The Signature](#the-signature) tells.
 
 A stop while the worker works an installation delivery leaves that delivery not worked, or worked with all of its
@@ -264,9 +312,23 @@ The start stops with a message that names the file when:
 
 - The group or other users can open `app.json` or `board.db`. Give the file mode `0600`, for example with
   `chmod 600 /var/lib/gh-pipeline/app.json`.
-- `app.json` does not hold a whole set of credentials. Start the setup again.
+- `app.json` does not hold a whole set of credentials: the ID, the slug, the client ID, the client secret and the
+  private key of the App. Start the setup again.
 - The server cannot open `board.db`, for example because the file is not a SQLite database.
 - A newer version of the server made the tables of `board.db`.
+- With webhooks, `app.json` holds no webhook secret, for example after a setup in the poll mode. The server cannot
+  check a delivery without it. Start the board with `--poll`, or give the App a webhook, as the steps below tell.
+
+To give the App a webhook, GitHub must reach the public address. Then:
+
+1. Stop the server.
+2. In the settings of the account that owns the App, open **Developer settings**, then **GitHub Apps**, then the App.
+3. Under **Webhook**, tick **Active**, check that the **Webhook URL** is `/webhooks` at the public address, and give a
+   **Webhook secret**: a long random value, for example from `openssl rand -hex 32`.
+4. Under **Permissions & events**, then **Subscribe to events**, tick **Workflow run**, **Workflow job**, **Push**,
+   **Deployment status** and **Pull request**.
+5. Write the same secret as the value of `webhook_secret` in `app.json`. Keep the mode `0600` of the file.
+6. Start the server without `--poll`.
 
 ## Start the Setup Again
 
@@ -614,6 +676,10 @@ with the webhook secret. These requests get 401, and the store keeps nothing:
 - A request with no `X-Hub-Signature-256`, or with only the SHA-1 signature in `X-Hub-Signature`.
 - A request with the signature of another secret, or of another body.
 - Each request before the setup ends, because the server has no webhook secret then.
+- Each request to a board whose App has no webhook secret, for example after a setup in the poll mode.
+
+The server keeps a signed delivery in both modes. In the poll mode, a delivery can still come in, for example one that
+GitHub sent before the webhook of the App was turned off, and the worker works it as with webhooks.
 
 GitHub sends a `ping` when it creates the App. When the ping comes in before the setup ends, the server refuses it,
 and GitHub shows it as a failed delivery. A ping changes nothing, so the board loses nothing.
@@ -625,10 +691,11 @@ The other answers are:
 | 202 | The store keeps the delivery. A delivery whose ID, the value of `X-GitHub-Delivery`, the store holds already gets 202 too, and the store keeps it one time. |
 | 400 | A signed request has no `X-GitHub-Delivery` or no `X-GitHub-Event`. |
 | 413 | The payload is above 25 MB, the most that GitHub sends. |
-| 500 | The store cannot keep the delivery. GitHub shows a failed delivery, and the server asks GitHub to send it again. |
+| 500 | The store cannot keep the delivery. GitHub shows a failed delivery, and with webhooks the server asks GitHub to send it again. |
 
-GitHub does not send a failed delivery again by itself, so the server asks it to. At start and then every 10
-minutes, a pass of the server reads the tries of GitHub to send the deliveries of the App. **Recent Deliveries** on
+GitHub does not send a failed delivery again by itself, so a board with webhooks asks it to. These passes run only
+with webhooks: a board in the poll mode does not start them, and asks GitHub for no try. With webhooks, at start and
+then every 10 minutes, a pass of the server reads the tries of GitHub to send the deliveries of the App. **Recent Deliveries** on
 GitHub shows the same tries. A pass before the end of the setup does nothing. A try failed when it got no answer, for
 example after a timeout, or an answer of 500 or above. A pass asks GitHub to send again each delivery that has a
 failed try and that the store does not hold:
