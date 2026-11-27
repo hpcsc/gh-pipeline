@@ -1,0 +1,89 @@
+{
+  "story": "The polls of a board stay within the rate limit of each installation",
+  "story_id": "gh-pipeline/US-017",
+  "tasks_file": "tasks/run-a-board-with-no-public-address/polls-within-the-rate-limit/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the rate limit of a token and the wait that spreads its calls left until the reset",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/rate_limit.go:1-25",
+        "internal/github/client.go:55-62",
+        "internal/github/client.go:376-397",
+        "internal/github/client_test.go:208-231"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/rate_limit.go",
+        "internal/github/rate_limit_test.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Run a job again after the wait that its work gives",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/schedule/loop.go:1-34",
+        "internal/schedule/loop_test.go:17-162"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/schedule/loop.go",
+        "internal/schedule/loop_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Pace the polls of each installation by its rate limit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/redeliverer.go:34-106",
+        "internal/server/backfiller.go:88-102",
+        "internal/server/redeliverer_test.go:22-70",
+        "task:1",
+        "task:2"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/repository_poller.go",
+        "internal/server/repository_poller_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Document the rate limit of the poll mode",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:969-1017",
+        "docs/server.md:1018-1035"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-a-board-with-no-public-address/polls-within-the-rate-limit/design.yaml"
+}

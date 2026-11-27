@@ -1,0 +1,50 @@
+design: planned
+types:
+  - name: RateLimit
+    package: internal/github
+    change: new
+    does: the calls that GitHub gives a token in one hour, the calls left, and the time of the reset
+    owns:
+      - the wait before the next pass spreads the calls left above the kept share over the time to the reset; with none left above it, the wait lasts until the reset
+      - a pass that counted no call, or any pass after the reset, waits no time
+    fields: [Limit, Remaining, Reset]
+    methods: [WaitBefore]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads the runs, jobs, commits, pull requests and workflow files of one repository through the REST API
+    owns:
+      - the read of the rate limit costs no call against it
+    fields: []
+    methods: [RateLimit]
+  - name: Loop
+    package: internal/schedule
+    change: changed
+    does: does one job at start, then again after a wait, on a signal, until its context ends
+    owns:
+      - a loop made with a fixed time waits that time; a loop made with a work that gives its wait waits the time that the last work gave
+    fields: []
+    methods: [Run, Signal]
+  - name: repositoryPoller
+    package: internal/server
+    change: changed
+    does: reads each repository of the store in the poll mode with the answer before, and gives each change that it finds to its keeper
+    owns:
+      - the next pass waits the longest of 15 seconds and the wait of each installation whose repositories the pass read, with one fifth of its limit kept
+      - a used-up limit stops the reads of that installation until the reset that GitHub gives
+      - a wait above 45 seconds is logged, because a change can then take more than 60 seconds to show
+    fields: []
+    methods: [poll]
+functions:
+  - NewWithWait(work) *Loop
+words:
+  - concept: the calls of the hour that GitHub has not counted yet for a token
+    word: calls left
+    not: [budget, quota, remaining budget]
+  - concept: the time when GitHub gives a token the calls of the next hour
+    word: reset
+    not: [refill, renewal, window end]
+  - concept: the share of the limit that the poll does not use, for the backfill and the reads of new runs
+    word: kept share
+    not: [reserve, headroom, buffer]
+dependencies: []

@@ -1,0 +1,96 @@
+{
+  "story": "A board in the poll mode reads the repositories of its App from GitHub",
+  "story_id": "gh-pipeline/US-017",
+  "tasks_file": "tasks/run-a-board-with-no-public-address/repositories-from-polls/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the installations of the App and the repositories of each from GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/github/viewer.go:42-80",
+        "internal/github/app.go:112-134",
+        "internal/github/webhook.go:18-55",
+        "internal/github/installation_token_transport.go:1-31",
+        "internal/github/app_test.go:295-476"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/installations.go",
+        "internal/github/installations_test.go",
+        "internal/github/app.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the installations and the repositories that GitHub lists",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:811-834",
+        "internal/store/store.go:735-748",
+        "internal/store/store.go:851-869",
+        "internal/store/store_test.go:489-625",
+        "internal/store/store_test.go:2521-2596",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the installations of the App at start and every minute in the poll mode",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/server/redeliverer.go:20-86",
+        "internal/server/server.go:119-138",
+        "internal/server/worker.go:357-364",
+        "internal/server/redeliverer_test.go:22-70",
+        "internal/server/setup_test.go:844-870",
+        "internal/server/backfiller_test.go:869-878",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/installation_poller.go",
+        "internal/server/installation_poller_test.go",
+        "internal/server/server.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Document how a board in the poll mode gets its repositories",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:879-891",
+        "docs/server.md:969-1017"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-a-board-with-no-public-address/repositories-from-polls/design.yaml"
+}

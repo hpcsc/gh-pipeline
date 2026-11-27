@@ -1,0 +1,78 @@
+{
+  "story": "A board in the poll mode creates its GitHub App with the webhook turned off",
+  "story_id": "gh-pipeline/US-017",
+  "tasks_file": "tasks/run-a-board-with-no-public-address/app-with-its-webhook-off/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Start the board in the poll mode with --poll",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:60-90",
+        "internal/cli/root_test.go:703-800",
+        "internal/server/server.go:127-165",
+        "internal/server/redeliverer_test.go:22-70"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/root_test.go",
+        "internal/server/server.go",
+        "internal/server/redeliverer_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Create the GitHub App with its webhook turned off in the poll mode",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/github/manifest.go:29-50",
+        "internal/github/manifest_test.go:14-64",
+        "internal/github/app.go:28-57",
+        "internal/github/app_test.go:28-157",
+        "internal/server/setup.go:96-175",
+        "internal/server/setup_test.go:97-245",
+        "internal/server/setup_test.go:585-654",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/manifest.go",
+        "internal/github/manifest_test.go",
+        "internal/github/app.go",
+        "internal/github/app_test.go",
+        "internal/server/setup.go",
+        "internal/server/setup_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Document how to start a board that GitHub cannot reach",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:10-37",
+        "docs/server.md:137-162",
+        "docs/server.md:242-270"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-a-board-with-no-public-address/app-with-its-webhook-off/design.yaml"
+}

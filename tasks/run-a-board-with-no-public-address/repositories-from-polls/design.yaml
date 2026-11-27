@@ -1,0 +1,54 @@
+design: planned
+types:
+  - name: Installation
+    package: internal/github
+    change: new
+    does: one installation of the App on an account, with the repositories that GitHub lists for it
+    owns:
+      - a suspended installation has no repositories, because GitHub gives no token for it
+    fields: [ID, Account, Suspended, Repositories]
+    methods: []
+  - name: Installations
+    package: internal/github
+    change: new
+    does: reads the installations of the App, with a token that its private key signs, and the repositories of each with an installation token
+    owns:
+      - a read gives every installation and every repository, from every page, or an error and no list
+      - each installation token lasts its hour over many reads, and every token goes only to https://api.github.com
+    fields: []
+    methods: [List]
+  - name: App
+    package: internal/github
+    change: changed
+    does: the GitHub App of the board, with its credentials
+    owns: []
+    fields: [ID, Slug, Name, Owner, ClientID, ClientSecret, WebhookSecret, PrivateKey]
+    methods: [Installations]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - a keep of a list of installations leaves the store holding exactly the listed installations and repositories, apart from the repositories of a suspended installation, in one locked write
+      - a repository that leaves the store takes its commits, runs, jobs, workflow files, pull requests and backfill with it
+    fields: []
+    methods: [KeepInstallations]
+  - name: installationPoller
+    package: internal/server
+    change: new
+    does: reads the installations of the App and their repositories in the poll mode, at start and every minute, and keeps them in the store
+    owns:
+      - a read that fails changes nothing in the store
+      - a read that adds a repository starts its backfill
+      - it reads nothing with webhooks or before the setup ends
+    fields: []
+    methods: [poll]
+functions: []
+words:
+  - concept: one install of the App on an account
+    word: installation
+    not: [install, account, org]
+  - concept: a read of GitHub that the board repeats because no webhook tells it of a change
+    word: poll
+    not: [sync, refresh, scan]
+dependencies: []

@@ -1,0 +1,137 @@
+{
+  "story": "A board in the poll mode follows the changes of its repositories within 60 seconds",
+  "story_id": "gh-pipeline/US-017",
+  "tasks_file": "tasks/run-a-board-with-no-public-address/changes-from-polls/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the runs, the jobs, the newest commit and the pull requests of a repository with the answer before",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:114-169",
+        "internal/github/client.go:171-245",
+        "internal/github/client.go:376-397",
+        "internal/github/client_test.go:359-582",
+        "internal/github/client_test.go:1102-1203"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Give the runs that the store holds as not completed",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/held_commit.go:1-8",
+        "internal/store/store.go:589-634",
+        "internal/store/store_test.go:1623-1694"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/held_run.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep a change of a run, a job, a push or a pull request with no delivery",
+      "language": "Go",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/worker.go:128-339",
+        "internal/server/worker.go:17-35",
+        "internal/server/clients.go:10-36"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/server/keeper.go",
+        "internal/server/worker.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Poll the runs and the jobs of each repository in the poll mode",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:70-102",
+        "internal/server/server.go:119-138",
+        "internal/server/worker_test.go:94-302",
+        "internal/server/worker_test.go:303-711",
+        "internal/server/setup_test.go:953-990",
+        "task:1",
+        "task:2",
+        "task:3"
+      ],
+      "depends_on": [1, 2, 3],
+      "affected_files": [
+        "internal/server/repository_poller.go",
+        "internal/server/repository_poller_test.go",
+        "internal/server/server.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Poll the pushes to the default branch and the pull requests of each repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/worker.go:214-339",
+        "internal/server/worker_test.go:712-1053",
+        "internal/server/worker_test.go:1054-1669",
+        "internal/server/setup_test.go:880-950",
+        "task:4"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "internal/server/repository_poller.go",
+        "internal/server/repository_poller_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Document how a board in the poll mode follows its repositories and moves to webhooks",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:682-891",
+        "docs/server.md:441-477",
+        "docs/server.md:969-1017",
+        "docs/server.md:271-282"
+      ],
+      "depends_on": [5],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-a-board-with-no-public-address/changes-from-polls/design.yaml"
+}

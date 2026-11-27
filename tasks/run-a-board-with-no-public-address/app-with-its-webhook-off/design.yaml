@@ -1,0 +1,55 @@
+design: planned
+types:
+  - name: Config
+    package: internal/server
+    change: changed
+    does: the values that start the board, from the flags and variables of serve
+    owns:
+      - a board with Poll set learns of changes by polls of GitHub; with Poll unset it learns of them from webhooks
+    fields: [DataFolder, PublicAddress, Listen, KeepRunsDays, Log, HTTPClient, Poll]
+    methods: []
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board, with its routes and the jobs that it runs in the background
+    owns:
+      - the redeliverer runs only with webhooks; the receiver and the worker run in both modes
+      - a start with webhooks refuses a GitHub App that has no webhook secret, because no delivery can be checked
+    fields: []
+    methods: [Run]
+  - name: setup
+    package: internal/server
+    change: changed
+    does: the setup page, which creates the GitHub App of the board through the manifest flow
+    owns:
+      - in the poll mode the button sends a manifest with the webhook turned off and no events
+      - a return with an App that has no webhook secret ends the setup only in the poll mode
+    fields: []
+    methods: [sendManifest, complete]
+  - name: Manifest
+    package: internal/github
+    change: changed
+    does: the manifest of the GitHub App of a board, which GitHub turns into an App
+    owns:
+      - the hook URL is the webhooks path of the public address in both states of the hook; a hook that is turned off subscribes to no event
+    fields: [Name, URL, HookAttributes, RedirectURL, CallbackURLs, SetupURL, Public, DefaultPermissions, DefaultEvents]
+    methods: [Form]
+  - name: App
+    package: internal/github
+    change: changed
+    does: the GitHub App of the board, with its credentials
+    owns:
+      - the ID, the slug, the client ID, the client secret and the private key make a whole set of credentials; the webhook secret is not part of it
+    fields: [ID, Slug, Name, Owner, ClientID, ClientSecret, WebhookSecret, PrivateKey]
+    methods: [HasAllCredentials]
+functions:
+  - NewManifest(publicAddress, webhookActive) Manifest
+  - CompleteManifest(ctx, httpClient, code) (App, error)
+words:
+  - concept: the mode of a board that learns of changes by polls of GitHub, not by webhooks
+    word: poll mode
+    not: [private mode, offline mode, pull mode]
+  - concept: the state of the webhook of the App in which GitHub sends it no delivery
+    word: turned off
+    not: [disabled, inactive, paused]
+dependencies: []

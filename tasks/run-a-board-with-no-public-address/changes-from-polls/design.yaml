@@ -1,0 +1,72 @@
+design: planned
+types:
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads the runs, jobs, commits, pull requests and workflow files of one repository through the REST API
+    owns:
+      - a read with the ETag or the SHA of the answer before that GitHub answers 304 gives ErrNotChanged and no value, and costs no call against the rate limit
+      - each read with an ETag gives the ETag of its answer
+    fields: []
+    methods: [NewestRunsIfChanged, RunIfChanged, JobsIfChanged, NewestCommitIfChanged, OpenPullRequestsIfChanged, PullRequest]
+  - name: HeldRun
+    package: internal/store
+    change: new
+    does: a run that the store holds, with the SHA of its commit
+    owns: []
+    fields: [Run, HeadSHA]
+    methods: []
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - the runs not completed of a repository are those whose last attempt has a status other than completed
+    fields: []
+    methods: [RunsNotCompleted]
+  - name: keeper
+    package: internal/server
+    change: new
+    does: keeps in the store the change of a run, a job, a push or a pull request, with what GitHub must add to it, and sends an update to the open pages of its repository
+    owns:
+      - a change of a commit that the store does not hold changes nothing
+      - a new run or a higher attempt gets its jobs and its workflow file from GitHub; a refused read keeps what the change gives and marks the repository to backfill
+      - each write of a pull request goes through the guard of the backfill
+      - a keeper reads GitHub through clients of its own, so keepers in two goroutines share none
+    fields: []
+    methods: [keepRun, keepJob, keepPush, keepPullRequest]
+  - name: worker
+    package: internal/server
+    change: changed
+    does: works the deliveries that the receiver keeps, one at a time, in the order received
+    owns:
+      - each delivery gives its change to the keeper of the worker, and counts as worked after the keep
+    fields: []
+    methods: [run, work]
+  - name: repositoryPoller
+    package: internal/server
+    change: new
+    does: reads each repository of the store in the poll mode with the answer before, and gives each change that it finds to its keeper
+    owns:
+      - a pass reads the newest commit of the default branch, the newest 100 runs, the open pull requests, and each run not completed with its jobs, one request at a time
+      - a 304 answer changes nothing; the first pass after a start asks with no ETag
+      - an ETag is used again only after the store kept the change of its answer
+      - a refused read of one repository does not stop the pass, and its log line comes once until a read of it works again
+      - it reads the repositories from the store and the client of each from its clients, not from the App
+    fields: []
+    methods: [poll]
+functions: []
+words:
+  - concept: one read of every repository of the store by the poll
+    word: pass
+    not: [cycle, round, tick, sweep]
+  - concept: the answer of the same read in the pass before, whose ETag the next read sends
+    word: answer before
+    not: [cached answer, previous response, snapshot]
+  - concept: a run whose status is not completed
+    word: not completed
+    not: [running, active, open, pending]
+  - concept: the part of the server that keeps a change of a delivery or a poll
+    word: keeper
+    not: [handler, processor, applier]
+dependencies: []
