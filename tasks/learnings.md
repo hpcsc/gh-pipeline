@@ -309,11 +309,10 @@
 
 ## Look at a page of internal/server with a dump test and headless Chrome
 - Type: pattern
-- Recorded: 2026-11-26
-- Observed: task 4 — see-the-pipeline-of-a-commit-as-a-graph-graph-of-a-selected-commit
-- Learning: The board needs a GitHub App and a sign-in, and Chrome through claude-in-chrome opens neither file:// nor a server on 127.0.0.1 that the sandboxed shell starts. A temporary unit test in internal/server that writes getAs(board, path, viewer).Body to the scratchpad, then '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless=new --screenshot --window-size=W,H file://..., shows the page; remove the test with /bin/rm -f. Headless Chrome keeps a minimum window width near 500, so a screenshot at 420 is cropped, not a narrow layout: use 540 or more.
-- Apply when: Looking at a page of the board in a browser to check a layout, a graph or a narrow screen, as the build step asks for UI
-
+- Recorded: 2026-11-27
+- Observed: task 4 — see-the-board-change-while-runs-work-updates-with-no-reload
+- Learning: The board needs a GitHub App and a sign-in, and Chrome through claude-in-chrome opens neither file:// nor a server on 127.0.0.1 that the sandboxed shell starts. For a static look, a temporary unit test in internal/server writes getAs(board, path, viewer).Body to the scratchpad, then '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless=new --screenshot --window-size=W,H file://... shows it; a minimum window width near 500 crops a screenshot at 420, so use 540 or more. For the scripts of the board (htmx, the stream, the count), a temporary unit test runs a board on freeAddress, posts deliveries from a small control httptest server, and starts node (no packages: Node 26 has fetch and WebSocket) with a script that starts headless Chrome with --remote-debugging-port, sets the sign-in cookie with Network.setCookie and the url of the page, and reads the DOM with Runtime.evaluate after each step; a TCP proxy that closes its connections checks the reconnect, and an httputil.ReverseProxy that holds the htmx fetches (header HX-Request) checks overlapping updates. Remove each temporary test with /bin/rm -f.
+- Apply when: Looking at a page of the board in a browser to check a layout, a graph, a narrow screen, or the behaviour of its scripts (htmx swaps, the stream of updates, the count of run times), as the build step asks for UI
 ## github.Client methods only read; a rule that the CLI and the board share goes on a type both call
 - Type: convention
 - Recorded: 2026-11-26
@@ -528,3 +527,38 @@
 - Observed: see-the-board-change-while-runs-work-pull-requests-from-webhooks
 - Learning: pull-requests-from-webhooks put the open path of pull_request deliveries in task 3 and the closed path in task 4, so both changed internal/server/worker.go and worker_test.go; each audit fix of those files needed clerk fixup mark --onto and a split by hunk, two replays conflicted and aborted, and one fix of the backfill landed in the task 3 commit although only the closed path of task 4 needed it (run-verifier). Keep the store work in its own task, and give the worker one task for each delivery kind, unless each path is larger than a task.
 - Apply when: Decomposing a story of gh-pipeline that adds the work of a webhook delivery kind to the worker of internal/server, with more than one action or state
+
+## A stream of internal/server moves its write deadline on each line, and its tests model the deadline
+- Type: pattern
+- Recorded: 2026-11-27
+- Observed: task 2 — see-the-board-change-while-runs-work-updates-with-no-reload
+- Learning: The http.Server of Run has a WriteTimeout of 60 seconds that ends any answer, so a server-sent stream must call http.NewResponseController(w).SetWriteDeadline before each line; its ReadTimeout of 30 seconds does not end a stream on Go 1.27, so a SetReadDeadline is not needed. A real-time test of 60 seconds is too slow, so updates_test.go tests a stream through board.ServeHTTP in synctest with a streamRecorder whose Write fails after a deadline of 60 seconds that SetWriteDeadline moves, which catches a missing deadline line.
+- Apply when: Adding or changing a long-lived answer of internal/server, such as the stream of updates, a long poll or a download, or the timeouts of the http.Server in Run
+
+## A long-lived answer of internal/server checks the access of its viewer again before each write
+- Type: recurring-finding
+- Recorded: 2026-11-27
+- Observed: task 2 — see-the-board-change-while-runs-work-updates-with-no-reload
+- Learning: Two audit rounds found the stream of updates checking only at open: a viewer who lost the repository, or whose token GitHub refused, kept getting updates. The stream now checks signIns.ended and signIns.canRead (the cached list of the viewer, read again after 10 minutes) before each line, and answers 401 with no redirect when GitHub refuses the token, because an EventSource cannot follow a sign-in page.
+- Apply when: Planning or building an answer of internal/server that stays open, such as a stream of server-sent events or a long poll, or any answer that sends data of a repository after the request started
+
+## An htmx element that swaps itself out of band needs hx-sync="this:replace"
+- Type: constraint
+- Recorded: 2026-11-27
+- Observed: task 4 — see-the-board-change-while-runs-work-updates-with-no-reload
+- Learning: The #follow element of the commits page fetches the page on each update and swaps itself with hx-select-oob. With the default sync, htmx queues a second trigger that comes during a fetch on that element, and drops it when the swap replaces the element, so the page kept an old state (a completed run stayed in progress). hx-sync="this:replace" aborts the fetch in progress and fetches the newest state; a headless Chrome check with a proxy that held each fetch for 1.5 seconds showed both. No Go test can show it, and the audit lenses could not run a browser.
+- Apply when: Adding htmx to a page of the board, above all an element with hx-get that is also in its own hx-select-oob or swap target, or any page that follows the stream of updates
+
+## A criterion that a change sends nothing when it changes nothing needs a keep of the store that says whether it changed a row
+- Type: recurring-finding
+- Recorded: 2026-11-27
+- Observed: task 3 — see-the-board-change-while-runs-work-updates-with-no-reload
+- Learning: Task 3 of updates-with-no-reload said that a delivery that changes nothing sends no update, but store.KeepRun and KeepJob do not report whether they changed a row, so an older or repeated state of a held run or job still sends an update; the branch landed with that limit (decision 14). Plan the report of the change in the store task, or write the criterion for the cases that the worker can tell (a commit, a run or a repository that the store does not hold).
+- Apply when: Decomposing a story of gh-pipeline whose criteria say that the worker, the backfill or a poll sends, logs or counts nothing for a write that changes nothing
+
+## Put a criterion under the task that first makes it testable through the public API
+- Type: pattern
+- Recorded: 2026-11-27
+- Observed: task 2 — see-the-board-change-while-runs-work-updates-with-no-reload
+- Learning: In updates-with-no-reload, task 2 owned the merge of updates and the limit of one update each second, but nothing could send an update before the worker did in task 3, so its tests and its loop landed in task 3 and the verifier flagged task 2 as split over commits. The breakdown should have put that criterion under task 3.
+- Apply when: Decomposing a story of gh-pipeline into tasks where a mechanism (a stream, a queue, a loop) comes in one task and its first producer or caller in a later one
