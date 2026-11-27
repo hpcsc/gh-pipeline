@@ -118,17 +118,17 @@ to `api.github.com`.
 and removes what the list no longer holds, and it gives the changes that it made.
 
 **Acceptance Criteria:**
-- [ ] Each listed installation is kept with its account, and each of its repositories with its ID, installation, owner
+- [x] Each listed installation is kept with its account, and each of its repositories with its ID, installation, owner
   and name. A repository that the store holds under another installation or another name takes the listed ones.
-- [ ] Each repository of a listed installation that the list does not hold leaves the store, and so does each
+- [x] Each repository of a listed installation that the list does not hold leaves the store, and so does each
   installation that the list does not hold, with its repositories. A repository that leaves takes its commits, runs,
   jobs, workflow files, pull requests and backfill with it, as an installation delivery does.
-- [ ] A suspended installation keeps its account and the repositories that the store holds for it.
-- [ ] The keep gives one change for each installation that gained or lost a repository, or left the store, with the
+- [x] A suspended installation keeps its account and the repositories that the store holds for it.
+- [x] The keep gives one change for each installation that gained or lost a repository, or left the store, with the
   repositories added and removed. The same list a second time changes nothing and gives no change.
-- [ ] A repository that the keep adds has no backfill, so `RepositoriesToBackfill` lists it. A repository that stays
+- [x] A repository that the keep adds has no backfill, so `RepositoriesToBackfill` lists it. A repository that stays
   keeps its backfill.
-- [ ] The keep writes in one transaction that takes the write lock first: an error leaves the store as it was, and a
+- [x] The keep writes in one transaction that takes the write lock first: an error leaves the store as it was, and a
   connection that holds the write lock makes it wait.
 
 **Affected Files/Modules:**

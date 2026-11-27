@@ -1,11 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +20,8 @@ import (
 )
 
 const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
+
+const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
 const version = 3
 
@@ -190,8 +194,35 @@ func (s *Store) MarkWorkedWith(ctx context.Context, deliveryID string, change gi
 	return s.markWorked(ctx, deliveryID, s.installationStatements(change))
 }
 
+func (s *Store) ReplaceInstallations(ctx context.Context, listed []github.Installation) ([]github.InstallationChange, error) {
+	var changes []github.InstallationChange
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		heldAccounts, err := s.heldInstallations(ctx, conn)
+		if err != nil {
+			return err
+		}
+		held, err := s.repositories(ctx, conn, repositoriesByName)
+		if err != nil {
+			return err
+		}
+
+		var statements []statement
+		statements, changes = s.listedInstallationsStatements(listed, heldAccounts, held)
+		for _, statement := range statements {
+			if _, err := conn.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot keep the installations of the App: %w", err)
+	}
+	return changes, nil
+}
+
 func (s *Store) Repositories(ctx context.Context) ([]github.Repository, error) {
-	repositories, err := s.repositories(ctx, `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`)
+	repositories, err := s.repositories(ctx, s.db, repositoriesByName)
 	if err != nil {
 		return nil, fmt.Errorf("the server cannot read the repositories of the store: %w", err)
 	}
@@ -208,7 +239,7 @@ func (s *Store) HoldsRepository(ctx context.Context, repositoryID int64) (bool, 
 }
 
 func (s *Store) RepositoriesToBackfill(ctx context.Context) ([]github.Repository, error) {
-	repositories, err := s.repositories(ctx, `SELECT id, installation_id, owner, name FROM repositories
+	repositories, err := s.repositories(ctx, s.db, `SELECT id, installation_id, owner, name FROM repositories
 		WHERE id NOT IN (SELECT repository_id FROM backfills) ORDER BY owner, name`)
 	if err != nil {
 		return nil, fmt.Errorf("the server cannot read the repositories to backfill: %w", err)
@@ -765,8 +796,10 @@ func (s *Store) DeleteDeliveriesReceivedBefore(ctx context.Context, before time.
 	return count, nil
 }
 
-func (s *Store) repositories(ctx context.Context, query string) ([]github.Repository, error) {
-	rows, err := s.db.QueryContext(ctx, query)
+func (s *Store) repositories(ctx context.Context, db interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}, query string) ([]github.Repository, error) {
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -812,25 +845,112 @@ func (s *Store) installationStatements(change github.InstallationChange) []state
 	if change.Deleted {
 		return []statement{
 			{sql: `DELETE FROM repositories WHERE installation_id = ?`, args: []any{change.InstallationID}},
-			{sql: `DELETE FROM installations WHERE id = ?`, args: []any{change.InstallationID}},
+			s.deleteInstallationStatement(change.InstallationID),
 		}
 	}
 
-	statements := []statement{{
-		sql:  `INSERT INTO installations (id, account) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET account = excluded.account`,
-		args: []any{change.InstallationID, change.Account},
-	}}
+	statements := []statement{s.installationStatement(change.InstallationID, change.Account)}
 	for _, repository := range change.Added {
-		statements = append(statements, statement{
-			sql: `INSERT INTO repositories (id, installation_id, owner, name) VALUES (?, ?, ?, ?)
-				ON CONFLICT (id) DO UPDATE SET installation_id = excluded.installation_id, owner = excluded.owner, name = excluded.name`,
-			args: []any{repository.ID, change.InstallationID, repository.Owner, repository.Name},
-		})
+		statements = append(statements, s.repositoryStatement(change.InstallationID, repository))
 	}
 	for _, repository := range change.Removed {
-		statements = append(statements, statement{sql: `DELETE FROM repositories WHERE id = ?`, args: []any{repository.ID}})
+		statements = append(statements, s.deleteRepositoryStatement(repository.ID))
 	}
 	return statements
+}
+
+func (s *Store) heldInstallations(ctx context.Context, conn *sql.Conn) (map[int64]string, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT id, account FROM installations`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	accounts := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var account string
+		if err := rows.Scan(&id, &account); err != nil {
+			return nil, err
+		}
+		accounts[id] = account
+	}
+	return accounts, rows.Err()
+}
+
+func (s *Store) listedInstallationsStatements(listed []github.Installation, heldAccounts map[int64]string, held []github.Repository) ([]statement, []github.InstallationChange) {
+	changes := map[int64]*github.InstallationChange{}
+	changeOf := func(installationID int64, account string) *github.InstallationChange {
+		if changes[installationID] == nil {
+			changes[installationID] = &github.InstallationChange{InstallationID: installationID, Account: account}
+		}
+		return changes[installationID]
+	}
+	heldByID := map[int64]github.Repository{}
+	for _, repository := range held {
+		heldByID[repository.ID] = repository
+	}
+
+	var statements []statement
+	accounts := maps.Clone(heldAccounts)
+	listedIDs := map[int64]bool{}
+	listedRepositories := map[int64]github.Repository{}
+	suspended := map[int64]bool{}
+	for _, installation := range listed {
+		listedIDs[installation.ID] = true
+		if account, found := heldAccounts[installation.ID]; !found || account != installation.Account {
+			statements = append(statements, s.installationStatement(installation.ID, installation.Account))
+		}
+		accounts[installation.ID] = installation.Account
+		if installation.Suspended {
+			suspended[installation.ID] = true
+			continue
+		}
+
+		for _, repository := range installation.Repositories {
+			listedRepositories[repository.ID] = repository
+			before := heldByID[repository.ID]
+			if before == repository {
+				continue
+			}
+			statements = append(statements, s.repositoryStatement(installation.ID, repository))
+			if before.InstallationID != repository.InstallationID {
+				change := changeOf(installation.ID, installation.Account)
+				change.Added = append(change.Added, repository)
+			}
+		}
+	}
+
+	for _, repository := range held {
+		if now, found := listedRepositories[repository.ID]; found {
+			if now.InstallationID != repository.InstallationID {
+				change := changeOf(repository.InstallationID, accounts[repository.InstallationID])
+				change.Removed = append(change.Removed, repository)
+			}
+			continue
+		}
+		if suspended[repository.InstallationID] {
+			continue
+		}
+		statements = append(statements, s.deleteRepositoryStatement(repository.ID))
+		change := changeOf(repository.InstallationID, accounts[repository.InstallationID])
+		change.Removed = append(change.Removed, repository)
+	}
+
+	for id, account := range heldAccounts {
+		if listedIDs[id] {
+			continue
+		}
+		statements = append(statements, s.deleteInstallationStatement(id))
+		changeOf(id, account).Deleted = true
+	}
+
+	var changed []github.InstallationChange
+	for _, change := range changes {
+		changed = append(changed, *change)
+	}
+	slices.SortFunc(changed, func(a, b github.InstallationChange) int { return cmp.Compare(a.InstallationID, b.InstallationID) })
+	return statements, changed
 }
 
 func (s *Store) write(ctx context.Context, statements []statement) error {
@@ -893,6 +1013,29 @@ func (s *Store) jobRank(job pipeline.Job) int {
 func (s *Store) commitArgs(repositoryID int64, commit pipeline.Commit) []any {
 	parents, _ := json.Marshal(append([]string{}, commit.Parents...))
 	return []any{repositoryID, commit.SHA, commit.Subject, commit.Author, s.timeText(commit.CommittedAt), string(parents)}
+}
+
+func (s *Store) installationStatement(installationID int64, account string) statement {
+	return statement{
+		sql:  `INSERT INTO installations (id, account) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET account = excluded.account`,
+		args: []any{installationID, account},
+	}
+}
+
+func (s *Store) deleteInstallationStatement(installationID int64) statement {
+	return statement{sql: `DELETE FROM installations WHERE id = ?`, args: []any{installationID}}
+}
+
+func (s *Store) repositoryStatement(installationID int64, repository github.Repository) statement {
+	return statement{
+		sql: `INSERT INTO repositories (id, installation_id, owner, name) VALUES (?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET installation_id = excluded.installation_id, owner = excluded.owner, name = excluded.name`,
+		args: []any{repository.ID, installationID, repository.Owner, repository.Name},
+	}
+}
+
+func (s *Store) deleteRepositoryStatement(repositoryID int64) statement {
+	return statement{sql: `DELETE FROM repositories WHERE id = ?`, args: []any{repositoryID}}
 }
 
 func (s *Store) pullRequestStatement(repositoryID int64, pullRequest pipeline.PullRequest) statement {

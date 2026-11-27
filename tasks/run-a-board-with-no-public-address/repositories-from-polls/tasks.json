@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the installations and the repositories that GitHub lists",
       "language": "Go",
       "testable": true,

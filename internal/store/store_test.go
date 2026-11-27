@@ -623,6 +623,327 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("replace installations", func(t *testing.T) {
+		const octoOrgInstallation, octocatInstallation = 52817394, 61029384
+		octoOrg := func(repositories ...github.Repository) github.Installation {
+			return github.Installation{ID: octoOrgInstallation, Account: "octo-org", Repositories: repositories}
+		}
+		octocat := func(repositories ...github.Repository) github.Installation {
+			return github.Installation{ID: octocatInstallation, Account: "octocat", Repositories: repositories}
+		}
+
+		t.Run("keeps each listed installation with its account, and each of its repositories with its ID, installation, owner and name", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{octoOrg(payments, ledger), octocat(dotfiles)})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{ledger, payments, dotfiles}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{octoOrgInstallation: "octo-org", octocatInstallation: "octocat"}, installationsIn(t, path))
+			require.Equal(t, []github.InstallationChange{
+				{InstallationID: octoOrgInstallation, Account: "octo-org", Added: []github.Repository{payments, ledger}},
+				{InstallationID: octocatInstallation, Account: "octocat", Added: []github.Repository{dotfiles}},
+			}, changes)
+		})
+
+		t.Run("a repository that the store holds under another installation and another name takes the listed ones, and keeps its commits and its backfill", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+			transferred := github.Repository{ID: payments.ID, InstallationID: octocatInstallation, Owner: "octocat", Name: "payments-api"}
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{octocat(transferred)})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{transferred}, repositoriesIn(t, opened))
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Empty(t, repositoriesToBackfillIn(t, opened))
+			require.Equal(t, []github.InstallationChange{
+				{InstallationID: octoOrgInstallation, Account: "octo-org", Removed: []github.Repository{payments}, Deleted: true},
+				{InstallationID: octocatInstallation, Account: "octocat", Added: []github.Repository{transferred}},
+			}, changes)
+		})
+
+		t.Run("a repository that the store holds under its installation with another name takes the listed name, and the installation gains and loses no repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			renamed := github.Repository{ID: payments.ID, InstallationID: octoOrgInstallation, Owner: "octo-org", Name: "payments-api"}
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{octoOrg(renamed)})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{renamed}, repositoriesIn(t, opened))
+			require.Empty(t, changes)
+		})
+
+		t.Run("an installation that the store holds under another account takes the listed account, also in its change", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			renamed := github.Installation{ID: octoOrgInstallation, Account: "octo-industries", Repositories: []github.Repository{payments}}
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{renamed})
+
+			require.NoError(t, err)
+			require.Equal(t, map[int64]string{octoOrgInstallation: "octo-industries"}, installationsIn(t, path))
+			require.Equal(t, []github.InstallationChange{
+				{InstallationID: octoOrgInstallation, Account: "octo-industries", Removed: []github.Repository{ledger}},
+			}, changes)
+		})
+
+		t.Run("each repository of a listed installation that the list does not hold leaves the store, and so does each installation that the list does not hold, with its repositories", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger, invoices)
+			installRepositories(t, opened, dotfiles)
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{octoOrg(payments)})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{octoOrgInstallation: "octo-org"}, installationsIn(t, path))
+			require.Equal(t, []github.InstallationChange{
+				{InstallationID: octoOrgInstallation, Account: "octo-org", Removed: []github.Repository{invoices, ledger}},
+				{InstallationID: octocatInstallation, Account: "octocat", Removed: []github.Repository{dotfiles}, Deleted: true},
+			}, changes)
+		})
+
+		t.Run("a list with no installation removes every installation and repository of the store", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			installRepositories(t, opened, dotfiles)
+
+			changes, err := opened.ReplaceInstallations(context.Background(), nil)
+
+			require.NoError(t, err)
+			require.Empty(t, repositoriesIn(t, opened))
+			require.Empty(t, installationsIn(t, path))
+			require.Equal(t, []github.InstallationChange{
+				{InstallationID: octoOrgInstallation, Account: "octo-org", Removed: []github.Repository{payments}, Deleted: true},
+				{InstallationID: octocatInstallation, Account: "octocat", Removed: []github.Repository{dotfiles}, Deleted: true},
+			}, changes)
+		})
+
+		leaves := map[string][]github.Installation{
+			"a repository that the list leaves out of its installation": {octoOrg(), octocat(dotfiles)},
+			"an installation that the list does not hold":               {octocat(dotfiles)},
+		}
+		for name, listed := range leaves {
+			t.Run(name+" takes the commits, runs, jobs, workflow files, pull requests and backfill of its repository with it, and those of another repository stay", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				installRepositories(t, opened, dotfiles)
+				dotfilesRun := ciRun()
+				dotfilesRun.ID = 30433900
+				dotfilesRun.Jobs = []pipeline.Job{{ID: 86201300, Name: "lint", Status: "queued"}}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+				require.NoError(t, opened.KeepCommit(context.Background(), dotfiles.ID, retryCommit, []pipeline.Run{dotfilesRun}, github.WorkflowFiles{ciWorkflowPath: ciWorkflowFile}))
+				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
+				dotfilesPullRequest := pipeline.PullRequest{Number: 7, Title: "Add the zsh aliases", URL: "https://github.com/octocat/dotfiles/pull/7", MergeCommitSHA: retryCommit.SHA}
+				require.NoError(t, opened.KeepMergedPullRequests(context.Background(), dotfiles.ID, []pipeline.PullRequest{dotfilesPullRequest}))
+				require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+				require.NoError(t, opened.MarkBackfilled(context.Background(), dotfiles.ID, []string{retryCommit.SHA}))
+
+				_, err := opened.ReplaceInstallations(context.Background(), listed)
+
+				require.NoError(t, err)
+				require.Equal(t, []github.Repository{dotfiles}, repositoriesIn(t, opened))
+				require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 1}, rowsOfCommits(t, path))
+				require.Equal(t, []pipeline.Run{dotfilesRun}, runsIn(t, opened, dotfiles.ID, retryCommit.SHA))
+				require.Equal(t, 1, rowsIn(t, path, "workflow_files"))
+				require.Equal(t, []pipeline.PullRequest{dotfilesPullRequest}, pullRequestsIn(t, opened, dotfiles.ID))
+				require.Equal(t, 1, rowsIn(t, path, "pull_requests"))
+				require.Equal(t, 1, rowsIn(t, path, "backfills"))
+				require.Empty(t, repositoriesToBackfillIn(t, opened))
+			})
+		}
+
+		t.Run("a suspended installation keeps its account and the repositories that the store holds for it, and gives no change", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			installRepositories(t, opened, dotfiles)
+			suspended := github.Installation{ID: octoOrgInstallation, Account: "octo-org", Suspended: true}
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{suspended, octocat(dotfiles)})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{ledger, payments, dotfiles}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{octoOrgInstallation: "octo-org", octocatInstallation: "octocat"}, installationsIn(t, path))
+			require.Empty(t, changes)
+		})
+
+		t.Run("a suspended installation that the store does not hold is kept with its account and no repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{{ID: octocatInstallation, Account: "octocat", Suspended: true}})
+
+			require.NoError(t, err)
+			require.Empty(t, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{octocatInstallation: "octocat"}, installationsIn(t, path))
+			require.Empty(t, changes)
+		})
+
+		t.Run("gives one change for each installation that gained or lost a repository, and none for an installation that the store holds as listed", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			installRepositories(t, opened, dotfiles)
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{octoOrg(payments, invoices), octocat(dotfiles)})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.InstallationChange{
+				{InstallationID: octoOrgInstallation, Account: "octo-org", Added: []github.Repository{invoices}, Removed: []github.Repository{ledger}},
+			}, changes)
+		})
+
+		t.Run("gives the changes in the order of their installation IDs, whatever the order of the list", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			labs := github.Repository{ID: 718309001, InstallationID: 70000301, Owner: "octo-labs", Name: "probes"}
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{
+				octoOrg(payments),
+				{ID: 70000301, Account: "octo-labs", Repositories: []github.Repository{labs}},
+				octocat(dotfiles),
+			})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.InstallationChange{
+				{InstallationID: octoOrgInstallation, Account: "octo-org", Added: []github.Repository{payments}},
+				{InstallationID: octocatInstallation, Account: "octocat", Added: []github.Repository{dotfiles}},
+				{InstallationID: 70000301, Account: "octo-labs", Added: []github.Repository{labs}},
+			}, changes)
+		})
+
+		t.Run("the same list a second time changes nothing and gives no change", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			listed := []github.Installation{octoOrg(payments, ledger), octocat(dotfiles)}
+			_, err := opened.ReplaceInstallations(context.Background(), listed)
+			require.NoError(t, err)
+
+			changes, err := opened.ReplaceInstallations(context.Background(), listed)
+
+			require.NoError(t, err)
+			require.Empty(t, changes)
+			require.Equal(t, []github.Repository{ledger, payments, dotfiles}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{octoOrgInstallation: "octo-org", octocatInstallation: "octocat"}, installationsIn(t, path))
+		})
+
+		t.Run("the same list a second time writes no row, so a store that refuses every write of installations and repositories takes it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			listed := []github.Installation{octoOrg(payments, ledger), {ID: octocatInstallation, Account: "octocat", Suspended: true}}
+			_, err := opened.ReplaceInstallations(context.Background(), listed)
+			require.NoError(t, err)
+			for _, table := range []string{"installations", "repositories"} {
+				for _, write := range []string{"INSERT", "UPDATE", "DELETE"} {
+					_, err := asOperator(t, path).Exec(fmt.Sprintf(`CREATE TRIGGER refuse_%s_%s BEFORE %s ON %s BEGIN SELECT RAISE(ABORT, 'refused'); END`, write, table, write, table))
+					require.NoError(t, err)
+				}
+			}
+
+			changes, err := opened.ReplaceInstallations(context.Background(), listed)
+
+			require.NoError(t, err)
+			require.Empty(t, changes)
+		})
+
+		t.Run("a repository that the list adds has no backfill, so the store lists it to backfill, and a repository that stays keeps its backfill", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, nil))
+
+			_, err := opened.ReplaceInstallations(context.Background(), []github.Installation{octoOrg(payments, ledger), octocat(dotfiles)})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{ledger, dotfiles}, repositoriesToBackfillIn(t, opened))
+		})
+
+		writeRefusals := map[string]string{
+			"the insert of an installation": `CREATE TRIGGER refuse BEFORE INSERT ON installations BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+			"the update of an installation": `CREATE TRIGGER refuse BEFORE UPDATE ON installations BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+			"the delete of an installation": `CREATE TRIGGER refuse BEFORE DELETE ON installations BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+			"the insert of a repository":    `CREATE TRIGGER refuse BEFORE INSERT ON repositories BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+			"the update of a repository":    `CREATE TRIGGER refuse BEFORE UPDATE ON repositories BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+			"the delete of a repository":    `CREATE TRIGGER refuse BEFORE DELETE ON repositories BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+		}
+		for name, trigger := range writeRefusals {
+			t.Run(name+" that the store refuses gives an error and no change, and the store keeps its installations and repositories as they were", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments, ledger)
+				installRepositories(t, opened, dotfiles)
+				_, err := asOperator(t, path).Exec(trigger)
+				require.NoError(t, err)
+				renamed := github.Repository{ID: payments.ID, InstallationID: octoOrgInstallation, Owner: "octo-org", Name: "payments-api"}
+				withAnotherAccount := github.Installation{ID: octoOrgInstallation, Account: "octo-industries", Repositories: []github.Repository{renamed, invoices}}
+				notHeld := github.Installation{ID: 70000001, Account: "octo-labs"}
+
+				changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{withAnotherAccount, notHeld})
+
+				require.ErrorContains(t, err, "the server cannot keep the installations of the App")
+				require.Nil(t, changes)
+				require.Equal(t, []github.Repository{ledger, payments, dotfiles}, repositoriesIn(t, opened))
+				require.Equal(t, map[int64]string{octoOrgInstallation: "octo-org", octocatInstallation: "octocat"}, installationsIn(t, path))
+			})
+		}
+
+		readRefusals := map[string]string{
+			"the installations": `ALTER TABLE installations RENAME TO installations_aside`,
+			"the repositories":  `ALTER TABLE repositories RENAME TO repositories_aside`,
+		}
+		for name, rename := range readRefusals {
+			t.Run("a read of "+name+" that the store refuses gives an error and no change", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				_, err := asOperator(t, path).Exec(rename)
+				require.NoError(t, err)
+
+				changes, err := opened.ReplaceInstallations(context.Background(), nil)
+
+				require.ErrorContains(t, err, "the server cannot keep the installations of the App")
+				require.Nil(t, changes)
+			})
+		}
+
+		t.Run("a repository that the store holds with an installation that is not a number gives an error and no change, and the store keeps its repositories", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			_, err := asOperator(t, path).Exec(`INSERT INTO repositories (id, installation_id, owner, name) VALUES (718302541, 'octo-org', 'octo-org', 'payments')`)
+			require.NoError(t, err)
+
+			changes, err := opened.ReplaceInstallations(context.Background(), nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the installations of the App")
+			require.Nil(t, changes)
+			require.Equal(t, 1, rowsIn(t, path, "repositories"))
+		})
+
+		t.Run("waits while another connection holds the write lock of the store, and then reads the store as that connection left it", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			holdWriteLock(t, path, 300*time.Millisecond)
+
+			changes, err := opened.ReplaceInstallations(context.Background(), []github.Installation{octoOrg(payments)})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{octoOrgInstallation: "octo-org"}, installationsIn(t, path))
+			require.Equal(t, []github.InstallationChange{
+				{InstallationID: octoOrgInstallation, Account: "octo-org", Added: []github.Repository{payments}},
+				{InstallationID: octocatInstallation, Account: "octocat", Deleted: true},
+			}, changes)
+		})
+	})
+
 	t.Run("keep commit", func(t *testing.T) {
 		t.Run("keeps a commit of a repository with its runs and their jobs, and gives them back as the client gave them, with the path of the workflow file of each run and without the upstream workflows", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
