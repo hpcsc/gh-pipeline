@@ -596,3 +596,45 @@
 - Observed: run-a-board-with-no-public-address-repositories-from-polls
 - Learning: After the audit, two board tests were added to close CALLER GAPS rows of internal/server; clerk mutants --since-last-run exited 3 because no source file changed, and the rows of the last run stood until a full clerk mutants --base <base> run, about 10 minutes for this branch. A lived row that a new test kills closes with clerk mutants --id <id>; a caller gap needs the full run, or an accept.
 - Apply when: Closing a CALLER GAPS row or a lived row of clerk mutants in gh-pipeline by adding tests only, above all after the audit step, when the run must still pass clerk audit accept
+
+## GitHub lists a re-run at the place of its first attempt
+- Type: constraint
+- Recorded: 2026-11-27
+- Observed: task 4,5 — run-a-board-with-no-public-address-changes-from-polls
+- Learning: A re-run of a workflow run keeps the created_at of its first attempt, so GET /actions/runs lists it at its old place, not among the newest runs (checked live on cli/cli). A poll of the newest 100 runs does not see a new attempt of an older run. The poll mode also reads status=in_progress for that reason, and a re-run of an old run that waits in the queue, or that starts and ends between two passes, still does not show; docs/server.md says so.
+- Apply when: Planning or changing a poll or a read of the runs of a repository in gh-pipeline that must show a new attempt of a run, such as the poll mode or the pace of the polls
+
+## A 304 answer of GitHub costs no call of the rate limit
+- Type: constraint
+- Recorded: 2026-11-27
+- Observed: task 1 — run-a-board-with-no-public-address-changes-from-polls
+- Learning: A conditional GET with If-None-Match that GitHub answers with 304 does not lower X-RateLimit-Remaining (checked live with gh api on cli/cli). The ETag of a list changes when any item of it changes. GET /repos/{o}/{r}/commits/HEAD with the quoted SHA before in If-None-Match (go-github GetCommitSHA1) answers 304 while the default branch does not move, and 409 for an empty repository.
+- Apply when: Planning reads of the poll mode of gh-pipeline, the pace of the polls within the rate limit of an installation, or a criterion that counts calls against the rate limit
+
+## clerk fixup puts a fix on the newest commit that touched its file, also new code for a later task
+- Type: constraint
+- Recorded: 2026-11-27
+- Observed: run-a-board-with-no-public-address-changes-from-polls
+- Learning: clerk fixup mark picks the target commit from the files of the fix. An audit fix that adds new code to a shared file, such as a new Store method in store.go or a new read in client.go, then lands in an earlier task that touched the file, not in the task whose code calls it. The run-verifier found Store.KeepPush in the commit of task 2 and ClosedPullRequestsIfChanged in the commit of task 4. Pass --onto the commit of the caller. To move a part that landed wrong, mark two fixups: one that takes the hunks out (git apply -R of those hunks) onto the wrong commit, and one that puts them back onto the right commit.
+- Apply when: Marking fixups with clerk fixup after audit or design-check fixes in gh-pipeline that add a method to store.go, client.go or another file that more than one task changed
+
+## clerk mutants accept takes only the rows of the last clerk mutants run
+- Type: constraint
+- Recorded: 2026-11-27
+- Observed: run-a-board-with-no-public-address-changes-from-polls
+- Learning: clerk mutants accept refuses a key that is not a row of the last clerk mutants run, also a row that a direct mutants run found. When clerk mutants stops at its limit and a direct run (GOFLAGS=-tags=unit mutants run --base <base> --tags unit --workers 10 --caller-gaps --only <file>) gives the verdicts, put each row of the direct run that stays, with its reason, in the reason of the key 'incomplete run <at>'. The <at> is the at field of .git/clerk/runs/<run>/mutants.json; a clerk mutants --id run does not change it.
+- Apply when: Closing the mutants rows of an implement run in gh-pipeline after a direct mutants run, before clerk audit accept
+
+## The shell has noclobber, so > does not write over a file
+- Type: constraint
+- Recorded: 2026-11-27
+- Observed: run-a-board-with-no-public-address-changes-from-polls
+- Learning: The zsh of this machine sets noclobber. A redirect with > to a file that exists fails, and a command such as clerk mutants >file then does not run at all. Write over a file with >|. A script that git or clerk runs with /bin/sh uses BSD sed, where -i takes a suffix: use perl -pi -e in such a script.
+- Apply when: Redirecting the output of a command to a file that can exist, such as a scratchpad report of mutants or of the suite, or writing a GIT_SEQUENCE_EDITOR or GIT_EDITOR script
+
+## A server test must not count the stop lines of the backfill after a mark
+- Type: recurring-finding
+- Recorded: 2026-11-27
+- Observed: task 5 — run-a-board-with-no-public-address-changes-from-polls
+- Learning: A keep that marks a repository to backfill can mark it before the backfill loop runs its first pass at start, so the backfill can run, and log its stop, twice. A test that counts 'the backfill of a repository stopped' was flaky under load. Count the log line of the keep that marked the repository, and require only that the stop line shows.
+- Apply when: Writing a test of internal/server that checks how often the poll, the worker or the backfill marks a repository to backfill
