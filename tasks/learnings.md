@@ -278,11 +278,10 @@
 - Apply when: Planning a view of gh-pipeline that shows a selected commit, which can be the head commit of a pull request or a commit older than the 50 newest, or a rule that reads commits of internal/store other than the pushes
 ## The counts of a backfill log line count each kept row once, after the keep
 - Type: recurring-finding
-- Recorded: 2026-11-26
-- Observed: task 3 — see-the-pipeline-of-a-commit-as-a-graph-open-pull-requests
-- Learning: Two audit rounds raised the counts of the backfill log lines (commits, runs, open_pull_requests), which docs/server.md states as what the backfill kept: runs of a head commit that is also a commit of the default branch counted twice, and runs counted before a keep that the store refused. Add to a count only after the store keeps the row, and read a commit that the backfill already read (map it by SHA) only once.
-- Apply when: Adding a read or a keep to the backfill of internal/server, such as the workflow files of the runs, or changing what its log lines count
-
+- Recorded: 2026-11-28
+- Observed: task 3 — see-which-commit-is-live-in-each-environment-commits-of-live-deployments
+- Learning: Two audit rounds raised the counts of the backfill log lines (commits, runs, open_pull_requests), which docs/server.md states as what the backfill kept: runs of a head commit that is also a commit of the default branch counted twice, and runs counted before a keep that the store refused. Add to a count only after the store keeps the row, and read a commit that the backfill already read (map it by SHA) only once. A keep that checks a row inside the write lock and keeps nothing when the row is gone must say so to its caller: Store.KeepDeployedCommit returns kept, and liveCommits counts the runs only when kept is true (a caller gap of clerk mutants showed the uncounted branch).
+- Apply when: Adding a read or a keep to the backfill of internal/server, such as the workflow files of the runs or the commit of a live deployment, or changing what its log lines count
 ## clerk design note names the task open at the time
 - Type: constraint
 - Recorded: 2026-11-26
@@ -821,3 +820,31 @@
 - Observed: task 4 — see-which-commit-is-live-in-each-environment-environments-page
 - Learning: The plan of environments-page built the answers of new reads with fakeGitHub.answer to keep setup_test.go out of the change, the build wrote a free helper answerDeploymentsOf in backfiller_test.go, and the audit moved it to setup_test.go as the method fakeGitHub.answerDeployments with the request helpers beside it. No commit of the run touched setup_test.go, so clerk fixup mark refused the fix and it needed git commit --fixup=<sha> by hand. A helper that answers a GitHub read always answers it; a test that needs a 404 asks for it with answer(), not with a nil argument.
 - Apply when: Planning or building tests of internal/server for a new read of github.Client whose answers more than two tests need, such as the reads of the deployments or a new list of the poll; put setup_test.go in the affected files of that task
+
+## A removal of commits in a keep removes only the rows that the keep orphans
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 2 — see-which-commit-is-live-in-each-environment-commits-of-live-deployments
+- Learning: Task 2 first made the trim of KeepDeployments run the general removal of commits off the default branch that no open pull request and no deployment names; that also removes the head commit of a merged pull request that waits for its push, which a deployment_status keep of the worker would then delete. The trim now removes only the commits of the deployments that it trims (unneededCommitsOfTrimmedDeploymentsStatement), and a store test pins that a merged head commit stays.
+- Apply when: Adding a delete of commits, runs or other rows to a keep method of store.Store, such as a trim, a replace or a cleanup after a keep, in a store that other flows (pull requests, pushes, deployments) also write
+
+## A trigger that spoils a row for a server test must spoil it on update too
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 3 — see-which-commit-is-live-in-each-environment-commits-of-live-deployments
+- Learning: The start of a board and the installation delivery can each start a backfill, so a backfill that stopped can run again at once; its upsert repairs a row that an AFTER INSERT trigger spoiled, the second backfill finishes, and an assertion that the repository needs a backfill again fails (1 in about 200 runs). Pair the AFTER INSERT trigger with an AFTER UPDATE OF <column> trigger WHEN NEW.<column> is not the spoiled value, or refuse the write with BEFORE INSERT and RAISE.
+- Apply when: Writing a test of internal/server that makes a read of the store fail with a SQLite trigger during a backfill and then checks that the repository needs a backfill again
+
+## A compare of a commit with a tag or a SHA answers identical
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 1 — see-which-commit-is-live-in-each-environment-commits-of-live-deployments
+- Learning: Checked live on cli/cli in 2026-11: GET compare/{sha}...{ref} answers identical for a ref that is a tag (v2.0.0 or refs/tags/v2.0.0) or the SHA itself, so a count of commits behind for the ref of a deploy that is not a branch reads as Up to date. pipeline.Deployment.CommitsBehindBranch gives a count only for a ref that is a branch: not empty, no refs/ prefix (the client takes refs/heads/ out), and not a full SHA; a tag or a SHA that GitHub gives as a short name still looks like a branch.
+- Apply when: Reading or showing the commits behind of a deployment in gh-pipeline, such as a count again after a push to a branch (live-commits-from-webhooks), a poll of the newest commit of a branch, or a mark of the commit list
+
+## A store test of a write-lock race runs in testing/synctest
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 2 — see-which-commit-is-live-in-each-environment-commits-of-live-deployments
+- Learning: holdWriteLockWith (internal/store) takes the write lock with a statement and commits after a wait; inside synctest.Test both that wait and the busy wait of SQLite sleep on the fake clock, so the test takes about 10 ms instead of the real wait, and it still fails when the check moves outside writeLocked (checked by hand on KeepDeployedCommit). The audit raises a store test that waits 300 ms of real time under the rule no-real-clock.
+- Apply when: Writing a test of internal/store that another connection changes rows while a keep waits for the write lock, such as a guard inside writeLocked
