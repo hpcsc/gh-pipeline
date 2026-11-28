@@ -52,7 +52,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Serve the pages of the local mode with no sign-in",
       "language": "Go",
       "testable": true,

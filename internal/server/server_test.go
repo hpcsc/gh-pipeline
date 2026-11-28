@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -268,6 +269,17 @@ func TestServer(t *testing.T) {
 			})
 		}
 
+		t.Run("with no public address, a data folder with a credentials file stops the start with the error of the address of the board also when the listen address is not a loopback address", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			writeCredentials(t, dataFolder, wholeCredentials, 0o600)
+
+			_, err := newBoard(t, localConfig(dataFolder, ":8080"))
+
+			require.ErrorIs(t, err, server.ErrNeedsPublicAddress)
+			require.NotErrorIs(t, err, server.ErrListenNotLoopback)
+			require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
+		})
+
 		t.Run("with no public address, a data folder that the server cannot search stops the start with a message that names the credentials file, and opens no store", func(t *testing.T) {
 			if os.Geteuid() == 0 {
 				t.Skip("root can search a folder of any mode")
@@ -425,6 +437,52 @@ func TestServer(t *testing.T) {
 				require.Contains(t, log.String(), mode.learnBy)
 			})
 		}
+
+		t.Run("a board in the local mode writes to its log that it runs in the local mode and the address to open, and no public address", func(t *testing.T) {
+			listen := freeAddress(t)
+			var log bytes.Buffer
+			withLog := localConfig(t.TempDir(), listen)
+			withLog.Log = slog.New(slog.NewTextHandler(&log, nil))
+			board, err := newBoard(t, withLog)
+			require.NoError(t, err)
+			ctx, stop := context.WithCancel(context.Background())
+			stop()
+
+			require.NoError(t, board.Run(ctx))
+
+			require.Contains(t, log.String(), `msg="the board listens" mode=local address=`+listen+` address_to_open=http://`+listen)
+			require.NotContains(t, log.String(), "public_address")
+		})
+
+		t.Run("a board in the local mode, also with Poll, deletes each run older than the days to keep runs at start and every hour, and sends no request to GitHub: no backfill, no redelivery and no poll", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
+				dataFolder := t.TempDir()
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, paymentsOfOctoOrg)
+				require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetry, []pipeline.Run{ciRunAt(30433600, time.Now().Add(-91*24*time.Hour)), ciRunAt(30433642, time.Now().Add(-89*24*time.Hour))}, nil))
+				gitHub := newFakeGitHub()
+				log := &runningLog{}
+				withGitHub := localConfig(dataFolder, "127.0.0.1:8080")
+				withGitHub.Repositories = []github.Repository{paymentsOfOctoOrg}
+				withGitHub.HTTPClient = gitHub.httpClient()
+				withGitHub.Log = slog.New(slog.NewTextHandler(log, nil))
+				withGitHub.Poll = true
+				board, err := newBoard(t, withGitHub)
+				require.NoError(t, err)
+
+				run(t, board)
+				synctest.Wait()
+				require.Equal(t, []pipeline.Run{ciRunAt(30433642, fakeClockStart.Add(-89*24*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				time.Sleep(2*time.Hour + time.Minute)
+				synctest.Wait()
+
+				require.Equal(t, 3, strings.Count(log.String(), `msg="the server deleted old runs and deliveries"`))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433642, fakeClockStart.Add(-89*24*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				require.Empty(t, gitHub.requests())
+				require.Empty(t, gitHub.webhookRequests())
+			})
+		})
 
 		t.Run("a board in the poll mode deletes at start each run older than the days to keep runs, as a board with webhooks does", func(t *testing.T) {
 			addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}

@@ -91,16 +91,16 @@
 <body>
 <header>
   <h1><a href="/">gh-pipeline</a></h1>
-  <div class="viewer">
-    <span>{{.Viewer.Login}}</span>
-    <form method="post" action="{{.Viewer.SignOutAddress}}"><button type="submit">Sign out</button></form>
-  </div>
+  {{with .Viewer.Login}}<div class="viewer">
+    <span>{{.}}</span>
+    <form method="post" action="{{$.Viewer.SignOutAddress}}"><button type="submit">Sign out</button></form>
+  </div>{{end}}
 </header>
 <main>
 <p class="back"><a href="/">All repositories</a></p>
 {{if .FullName}}<h2>{{.FullName}}</h2>
 {{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
-{{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page: after a restart of the board, a reload signs you in again.</p>
+{{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page{{if .Viewer.Login}}: after a restart of the board, a reload signs you in again{{end}}.</p>
 <div hx-ext="sse" sse-connect="{{.FollowPath}}">
 <div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#commits,#commit-header,#graph,#other-runs,#follow"></div>
 <div class="columns">

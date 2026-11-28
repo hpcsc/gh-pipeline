@@ -33,22 +33,22 @@ const (
 var commitsHTML string
 
 type commitsView struct {
-	config        Config
-	publicAddress *url.URL
-	viewers       viewers
-	store         *store.Store
-	scripts       *scripts
-	pages         *template.Template
+	config    Config
+	linksFrom *url.URL
+	viewers   viewers
+	store     *store.Store
+	scripts   *scripts
+	pages     *template.Template
 }
 
-func newCommitsView(config Config, publicAddress *url.URL, viewers viewers, store *store.Store, scripts *scripts) *commitsView {
+func newCommitsView(config Config, linksFrom *url.URL, viewers viewers, store *store.Store, scripts *scripts) *commitsView {
 	return &commitsView{
-		config:        config,
-		publicAddress: publicAddress,
-		viewers:       viewers,
-		store:         store,
-		scripts:       scripts,
-		pages:         template.Must(template.New("commits").Parse(commitsHTML)),
+		config:    config,
+		linksFrom: linksFrom,
+		viewers:   viewers,
+		store:     store,
+		scripts:   scripts,
+		pages:     template.Must(template.New("commits").Parse(commitsHTML)),
 	}
 }
 
@@ -239,7 +239,7 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 }
 
 func (v *commitsView) commitAddressOf(repository github.Repository, sha string) string {
-	return v.publicAddress.JoinPath("repositories", repository.Owner, repository.Name, "commits", sha).String()
+	return v.linksFrom.JoinPath("repositories", repository.Owner, repository.Name, "commits", sha).String()
 }
 
 func (v *commitsView) pathOf(repository github.Repository, below ...string) string {
@@ -247,7 +247,7 @@ func (v *commitsView) pathOf(repository github.Repository, below ...string) stri
 }
 
 func (v *commitsView) addressOf(repository github.Repository) string {
-	return v.publicAddress.JoinPath("repositories", repository.Owner, repository.Name).String()
+	return v.linksFrom.JoinPath("repositories", repository.Owner, repository.Name).String()
 }
 
 func (v *commitsView) render(w http.ResponseWriter, status int, data any) {

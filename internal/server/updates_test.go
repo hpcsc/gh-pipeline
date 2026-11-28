@@ -628,7 +628,9 @@ func openStreamWith(board *server.Server, path string, signIn *http.Cookie, read
 	ctx, cancel := context.WithCancel(context.Background())
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	request.Header.Set("Accept", "text/event-stream")
-	request.AddCookie(signIn)
+	if signIn != nil {
+		request.AddCookie(signIn)
+	}
 	stream := &streamRecorder{header: http.Header{}, cancel: cancel, done: make(chan struct{}), reading: reading, waiting: make(chan struct{}, 1), writeDeadline: time.Now().Add(serverWriteTimeout)}
 	go func() {
 		defer close(stream.done)

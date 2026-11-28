@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/poll"
 	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
@@ -42,6 +43,7 @@ type Config struct {
 	Log           *slog.Logger
 	HTTPClient    *http.Client
 	Poll          bool
+	Repositories  []github.Repository
 }
 
 func (c Config) oldestRunToKeep(now time.Time) time.Time {
@@ -75,9 +77,7 @@ type Server struct {
 	signIns       *signIns
 	store         *store.Store
 	updates       *updates
-	worker        *worker
-	backfiller    *backfiller
-	loops         []*schedule.Loop
+	jobs          []func(context.Context)
 }
 
 func New(config Config) (*Server, error) {
@@ -115,42 +115,36 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /signin", s.signIns.sendToGitHub)
 	s.routes.HandleFunc("GET /signin/done", s.signIns.complete)
 	s.routes.HandleFunc("POST /signout", s.signIns.signOut)
-	scripts := newScripts()
-	s.routes.HandleFunc("GET /scripts/", scripts.serve)
 	s.updates = newUpdates(s.signIns)
-	commitsView := newCommitsView(config, publicAddress, s.signIns, s.store, scripts)
-	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, s.signIns, commitsView).show)
-	s.routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
-	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
-	s.routes.HandleFunc(updatesRoute, s.updates.serve)
+	s.handleViews(s.signIns, publicAddress, setup)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
-	s.backfiller = newBackfiller(config, setup, s.store)
-	s.loops = []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
+	backfiller := newBackfiller(config, setup, s.store)
+	loops := []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
 	if config.Poll {
 		installationsClient := *config.HTTPClient
 		installationsClient.Timeout = gitHubCallTimeout
 		clients := newClients(config, setup)
-		s.loops = append(s.loops,
-			schedule.New(poll.InstallationsEvery, poll.NewInstallationPoller(config.Log, setup.gitHubApp, s.store, &installationsClient, s.backfiller.signal).Poll),
-			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.gitHubApp, s.store, clients, newKeeper(config, clients, s.store, s.backfiller, s.updates)).Poll),
+		loops = append(loops,
+			schedule.New(poll.InstallationsEvery, poll.NewInstallationPoller(config.Log, setup.gitHubApp, s.store, &installationsClient, backfiller.signal).Poll),
+			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.gitHubApp, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates)).Poll),
 		)
 	} else {
-		s.loops = append(s.loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
+		loops = append(loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
 	}
-	s.worker = newWorker(config, setup, s.store, s.backfiller, s.updates)
-	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
+	worker := newWorker(config, setup, s.store, backfiller, s.updates)
+	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, worker, config.Log).receive)
+	s.jobs = []func(context.Context){worker.run, backfiller.run}
+	for _, loop := range loops {
+		s.jobs = append(s.jobs, loop.Run)
+	}
 	return s, nil
 }
 
 func newInLocalMode(config Config) (*Server, error) {
-	s := &Server{config: config}
-	if !s.listensOnLoopback() {
-		return nil, fmt.Errorf("the board cannot listen on %q in the local mode: %w", config.Listen, ErrListenNotLoopback)
-	}
-
+	s := &Server{config: config, routes: http.NewServeMux()}
 	credentialsFile := newCredentialsFile(config.DataFolder)
 	found, err := credentialsFile.exists()
 	if err != nil {
@@ -159,10 +153,18 @@ func newInLocalMode(config Config) (*Server, error) {
 	if found {
 		return nil, fmt.Errorf("the data folder holds the credentials file %s of a GitHub App, and %w", credentialsFile.path, ErrNeedsPublicAddress)
 	}
+	if !s.listensOnLoopback() {
+		return nil, fmt.Errorf("the board cannot listen on %q in the local mode: %w", config.Listen, ErrListenNotLoopback)
+	}
 
 	if err := s.openStore(); err != nil {
 		return nil, err
 	}
+
+	viewer := newLocalViewer(config.Repositories)
+	s.updates = newUpdates(viewer)
+	s.handleViews(viewer, &url.URL{Path: "/"}, nil)
+	s.jobs = []func(context.Context){schedule.New(time.Hour, newDeleter(config, s.store).deleteOld).Run}
 	return s, nil
 }
 
@@ -177,10 +179,8 @@ func (s *Server) Run(ctx context.Context) error {
 func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	working, stopWorking := context.WithCancel(ctx)
 	var background sync.WaitGroup
-	background.Go(func() { s.worker.run(working) })
-	background.Go(func() { s.backfiller.run(working) })
-	for _, loop := range s.loops {
-		background.Go(func() { loop.Run(working) })
+	for _, job := range s.jobs {
+		background.Go(func() { job(working) })
 	}
 	defer func() {
 		stopWorking()
@@ -203,15 +203,25 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		stopped <- server.Shutdown(grace)
 	}()
 
-	learnsOfChanges := "from webhooks"
-	if s.config.Poll {
-		learnsOfChanges = "by polls of GitHub"
-	}
-	s.config.Log.Info("the board listens", "address", listener.Addr().String(), "public_address", s.publicAddress.String(), "learns_of_changes", learnsOfChanges)
+	s.logListening(listener)
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return <-stopped
+}
+
+func (s *Server) logListening(listener net.Listener) {
+	address := listener.Addr().String()
+	if s.config.inLocalMode() {
+		s.config.Log.Info("the board listens", "mode", "local", "address", address, "address_to_open", "http://"+address)
+		return
+	}
+
+	learnsOfChanges := "from webhooks"
+	if s.config.Poll {
+		learnsOfChanges = "by polls of GitHub"
+	}
+	s.config.Log.Info("the board listens", "address", address, "public_address", s.publicAddress.String(), "learns_of_changes", learnsOfChanges)
 }
 
 func (s *Server) Close() error {
@@ -222,7 +232,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", contentPolicy)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if s.needsSignIn(r) {
+	switch {
+	case s.config.inLocalMode():
+		w.Header().Set("Cache-Control", "no-store")
+	case s.needsSignIn(r):
 		signedIn, found := s.signIns.attach(r)
 		if !found {
 			s.askToSignIn(w, r)
@@ -232,6 +245,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r = signedIn
 	}
 	s.routes.ServeHTTP(w, r)
+}
+
+func (s *Server) handleViews(viewers viewers, linksFrom *url.URL, setup *setup) {
+	scripts := newScripts()
+	s.routes.HandleFunc("GET /scripts/", scripts.serve)
+	commitsView := newCommitsView(s.config, linksFrom, viewers, s.store, scripts)
+	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, viewers, commitsView).show)
+	s.routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
+	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
+	s.routes.HandleFunc(updatesRoute, s.updates.serve)
 }
 
 func (s *Server) askToSignIn(w http.ResponseWriter, r *http.Request) {

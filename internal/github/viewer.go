@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	gogithub "github.com/google/go-github/v93/github"
@@ -53,9 +52,7 @@ func (v *Viewer) Repositories(ctx context.Context) ([]Repository, error) {
 		repositories = append(repositories, inInstallation...)
 	}
 
-	slices.SortFunc(repositories, func(a, b Repository) int {
-		return strings.Compare(strings.ToLower(a.FullName()), strings.ToLower(b.FullName()))
-	})
+	slices.SortFunc(repositories, Repository.CompareFullName)
 	return repositories, nil
 }
 

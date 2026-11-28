@@ -185,24 +185,24 @@ mixes the list, the end of a sign-in and the refusal of a stream.
 runs only the jobs that the local mode has, and its log line names the local mode and the address to open.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, `/` lists each repository of `Config.Repositories` as `owner/name`, sorted by that name, with a
+- [x] In the local mode, `/` lists each repository of `Config.Repositories` as `owner/name`, sorted by that name, with a
   link to its page, and no page asks for a sign-in. With no repository, `/` says that the board holds no repository,
   and shows no install link of a GitHub App.
-- [ ] In the local mode, the page of a repository of `Config.Repositories`, the page of one of its commits, and its
+- [x] In the local mode, the page of a repository of `Config.Repositories`, the page of one of its commits, and its
   stream of updates answer with no sign-in, as for a signed-in viewer who can read the repository. The page and the
   stream of any other repository answer 404, with the message that the board has no repository with this name.
-- [ ] An open stream of updates of the local mode stays open while the board runs, and gets its comment lines as with a
+- [x] An open stream of updates of the local mode stays open while the board runs, and gets its comment lines as with a
   GitHub App.
-- [ ] The header of each page of the local mode shows no login and no sign-out button. The header of a board with a
+- [x] The header of each page of the local mode shows no login and no sign-out button. The header of a board with a
   GitHub App does not change.
-- [ ] Each link of the pages of the local mode is a path from the root of the board, with no host.
-- [ ] Each page of the local mode gets `Cache-Control: no-store` and the headers that `ServeHTTP` sets on each answer
+- [x] Each link of the pages of the local mode is a path from the root of the board, with no host.
+- [x] Each page of the local mode gets `Cache-Control: no-store` and the headers that `ServeHTTP` sets on each answer
   with a GitHub App.
-- [ ] In the local mode, `/setup`, `/signin`, `/signin/done`, `/signout` and `/webhooks` answer 404, and the board
+- [x] In the local mode, `/setup`, `/signin`, `/signin/done`, `/signout` and `/webhooks` answer 404, and the board
   reads no credentials file.
-- [ ] In the local mode, the board runs the deletion of old runs, at start and every hour, and no worker, backfill,
+- [x] In the local mode, the board runs the deletion of old runs, at start and every hour, and no worker, backfill,
   redelivery or poll.
-- [ ] In the local mode, the log line `the board listens` names the local mode and gives the address to open, `http://`
+- [x] In the local mode, the log line `the board listens` names the local mode and gives the address to open, `http://`
   and the address of the listener, and has no public address.
 
 **Affected Files/Modules:**

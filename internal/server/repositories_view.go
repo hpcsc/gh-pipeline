@@ -26,15 +26,17 @@ func newRepositoriesView(setup *setup, viewers viewers, commitsView *commitsView
 }
 
 func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
-	app, _ := v.setup.gitHubApp()
 	data := struct {
 		Viewer         viewerHeader
 		InstallAddress string
 		Repositories   []listedRepository
 		Message        string
 	}{
-		Viewer:         v.viewers.headerOf(r),
-		InstallAddress: app.InstallAddress(),
+		Viewer: v.viewers.headerOf(r),
+	}
+	if v.setup != nil {
+		app, _ := v.setup.gitHubApp()
+		data.InstallAddress = app.InstallAddress()
 	}
 
 	repositories, message, answered := v.viewers.listOrAskToSignIn(w, r)

@@ -25,10 +25,10 @@
 <body>
 <header>
   <h1>gh-pipeline</h1>
-  <div class="viewer">
-    <span>{{.Viewer.Login}}</span>
-    <form method="post" action="{{.Viewer.SignOutAddress}}"><button type="submit">Sign out</button></form>
-  </div>
+  {{with .Viewer.Login}}<div class="viewer">
+    <span>{{.}}</span>
+    <form method="post" action="{{$.Viewer.SignOutAddress}}"><button type="submit">Sign out</button></form>
+  </div>{{end}}
 </header>
 <main>
 <h2>Repositories</h2>
@@ -36,8 +36,9 @@
 {{else if .Repositories}}<ul>
 {{range .Repositories}}  <li><a href="{{.CommitsViewAddress}}">{{.FullName}}</a></li>
 {{end}}</ul>
-{{else}}<p>The board has no repository that you can read.</p>
+{{else if .InstallAddress}}<p>The board has no repository that you can read.</p>
 <p><a href="{{.InstallAddress}}">Install the App on repositories</a></p>
+{{else}}<p>The board holds no repository.</p>
 {{end}}</main>
 </body>
 </html>

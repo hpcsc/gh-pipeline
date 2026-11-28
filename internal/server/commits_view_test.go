@@ -1863,7 +1863,7 @@ jobs:
 			note := regexp.MustCompile(`<p id="connection-lost"[^>]*>([^<]*)</p>`).FindStringSubmatch(page)
 			require.Len(t, note, 2)
 			require.Contains(t, note[0], " hidden")
-			require.Contains(t, note[1], "reload the page")
+			require.Contains(t, note[1], "reload the page: after a restart of the board, a reload signs you in again")
 		})
 
 		t.Run("a page with a message follows no updates", func(t *testing.T) {

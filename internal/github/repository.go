@@ -22,6 +22,10 @@ func (r Repository) FullName() string {
 	return r.Owner + "/" + r.Name
 }
 
+func (r Repository) CompareFullName(other Repository) int {
+	return strings.Compare(strings.ToLower(r.FullName()), strings.ToLower(other.FullName()))
+}
+
 func (r Repository) Named(owner, name string) bool {
 	return strings.EqualFold(r.Owner, owner) && strings.EqualFold(r.Name, name)
 }
