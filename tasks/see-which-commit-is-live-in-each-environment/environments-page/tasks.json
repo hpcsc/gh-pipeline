@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Find the live deployment and the newer deployment of each environment from its deployments",
       "language": "Go",
       "testable": true,
@@ -40,7 +40,9 @@
         "internal/github/client_test.go:1619-1650",
         "internal/github/client_test.go:2175-2203"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/client.go",
         "internal/github/client_test.go"
@@ -64,7 +66,9 @@
         "internal/store/store_test.go:54-146",
         "internal/store/store_test.go:2458-2712"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go"
@@ -84,7 +88,10 @@
         "internal/server/backfiller_test.go:35-200",
         "internal/server/backfiller_test.go:1115-1141"
       ],
-      "depends_on": [2, 3],
+      "depends_on": [
+        2,
+        3
+      ],
       "affected_files": [
         "internal/server/backfiller.go",
         "internal/server/backfiller_test.go"
@@ -108,7 +115,10 @@
         "internal/server/commits_view_test.go:1913-1960",
         "internal/server/local_viewer_test.go:63-114"
       ],
-      "depends_on": [1, 3],
+      "depends_on": [
+        1,
+        3
+      ],
       "affected_files": [
         "internal/server/environments_view.go",
         "internal/server/templates/environments.html",
@@ -129,7 +139,10 @@
         "docs/server.md:471-525",
         "docs/server.md:1507-1660"
       ],
-      "depends_on": [4, 5],
+      "depends_on": [
+        4,
+        5
+      ],
       "affected_files": [
         "docs/server.md"
       ]

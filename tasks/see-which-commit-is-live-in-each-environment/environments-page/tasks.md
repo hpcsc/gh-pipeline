@@ -118,19 +118,19 @@ each environment that a deployment names, with its live deployment and its newer
 its state from its status, and the commit that it deployed.
 
 **Acceptance Criteria:**
-- [ ] The live deployment of an environment is its newest deployment, by deployment ID, whose status is `success`, also
+- [x] The live deployment of an environment is its newest deployment, by deployment ID, whose status is `success`, also
   when older deployments of the environment keep the status `success`, as GitHub does for a production environment.
-- [ ] A deployment whose status is `inactive`, or that has no status, is never the live deployment.
-- [ ] The newer deployment is the newest deployment of the environment after the live deployment, or the newest
+- [x] A deployment whose status is `inactive`, or that has no status, is never the live deployment.
+- [x] The newer deployment is the newest deployment of the environment after the live deployment, or the newest
   deployment when the environment has no live deployment. The environment holds it only when its state is in progress
   or failed. A newest deployment with the status `inactive` or with no status gives no newer deployment.
-- [ ] The state of a deployment is `pipeline.Success` for `success`, `pipeline.InProgress` for `in_progress`,
+- [x] The state of a deployment is `pipeline.Success` for `success`, `pipeline.InProgress` for `in_progress`,
   `pipeline.Queued` for `queued`, `pending` and `waiting`, and `pipeline.Failure` for `failure` and `error`. Any other
   status gives no state.
-- [ ] Two deployments with the same creation time come in the order of their IDs.
-- [ ] The environments come sorted by name with no regard to case. A deployment of each environment counts only for its
+- [x] Two deployments with the same creation time come in the order of their IDs.
+- [x] The environments come sorted by name with no regard to case. A deployment of each environment counts only for its
   own environment.
-- [ ] The commit of a deployment is a `pipeline.Commit` with the SHA of the deployment and the subject that the store
+- [x] The commit of a deployment is a `pipeline.Commit` with the SHA of the deployment and the subject that the store
   gave, so its short SHA is the short SHA of a commit.
 
 **Affected Files/Modules:**
