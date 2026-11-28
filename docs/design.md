@@ -28,6 +28,8 @@ flowchart LR
 | `internal/layout` | Gives each run and job of a pipeline a place on the graph and on the timeline. It has no I/O. |
 | `internal/store` | Reads and writes the SQLite database of the server. |
 | `internal/server` | The webhook receiver, the pages of the board, and the live updates. |
+| `internal/poll` | In the poll mode, reads the installations and the repositories of the GitHub App from GitHub, and keeps each change through the keeper of the server. |
+| `internal/schedule` | Runs a job of the board at start, on a signal, and again after a fixed wait or after the wait that the job gives. |
 | `internal/cli` | The commands. |
 
 `pipeline` and `layout` hold the rules, so they get the most tests. They take plain values and return plain
