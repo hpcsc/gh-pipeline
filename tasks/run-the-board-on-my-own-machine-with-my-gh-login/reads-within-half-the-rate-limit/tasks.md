@@ -91,14 +91,14 @@ of the `gh` session for the host of the repositories.
 - [ ] In the local mode, the backfill reads each repository that the store holds as not backfilled at start, every hour
   and on a signal, as with a GitHub App. The page of the repository then shows its commits, their runs and jobs, and its
   open pull requests.
-- [ ] In the local mode, each request of the backfill goes to the API of `Config.Host` through `Config.HTTPClient`, and
+- [x] In the local mode, each request of the backfill goes to the API of `Config.Host` through `Config.HTTPClient`, and
   has the timeout of the backfill.
-- [ ] A backfill of the local mode that GitHub refuses stops with the log line of a stopped backfill, and starts again
+- [x] A backfill of the local mode that GitHub refuses stops with the log line of a stopped backfill, and starts again
   within an hour.
-- [ ] `gh-pipeline serve` in a clone of a repository of github.com backfills it with the token that `gh` holds for
+- [x] `gh-pipeline serve` in a clone of a repository of github.com backfills it with the token that `gh` holds for
   github.com. For a repository of a GitHub Enterprise Server, each request goes only to that host, with the token of that
   host.
-- [ ] A board with a GitHub App backfills each repository with an installation token of its App, as before.
+- [x] A board with a GitHub App backfills each repository with an installation token of its App, as before.
 
 **Affected Files/Modules:**
 - `internal/server/session_clients.go` — new: `sessionClients`, the client of each repository of the local mode, which

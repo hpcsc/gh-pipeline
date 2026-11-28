@@ -43,6 +43,7 @@ type Config struct {
 	HTTPClient    *http.Client
 	Poll          bool
 	Repositories  []github.Repository
+	Host          string
 }
 
 func (c Config) oldestRunToKeep(now time.Time) time.Time {
@@ -140,12 +141,12 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
-	backfiller := newBackfiller(config, setup, s.store)
+	backfiller := newBackfiller(config, setup.ended, newClients(config, setup, backfillCallTimeout), s.store)
 	loops := []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
 	if config.Poll {
 		installationsClient := *config.HTTPClient
 		installationsClient.Timeout = gitHubCallTimeout
-		clients := newClients(config, setup)
+		clients := newClients(config, setup, gitHubCallTimeout)
 		loops = append(loops,
 			schedule.New(poll.InstallationsEvery, poll.NewInstallationPoller(config.Log, setup.gitHubApp, s.store, &installationsClient, backfiller.signal).Poll),
 			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.gitHubApp, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates)).Poll),
@@ -166,6 +167,9 @@ func newInLocalMode(config Config) (*Server, error) {
 	if err := config.CheckLocalMode(); err != nil {
 		return nil, err
 	}
+	if config.Host == "" {
+		return nil, errors.New("the board of the local mode needs the host of its repositories")
+	}
 
 	s := &Server{config: config, routes: http.NewServeMux()}
 	if err := s.openStore(); err != nil {
@@ -179,7 +183,9 @@ func newInLocalMode(config Config) (*Server, error) {
 	viewer := newLocalViewer(config.Repositories)
 	s.updates = newUpdates(viewer)
 	s.handleViews(viewer, &url.URL{Path: "/"}, nil)
-	s.jobs = []func(context.Context){schedule.New(time.Hour, newDeleter(config, s.store).deleteOld).Run}
+	alwaysReady := func() bool { return true }
+	backfiller := newBackfiller(config, alwaysReady, newSessionClients(config, backfillCallTimeout), s.store)
+	s.jobs = []func(context.Context){backfiller.run, schedule.New(time.Hour, newDeleter(config, s.store).deleteOld).Run}
 	return s, nil
 }
 

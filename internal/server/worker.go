@@ -25,7 +25,7 @@ func newWorker(config Config, setup *setup, store *store.Store, backfiller *back
 	return &worker{
 		config:     config,
 		store:      store,
-		keeper:     newKeeper(config, newClients(config, setup), store, backfiller, updates),
+		keeper:     newKeeper(config, newClients(config, setup, gitHubCallTimeout), store, backfiller, updates),
 		signals:    make(chan struct{}, 1),
 		backfiller: backfiller,
 	}

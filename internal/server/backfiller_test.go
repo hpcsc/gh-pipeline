@@ -705,6 +705,46 @@ func TestBackfiller(t *testing.T) {
 			})
 		})
 
+		t.Run("a keep of the poll waits for a write of the backfill to end before it writes, so a write of the backfill that waits on the store for longer than the store waits does not make the keep fail too", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				receiptHead := pipeline.Commit{SHA: "4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a", Subject: "Send the refund receipt by email"}
+				receipt := pipeline.PullRequest{Number: 61, Title: "Send the refund receipt by email", URL: "https://github.com/octo-org/payments/pull/61", HeadSHA: receiptHead.SHA}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerRateLimit(tokenOfOctoOrg, 5000, 5000, time.Now().Add(time.Hour)).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answer(newestCommitRequest(paymentsOfOctoOrg, tokenOfOctoOrg), http.StatusConflict, `{"message":"Git Repository is empty.","status":"409"}`).
+					answerPolledPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"open-1"`, receipt).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, receiptHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, receiptHead.SHA)
+				backfillRead := &holdingGitHub{gitHub: gitHub, held: "actions/runs?head_sha=" + refundRetryHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				pollRead := &holdingGitHub{gitHub: backfillRead, held: "pulls?direction=desc&per_page=100&sort=updated&state=open", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := pollingBoard(t, dataFolder, &http.Client{Transport: pollRead}, log)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, backfillRead.arrived)
+				within(t, pollRead.arrived)
+				holdWriteLock(t, dataFolder, 6*time.Second)
+				close(backfillRead.release)
+				synctest.Wait()
+
+				close(pollRead.release)
+				time.Sleep(7 * time.Second)
+				synctest.Wait()
+
+				require.Contains(t, log.String(), `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				require.Equal(t, []pipeline.PullRequest{receipt}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.NotContains(t, log.String(), "the poll cannot use the store")
+			})
+		})
+
 		t.Run("a repository that leaves the store and joins it again during its backfill gets a new backfill of all its commits", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
@@ -921,6 +961,87 @@ func TestBackfiller(t *testing.T) {
 				require.NotContains(t, log.String(), "backfill")
 			})
 		})
+
+		t.Run("in the local mode, the backfill reads each repository of the local mode at start with the token of the gh session, and the page of a repository shows its commits, their runs and jobs, and its open pull requests", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfTheSession, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfTheSession, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfTheSession, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfTheSession, refundRetry).
+					answerCommit(paymentsOfOctoOrg, tokenOfTheSession, refundRetryHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfTheSession, refundRetryHead.SHA, deployRunAt(30433910, yesterday.Add(2*time.Hour))).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfTheSession, paymentRetry).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfTheSession)
+				board := localBackfillingBoard(t, dataFolder, gitHub, "github.com", log, paymentsOfOctoOrg, ledgerOfOctoOrg)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=1`)
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				require.Equal(t, []pipeline.Run{deployRunAt(30433910, yesterday.Add(2*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundRetryHead.SHA))
+				require.Equal(t, []pipeline.PullRequest{refundRetry, paymentRetry}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+				require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+				page := get(board, atLoopback+"/repositories/octo-org/payments").Body.String()
+				require.Contains(t, page, addRetry.Subject)
+				require.Contains(t, page, refundRetry.Title)
+			})
+		})
+
+		t.Run("in the local mode, a backfill that GitHub refuses stops with the log line of a stopped backfill, and starts again within an hour", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfTheSession, "trunk").
+					answer("GET https://api.github.com/repos/octo-org/payments/commits?per_page=50&sha=trunk Bearer "+tokenOfTheSession, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := localBackfillingBoard(t, dataFolder, gitHub, "github.com", log, paymentsOfOctoOrg)
+				run(t, board)
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
+				gitHub.
+					answerCommits(paymentsOfOctoOrg, tokenOfTheSession, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfTheSession, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfTheSession)
+
+				time.Sleep(time.Hour)
+				synctest.Wait()
+
+				require.Contains(t, log.String(), `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0`)
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
+		})
+
+		t.Run("in the local mode, each request of the backfill goes to the API of the host of the Config through the HTTP client of the Config, and ends after 30 seconds with no answer", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub()
+				log := &runningLog{}
+				board := localBackfillingBoard(t, t.TempDir(), gitHub, "ghe.example.com", log, paymentsOfOctoOrg)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the repository octo-org/payments on ghe.example.com does not exist, or the token cannot read it"`)
+				require.Equal(t, []string{"GET https://ghe.example.com/api/v3/repos/octo-org/payments"}, gitHub.requests())
+				require.Equal(t, []time.Duration{30 * time.Second}, gitHub.timesLeftOfRequests())
+			})
+		})
+
+		t.Run("in the local mode, a host of the Config that is not a host name stops the backfill of each repository, the log names the host, and GitHub gets no request", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub()
+				log := &runningLog{}
+				board := localBackfillingBoard(t, t.TempDir(), gitHub, "ghe example.com", log, paymentsOfOctoOrg)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="make a client for the REST API of ghe example.com`)
+				require.Empty(t, gitHub.requests())
+			})
+		})
 	})
 
 }
@@ -947,6 +1068,30 @@ func pollingBoard(t *testing.T, dataFolder string, gitHub *http.Client, log io.W
 	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub, Poll: true})
 	require.NoError(t, err)
 	return board
+}
+
+const tokenOfTheSession = "gho_7Kq2mZr9TxWb4LcN8vYdE3pHs6JaUf1GtR5o"
+
+func localBackfillingBoard(t *testing.T, dataFolder string, gitHub http.RoundTripper, host string, log io.Writer, repositories ...github.Repository) *server.Server {
+	withSession := localConfig(dataFolder, "127.0.0.1:8080")
+	withSession.HTTPClient = &http.Client{Transport: ghSession{gitHub: gitHub, token: tokenOfTheSession}}
+	withSession.Host = host
+	withSession.Log = slog.New(slog.NewTextHandler(log, nil))
+	withSession.Repositories = repositories
+	board, err := newBoard(t, withSession)
+	require.NoError(t, err)
+	return board
+}
+
+type ghSession struct {
+	gitHub http.RoundTripper
+	token  string
+}
+
+func (s ghSession) RoundTrip(r *http.Request) (*http.Response, error) {
+	withToken := r.Clone(r.Context())
+	withToken.Header.Set("Authorization", "Bearer "+s.token)
+	return s.gitHub.RoundTrip(withToken)
 }
 
 func credentialsWithAKeyThatParses(t *testing.T) string {
@@ -996,7 +1141,7 @@ func deployRunAt(id int64, createdAt time.Time) pipeline.Run {
 }
 
 type holdingGitHub struct {
-	gitHub  *fakeGitHub
+	gitHub  http.RoundTripper
 	held    string
 	arrived chan struct{}
 	release chan struct{}

@@ -305,6 +305,17 @@ func TestServer(t *testing.T) {
 			require.ErrorContains(t, err, "the server cannot open the store "+filepath.Join(dataFolder, "board.db"))
 		})
 
+		t.Run("with no public address, a Config with no host of its repositories stops the start, and opens no store", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			withNoHost := localConfig(dataFolder, "127.0.0.1:8080")
+			withNoHost.Host = ""
+
+			_, err := newBoard(t, withNoHost)
+
+			require.ErrorContains(t, err, "the board of the local mode needs the host of its repositories")
+			require.Empty(t, fileNames(t, dataFolder))
+		})
+
 		t.Run("with no public address, a data folder that does not exist is created with mode 0700", func(t *testing.T) {
 			dataFolder := filepath.Join(t.TempDir(), "board", "data")
 
@@ -555,7 +566,7 @@ func TestServer(t *testing.T) {
 			require.Contains(t, log.String(), `repositories="octocat/dotfiles, octo-org/payments"`)
 		})
 
-		t.Run("a board in the local mode, also with Poll, deletes each run older than the days to keep runs at start and every hour, and sends no request to GitHub: no backfill, no redelivery and no poll", func(t *testing.T) {
+		t.Run("a board in the local mode, also with Poll, deletes each run older than the days to keep runs at start and every hour, and sends GitHub no request of a GitHub App: no redelivery and no read of an installation", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
 				dataFolder := t.TempDir()
@@ -580,7 +591,10 @@ func TestServer(t *testing.T) {
 
 				require.Equal(t, 3, strings.Count(log.String(), `msg="the server deleted old runs and deliveries"`))
 				require.Equal(t, []pipeline.Run{ciRunAt(30433642, fakeClockStart.Add(-89*24*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
-				require.Empty(t, gitHub.requests())
+				require.NotEmpty(t, gitHub.requests())
+				for _, request := range gitHub.requests() {
+					require.True(t, strings.HasPrefix(request, "GET https://api.github.com/repos/octo-org/payments"), request)
+				}
 				require.Empty(t, gitHub.webhookRequests())
 			})
 		})
@@ -934,7 +948,7 @@ func config(dataFolder, publicAddress string) server.Config {
 }
 
 func localConfig(dataFolder, listen string) server.Config {
-	return server.Config{DataFolder: dataFolder, Listen: listen, KeepRunsDays: 90, Log: discardLog(), HTTPClient: &http.Client{}}
+	return server.Config{DataFolder: dataFolder, Listen: listen, KeepRunsDays: 90, Log: discardLog(), HTTPClient: newFakeGitHub().httpClient(), Host: "github.com"}
 }
 
 func discardLog() *slog.Logger {

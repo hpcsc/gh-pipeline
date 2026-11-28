@@ -947,6 +947,23 @@ func TestRun(t *testing.T) {
 				require.Equal(t, 0, code, stderr)
 				require.Equal(t, []string{start.hostAndToken}, hostsAndTokens(gitHub.requests()))
 			})
+
+			t.Run("in the local mode, serve backfills a repository on "+start.name+", and each request of the backfill goes only to its host, with the token that gh holds for that host", func(t *testing.T) {
+				useServeEnv(t, nil)
+				gitHub := newFakeGitHub(t).
+					answer(start.apiHost, start.path, http.StatusOK, readBody(t, "repository.json"), nil).
+					answer(start.apiHost, start.path+"/commits?sha=trunk", http.StatusOK, `[{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","commit":{"message":"Add a retry to the payment client"}}]`, nil).
+					answer(start.apiHost, start.path+"/pulls", http.StatusOK, `[]`, nil).
+					answerRuns(start.apiHost, start.path)
+				useSession(t, map[string]string{"GH_TOKEN": "gho_github_token", "GH_ENTERPRISE_TOKEN": "ghe_enterprise_token"})
+
+				code, stderr := serveUntilLogged(t, `msg="the backfill of a repository finished"`, "serve", "--data", t.TempDir(), "--listen", freeAddress(t), start.repository)
+
+				require.Equal(t, 0, code, stderr)
+				require.Contains(t, stderr, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=`)
+				require.Contains(t, paths(gitHub.requests()), start.path+"/pulls")
+				require.Equal(t, []string{start.hostAndToken}, hostsAndTokens(gitHub.requests()))
+			})
 		}
 
 		startRefusals := []struct {

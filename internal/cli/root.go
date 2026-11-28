@@ -211,11 +211,19 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		if err := config.CheckLocalMode(); err != nil {
 			return explainRefusedStart(err)
 		}
-		repositories, err := readRepositoriesOfLocalMode(ctx, names, cmd.String("repo"))
+		named, err := namedRepositories(names, cmd.String("repo"))
 		if err != nil {
 			return err
 		}
-		config.Repositories = repositories
+		if config.Host, err = hostOfAll(named); err != nil {
+			return err
+		}
+		if config.HTTPClient, err = sessionHTTPClient(config.Host); err != nil {
+			return fmt.Errorf("the board cannot read %s on %s: %w", fullNamesOf(named), config.Host, err)
+		}
+		if config.Repositories, err = readRepositoriesOfLocalMode(ctx, config.HTTPClient, config.Host, named); err != nil {
+			return err
+		}
 	}
 
 	board, err := server.New(config)
@@ -252,21 +260,7 @@ func findRepository(selected string) (repository.Repository, error) {
 	return repo, nil
 }
 
-func readRepositoriesOfLocalMode(ctx context.Context, names []string, selected string) ([]github.Repository, error) {
-	named, err := namedRepositories(names, selected)
-	if err != nil {
-		return nil, err
-	}
-	host, err := hostOfAll(named)
-	if err != nil {
-		return nil, err
-	}
-
-	httpClient, err := sessionHTTPClient(host)
-	if err != nil {
-		return nil, fmt.Errorf("the board cannot read %s on %s: %w", fullNamesOf(named), host, err)
-	}
-
+func readRepositoriesOfLocalMode(ctx context.Context, httpClient *http.Client, host string, named []repository.Repository) ([]github.Repository, error) {
 	var repositories []github.Repository
 	for _, repo := range named {
 		read, err := readRepository(ctx, httpClient, host, repo)

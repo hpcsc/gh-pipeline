@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Backfill the repositories of the local mode with the token that gh holds for their host",
       "language": "Go",
       "testable": true,
@@ -42,7 +42,9 @@
         "internal/poll/repository_poller_test.go:82-160",
         "internal/poll/repository_poller_test.go:1678-1683"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/poll/repository_poller.go",
         "internal/poll/repository_poller_test.go",
@@ -64,7 +66,9 @@
         "internal/github/client_test.go:1630-1764",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/unused_share.go",
         "internal/github/unused_share_test.go",
@@ -86,7 +90,10 @@
         "internal/poll/repository_poller_test.go:1266-1420",
         "task:2"
       ],
-      "depends_on": [2, 3],
+      "depends_on": [
+        2,
+        3
+      ],
       "affected_files": [
         "internal/poll/repository_poller.go",
         "internal/poll/repository_poller_test.go",
@@ -106,7 +113,9 @@
         "docs/server.md:1313-1360",
         "docs/design.md:260-321"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

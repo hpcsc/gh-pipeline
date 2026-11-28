@@ -1,0 +1,43 @@
+package server
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/poll"
+)
+
+var _ poll.Clients = (*sessionClients)(nil)
+
+type sessionClients struct {
+	httpClient   http.Client
+	host         string
+	byRepository map[github.Repository]*github.Client
+}
+
+func newSessionClients(config Config, timeout time.Duration) *sessionClients {
+	httpClient := *config.HTTPClient
+	httpClient.Timeout = timeout
+	return &sessionClients{httpClient: httpClient, host: config.Host, byRepository: map[github.Repository]*github.Client{}}
+}
+
+func (s *sessionClients) ForRepository(repository github.Repository) (*github.Client, error) {
+	if client, found := s.byRepository[repository]; found {
+		return client, nil
+	}
+	client, err := github.NewClient(&s.httpClient, s.host, repository.Owner, repository.Name)
+	if err != nil {
+		return nil, err
+	}
+	s.byRepository[repository] = client
+	return client, nil
+}
+
+func (s *sessionClients) CallsCountedSoFar(int64) int {
+	counted := 0
+	for _, client := range s.byRepository {
+		counted += client.CallsCountedSoFar()
+	}
+	return counted
+}

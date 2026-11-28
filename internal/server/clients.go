@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/poll"
@@ -16,9 +17,9 @@ type clients struct {
 	byRepository map[github.Repository]*github.Client
 }
 
-func newClients(config Config, setup *setup) *clients {
+func newClients(config Config, setup *setup, timeout time.Duration) *clients {
 	httpClient := *config.HTTPClient
-	httpClient.Timeout = gitHubCallTimeout
+	httpClient.Timeout = timeout
 	return &clients{setup: setup, httpClient: httpClient, byRepository: map[github.Repository]*github.Client{}}
 }
 

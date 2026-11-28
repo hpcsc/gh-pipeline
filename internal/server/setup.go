@@ -88,6 +88,11 @@ func (s *setup) gitHubApp() (github.App, bool) {
 	return *s.app, true
 }
 
+func (s *setup) ended() bool {
+	_, ended := s.gitHubApp()
+	return ended
+}
+
 func (s *setup) show(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

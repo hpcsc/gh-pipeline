@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -30,21 +29,19 @@ func (m channelMutex) unlock() {
 }
 
 type backfiller struct {
-	config     Config
-	setup      *setup
-	store      *store.Store
-	httpClient http.Client
-	loop       *schedule.Loop
+	config  Config
+	ready   func() bool
+	clients repositoryClients
+	store   *store.Store
+	loop    *schedule.Loop
 
 	mu                  channelMutex
 	markedSinceBackfill map[int64]bool
 	deliveredSinceRead  map[int64]map[int]bool
 }
 
-func newBackfiller(config Config, setup *setup, store *store.Store) *backfiller {
-	httpClient := *config.HTTPClient
-	httpClient.Timeout = backfillCallTimeout
-	b := &backfiller{config: config, setup: setup, store: store, httpClient: httpClient, mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
+func newBackfiller(config Config, ready func() bool, clients repositoryClients, store *store.Store) *backfiller {
+	b := &backfiller{config: config, ready: ready, clients: clients, store: store, mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
 	b.loop = schedule.New(time.Hour, b.backfillEach)
 	return b
 }
@@ -78,8 +75,7 @@ func (b *backfiller) writeDelivered(repositoryID int64, number int, write func()
 }
 
 func (b *backfiller) backfillEach(ctx context.Context) {
-	app, ended := b.setup.gitHubApp()
-	if !ended {
+	if !b.ready() {
 		return
 	}
 
@@ -91,12 +87,12 @@ func (b *backfiller) backfillEach(ctx context.Context) {
 		return
 	}
 	for _, repository := range repositories {
-		b.backfill(ctx, app, repository)
+		b.backfill(ctx, repository)
 	}
 }
 
-func (b *backfiller) backfill(ctx context.Context, app github.App, repository github.Repository) {
-	kept, err := b.keep(ctx, app, repository)
+func (b *backfiller) backfill(ctx context.Context, repository github.Repository) {
+	kept, err := b.keep(ctx, repository)
 	if ctx.Err() != nil {
 		return
 	}
@@ -111,10 +107,10 @@ func (b *backfiller) backfill(ctx context.Context, app github.App, repository gi
 	b.config.Log.Info("the backfill of a repository finished", "repository", repository.FullName(), "commits", kept.commits, "runs", kept.runs, "open_pull_requests", kept.openPullRequests)
 }
 
-func (b *backfiller) keep(ctx context.Context, app github.App, repository github.Repository) (keptCounts, error) {
+func (b *backfiller) keep(ctx context.Context, repository github.Repository) (keptCounts, error) {
 	var kept keptCounts
 	b.forgetMark(repository.ID)
-	client, err := app.Client(&b.httpClient, repository)
+	client, err := b.clients.ForRepository(repository)
 	if err != nil {
 		return kept, err
 	}
