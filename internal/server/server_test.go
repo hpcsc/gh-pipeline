@@ -651,6 +651,73 @@ func TestServer(t *testing.T) {
 				require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'", answer.Header().Get("Content-Security-Policy"), name)
 			}
 		})
+
+		t.Run("in the local mode, each page and the stream of updates ask the browser to keep no copy of it, not to send its address to other sites, not to show it in a frame, and not to guess the type of its content", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				board := localBoardWithCommit(t, t.TempDir())
+				stream := openStream(board, atLoopback+"/repositories/octo-org/payments/updates", nil)
+				defer stream.close(t)
+				synctest.Wait()
+				answers := map[string]http.Header{
+					"/":                      get(board, atLoopback+"/").Header(),
+					"the page of repository": get(board, atLoopback+"/repositories/octo-org/payments").Header(),
+					"the page of a commit":   get(board, atLoopback+"/repositories/octo-org/payments/commits/"+addRetryToPayments.SHA).Header(),
+					"a path of no page":      get(board, atLoopback+"/setup").Header(),
+					"the stream of updates":  stream.header,
+				}
+
+				for name, header := range answers {
+					require.Equal(t, "no-store", header.Get("Cache-Control"), name)
+					require.Equal(t, "no-referrer", header.Get("Referrer-Policy"), name)
+					require.Contains(t, header.Get("Content-Security-Policy"), "frame-ancestors 'none'", name)
+					require.Equal(t, "nosniff", header.Get("X-Content-Type-Options"), name)
+				}
+			})
+		})
+	})
+
+	t.Run("routes", func(t *testing.T) {
+		t.Run("the setup, the sign-in, the sign-out and the receiver of webhooks are not routes of the local mode, and the board writes no setup link and sends nothing to GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub()
+			var log bytes.Buffer
+			withGitHub := localConfig(t.TempDir(), "127.0.0.1:8080")
+			withGitHub.HTTPClient = gitHub.httpClient()
+			withGitHub.Log = slog.New(slog.NewTextHandler(&log, nil))
+			board, err := newBoard(t, withGitHub)
+			require.NoError(t, err)
+			requests := []string{
+				"GET /setup",
+				"GET /setup/QFA2NQIOXTOMHCLSBCVKNXKYVO",
+				"POST /setup/QFA2NQIOXTOMHCLSBCVKNXKYVO",
+				"GET /setup/done?code=a1b2c3&state=QFA2NQIOXTOMHCLSBCVKNXKYVO",
+				"GET /signin",
+				"GET /signin/done?code=a1b2c3&state=QFA2NQIOXTOMHCLSBCVKNXKYVO",
+				"POST /signout",
+				"POST /webhooks",
+			}
+			codes := map[string]int{}
+
+			for _, request := range requests {
+				method, target, _ := strings.Cut(request, " ")
+				answer := httptest.NewRecorder()
+				board.ServeHTTP(answer, httptest.NewRequest(method, atLoopback+target, strings.NewReader("{}")))
+				codes[request] = answer.Code
+			}
+
+			require.Equal(t, map[string]int{
+				"GET /setup":                                                    http.StatusNotFound,
+				"GET /setup/QFA2NQIOXTOMHCLSBCVKNXKYVO":                         http.StatusNotFound,
+				"POST /setup/QFA2NQIOXTOMHCLSBCVKNXKYVO":                        http.StatusNotFound,
+				"GET /setup/done?code=a1b2c3&state=QFA2NQIOXTOMHCLSBCVKNXKYVO":  http.StatusNotFound,
+				"GET /signin":                                                   http.StatusNotFound,
+				"GET /signin/done?code=a1b2c3&state=QFA2NQIOXTOMHCLSBCVKNXKYVO": http.StatusNotFound,
+				"POST /signout":                                                 http.StatusNotFound,
+				"POST /webhooks":                                                http.StatusNotFound,
+			}, codes)
+			require.NotContains(t, log.String(), "setup_link")
+			require.Empty(t, gitHub.requests())
+			require.Empty(t, gitHub.webhookRequests())
+		})
 	})
 
 	t.Run("addresses", func(t *testing.T) {
@@ -675,6 +742,73 @@ func TestServer(t *testing.T) {
 			board.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
 
 			require.Equal(t, "https://board.example.com:8443/signin?page=%2F", response.Header().Get("Location"))
+		})
+	})
+
+	t.Run("host", func(t *testing.T) {
+		for _, host := range []string{"127.0.0.1:8080", "127.0.0.1", "127.8.9.10:8080", "localhost:8080", "localhost", "LOCALHOST:8080", "[::1]:8080", "[::1]"} {
+			t.Run(fmt.Sprintf("in the local mode, a request whose Host header is %q gets its page", host), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					board := localBoardWithCommit(t, t.TempDir())
+					request := httptest.NewRequest(http.MethodGet, "/repositories/octo-org/payments", nil)
+					request.Host = host
+					response := httptest.NewRecorder()
+
+					board.ServeHTTP(response, request)
+
+					require.Equal(t, http.StatusOK, response.Code)
+					require.Contains(t, response.Body.String(), "Add a retry to the payment client")
+				})
+			})
+		}
+
+		for _, host := range []string{"board.example.com", "127.0.0.1.nip.io:8080", "localhost.example.com:8080", "localhost.", "10.0.0.7:8080", "0.0.0.0:8080", "[::]:8080", "[::1]:8080:9090", ""} {
+			t.Run(fmt.Sprintf("in the local mode, a request whose Host header is %q gets 403 with a message that names the host and no data of a repository, on every path", host), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					board := localBoardWithCommit(t, t.TempDir())
+					paths := []string{
+						"/",
+						"/repositories/octo-org/payments",
+						"/repositories/octo-org/payments/commits/" + addRetryToPayments.SHA,
+						"/repositories/octo-org/payments/updates",
+						scriptPathOfTheBoard(t, "board.js"),
+						"/setup",
+					}
+
+					for _, path := range paths {
+						request := httptest.NewRequest(http.MethodGet, path, nil)
+						request.Host = host
+						response := httptest.NewRecorder()
+
+						board.ServeHTTP(response, request)
+
+						require.Equal(t, http.StatusForbidden, response.Code, path)
+						require.Contains(t, response.Body.String(), fmt.Sprintf("the host %q", host), path)
+						require.NotContains(t, response.Body.String(), "octo-org/payments", path)
+						require.NotContains(t, response.Body.String(), "Add a retry", path)
+						require.NotContains(t, response.Body.String(), "htmx", path)
+						require.NotEqual(t, "text/event-stream", response.Header().Get("Content-Type"), path)
+					}
+				})
+			})
+		}
+
+		t.Run("a board with a GitHub App answers a signed-in viewer at any host, as before", func(t *testing.T) {
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+			codes := map[string]int{}
+
+			for _, host := range []string{"board.example.com", "10.0.0.7:8080", "127.0.0.1:8080"} {
+				request := httptest.NewRequest(http.MethodGet, "/", nil)
+				request.Host = host
+				request.AddCookie(viewer)
+				response := httptest.NewRecorder()
+				board.ServeHTTP(response, request)
+				codes[host] = response.Code
+			}
+
+			require.Equal(t, map[string]int{"board.example.com": http.StatusOK, "10.0.0.7:8080": http.StatusOK, "127.0.0.1:8080": http.StatusOK}, codes)
 		})
 	})
 }

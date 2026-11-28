@@ -244,12 +244,12 @@ a viewer with no sign-in, and a board that builds no setup, so each part that ta
 a web page in another tab cannot read the board through DNS rebinding.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, a request whose `Host` header names an IP address of `127.0.0.0/8`, `::1` or `localhost`, with
+- [x] In the local mode, a request whose `Host` header names an IP address of `127.0.0.0/8`, `::1` or `localhost`, with
   or without a port, gets its page.
-- [ ] In the local mode, a request whose `Host` header names any other host, also a name that resolves to `127.0.0.1`,
+- [x] In the local mode, a request whose `Host` header names any other host, also a name that resolves to `127.0.0.1`,
   gets 403 with a message that names the host, and no data of a repository. This holds for every path, also the
   stream of updates and the scripts.
-- [ ] A board with a GitHub App answers each `Host` header as before.
+- [x] A board with a GitHub App answers each `Host` header as before.
 
 **Affected Files/Modules:**
 - `internal/server/server.go` — `ServeHTTP` checks the `Host` header in the local mode

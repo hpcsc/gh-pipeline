@@ -83,7 +83,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Refuse a request of the local mode whose Host header names no loopback address",
       "language": "Go",
       "testable": true,

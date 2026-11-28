@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -234,6 +233,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	switch {
 	case s.config.inLocalMode():
+		if !hostOfHeader(r.Host).isLoopback() {
+			http.Error(w, fmt.Sprintf("The board of the local mode answers only at a loopback address, such as 127.0.0.1:8080, and not at the host %q.", r.Host), http.StatusForbidden)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 	case s.needsSignIn(r):
 		signedIn, found := s.signIns.attach(r)
@@ -279,15 +282,7 @@ func (s *Server) needsSignIn(r *http.Request) bool {
 
 func (s *Server) listensOnLoopback() bool {
 	host, _, err := net.SplitHostPort(s.config.Listen)
-	return err == nil && s.isLoopback(host)
-}
-
-func (s *Server) isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	address, err := netip.ParseAddr(host)
-	return err == nil && address.IsLoopback()
+	return err == nil && addressHost(host).isLoopback()
 }
 
 func (s *Server) openStore() error {
