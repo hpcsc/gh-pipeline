@@ -541,8 +541,8 @@ func (p *RepositoryPoller) logLeftOutBranches(repository github.Repository, left
 }
 
 func (p *RepositoryPoller) pollDeploymentsNotEnded(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore, held []pipeline.Deployment) (readErr, err error) {
-	followed := p.followedDeployments(repository, held)
-	before.followDeployments(followed)
+	followed, leftOut := p.followedDeployments(held)
+	p.logLeftOutOfFollow(repository, leftOut)
 	for _, deployment := range followed {
 		read, _, etag, readErr := client.DeploymentStatusIfChanged(ctx, deployment, before.statusETags[deployment.ID])
 		if errors.Is(readErr, github.ErrNotChanged) {
@@ -568,21 +568,23 @@ func (p *RepositoryPoller) pollDeploymentsNotEnded(ctx context.Context, client *
 	return nil, nil
 }
 
-func (p *RepositoryPoller) followedDeployments(repository github.Repository, newestFirst []pipeline.Deployment) []pipeline.Deployment {
+func (p *RepositoryPoller) followedDeployments(newestFirst []pipeline.Deployment) (followed []pipeline.Deployment, leftOut int) {
 	var notEnded []pipeline.Deployment
 	for _, deployment := range newestFirst {
 		if !p.ended(deployment) && !p.goneDeployments[deployment.ID] {
 			notEnded = append(notEnded, deployment)
 		}
 	}
-	if len(notEnded) <= deploymentsToFollow {
-		return notEnded
+	leftOut = max(0, len(notEnded)-deploymentsToFollow)
+	return notEnded[:len(notEnded)-leftOut], leftOut
+}
+
+func (p *RepositoryPoller) logLeftOutOfFollow(repository github.Repository, leftOut int) {
+	if leftOut == 0 || p.loggedFollowBound[repository.ID] {
+		return
 	}
-	if !p.loggedFollowBound[repository.ID] {
-		p.log.Warn("the poll follows the statuses of only some deployments not ended of a repository: the newest first", "repository", repository.FullName(), "followed", deploymentsToFollow, "left_out", len(notEnded)-deploymentsToFollow)
-		p.loggedFollowBound[repository.ID] = true
-	}
-	return notEnded[:deploymentsToFollow]
+	p.log.Warn("the poll follows the statuses of only some deployments not ended of a repository: the newest first", "repository", repository.FullName(), "followed", deploymentsToFollow, "left_out", leftOut)
+	p.loggedFollowBound[repository.ID] = true
 }
 
 func (p *RepositoryPoller) ended(deployment pipeline.Deployment) bool {
@@ -768,14 +770,6 @@ func (a *answersBefore) recordGoneBranch(branch string) {
 		a.goneBranches = map[string]bool{}
 	}
 	a.goneBranches[branch] = true
-}
-
-func (a *answersBefore) followDeployments(deployments []pipeline.Deployment) {
-	followed := map[int64]string{}
-	for _, deployment := range deployments {
-		followed[deployment.ID] = a.statusETags[deployment.ID]
-	}
-	a.statusETags = followed
 }
 
 func (a *answersBefore) recordStatusETag(deploymentID int64, etag string) {
