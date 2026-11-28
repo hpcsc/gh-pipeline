@@ -258,23 +258,23 @@ the backfill, and backfills every repository again.
 each that it needs, and the store keeps them.
 
 **Acceptance Criteria:**
-- [ ] The backfill takes the environments that `Client.Environments` names and the environments that the 100 newest
+- [x] The backfill takes the environments that `Client.Environments` names and the environments that the 100 newest
   deployments of the repository name. For each environment, it reads the 100 newest deployments of that environment.
-- [ ] For each environment, the backfill reads the newest status of its deployments, newest first, until it reads a
+- [x] For each environment, the backfill reads the newest status of its deployments, newest first, until it reads a
   deployment with the status `success`, and reads at most 10 deployments. The store keeps each deployment that the
   backfill read a status of, and each deployment with no status among them.
-- [ ] An environment with no `success` among its 10 newest deployments has no live deployment.
-- [ ] A deployment whose statuses GitHub answers with 404 is not kept, and the backfill goes on.
-- [ ] A 403 of the read of the environments gives no environment from that list: the backfill takes the environments
+- [x] An environment with no `success` among its 10 newest deployments has no live deployment.
+- [x] A deployment whose statuses GitHub answers with 404 is not kept, and the backfill goes on.
+- [x] A 403 of the read of the environments gives no environment from that list: the backfill takes the environments
   from the deployments alone, and logs a warning that names the repository and the cause. A 403 of a read of the
   deployments ends the part of the deployments with a warning that names the repository and the cause, and the backfill
   finishes. A 404 of the environments or of the deployments of the repository gives no deployment, and the backfill
   finishes with no warning.
-- [ ] Each other refusal of these reads, for example a rate limit, stops the backfill as it stops for a refusal of a
+- [x] Each other refusal of these reads, for example a rate limit, stops the backfill as it stops for a refusal of a
   commit, and the backfill starts again within an hour.
-- [ ] The line of a backfill that finished, and of one that stopped, names the number of deployments that the store
+- [x] The line of a backfill that finished, and of one that stopped, names the number of deployments that the store
   kept, counted once each, after the keep.
-- [ ] In the local mode, the reads go through the stop at one half of the rate limit of the token, as the other reads
+- [x] In the local mode, the reads go through the stop at one half of the rate limit of the token, as the other reads
   of the backfill do.
 
 **Affected Files/Modules:**

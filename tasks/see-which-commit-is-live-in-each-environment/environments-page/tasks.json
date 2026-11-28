@@ -76,7 +76,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Backfill the deployments of each repository",
       "language": "Go",
       "testable": true,

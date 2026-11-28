@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -11,10 +13,12 @@ import (
 )
 
 const (
-	commitsToBackfill            = 50
-	openPullRequestsToBackfill   = 50
-	closedPullRequestsToBackfill = 100
-	backfillCallTimeout          = 30 * time.Second
+	commitsToBackfill               = 50
+	openPullRequestsToBackfill      = 50
+	closedPullRequestsToBackfill    = 100
+	statusesOfEnvironmentToBackfill = 10
+	environmentsToBackfill          = 50
+	backfillCallTimeout             = 30 * time.Second
 )
 
 // testing/synctest stops its fake clock while a goroutine waits on a sync.Mutex, and SQLite waits on that clock for its write lock
@@ -101,10 +105,10 @@ func (b *backfiller) backfill(ctx context.Context, repository github.Repository)
 		return
 	}
 	if err != nil {
-		b.config.Log.Warn("the backfill of a repository stopped, and starts again within an hour", "repository", repository.FullName(), "commits", kept.commits, "runs", kept.runs, "open_pull_requests", kept.openPullRequests, "error", err)
+		b.config.Log.Warn("the backfill of a repository stopped, and starts again within an hour", "repository", repository.FullName(), "commits", kept.commits, "runs", kept.runs, "open_pull_requests", kept.openPullRequests, "deployments", kept.deployments, "error", err)
 		return
 	}
-	b.config.Log.Info("the backfill of a repository finished", "repository", repository.FullName(), "commits", kept.commits, "runs", kept.runs, "open_pull_requests", kept.openPullRequests)
+	b.config.Log.Info("the backfill of a repository finished", "repository", repository.FullName(), "commits", kept.commits, "runs", kept.runs, "open_pull_requests", kept.openPullRequests, "deployments", kept.deployments)
 }
 
 func (b *backfiller) keep(ctx context.Context, repository github.Repository) (keptCounts, error) {
@@ -216,7 +220,92 @@ func (b *backfiller) keep(ctx context.Context, repository github.Repository) (ke
 		return kept, err
 	}
 
+	kept.deployments, err = b.keepDeployments(ctx, client, repository)
+	if err != nil {
+		return kept, err
+	}
+
 	return kept, b.markBackfilledUnlessMarkedAgain(ctx, repository.ID, keptSHAs)
+}
+
+func (b *backfiller) keepDeployments(ctx context.Context, client *github.Client, repository github.Repository) (int, error) {
+	listed, err := client.Environments(ctx)
+	switch {
+	case errors.Is(err, github.ErrForbidden):
+		b.config.Log.Warn("the backfill cannot read the environments of a repository, and takes the environments that its deployments name", "repository", repository.FullName(), "error", err)
+	case err != nil:
+		return 0, err
+	}
+
+	newest, _, err := client.DeploymentsIfChanged(ctx, "", "")
+	if errors.Is(err, github.ErrForbidden) {
+		b.warnDeploymentsForbidden(repository, err)
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var environments []string
+	for _, deployment := range newest {
+		if !slices.Contains(environments, deployment.Environment) {
+			environments = append(environments, deployment.Environment)
+		}
+	}
+	for _, environment := range listed {
+		if !slices.Contains(environments, environment) {
+			environments = append(environments, environment)
+		}
+	}
+	if leftOut := environments[min(len(environments), environmentsToBackfill):]; len(leftOut) > 0 {
+		b.config.Log.Warn("the backfill reads the deployments of only some environments of a repository: first those of its newest deployments, then those that GitHub lists", "repository", repository.FullName(), "read", environmentsToBackfill, "left_out", len(leftOut))
+		environments = environments[:environmentsToBackfill]
+	}
+
+	keptIDs := map[int64]bool{}
+	for _, environment := range environments {
+		read, err := b.deploymentsWithStatusesOf(ctx, client, environment)
+		if errors.Is(err, github.ErrForbidden) {
+			b.warnDeploymentsForbidden(repository, err)
+			return len(keptIDs), nil
+		}
+		if err != nil {
+			return len(keptIDs), err
+		}
+		if err := b.store.KeepDeployments(ctx, repository.ID, read); err != nil {
+			return len(keptIDs), err
+		}
+		for _, deployment := range read {
+			keptIDs[deployment.ID] = true
+		}
+	}
+	return len(keptIDs), nil
+}
+
+func (b *backfiller) deploymentsWithStatusesOf(ctx context.Context, client *github.Client, environment string) ([]pipeline.Deployment, error) {
+	newestFirst, _, err := client.DeploymentsIfChanged(ctx, environment, "")
+	if err != nil {
+		return nil, err
+	}
+
+	var read []pipeline.Deployment
+	for _, deployment := range newestFirst[:min(len(newestFirst), statusesOfEnvironmentToBackfill)] {
+		withStatus, _, _, err := client.DeploymentStatusIfChanged(ctx, deployment, "")
+		if errors.Is(err, github.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		read = append(read, withStatus)
+		if state, _ := withStatus.State(); state == pipeline.Success {
+			break
+		}
+	}
+	return read, nil
+}
+
+func (b *backfiller) warnDeploymentsForbidden(repository github.Repository, err error) {
+	b.config.Log.Warn("the backfill cannot read the deployments of a repository, and reads no more of them", "repository", repository.FullName(), "error", err)
 }
 
 func (b *backfiller) recordDeliveredPullRequests(repositoryID int64) {
@@ -269,4 +358,5 @@ type keptCounts struct {
 	commits          int
 	runs             int
 	openPullRequests int
+	deployments      int
 }

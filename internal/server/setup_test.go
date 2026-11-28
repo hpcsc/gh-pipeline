@@ -1161,6 +1161,32 @@ func (f *fakeGitHub) answerWorkflowFile(repository github.Repository, token, sha
 	)
 }
 
+func (f *fakeGitHub) answerDeployments(repository github.Repository, token string, environments []string, newestFirst ...pipeline.Deployment) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, name := range environments {
+		listed = append(listed, map[string]any{"name": name})
+	}
+	f.answer(environmentsRequest(repository, token), http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "environments": listed}))
+	f.answer(deploymentsRequest(repository, token, ""), http.StatusOK, deploymentsJSON(newestFirst...))
+
+	ofEnvironment := map[string][]pipeline.Deployment{}
+	for _, name := range environments {
+		ofEnvironment[name] = nil
+	}
+	for _, deployment := range newestFirst {
+		ofEnvironment[deployment.Environment] = append(ofEnvironment[deployment.Environment], deployment)
+		statuses := []map[string]any{}
+		if deployment.Status != "" {
+			statuses = append(statuses, map[string]any{"id": deployment.StatusID, "state": deployment.Status, "created_at": deployment.StatusAt.Format(time.RFC3339)})
+		}
+		f.answer(deploymentStatusRequest(repository, token, deployment.ID), http.StatusOK, mustJSON(statuses))
+	}
+	for name, deployments := range ofEnvironment {
+		f.answer(deploymentsRequest(repository, token, name), http.StatusOK, deploymentsJSON(deployments...))
+	}
+	return f
+}
+
 func (f *fakeGitHub) answerTries(tries ...listedTry) *fakeGitHub {
 	listed := []map[string]any{}
 	for _, try := range tries {
@@ -1361,6 +1387,30 @@ func runsInProgressRequest(repository github.Repository, token string) string {
 
 func jobsRequest(repository github.Repository, token string, runID int64) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d/jobs?filter=latest&per_page=100 Bearer %s", repository.FullName(), runID, token)
+}
+
+func environmentsRequest(repository github.Repository, token string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/environments?per_page=100 Bearer %s", repository.FullName(), token)
+}
+
+func deploymentsRequest(repository github.Repository, token, environment string) string {
+	query := url.Values{"per_page": {"100"}}
+	if environment != "" {
+		query.Set("environment", environment)
+	}
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments?%s Bearer %s", repository.FullName(), query.Encode(), token)
+}
+
+func deploymentStatusRequest(repository github.Repository, token string, deploymentID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments/%d/statuses?per_page=1 Bearer %s", repository.FullName(), deploymentID, token)
+}
+
+func deploymentsJSON(newestFirst ...pipeline.Deployment) string {
+	listed := []map[string]any{}
+	for _, deployment := range newestFirst {
+		listed = append(listed, map[string]any{"id": deployment.ID, "environment": deployment.Environment, "sha": deployment.SHA, "ref": deployment.Ref, "created_at": deployment.CreatedAt.Format(time.RFC3339)})
+	}
+	return mustJSON(listed)
 }
 
 func openPullRequestsURL(repository github.Repository) string {
