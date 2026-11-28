@@ -321,15 +321,15 @@ GitHub App, whatever the CLI gives it.
 needs and refuses, and where it keeps its data.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` has a section on the start of the local mode: the command with no flag, the default listen
+- [x] `docs/server.md` has a section on the start of the local mode: the command with no flag, the default listen
   address and data folder of each mode, the log line with the address to open, the refusal of a listen address that
   another machine can reach, the refusal of a `Host` header that names no loopback address, and the refusal of a data
   folder that holds `app.json`.
-- [ ] The flags table of "Start the Board" gives the default of `--data` and of `--listen` in each mode, and says that a
+- [x] The flags table of "Start the Board" gives the default of `--data` and of `--listen` in each mode, and says that a
   start with no `--public-address` is the local mode.
-- [ ] "Sign In to the Board", "The Data Folder" and "The Repositories on the Board" say what holds in the local mode:
+- [x] "Sign In to the Board", "The Data Folder" and "The Repositories on the Board" say what holds in the local mode:
   no sign-in, no credentials file, and the repositories that the start gives.
-- [ ] Each statement of `docs/server.md` that holds only for a board with a GitHub App says so.
+- [x] Each statement of `docs/server.md` that holds only for a board with a GitHub App says so.
 
 **Affected Files/Modules:**
 - `docs/server.md` — the start of the local mode

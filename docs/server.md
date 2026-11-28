@@ -3,6 +3,15 @@
 `gh-pipeline serve` starts the board: the server that shows the pipelines of the repositories of a team. The
 server is the same binary as the CLI, `gh-pipeline`. [The design](design.md#the-server) tells how the server works.
 
+The board runs in one of two modes:
+
+- With a public address, the board is a board for a team. It reads GitHub through its own GitHub App, and each viewer
+  signs in with GitHub.
+- With no public address, the board runs in the local mode, for the person at the machine. It has no GitHub App and no
+  sign-in, as [The Local Mode](#the-local-mode) tells.
+
+A statement that holds in one mode only says so.
+
 The server runs on Linux and macOS. It does not run on Windows, because it checks the Unix mode of its credentials
 file and of its store. Each release also publishes a container image of the server for Linux, as
 [Start the Board From the Image](#start-the-board-from-the-image) tells.
@@ -15,9 +24,9 @@ gh-pipeline serve --data /var/lib/gh-pipeline --public-address https://board.exa
 
 | Flag | Variable | Default | Value |
 | --- | --- | --- | --- |
-| `--data` | `GH_PIPELINE_DATA` | None. The command needs it. | The data folder. It holds the credentials file of the GitHub App and the store of the board, as [The Data Folder](#the-data-folder) tells. |
-| `--public-address` | `GH_PIPELINE_PUBLIC_ADDRESS` | None. The command needs it. | The https address at which the browsers of the team reach the board, for example `https://board.example.com`. With webhooks, GitHub must reach it too. |
-| `--listen` | `GH_PIPELINE_LISTEN` | `:8080` | The address on which the server answers HTTP. |
+| `--data` | `GH_PIPELINE_DATA` | In the local mode, the folder `gh-pipeline` in the cache folder of the account. With a public address, none: the command needs it. | The data folder. It holds the store of the board, and with a public address the credentials file of the GitHub App, as [The Data Folder](#the-data-folder) tells. |
+| `--public-address` | `GH_PIPELINE_PUBLIC_ADDRESS` | None. A start with no public address runs the local mode. | The https address at which the browsers of the team reach the board, for example `https://board.example.com`. With webhooks, GitHub must reach it too. |
+| `--listen` | `GH_PIPELINE_LISTEN` | `127.0.0.1:8080` in the local mode, and `:8080` with a public address. | The address on which the server answers HTTP. In the local mode, it must be a loopback address. |
 | `--keep-runs-days` | `GH_PIPELINE_KEEP_RUNS_DAYS` | `90` | The number of days that the server keeps a run, from the time when GitHub created it, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells. |
 | `--poll` | `GH_PIPELINE_POLL` | Off: the board learns of changes from webhooks. | The poll mode, in which the board learns of changes by polls of GitHub and not from webhooks, as [A Board That GitHub Cannot Reach](#a-board-that-github-cannot-reach) tells. |
 
@@ -29,8 +38,9 @@ A `GH_PIPELINE_POLL` that is not a boolean, such as `true` or `false`, stops the
 - The server creates a data folder that does not exist, with mode `0700`. The start stops when the server cannot
   create the data folder or write to it.
 - The public address starts with `https://` and has a host, with a port or without one. It has no path, no query
-  and no fragment: `https://example.com/board` is refused. Each address that the server sends to a browser or to
-  GitHub starts with the public address, never with the host of a request.
+  and no fragment: `https://example.com/board` is refused. With a public address, each address that the server sends
+  to a browser or to GitHub starts with the public address, never with the host of a request. In the local mode, each
+  link of a page is a path from the root of the board, with no host.
 - The start stops with a message when a value is missing or wrong, or when another process uses the listen
   address. The command then exits with 1.
 - An interrupt (`Ctrl-C`) or a terminate signal (`SIGTERM`) stops the server. The server first lets the requests in
@@ -52,23 +62,69 @@ the setup page creates the App with its webhook turned off, as [The App](#the-ap
 
 These jobs of the server run in each mode:
 
-| Job | With webhooks | In the poll mode |
-| --- | --- | --- |
-| The receiver of `POST /webhooks` and the worker, as [Webhooks](#webhooks) tells | Yes | Yes |
-| The backfill, as [The Backfill](#the-backfill) tells | Yes | Yes |
-| The deletion of old runs and deliveries, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells | Yes | Yes |
-| The passes that ask GitHub to send a failed delivery again, as [The Signature](#the-signature) tells | Yes | No |
-| The reads of the installations of the App and their repositories, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells | No | Yes |
-| The passes of the poll that read the pushes, the pull requests, the runs and the jobs of each repository, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells | No | Yes |
+| Job | With webhooks | In the poll mode | In the local mode |
+| --- | --- | --- | --- |
+| The receiver of `POST /webhooks` and the worker, as [Webhooks](#webhooks) tells | Yes | Yes | No |
+| The backfill, as [The Backfill](#the-backfill) tells | Yes | Yes | No |
+| The deletion of old runs and deliveries, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells | Yes | Yes | Yes |
+| The passes that ask GitHub to send a failed delivery again, as [The Signature](#the-signature) tells | Yes | No | No |
+| The reads of the installations of the App and their repositories, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells | No | Yes | No |
+| The passes of the poll that read the pushes, the pull requests, the runs and the jobs of each repository, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells | No | Yes | No |
 
-At start, the log names how the board learns of changes:
+With a public address, the log at start names how the board learns of changes:
 
 ```
 level=INFO msg="the board listens" address=[::]:8080 public_address=https://board.example.com learns_of_changes="from webhooks"
 ```
 
 In the poll mode, the value is `learns_of_changes="by polls of GitHub"`. To move a board from one mode to the other, follow
-[Move a Board Between Webhooks and Polls](#move-a-board-between-webhooks-and-polls).
+[Move a Board Between Webhooks and Polls](#move-a-board-between-webhooks-and-polls). The log line of the local mode is in
+[The Local Mode](#the-local-mode).
+
+### The Local Mode
+
+A start with no public address runs the board in the local mode, for the person at the machine. The local mode needs
+no GitHub App, no setup page, no address of the board and no certificate:
+
+```shell
+gh-pipeline serve
+```
+
+- The board listens on `127.0.0.1:8080`. `--listen` or `GH_PIPELINE_LISTEN` gives another loopback address.
+- The board keeps its data in the folder `gh-pipeline` in the cache folder of the account. `--data` or
+  `GH_PIPELINE_DATA` names another data folder. The cache folder is `$HOME/Library/Caches` on macOS, and
+  `$XDG_CACHE_HOME`, or `$HOME/.cache`, on Linux.
+- An account with no cache folder stops the start, and the message says to give `--data` or to set `GH_PIPELINE_DATA`.
+- No page needs a sign-in. The board has no setup page, no sign-in, no sign-out and no receiver of webhooks:
+  `/setup`, `/signin`, `/signin/done`, `/signout` and `/webhooks` answer 404.
+- The board shows the repositories that the start gives it, as
+  [The Repositories on the Board](#the-repositories-on-the-board) tells. `gh-pipeline serve` gives it none, so the page
+  `/` says that the board holds no repository.
+- The board reads nothing from GitHub: no backfill and no poll. Of the jobs of the server, it runs only the deletion of
+  old runs and deliveries. `--poll` changes nothing in the local mode.
+
+At start, the log says that the board runs in the local mode, and gives the address to open in the browser:
+
+```
+level=INFO msg="the board listens" mode=local address=127.0.0.1:8080 address_to_open=http://127.0.0.1:8080
+```
+
+The pages of the local mode need no sign-in, so the board keeps out other machines and the web pages of other sites:
+
+- The board answers only on the loopback address: an IP address of `127.0.0.0/8` or `::1`, or the name `localhost`,
+  with any port. A listen address that another machine can reach, for example `:8080` or `0.0.0.0:8080`, stops the
+  start. The message names the listen address and says why. It also says to give `--listen` with a loopback address,
+  or to give the board an address with `--public-address`.
+- The board answers a request only when its `Host` header names the loopback address, with a port or without one. A
+  request with any other host gets 403 on every path, with a message that names the host and no data of a repository.
+  So a web page in another tab of the browser cannot read the board through a name that resolves to `127.0.0.1`.
+- A data folder that holds `app.json`, whole or not, stops the start. The message names the file and says that a
+  board with a GitHub App needs its address. It also says to give `--public-address` or to set
+  `GH_PIPELINE_PUBLIC_ADDRESS`. So a board for a team never starts in the local mode by mistake.
+
+The refusal of the listen address and the refusal of `app.json` stop the start before the server opens the store, so
+the server writes no file in the data folder. When both apply, the message is the one of `app.json`. The command then
+exits with 1.
 
 ### Start the Board From the Image
 
@@ -90,6 +146,8 @@ docker run --detach --name gh-pipeline --restart unless-stopped --stop-timeout 3
   the host and sends each request to `127.0.0.1:8080`, as
   [The Proxy in Front of the Server](#the-proxy-in-front-of-the-server) tells.
 - `docker logs gh-pipeline` shows the log of the server, with the setup link before the setup.
+- The image needs the public address. With none, the server starts in the local mode and stops at once, because the
+  listen address `:8080` of the image is not a loopback address.
 - Give the other flags of the table after the name of the image, for example
   `ghcr.io/hpcsc/gh-pipeline:latest --keep-runs-days 30`, or give their variables with `--env`.
 - `docker stop` sends a terminate signal. When the server does not stop within the stop timeout, Docker kills it.
@@ -115,8 +173,8 @@ image, as [The Data Folder](#the-data-folder) tells.
 
 ### The Proxy in Front of the Server
 
-The server answers plain HTTP. It does not get or renew a certificate. A proxy in front of the server holds the
-certificate of the public address and sends each request to the listen address. For example, with
+The server answers plain HTTP. It does not get or renew a certificate. With a public address, a proxy in front of the
+server holds the certificate of the public address and sends each request to the listen address. For example, with
 [Caddy](https://caddyserver.com/):
 
 ```
@@ -126,7 +184,8 @@ board.example.com {
 ```
 
 With webhooks, GitHub sends the webhooks of the App to the public address, so GitHub must reach it from the internet.
-In the poll mode, only the browsers of the team must reach it.
+In the poll mode, only the browsers of the team must reach it. A board in the local mode needs no proxy: the browser on
+the machine opens the address of its log.
 
 The proxy must send the stream of updates of a page as the server writes it, with no buffer, as
 [Updates With No Reload](#updates-with-no-reload) tells. Caddy sends server-sent events with no buffer. nginx keeps no
@@ -140,9 +199,10 @@ open.
 
 ## Set Up the GitHub App
 
-The board reads GitHub through its own GitHub App. The setup page creates the App with one button.
+A board with a public address reads GitHub through its own GitHub App. The setup page creates the App with one button.
+A board in the local mode has no App and no setup page.
 
-1. Start the server. Before the setup, the server writes the setup link to its log:
+1. Start the server with its public address. Before the setup, the server writes the setup link to its log:
 
    ```
    level=INFO msg="open the setup link to create the GitHub App of the board" setup_link=https://board.example.com/setup/QFA2NQIOXTOMHCLSBCVKNXKYVO
@@ -226,7 +286,7 @@ delivery:
 
 | File | Holds |
 | --- | --- |
-| `app.json` | The credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
+| `app.json` | With a public address, the credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
 | `board.db` | The store: the installations of the App and their repositories, from the deliveries of webhooks or from the reads of the installations in the poll mode; the commits, runs, jobs, workflow files and pull requests that the backfill of each repository, the worker and, in the poll mode, the poll keep; and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
@@ -234,9 +294,14 @@ The server gives each of these files mode `0600`, so only the user of the server
 has mode `0700` when the server creates it. The credentials file and the store stay after a restart, as
 [After a Restart](#after-a-restart) tells.
 
+In the local mode, the data folder holds no credentials file: a data folder with `app.json` stops the start, as
+[The Local Mode](#the-local-mode) tells. With no data folder named, the data folder is the folder `gh-pipeline` in the
+cache folder of the account. The store of the local mode gets no installation, no delivery and no row from GitHub,
+because the local mode reads nothing from GitHub.
+
 ### The Credentials File
 
-The server writes the credentials of the App to `app.json` in the data folder, with mode `0600`: only the user of
+With a public address, the server writes the credentials of the App to `app.json` in the data folder, with mode `0600`: only the user of
 the server can read it. The file holds the ID, the slug, the name and the owner of the App, its client ID, its
 client secret, its webhook secret and its private key. The webhook secret is empty when GitHub gave none, as
 [The Return From GitHub](#the-return-from-github) tells. The server writes the file in one step, so a stop during the
@@ -292,7 +357,7 @@ of the data folder after a stop is a whole backup.
 
 ## After a Restart
 
-At each start, the server reads `app.json`. When the file is there, the setup stays: the server writes no setup
+With a public address, at each start the server reads `app.json`. When the file is there, the setup stays: the server writes no setup
 link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
 sign-ins do not stay: after a restart, each viewer signs in again.
 
@@ -300,8 +365,8 @@ The store stays: the installations, the repositories, the commits, runs, jobs an
 backfills that finished, and the deliveries. A repository whose backfill finished is not read again, unless the worker
 or the poll marked it to backfill, as [A New Run](#a-new-run) and [The Poll of the Repositories](#the-poll-of-the-repositories)
 tell. The first start of a server that makes a newer version of the
-tables reads every repository again, as [The Store](#the-store) tells. At start, the worker works each delivery that it
-did not work before the stop, in the order received, before the deliveries that come in after the start. A delivery
+tables reads every repository again, as [The Store](#the-store) tells. With a GitHub App, at start the worker works each
+delivery that it did not work before the stop, in the order received, before the deliveries that come in after the start. A delivery
 that the worker worked before the stop is not worked again. With webhooks, at start the server also asks GitHub to
 send again each delivery that failed in the last 3 days, for example while the server was stopped, as
 [The Signature](#the-signature) tells. In the poll mode, at start the server reads the installations of the App and
@@ -339,9 +404,13 @@ To give the App a webhook, GitHub must reach the public address. Then:
 5. Write the same secret as the value of `webhook_secret` in `app.json`. Keep the mode `0600` of the file.
 6. Start the server without `--poll`.
 
+In the local mode, the store stays after a restart, and no page needs a sign-in after it. The start stops on
+`board.db` as with a public address: when the group or other users can open it, when the server cannot open it, and when
+a newer version of the server made its tables.
+
 ## Move a Board Between Webhooks and Polls
 
-An operator can move a board from the poll mode to webhooks, and back. The store keeps every row in both moves, because
+An operator can move a board with a GitHub App from the poll mode to webhooks, and back. The store keeps every row in both moves, because
 the server keeps the same rows in both modes. The board writes nothing to GitHub for a move: you change the settings of
 the App on GitHub, in **Developer settings**, then **GitHub Apps**, then the App, and you start the board with or without
 `--poll`.
@@ -394,15 +463,16 @@ The server keeps the App of the first setup. To use another App:
 2. Delete the App on GitHub. In the settings of the account that owns the App, open **Developer settings**, then
    **GitHub Apps**, then the App. **Delete GitHub App** is under **Advanced**.
 3. Delete `app.json` from the data folder.
-4. Start the server, and open the new setup link from its log.
+4. Start the server with its public address, and open the new setup link from its log.
 
 A return from GitHub after the setup ended changes no file. GitHub keeps the App of that return until you delete it
 in the same way.
 
 ## Sign In to the Board
 
-After the setup, every page of the board needs a sign-in with GitHub, through the App of the board. A person who
-signs in is a viewer. These pages need no sign-in:
+With a public address, after the setup, every page of the board needs a sign-in with GitHub, through the App of the
+board. In the local mode, no page needs a sign-in, as [The Local Mode](#the-local-mode) tells. A person who signs in is a
+viewer. With a public address, these pages need no sign-in:
 
 - `/signin` and `/signin/done`, which sign a viewer in.
 - Before the setup ends, the setup pages. After the setup, the setup page needs a sign-in too.
@@ -443,14 +513,15 @@ A sign-in ends:
 
 ## The Repositories on the Board
 
-The page `/` lists the repositories of the installations of the App that GitHub lists for the user token of the
-viewer, as `owner/name`, sorted by that name. Each name links to the page of its repository, as
+With a public address, the page `/` lists the repositories of the installations of the App that GitHub lists for the
+user token of the viewer, as `owner/name`, sorted by that name. Each name links to the page of its repository, as
 [The Page of a Repository](#the-page-of-a-repository) tells. The page also shows the login of the viewer and a button
 that signs out.
 
 The server asks GitHub for this list with the user token of the viewer, and keeps the answer for 10 minutes. A
 change on GitHub, for example a new install of the App or a new permission of the viewer, shows on the page within
-10 minutes. Each sign-in keeps its own list. The server keeps no list of repositories of its own for the page.
+10 minutes. Each sign-in keeps its own list. With a public address, the server keeps no list of repositories of its own for the
+page.
 
 The page does not use the repositories that the store keeps, from deliveries or from the reads of the installations
 in the poll mode.
@@ -466,22 +537,32 @@ A viewer with no repository in the list sees that the board has no repository th
 installs the App. When GitHub refuses the list, the page shows why and no repository. For a rate limit of GitHub,
 the page tells the time in UTC at which the limit resets.
 
+In the local mode, the page `/` lists the repositories that the start gives the board, as `owner/name`, sorted by that
+name with no regard to case. Each name links to the page of its repository, and the page shows no login and no button
+that signs out. The page reads no list from GitHub. `gh-pipeline serve` gives the local mode no repository, so the page
+says that the board holds no repository, and shows no link that installs an App.
+
 ## The Page of a Repository
 
 The page `/repositories/{owner}/{name}`, for example `https://board.example.com/repositories/octo-org/payments`, shows
 the pushes to the default branch and the open pull requests of one repository, and its newest push as the selected
-commit, as [The Page of a Commit](#the-page-of-a-commit) tells. Only a signed-in viewer whose list from
-GitHub holds the repository can open it: the list of [The Repositories on the Board](#the-repositories-on-the-board),
+commit, as [The Page of a Commit](#the-page-of-a-commit) tells. With a public address, only a signed-in viewer whose list
+from GitHub holds the repository can open it: the list of [The Repositories on the Board](#the-repositories-on-the-board),
 which the sign-in keeps for 10 minutes. The owner and the name match the list with no regard to case. Any other viewer
 gets the answer 404 with no data of the repository, also when the store holds commits of it. A repository that does not
 exist gets the same answer. The repositories that the store keeps do not decide who can open the page.
 
-The page reads the commits and runs from the store by the repository ID in the list of the viewer. A repository that
+In the local mode, the page of a repository that the start gives answers each request to the loopback address, with no
+sign-in. Any other repository gets the answer 404 with no data of the repository, also when the store holds commits of
+it.
+
+The page reads the commits and runs from the store by the repository ID in the list of the viewer, or in the local mode
+in the repositories of the start. A repository that
 changes its name on GitHub opens under its new name, with the commits that the store keeps for its ID. With webhooks,
 the store keeps the old name of the repository. In the poll mode, the store takes the new name at the next read of the
-installations, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells. The page
-calls GitHub only to read the list of the viewer. When GitHub refuses that list, the page shows why, as the page
-`/` does.
+installations, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells. With a public
+address, the page calls GitHub only to read the list of the viewer. When GitHub refuses that list, the page shows why,
+as the page `/` does. In the local mode, the page calls GitHub for nothing.
 
 The page lists the pushes of the 50 newest commits of the default branch that the store holds, newest first: the
 number of commits that the backfill reads. An older commit stays in the store, and its page opens by its address, as
@@ -509,8 +590,9 @@ a push: the pushes come only from the commits of the default branch. A merged pu
 repository with no open pull request shows no section of pull requests. The header of a commit names the merged pull
 request whose merge commit it is, as [The Header](#the-header) tells.
 
-A repository with no commit in the store shows that the board holds no commit of it yet. The commits come from the
-backfill, and from each push to the default branch after it. With webhooks:
+A repository with no commit in the store shows that the board holds no commit of it yet. With a public address, the
+commits come from the backfill, and from each push to the default branch after it. In the local mode, no job of the
+board keeps a commit, a run or a pull request, so the page shows what the store holds. With webhooks:
 
 - An open page shows a new push at the top of the list within a few seconds after GitHub sends its webhook, as
   [A Push](#a-push) tells.
@@ -571,7 +653,8 @@ The rule has these limits:
 
 An open page of a repository or of a commit follows the updates of its repository. After the worker, or in the poll
 mode the poll, keeps the change of a run, a job, a push or a pull request of the repository, the server sends an update
-to each open page of that repository. In the poll mode, a change shows after the next pass of the poll that reads the
+to each open page of that repository. The local mode has no worker and no poll, so its stream sends only its first
+update and its comment lines. In the poll mode, a change shows after the next pass of the poll that reads the
 repository: a pass of 20 repositories whose reads take a second each shows a change within 60 seconds while the poll
 waits 15 seconds between two passes, as [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
 carries no data. On each update, the page fetches the page of the commit that it shows, or the
@@ -598,19 +681,23 @@ takes from the fetched page the address that it fetches on the next update.
 
 The page reads the updates from the stream `/repositories/{owner}/{name}/updates`, as server-sent events:
 
-- Only a signed-in viewer who can open the page of the repository can open its stream. Any other viewer gets 404, also
-  when the store holds the repository. A request with no sign-in gets 401, and does not go to `/signin`.
+- With a public address, only a signed-in viewer who can open the page of the repository can open its stream. Any other
+  viewer gets 404, also when the store holds the repository. A request with no sign-in gets 401, and does not go to
+  `/signin`.
+- In the local mode, each request to the loopback address can open the stream of a repository that the start gives,
+  with no sign-in. The stream of any other repository gets 404.
 - The stream sends one update at once. After that, it sends one update after each change of the repository, and at
   most one update each second: the changes of one second give one update.
 - The stream sends a comment line every 15 seconds, so that a proxy does not close it as idle.
-- The stream ends at its next line after the sign-in of its viewer ends, by a sign-out or by the expiry of the user
-  token. It also ends at its next line after the list of the viewer, which the board reads from GitHub again after 10
-  minutes, no longer holds the repository, or when GitHub refuses that read or fails. A stop of the server ends each
-  stream at once.
+- With a public address, the stream ends at its next line after the sign-in of its viewer ends, by a sign-out or by
+  the expiry of the user token. It also ends at its next line after the list of the viewer, which the board reads from GitHub again after 10
+  minutes, no longer holds the repository, or when GitHub refuses that read or fails. In the local mode, a stream stays
+  open while the board runs. A stop of the server ends each stream at once.
 
 When the connection to the board drops, the page shows a note and connects again. When it connects again, the note
 goes, and the page shows the newest state, because the stream sends an update at once. While the note stays, reload the
-page. After a restart of the board, each viewer signs in again, and a reload of the page does that.
+page. With a public address, after a restart of the board, each viewer signs in again, and a reload of the page does
+that.
 
 ## The Page of a Commit
 
@@ -623,12 +710,14 @@ Each row of the pushes and of the open pull requests links to the page of its co
 commit is marked. An older commit of a push has no row of its own, and neither has a commit older than the 50 newest
 commits of the default branch, so their pages mark no row.
 
-The same viewers can open the page of a commit as the page of its repository. A viewer whose list from GitHub does not
+The same viewers can open the page of a commit as the page of its repository: in the local mode, each request to the
+loopback address for a repository that the start gives. With a public address, a viewer whose list from GitHub does not
 hold the repository gets the answer 404 with no data of the commit. The SHA in the path must be the full SHA of a commit
 that the store holds for that repository: a commit of the default branch, the head commit of an open pull request, or
 the head commit of a merged pull request that the store still holds, as [A Pull Request](#a-pull-request) tells.
-Any other SHA gets the answer 404, also a SHA that the store holds for another repository. A browser with no sign-in
-goes to /signin, which keeps the path of the page, and the page asks the browser to keep no copy of it.
+Any other SHA gets the answer 404, also a SHA that the store holds for another repository. With a public address, a
+browser with no sign-in goes to /signin, which keeps the path of the page. In each mode, the page asks the browser to
+keep no copy of it.
 
 ### The Header
 
@@ -738,7 +827,8 @@ no graph, and the list.
 
 ## Webhooks
 
-GitHub sends the webhooks of the App to `POST /webhooks` at the public address. This address needs no sign-in. The
+GitHub sends the webhooks of the App to `POST /webhooks` at the public address. This address needs no sign-in. A board
+in the local mode has no App and no receiver of webhooks, and answers 404 to `/webhooks`. The
 server keeps each delivery of a webhook in the store, and a worker in the server then works the deliveries, one at a
 time.
 
@@ -1079,7 +1169,8 @@ A stop of the server ends a read in progress with no warning, and the next start
 In the poll mode, no webhook tells the server of a push, a pull request, a run or a job. After the setup ends, a pass of
 the poll reads each repository of the store from GitHub: at start, and then after a wait that holds the polls of each
 installation within its rate limit, at least 15 seconds after the end of the pass before it, as
-[The Wait Between Two Passes](#the-wait-between-two-passes) tells. A board with webhooks polls no repository.
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells. A board with webhooks polls no repository, and neither
+does a board in the local mode.
 
 A pass reads one repository at a time, with one request at a time, in this order:
 
@@ -1233,7 +1324,7 @@ level=WARN msg="the poll cannot read the rate limit of an installation from GitH
 The backfill of a repository is the read of the last 50 commits of its default branch, of its open and merged pull
 requests, and of the runs of each of those commits and of the head commit of each open pull request, with their jobs and
 their workflow files. [The Page of a Repository](#the-page-of-a-repository) shows them. No page shows the state of a
-backfill: the log of the server tells the backfill of each repository.
+backfill: the log of the server tells the backfill of each repository. A board in the local mode runs no backfill.
 
 The server reads a repository through an installation token of the App: a token that GitHub gives the App for one
 installation, and that lasts one hour. The App asks GitHub for the token with a token that its private key signs, and
@@ -1428,7 +1519,7 @@ warning, and the next start reads the repository again.
 
 ## Old Runs and Deliveries
 
-At start and every hour, the server deletes:
+In each mode, at start and every hour, the server deletes:
 
 - Each run that GitHub created more than the days to keep runs before, with its jobs. `--keep-runs-days` sets the
   days, 90 when it is not given. A run created after that time stays.
