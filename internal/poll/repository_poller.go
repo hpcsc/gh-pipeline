@@ -92,7 +92,7 @@ func (p *RepositoryPoller) pass(ctx context.Context) time.Duration {
 		}
 		if refusal != nil {
 			usedUp[repository.InstallationID] = refusal
-			p.log.Warn("GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives", "installation", repository.InstallationID, "repository", repository.FullName(), "until", refusal.Until)
+			p.logLimitUsedUp(refusal, "installation", repository.InstallationID, "repository", repository.FullName())
 		}
 	}
 
@@ -159,6 +159,10 @@ func (p *RepositoryPoller) pollRepository(ctx context.Context, repository github
 
 func (p *RepositoryPoller) endPass(ctx context.Context, installationID int64, installation *polledInstallation, client *github.Client, countedSoFar int) time.Duration {
 	limit, err := client.RateLimit(ctx)
+	if refusal, usedUp := errors.AsType[*github.RateLimitRefusal](err); usedUp {
+		p.logLimitUsedUp(refusal, "installation", installationID)
+		return installation.pace.EndPassWithLimitUsedUp(time.Now(), countedSoFar, refusal)
+	}
 	if err != nil {
 		if ctx.Err() == nil && !installation.rateLimitUnreadable {
 			p.log.Warn("the poll cannot read the rate limit of an installation from GitHub, and waits as long as after the pass before", "installation", installationID, "error", err)
@@ -173,6 +177,10 @@ func (p *RepositoryPoller) endPass(ctx context.Context, installationID int64, in
 		p.log.Warn("the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show", "installation", installationID, "calls_left", limit.Remaining, "reset", limit.Reset, "wait", wait.Round(time.Second))
 	}
 	return wait
+}
+
+func (p *RepositoryPoller) logLimitUsedUp(refusal *github.RateLimitRefusal, about ...any) {
+	p.log.Warn("GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives", append(about, "until", refusal.Until)...)
 }
 
 func (p *RepositoryPoller) installationOf(installationID int64) *polledInstallation {

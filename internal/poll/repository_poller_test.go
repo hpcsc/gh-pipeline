@@ -1655,6 +1655,29 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
+		t.Run("in the local mode, a pass whose last read leaves half of the rate limit of the token reads the rate limit no more and waits until the reset, and the log tells of the wait", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				reset := time.Now().Add(20 * time.Minute)
+				atHalf := http.Header{"Etag": {`W/"closed-1"`}, "X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"2500"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)}}
+				gitHub := gitHubOfLocalPayments().answerWithHeader(fmt.Sprintf("GET %s Bearer %s", closedPullRequestsURL(paymentsOfOctoOrg), tokenOfTheSession), http.StatusOK, `[]`, atHalf)
+				log := &runningLog{}
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, log)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.timesOf(newestRunsOfPayments)) == 2 }, 30*time.Minute, time.Second)
+				synctest.Wait()
+				readsOfTheNewestRuns := gitHub.timesOf(newestRunsOfPayments)
+				require.Equal(t, time.Unix(reset.Unix(), 0), readsOfTheNewestRuns[1].Truncate(time.Second))
+				readsOfTheRateLimit := gitHub.timesOf(rateLimitRequest)
+				require.Len(t, readsOfTheRateLimit, 1)
+				require.False(t, readsOfTheRateLimit[0].Before(reset))
+				require.Contains(t, log.String(), "until="+time.Unix(reset.Unix(), 0).Format("2006-01-02T15:04:05.000Z07:00"))
+				require.NotContains(t, log.String(), "the poll cannot read the rate limit")
+			})
+		})
+
 		t.Run("in the local mode, a refused read that a keep needs marks the repository to backfill, and the backfill reads the repository at once with the token of the gh session", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()

@@ -16,6 +16,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1032,6 +1033,33 @@ func TestBackfiller(t *testing.T) {
 				for _, request := range requests {
 					require.True(t, strings.HasPrefix(request, "GET https://ghe.example.com/api/v3/"), request)
 				}
+			})
+		})
+
+		t.Run("in the local mode, an answer that leaves half of the rate limit of the token stops every read of the board until the reset: the backfill stops with its log line, which names the time of the reset, and starts again within an hour", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				reset := time.Now().Add(30 * time.Minute)
+				atHalf := http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"2500"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)}}
+				gitHub := newFakeGitHub().
+					answerWithHeader("GET https://api.github.com/repos/octo-org/payments Bearer "+tokenOfTheSession, http.StatusOK, mustJSON(map[string]any{"id": paymentsOfOctoOrg.ID, "full_name": "octo-org/payments", "default_branch": "trunk"}), atHalf).
+					answerCommits(paymentsOfOctoOrg, tokenOfTheSession, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfTheSession, addRetry.SHA).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfTheSession)
+				board := localBackfillingBoard(t, dataFolder, gitHub, "github.com", log, paymentsOfOctoOrg)
+				run(t, board)
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the token has no calls left above the 50% of its rate limit that the board leaves to the other users of the token until the reset at `+reset.Local().Format("15:04:05 MST")+`"`)
+				requestsAtTheStop := len(gitHub.requests())
+
+				time.Sleep(time.Until(reset) - time.Second)
+				synctest.Wait()
+				require.Len(t, gitHub.requests(), requestsAtTheStop)
+				time.Sleep(31 * time.Minute)
+				synctest.Wait()
+
+				require.Contains(t, log.String(), `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 			})
 		})
 

@@ -14,9 +14,13 @@ func (r RateLimit) waitAfterPass(now time.Time, countedInThePass int, unusedShar
 	}
 
 	untilReset := r.Reset.Sub(now)
-	leftAboveUnused := r.Remaining - int(unusedShare*float64(r.Limit))
+	leftAboveUnused := r.callsAboveUnusedShare(unusedShare)
 	if leftAboveUnused <= 0 {
 		return untilReset
 	}
 	return min(untilReset, untilReset*time.Duration(countedInThePass)/time.Duration(leftAboveUnused))
+}
+
+func (r RateLimit) callsAboveUnusedShare(unusedShare float64) int {
+	return r.Remaining - int(unusedShare*float64(r.Limit))
 }

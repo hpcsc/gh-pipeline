@@ -16,8 +16,9 @@ type sessionClients struct {
 	byRepository map[github.Repository]*github.Client
 }
 
-func newSessionClients(config Config, timeout time.Duration) *sessionClients {
+func newSessionClients(config Config, rateLimitStop *github.RateLimitStop, timeout time.Duration) *sessionClients {
 	httpClient := *config.HTTPClient
+	httpClient.Transport = rateLimitStop.Transport(httpClient.Transport)
 	httpClient.Timeout = timeout
 	return &sessionClients{httpClient: httpClient, host: config.Host, byRepository: map[github.Repository]*github.Client{}}
 }

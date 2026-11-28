@@ -21,11 +21,12 @@ import (
 )
 
 const (
-	maxKeepRunsDays   = 36500
-	shutdownGrace     = 20 * time.Second
-	gitHubCallTimeout = shutdownGrace / 2
-	contentPolicy     = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
-	updatesRoute      = "GET /repositories/{owner}/{name}/updates"
+	maxKeepRunsDays           = 36500
+	unusedShareOfTheLocalMode = 0.5
+	shutdownGrace             = 20 * time.Second
+	gitHubCallTimeout         = shutdownGrace / 2
+	contentPolicy             = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+	updatesRoute              = "GET /repositories/{owner}/{name}/updates"
 )
 
 var (
@@ -184,8 +185,9 @@ func newInLocalMode(config Config) (*Server, error) {
 	s.updates = newUpdates(viewer)
 	s.handleViews(viewer, &url.URL{Path: "/"}, nil)
 	alwaysReady := func() bool { return true }
-	backfiller := newBackfiller(config, alwaysReady, newSessionClients(config, backfillCallTimeout), s.store)
-	clients := newSessionClients(config, gitHubCallTimeout)
+	rateLimitStop := github.NewRateLimitStop(unusedShareOfTheLocalMode)
+	backfiller := newBackfiller(config, alwaysReady, newSessionClients(config, rateLimitStop, backfillCallTimeout), s.store)
+	clients := newSessionClients(config, rateLimitStop, gitHubCallTimeout)
 	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates))
 	s.jobs = []func(context.Context){
 		backfiller.run,

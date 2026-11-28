@@ -53,7 +53,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Stop every read of the local mode at half of the rate limit of the token until the reset",
       "language": "Go",
       "testable": true,
@@ -70,8 +70,8 @@
         1
       ],
       "affected_files": [
-        "internal/github/unused_share.go",
-        "internal/github/unused_share_test.go",
+        "internal/github/rate_limit_stop.go",
+        "internal/github/rate_limit_stop_test.go",
         "internal/server/session_clients.go",
         "internal/server/backfiller_test.go"
       ]

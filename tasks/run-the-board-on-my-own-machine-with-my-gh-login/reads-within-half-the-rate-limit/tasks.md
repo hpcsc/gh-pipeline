@@ -173,25 +173,25 @@ and no installation, whose clients come from the `gh` session.
 
 ### Task 3: Stop every read of the local mode at half of the rate limit of the token until the reset
 
-**Behavior:** `github.UnusedShare` reads the rate limit from each answer of GitHub. While the calls left of the token
+**Behavior:** `github.RateLimitStop` reads the rate limit from each answer of GitHub. While the calls left of the token
 are at or below its share of the limit, it gives each request a refusal of the rate limit until the reset, and GitHub
-gets no request. In the local mode, every read of the board goes through one `UnusedShare` of one half.
+gets no request. In the local mode, every read of the board goes through one `RateLimitStop` of one half.
 
 **Acceptance Criteria:**
-- [ ] After an answer whose calls left are at or below the share of its limit, each request until the reset gets a
+- [x] After an answer whose calls left are at or below the share of its limit, each request until the reset gets a
   `github.RateLimitRefusal` with the time of the reset, and the transport under it gets no request.
-- [ ] After the reset, requests go to GitHub again. An answer with more calls left above the share ends the stop.
-- [ ] An answer with no header of the rate limit, for example of a GitHub Enterprise Server with no rate limit, changes
+- [x] After the reset, requests go to GitHub again. An answer with more calls left above the share ends the stop.
+- [x] An answer with no header of the rate limit, for example of a GitHub Enterprise Server with no rate limit, changes
   nothing. An answer of 304 and an answer of `GET /rate_limit` count as answers.
-- [ ] Two clients that share one `UnusedShare` stop together, also when they read at the same time.
-- [ ] In the local mode, the backfill, the poll and the keeper send each request through one `UnusedShare` of one half.
+- [x] Two clients that share one `RateLimitStop` stop together, also when they read at the same time.
+- [x] In the local mode, the backfill, the poll and the keeper send each request through one `RateLimitStop` of one half.
   A backfill that reaches half of the limit stops with its log line, which names the time of the reset, and starts again
   within an hour. The poll waits until the reset.
 
 **Affected Files/Modules:**
-- `internal/github/unused_share.go` — new: `UnusedShare`
-- `internal/github/unused_share_test.go` — new: `TestUnusedShare`
-- `internal/server/session_clients.go` — each client of the local mode goes through one `UnusedShare`
+- `internal/github/rate_limit_stop.go` — new: `RateLimitStop`
+- `internal/github/rate_limit_stop_test.go` — new: `TestRateLimitStop`
+- `internal/server/session_clients.go` — each client of the local mode goes through one `RateLimitStop`
 - `internal/server/backfiller_test.go` — the stop of a backfill of the local mode at half of the limit
 
 **Patterns to Follow:**
@@ -200,7 +200,7 @@ gets no request. In the local mode, every read of the board goes through one `Un
 - `internal/github/rate_limit.go:1-22`
 - `internal/github/client_test.go:1630-1764`
 - `task:1`
-- The tests run in `testing/synctest`, so the time of the reset passes with no real wait. `UnusedShare` reads the time
+- The tests run in `testing/synctest`, so the time of the reset passes with no real wait. `RateLimitStop` reads the time
   with the `time` package and takes no clock.
 
 **Testable:** Yes
