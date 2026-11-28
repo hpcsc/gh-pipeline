@@ -103,18 +103,18 @@ machine can reach, and a data folder that holds `app.json`, each with an error t
 message that says why.
 
 **Acceptance Criteria:**
-- [ ] A `Config` with no public address starts the board in the local mode. A `Config` with a public address starts a
+- [x] A `Config` with no public address starts the board in the local mode. A `Config` with a public address starts a
   board with a GitHub App, with the same checks, in the same order and with the same messages as before.
-- [ ] In the local mode, a listen address whose host is an IP address of the loopback network (`127.0.0.0/8` or `::1`)
+- [x] In the local mode, a listen address whose host is an IP address of the loopback network (`127.0.0.0/8` or `::1`)
   or the name `localhost`, with any port, starts the board.
-- [ ] In the local mode, a listen address with no host (`:8080`), with `0.0.0.0` or `::`, with any other IP address or
+- [x] In the local mode, a listen address with no host (`:8080`), with `0.0.0.0` or `::`, with any other IP address or
   with any other name stops the start with `server.ErrListenNotLoopback`. The message names the listen address, and says
   that the pages of the local mode need no sign-in, so only the loopback address can answer them.
-- [ ] In the local mode, a data folder that holds `app.json`, whole or not, stops the start with
+- [x] In the local mode, a data folder that holds `app.json`, whole or not, stops the start with
   `server.ErrNeedsPublicAddress`. The message names the file, and says that a board with a GitHub App needs its address.
-- [ ] Each refusal of the local mode opens no store, writes no file to the data folder, and writes no setup link to the
+- [x] Each refusal of the local mode opens no store, writes no file to the data folder, and writes no setup link to the
   log.
-- [ ] In the local mode, a data folder that does not exist is created with mode `0700`, as with an address.
+- [x] In the local mode, a data folder that does not exist is created with mode `0700`, as with an address.
 
 **Affected Files/Modules:**
 - `internal/server/server.go` — the mode from the public address, the two refusals of the local mode, and their errors

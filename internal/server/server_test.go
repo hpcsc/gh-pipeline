@@ -211,6 +211,98 @@ func TestServer(t *testing.T) {
 				require.NoDirExists(t, dataFolder)
 			})
 		}
+
+		t.Run("with no public address, a listen address whose host is on the loopback network or is the name localhost starts the board in the local mode, with any port", func(t *testing.T) {
+			for _, listen := range []string{"127.0.0.1:8080", "127.255.255.254:0", "[::1]:8080", "[::ffff:127.0.0.1]:9090", "localhost:8080", "LocalHost:0"} {
+				dataFolder := t.TempDir()
+
+				_, err := newBoard(t, localConfig(dataFolder, listen))
+
+				require.NoError(t, err, listen)
+				require.FileExists(t, filepath.Join(dataFolder, "board.db"), listen)
+			}
+		})
+
+		for _, listen := range []string{":8080", "0.0.0.0:8080", "[::]:8080", "192.168.1.20:8080", "[2001:db8::7]:8080", "board.example.com:8080", "localhost.example.com:8080", "127.0.0.1", ""} {
+			t.Run(fmt.Sprintf("with no public address, the listen address %q stops the start with an error of the loopback address that names it and says why, and creates no data folder", listen), func(t *testing.T) {
+				dataFolder := filepath.Join(t.TempDir(), "data")
+				var log bytes.Buffer
+				withListen := localConfig(dataFolder, listen)
+				withListen.Log = slog.New(slog.NewTextHandler(&log, nil))
+
+				_, err := newBoard(t, withListen)
+
+				require.ErrorIs(t, err, server.ErrListenNotLoopback)
+				require.ErrorContains(t, err, fmt.Sprintf("cannot listen on %q", listen))
+				require.ErrorContains(t, err, "the pages of the local mode need no sign-in")
+				require.NoDirExists(t, dataFolder)
+				require.Empty(t, log.String())
+			})
+		}
+
+		credentialsFiles := map[string]func(t *testing.T, path string){
+			"a whole credentials file": func(t *testing.T, path string) {
+				require.NoError(t, os.WriteFile(path, []byte(wholeCredentials), 0o600))
+			},
+			"a credentials file that is not JSON": func(t *testing.T, path string) {
+				require.NoError(t, os.WriteFile(path, []byte(`{"id":1042117,"slug":"gh-pipeline-bo`), 0o600))
+			},
+			"an empty credentials file that others can read": func(t *testing.T, path string) { require.NoError(t, os.WriteFile(path, nil, 0o644)) },
+			"a folder named app.json":                        func(t *testing.T, path string) { require.NoError(t, os.Mkdir(path, 0o700)) },
+			"a link named app.json to a file that is gone":   func(t *testing.T, path string) { require.NoError(t, os.Symlink("gone.json", path)) },
+		}
+		for name, write := range credentialsFiles {
+			t.Run("with no public address, a data folder with "+name+" stops the start with an error of the address of the board that names the file, opens no store and writes nothing to the log", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				write(t, filepath.Join(dataFolder, "app.json"))
+				var log bytes.Buffer
+				withLog := localConfig(dataFolder, "127.0.0.1:8080")
+				withLog.Log = slog.New(slog.NewTextHandler(&log, nil))
+
+				_, err := newBoard(t, withLog)
+
+				require.ErrorIs(t, err, server.ErrNeedsPublicAddress)
+				require.ErrorContains(t, err, "the data folder holds the credentials file "+filepath.Join(dataFolder, "app.json")+" of a GitHub App, and a board with a GitHub App needs its address")
+				require.Equal(t, []string{"app.json"}, fileNames(t, dataFolder))
+				require.Empty(t, log.String())
+			})
+		}
+
+		t.Run("with no public address, a data folder that the server cannot search stops the start with a message that names the credentials file, and opens no store", func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root can search a folder of any mode")
+			}
+			dataFolder := t.TempDir()
+			require.NoError(t, os.Chmod(dataFolder, 0o000))
+			t.Cleanup(func() { _ = os.Chmod(dataFolder, 0o700) })
+
+			_, err := newBoard(t, localConfig(dataFolder, "127.0.0.1:8080"))
+
+			require.ErrorContains(t, err, "the server cannot check the credentials file "+filepath.Join(dataFolder, "app.json"))
+			require.NotErrorIs(t, err, server.ErrNeedsPublicAddress)
+			require.NoError(t, os.Chmod(dataFolder, 0o700))
+			require.Empty(t, fileNames(t, dataFolder))
+		})
+
+		t.Run("with no public address, a store that the server cannot open stops the start with a message that names the file", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "board.db"), []byte("the notes of an operator, which are not a database"), 0o600))
+
+			_, err := newBoard(t, localConfig(dataFolder, "127.0.0.1:8080"))
+
+			require.ErrorContains(t, err, "the server cannot open the store "+filepath.Join(dataFolder, "board.db"))
+		})
+
+		t.Run("with no public address, a data folder that does not exist is created with mode 0700", func(t *testing.T) {
+			dataFolder := filepath.Join(t.TempDir(), "board", "data")
+
+			_, err := newBoard(t, localConfig(dataFolder, "127.0.0.1:8080"))
+
+			require.NoError(t, err)
+			info, err := os.Stat(dataFolder)
+			require.NoError(t, err)
+			require.Equal(t, os.ModeDir|0o700, info.Mode())
+		})
 	})
 
 	t.Run("run", func(t *testing.T) {
@@ -546,6 +638,10 @@ func newBoard(t *testing.T, config server.Config) (*server.Server, error) {
 
 func config(dataFolder, publicAddress string) server.Config {
 	return server.Config{DataFolder: dataFolder, PublicAddress: publicAddress, Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: discardLog(), HTTPClient: &http.Client{}}
+}
+
+func localConfig(dataFolder, listen string) server.Config {
+	return server.Config{DataFolder: dataFolder, Listen: listen, KeepRunsDays: 90, Log: discardLog(), HTTPClient: &http.Client{}}
 }
 
 func discardLog() *slog.Logger {

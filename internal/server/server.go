@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,7 +28,11 @@ const (
 	updatesRoute      = "GET /repositories/{owner}/{name}/updates"
 )
 
-var ErrKeepRunsDays = fmt.Errorf("the days to keep runs must be a whole number from 1 to %d", maxKeepRunsDays)
+var (
+	ErrKeepRunsDays       = fmt.Errorf("the days to keep runs must be a whole number from 1 to %d", maxKeepRunsDays)
+	ErrListenNotLoopback  = errors.New("the pages of the local mode need no sign-in, so only a loopback address, such as 127.0.0.1:8080, can answer them")
+	ErrNeedsPublicAddress = errors.New("a board with a GitHub App needs its address")
+)
 
 type Config struct {
 	DataFolder    string
@@ -41,6 +46,10 @@ type Config struct {
 
 func (c Config) oldestRunToKeep(now time.Time) time.Time {
 	return now.Add(-time.Duration(c.KeepRunsDays) * 24 * time.Hour)
+}
+
+func (c Config) inLocalMode() bool {
+	return c.PublicAddress == ""
 }
 
 func (c Config) publicAddress() (*url.URL, error) {
@@ -78,19 +87,20 @@ func New(config Config) (*Server, error) {
 	if config.KeepRunsDays < 1 || config.KeepRunsDays > maxKeepRunsDays {
 		return nil, fmt.Errorf("%w, not %d", ErrKeepRunsDays, config.KeepRunsDays)
 	}
+	if config.inLocalMode() {
+		return newInLocalMode(config)
+	}
+	return newWithGitHubApp(config)
+}
 
+func newWithGitHubApp(config Config) (*Server, error) {
 	publicAddress, err := config.publicAddress()
 	if err != nil {
 		return nil, err
 	}
 
 	s := &Server{config: config, publicAddress: publicAddress, routes: http.NewServeMux()}
-	if err := s.prepareDataFolder(); err != nil {
-		return nil, err
-	}
-
-	s.store, err = store.Open(context.Background(), filepath.Join(config.DataFolder, "board.db"))
-	if err != nil {
+	if err := s.openStore(); err != nil {
 		return nil, err
 	}
 
@@ -132,6 +142,27 @@ func New(config Config) (*Server, error) {
 	}
 	s.worker = newWorker(config, setup, s.store, s.backfiller, s.updates)
 	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, s.worker, config.Log).receive)
+	return s, nil
+}
+
+func newInLocalMode(config Config) (*Server, error) {
+	s := &Server{config: config}
+	if !s.listensOnLoopback() {
+		return nil, fmt.Errorf("the board cannot listen on %q in the local mode: %w", config.Listen, ErrListenNotLoopback)
+	}
+
+	credentialsFile := newCredentialsFile(config.DataFolder)
+	found, err := credentialsFile.exists()
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return nil, fmt.Errorf("the data folder holds the credentials file %s of a GitHub App, and %w", credentialsFile.path, ErrNeedsPublicAddress)
+	}
+
+	if err := s.openStore(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -221,6 +252,32 @@ func (s *Server) needsSignIn(r *http.Request) bool {
 	default:
 		return true
 	}
+}
+
+func (s *Server) listensOnLoopback() bool {
+	host, _, err := net.SplitHostPort(s.config.Listen)
+	return err == nil && s.isLoopback(host)
+}
+
+func (s *Server) isLoopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	address, err := netip.ParseAddr(host)
+	return err == nil && address.IsLoopback()
+}
+
+func (s *Server) openStore() error {
+	if err := s.prepareDataFolder(); err != nil {
+		return err
+	}
+
+	opened, err := store.Open(context.Background(), filepath.Join(s.config.DataFolder, "board.db"))
+	if err != nil {
+		return err
+	}
+	s.store = opened
+	return nil
 }
 
 func (s *Server) prepareDataFolder() error {

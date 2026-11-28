@@ -19,6 +19,17 @@ func newCredentialsFile(dataFolder string) credentialsFile {
 	return credentialsFile{path: filepath.Join(dataFolder, "app.json")}
 }
 
+func (c credentialsFile) exists() (bool, error) {
+	_, err := os.Lstat(c.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("the server cannot check the credentials file %s: %w", c.path, err)
+	}
+	return true, nil
+}
+
 func (c credentialsFile) read() (*github.App, error) {
 	info, err := os.Stat(c.path)
 	if errors.Is(err, fs.ErrNotExist) {
