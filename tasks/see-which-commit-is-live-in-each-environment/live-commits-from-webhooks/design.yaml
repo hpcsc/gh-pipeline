@@ -29,9 +29,9 @@ types:
       - the keep of a deployment status sends an update before any read of GitHub, and one more after the reads of a new live commit, its runs and its commits behind through liveCommits
       - a branch change reads again the commits behind of each live deployment of that branch, and of no other
       - a refused read keeps what the change gives and marks the repository to backfill
-      - KeepDeployment and KeepBranchChange are exported so that poll.Keeper can take them
+      - KeepDeployment and KeepCommitsBehind are exported so that poll.Keeper can take them
     fields: [liveCommits]
-    methods: [KeepDeployment, KeepBranchChange]
+    methods: [KeepDeployment, KeepCommitsBehind]
   - name: liveCommits
     package: internal/server
     change: changed
@@ -39,7 +39,7 @@ types:
     owns:
       - after a branch change, it reads the commits behind again of each live deployment of that branch, and keeps them with Store.KeepCommitsBehind; it reads no commit and no run for it
     fields: []
-    methods: [keepMissing, keepCommitsBehind]
+    methods: [toRead, toReadAgain, keep, keepCommitsBehind]
   - name: worker
     package: internal/server
     change: changed
@@ -63,9 +63,9 @@ types:
     change: changed
     does: the commit of one row of the page, with the icons of its runs, the address of its page, whether it is selected, and the environments where it is live
     owns:
-      - 'LiveMark is "Live: " with one or two names, "Live in N environments" with three or more, and empty with none'
+      - 'LiveChip is "Live: " with one or two names, "Live in N environments" with three or more, and empty with none'
       - LiveEnvironments holds the names of all of them, for the title of the mark
-    fields: [LiveMark, LiveEnvironments]
+    fields: [LiveChip, LiveEnvironments]
     methods: []
 functions:
   - ReadDeploymentChange(delivery Delivery) (DeploymentChange, bool, error)
@@ -77,7 +77,7 @@ words:
   - concept: a branch whose newest commit a push changed
     word: branch change
     not: [branch move, branch update, ref update]
-  - concept: the mark of a row of the commit list whose commit is a live commit
-    word: live mark
-    not: [badge, tag, live badge]
+  - concept: the chip of a row of the commit list whose commit is a live commit
+    word: live chip
+    not: [badge, tag, live badge, live mark]
 dependencies: []

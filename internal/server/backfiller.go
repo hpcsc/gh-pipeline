@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -226,9 +227,13 @@ func (b *backfiller) keep(ctx context.Context, repository github.Repository) (ke
 		return kept, err
 	}
 
-	liveRuns, err := b.liveCommits.keepForUncountedDeployments(ctx, client, repository)
-	kept.runs += liveRuns
+	toRead, err := b.liveCommits.toRead(ctx, repository)
 	if err != nil {
+		return kept, err
+	}
+	liveRuns, readErr, err := b.liveCommits.keep(ctx, client, repository.ID, toRead)
+	kept.runs += liveRuns
+	if err := cmp.Or(err, readErr); err != nil {
 		return kept, err
 	}
 

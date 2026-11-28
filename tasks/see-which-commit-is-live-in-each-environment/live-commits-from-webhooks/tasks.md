@@ -53,8 +53,8 @@ Story acceptance criteria that this change covers:
 
 - The environments page (`internal/server/environments_view.go`) shows the rows of `pipeline.Environments` over
   `Store.Deployments`, and follows the updates of its repository. The store keeps a deployment with
-  `Store.KeepDeployments`, which takes a status only when its ID is greater. `liveCommits.keepMissing`
-  (`internal/server/live_commits.go`) reads, for each live deployment with no commits behind, its commit when the store
+  `Store.KeepDeployments`, which takes a status only when its ID is greater. `liveCommits.toRead` and
+  `liveCommits.keep` (`internal/server/live_commits.go`) read, for each live deployment with no commits behind, its commit when the store
   does not hold it, the runs of that commit with no bound by the days to keep runs when the store holds none, and its
   commits behind, and the store keeps them with `Store.KeepDeployedCommit` and `Store.KeepCommitsBehind`. The store
   keeps each commit that a deployment names, with its runs, through the removals of head commits and old runs.
@@ -95,26 +95,26 @@ repository, and then reads the deployed commit, its runs and its commits behind 
 commits behind.
 
 **Acceptance Criteria:**
-- [ ] `ReadDeploymentChange` gives the repository with its installation, and the deployment with its ID, environment,
+- [x] `ReadDeploymentChange` gives the repository with its installation, and the deployment with its ID, environment,
   SHA, ref with no `refs/heads/`, creation time, and the state, ID and creation time of the status of the delivery. It
   gives found = false for any other event, and an error for a payload that is not JSON. A payload with no deployment or
   no status gives found = false.
-- [ ] A `deployment_status` delivery of a repository that the store holds keeps the deployment with its status, also a
+- [x] A `deployment_status` delivery of a repository that the store holds keeps the deployment with its status, also a
   deployment that the store did not hold, and counts as worked.
-- [ ] A delivery of a repository that the store does not hold changes nothing, reads nothing from GitHub and sends no
+- [x] A delivery of a repository that the store does not hold changes nothing, reads nothing from GitHub and sends no
   update.
-- [ ] A delivery whose status is older than the held status, by its ID, leaves the held status, also when the same
+- [x] A delivery whose status is older than the held status, by its ID, leaves the held status, also when the same
   delivery comes twice.
-- [ ] After the keep, the open pages of the repository get an update with no read of GitHub on that path, so the
+- [x] After the keep, the open pages of the repository get an update with no read of GitHub on that path, so the
   environments page shows the new status within the time in which a new job shows.
-- [ ] When the keep makes a deployment the live deployment of its environment, the keeper reads its commit and the runs
-  of that commit when the store does not hold them, and its commits behind, through `liveCommits.keepMissing`. The
+- [x] When the keep makes a deployment the live deployment of its environment, the keeper reads its commit and the runs
+  of that commit when the store does not hold them, and its commits behind, through `liveCommits.toRead` and `liveCommits.keep`. The
   store keeps them, and the open pages get one more update, so the new live commit opens in the commits view with its
   runs.
-- [ ] When GitHub refuses one of those reads, the store keeps the deployment as the delivery gives it, the log names the
+- [x] When GitHub refuses one of those reads, the store keeps the deployment as the delivery gives it, the log names the
   repository, the delivery and the cause, and the keeper marks the repository to backfill. The delivery counts as
   worked.
-- [ ] A `deployment_status` delivery that the worker cannot read is logged with its delivery ID, counts as worked, and
+- [x] A `deployment_status` delivery that the worker cannot read is logged with its delivery ID, counts as worked, and
   the next delivery is worked.
 
 **Affected Files/Modules:**

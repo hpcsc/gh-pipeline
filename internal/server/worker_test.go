@@ -1840,6 +1840,279 @@ func TestWorker(t *testing.T) {
 		})
 	})
 
+	t.Run("deployment_status", func(t *testing.T) {
+		const paymentsUpdates = "/repositories/octo-org/payments/updates"
+		const environmentsOfPayments = "/repositories/octo-org/payments/environments"
+		releaseCommit := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Release 1.2 with the payment retry"}
+		releaseCI := ciRunAt(30434010, fakeClockStart.Add(-time.Hour))
+		ciFile := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+		deployedToProduction := pipeline.Deployment{
+			ID:          1807,
+			Environment: "production",
+			SHA:         releaseCommit.SHA,
+			Ref:         "release/1.2",
+			CreatedAt:   time.Date(2026, 11, 27, 3, 10, 2, 0, time.UTC),
+			Status:      "success",
+			StatusID:    52005807,
+			StatusAt:    time.Date(2026, 11, 27, 3, 12, 41, 0, time.UTC),
+		}
+		withStatus := func(deployment pipeline.Deployment, statusID int64, status string) pipeline.Deployment {
+			deployment.StatusID, deployment.Status = statusID, status
+			return deployment
+		}
+		gitHubOfTheRelease := func() *fakeGitHub {
+			return gitHubOfPayments().
+				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCommit).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCommit.SHA, releaseCI).
+				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCommit.SHA, ".github/workflows/ci.yml", ciFile).
+				answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCommit.SHA, "release/1.2", "ahead", 2)
+		}
+		serverError := `{"message":"Server Error","status":"500"}`
+
+		t.Run("a delivery of a repository that the store holds keeps the deployment with the status of the delivery, also a deployment that the store did not hold, counts as worked, and the environments page shows the status", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+
+				postDeploymentStatusWith(t, board, "delivery-1", map[string]any{"state": "in_progress"})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.Deployment{withStatus(deployedToProduction, 52005807, "in_progress")}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				page := getAs(board, environmentsOfPayments, signIn(t, board, "a1b2c3"))
+				require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production No successful deploy found – – In progress 9e8d7c6")
+			})
+		})
+
+		t.Run("a delivery whose status is older than the status that the store holds, by its ID, leaves the held status, also when it comes twice", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Deployment{deployedToProduction}))
+				behind := pipeline.CommitsBehind{Count: 2, OnBranch: true}
+				require.NoError(t, opened.KeepCommitsBehind(context.Background(), paymentsOfOctoOrg.ID, deployedToProduction.ID, behind))
+				run(t, board)
+
+				postDeploymentStatusWith(t, board, "delivery-1", map[string]any{"id": 52005806, "state": "in_progress"})
+				postDeploymentStatusWith(t, board, "delivery-2", map[string]any{"id": 52005806, "state": "in_progress"})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				held := deployedToProduction
+				held.Behind = &behind
+				require.Equal(t, []pipeline.Deployment{held}, deploymentsIn(t, opened, paymentsOfOctoOrg))
+			})
+		})
+
+		t.Run("a delivery of a repository that the store does not hold changes nothing, reads nothing from GitHub, sends no update, and counts as worked", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheRelease()
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
+				run(t, board)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postedAt := time.Now()
+
+				postRecorded(t, board, "delivery-1", "deployment_status", "deployment_status_success.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				time.Sleep(1500 * time.Millisecond)
+				require.Empty(t, updatesAfter(stream, postedAt))
+				require.Equal(t, 0, rowsIn(t, dataFolder, "deployments"))
+				require.Empty(t, requestsOf(gitHub, "/repos/"))
+			})
+		})
+
+		t.Run("the open pages of the repository get an update before any read of GitHub, and the environments page shows the new live deployment", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				held := &holdingGitHub{gitHub: gitHubOfTheRelease(), held: "/commits/" + releaseCommit.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				viewer := signIn(t, board, "a1b2c3")
+				stream := openStream(board, paymentsUpdates, viewer)
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postedAt := time.Now()
+
+				postRecorded(t, board, "delivery-1", "deployment_status", "deployment_status_success.json")
+
+				within(t, held.arrived)
+				requireUpdateWithin(t, stream, postedAt, time.Second)
+				page := getAs(board, environmentsOfPayments, viewer)
+				require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-27 03:12 UTC release/1.2")
+				close(held.release)
+			})
+		})
+
+		t.Run("after the worker reads a new live commit, the open pages of the repository get one more update", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				held := &holdingGitHub{gitHub: gitHubOfTheRelease(), held: "/commits/" + releaseCommit.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postRecorded(t, board, "delivery-1", "deployment_status", "deployment_status_success.json")
+				within(t, held.arrived)
+				time.Sleep(1100 * time.Millisecond)
+				releasedAt := time.Now()
+
+				close(held.release)
+
+				requireUpdateWithin(t, stream, releasedAt, time.Second)
+			})
+		})
+
+		t.Run("when the keep makes a deployment the live deployment of its environment, the worker reads its commit, every run of that commit and its commits behind, the store keeps them, and the commit opens in the commits view with its runs", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfTheRelease(), io.Discard)
+
+				postRecorded(t, board, "delivery-1", "deployment_status", "deployment_status_success.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				live := deployedToProduction
+				live.Subject = releaseCommit.Subject
+				live.Behind = &pipeline.CommitsBehind{Count: 2, OnBranch: true}
+				require.Equal(t, []pipeline.Deployment{live}, deploymentsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{releaseCI}, runsIn(t, opened, paymentsOfOctoOrg, releaseCommit.SHA))
+				page := getAs(board, "/repositories/octo-org/payments/commits/"+releaseCommit.SHA, signIn(t, board, "a1b2c3"))
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Contains(t, titlesOf(graphOf(page.Body.String())), "CI: success")
+			})
+		})
+
+		t.Run("a status that makes no deployment live sends one update to the open pages of the repository, and reads nothing from GitHub", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheRelease()
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postedAt := time.Now()
+
+				postDeploymentStatusWith(t, board, "delivery-1", map[string]any{"state": "in_progress"})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				time.Sleep(1500 * time.Millisecond)
+				require.Len(t, updatesAfter(stream, postedAt), 1)
+				require.Empty(t, requestsOf(gitHub, "/repos/"))
+			})
+		})
+
+		t.Run("a delivery whose payload has no deployment changes nothing, and counts as worked", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfTheRelease(), io.Discard)
+				var payload map[string]any
+				require.NoError(t, json.Unmarshal([]byte(recordedPayload(t, "deployment_status_success.json")), &payload))
+				delete(payload, "deployment")
+				body := mustJSON(payload)
+
+				requireAccepted(t, postDelivery(board, "delivery-1", "deployment_status", body, signedWith(webhookSecretOfTheApp, body)))
+
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, 0, rowsIn(t, dataFolder, "deployments"))
+			})
+		})
+
+		t.Run("when GitHub refuses a read of a new live commit, the store keeps the deployment as the delivery gives it, the log names the repository, the delivery and the cause, the repository is marked to backfill, and the delivery counts as worked", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfTheRelease().answer(commitsBehindRequest(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCommit.SHA, "release/1.2"), http.StatusInternalServerError, serverError)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+
+				postRecorded(t, board, "delivery-1", "deployment_status", "deployment_status_success.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `level=WARN msg="the worker cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment as the delivery gives it, and marks the repository to backfill" repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
+				withSubject := deployedToProduction
+				withSubject.Subject = releaseCommit.Subject
+				require.Equal(t, []pipeline.Deployment{withSubject}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
+		})
+
+		t.Run("a board whose GitHub App is not set up keeps the deployment as the delivery gives it, logs the cause, and marks the repository to backfill", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHubOfTheRelease().httpClient()})
+				require.NoError(t, err)
+				holdCommit(t, dataFolder)
+				delivery := github.Delivery{ID: "delivery-1", Event: "deployment_status", Payload: []byte(recordedPayload(t, "deployment_status_success.json"))}
+				require.NoError(t, storeIn(t, dataFolder).KeepDelivery(context.Background(), delivery, time.Now()))
+
+				run(t, board)
+
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the setup of the GitHub App has not ended"`)
+				require.Equal(t, []pipeline.Deployment{deployedToProduction}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
+		})
+
+		t.Run("an error of the store at the mark to backfill after a refusal of GitHub makes the worker try the delivery again, and the repository is marked to backfill when the store works again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfTheRelease().answer(commitsBehindRequest(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCommit.SHA, "release/1.2"), http.StatusInternalServerError, serverError)
+				board := boardWithCommit(t, dataFolder, gitHub, log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_backfills BEFORE DELETE ON backfills BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "deployment_status", "deployment_status_success.json")
+
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				execute(t, operator, `DROP TRIGGER refuse_backfills`)
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
+		})
+
+		storeErrors := []struct {
+			name    string
+			refuse  string
+			restore string
+		}{
+			{name: "the read of the repositories", refuse: `ALTER TABLE repositories RENAME TO repositories_aside`, restore: `ALTER TABLE repositories_aside RENAME TO repositories`},
+			{name: "the read of the deployments", refuse: `CREATE TRIGGER spoil AFTER INSERT ON deployments BEGIN UPDATE deployments SET status_at = 'the morning of the deploy' WHERE id = NEW.id; END`, restore: `DROP TRIGGER spoil; UPDATE deployments SET status_at = '2026-11-27T03:12:41.000000000Z'`},
+			{name: "the keep of the deployment", refuse: `CREATE TRIGGER refuse BEFORE INSERT ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses the deployment'); END`, restore: `DROP TRIGGER refuse`},
+			{name: "the keep of the commits behind of a new live commit", refuse: `CREATE TRIGGER refuse BEFORE UPDATE OF commits_behind ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses the commits behind'); END`, restore: `DROP TRIGGER refuse`},
+		}
+		for _, storeError := range storeErrors {
+			t.Run("an error of the store at "+storeError.name+" makes the worker try the delivery again, and the live commit is kept with its commits behind when the store works again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					board := boardWithCommit(t, dataFolder, gitHubOfTheRelease(), log)
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, storeError.refuse)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "deployment_status", "deployment_status_success.json")
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					execute(t, operator, storeError.restore)
+					requireNoDeliveryToWork(t, dataFolder)
+					live := deployedToProduction
+					live.Subject = releaseCommit.Subject
+					live.Behind = &pipeline.CommitsBehind{Count: 2, OnBranch: true}
+					require.Equal(t, []pipeline.Deployment{live}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				})
+			})
+		}
+	})
+
 	t.Run("other deliveries", func(t *testing.T) {
 		others := map[string]struct {
 			event   string
@@ -1864,7 +2137,7 @@ func TestWorker(t *testing.T) {
 			})
 		}
 
-		for _, event := range []string{"installation", "workflow_run", "workflow_job", "push", "pull_request"} {
+		for _, event := range []string{"installation", "workflow_run", "workflow_job", "push", "pull_request", "deployment_status"} {
 			t.Run("a delivery of the event "+event+" that the worker cannot read is logged with its delivery ID, counts as worked, and the next delivery is worked", func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					dataFolder := t.TempDir()
@@ -2325,6 +2598,14 @@ func postJobWith(t *testing.T, board *server.Server, id, file string, fields map
 	maps.Copy(payload["workflow_job"].(map[string]any), fields)
 	body := mustJSON(payload)
 	requireAccepted(t, postDelivery(board, id, "workflow_job", body, signedWith(webhookSecretOfTheApp, body)))
+}
+
+func postDeploymentStatusWith(t *testing.T, board *server.Server, id string, fields map[string]any) {
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal([]byte(recordedPayload(t, "deployment_status_success.json")), &payload))
+	maps.Copy(payload["deployment_status"].(map[string]any), fields)
+	body := mustJSON(payload)
+	requireAccepted(t, postDelivery(board, id, "deployment_status", body, signedWith(webhookSecretOfTheApp, body)))
 }
 
 func postPullRequestWith(t *testing.T, board *server.Server, id, file string, set func(payload map[string]any)) {

@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Keep each deployment status that a webhook brings, and send an update to the open pages of its repository",
       "language": "Go",
       "testable": true,
@@ -47,7 +47,9 @@
         "internal/server/worker_test.go:791-1166",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/branch_change.go",
         "internal/github/branch_change_test.go",
@@ -92,7 +94,10 @@
         "docs/server.md:818-871",
         "docs/server.md:1627-1659"
       ],
-      "depends_on": [2, 3],
+      "depends_on": [
+        2,
+        3
+      ],
       "affected_files": [
         "docs/server.md"
       ]

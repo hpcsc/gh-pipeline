@@ -13,20 +13,22 @@ import (
 var _ poll.Keeper = (*keeper)(nil)
 
 type keeper struct {
-	config     Config
-	store      *store.Store
-	clients    repositoryClients
-	backfiller *backfiller
-	updates    *updates
+	config      Config
+	store       *store.Store
+	clients     repositoryClients
+	backfiller  *backfiller
+	updates     *updates
+	liveCommits *liveCommits
 }
 
 func newKeeper(config Config, clients repositoryClients, store *store.Store, backfiller *backfiller, updates *updates) *keeper {
 	return &keeper{
-		config:     config,
-		store:      store,
-		clients:    clients,
-		backfiller: backfiller,
-		updates:    updates,
+		config:      config,
+		store:       store,
+		clients:     clients,
+		backfiller:  backfiller,
+		updates:     updates,
+		liveCommits: newLiveCommits(config, store),
 	}
 }
 
@@ -242,4 +244,41 @@ func (k *keeper) readHeadCommit(ctx context.Context, change github.PullRequestCh
 		return pipeline.Commit{}, nil, nil, err
 	}
 	return head, runs, files, nil
+}
+
+func (k *keeper) KeepDeployment(ctx context.Context, change github.DeploymentChange) (readErr, err error) {
+	repositoryHeld, err := k.store.HoldsRepository(ctx, change.Repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !repositoryHeld {
+		return nil, nil
+	}
+	if err := k.store.KeepDeployments(ctx, change.Repository.ID, []pipeline.Deployment{change.Deployment}); err != nil {
+		return nil, err
+	}
+	k.updates.send(change.Repository.ID)
+
+	toRead, err := k.liveCommits.toRead(ctx, change.Repository)
+	if err != nil {
+		return nil, err
+	}
+	if len(toRead) == 0 {
+		return nil, nil
+	}
+	client, readErr := k.clients.ForRepository(change.Repository)
+	if readErr == nil {
+		_, readErr, err = k.liveCommits.keep(ctx, client, change.Repository.ID, toRead)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	k.updates.send(change.Repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	if readErr != nil {
+		return readErr, k.backfiller.markToBackfill(ctx, change.Repository.ID)
+	}
+	return nil, nil
 }

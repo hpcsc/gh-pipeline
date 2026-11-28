@@ -1,0 +1,105 @@
+{
+  "action": "created",
+  "deployment_status": {
+    "url": "https://api.github.com/repos/octo-org/payments/deployments/1807/statuses/52005807",
+    "id": 52005807,
+    "node_id": "DES_kwDOKs9vTc4DGYhv",
+    "state": "success",
+    "creator": {
+      "login": "github-actions[bot]",
+      "id": 41898282,
+      "node_id": "MDM6Qm90NDE4OTgyODI=",
+      "url": "https://api.github.com/users/github-actions%5Bbot%5D",
+      "html_url": "https://github.com/apps/github-actions",
+      "type": "Bot",
+      "site_admin": false
+    },
+    "description": "",
+    "environment": "production",
+    "target_url": "https://github.com/octo-org/payments/actions/runs/30434010/job/86201300",
+    "created_at": "2026-11-27T03:12:41Z",
+    "updated_at": "2026-11-27T03:12:41Z",
+    "deployment_url": "https://api.github.com/repos/octo-org/payments/deployments/1807",
+    "repository_url": "https://api.github.com/repos/octo-org/payments",
+    "environment_url": "",
+    "log_url": "https://github.com/octo-org/payments/actions/runs/30434010/job/86201300",
+    "performed_via_github_app": null
+  },
+  "deployment": {
+    "url": "https://api.github.com/repos/octo-org/payments/deployments/1807",
+    "id": 1807,
+    "node_id": "DE_kwDOKs9vTc4AAAcP",
+    "task": "deploy",
+    "original_environment": "production",
+    "environment": "production",
+    "description": null,
+    "created_at": "2026-11-27T03:10:02Z",
+    "updated_at": "2026-11-27T03:12:41Z",
+    "statuses_url": "https://api.github.com/repos/octo-org/payments/deployments/1807/statuses",
+    "repository_url": "https://api.github.com/repos/octo-org/payments",
+    "creator": {
+      "login": "github-actions[bot]",
+      "id": 41898282,
+      "node_id": "MDM6Qm90NDE4OTgyODI=",
+      "url": "https://api.github.com/users/github-actions%5Bbot%5D",
+      "html_url": "https://github.com/apps/github-actions",
+      "type": "Bot",
+      "site_admin": false
+    },
+    "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d",
+    "ref": "release/1.2",
+    "payload": {},
+    "transient_environment": false,
+    "production_environment": true,
+    "performed_via_github_app": {
+      "id": 15368,
+      "slug": "github-actions",
+      "node_id": "MDM6QXBwMTUzNjg=",
+      "name": "GitHub Actions"
+    }
+  },
+  "repository": {
+    "id": 718302541,
+    "node_id": "R_kgDOKs9vTQ",
+    "name": "payments",
+    "full_name": "octo-org/payments",
+    "private": true,
+    "owner": {
+      "login": "octo-org",
+      "id": 9919,
+      "node_id": "O_kgDOAAAmvw",
+      "url": "https://api.github.com/users/octo-org",
+      "html_url": "https://github.com/octo-org",
+      "type": "Organization",
+      "site_admin": false
+    },
+    "html_url": "https://github.com/octo-org/payments",
+    "description": "The payment service",
+    "fork": false,
+    "url": "https://api.github.com/repos/octo-org/payments",
+    "created_at": "2024-10-28T09:21:05Z",
+    "updated_at": "2026-11-26T09:58:40Z",
+    "pushed_at": "2026-11-27T03:08:51Z",
+    "default_branch": "main",
+    "visibility": "private"
+  },
+  "organization": {
+    "login": "octo-org",
+    "id": 9919,
+    "node_id": "O_kgDOAAAmvw",
+    "url": "https://api.github.com/orgs/octo-org"
+  },
+  "sender": {
+    "login": "mona",
+    "id": 2154321,
+    "node_id": "U_kgDOACDfUQ",
+    "url": "https://api.github.com/users/mona",
+    "html_url": "https://github.com/mona",
+    "type": "User",
+    "site_admin": false
+  },
+  "installation": {
+    "id": 52817394,
+    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNTI4MTczOTQ="
+  }
+}

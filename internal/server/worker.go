@@ -107,6 +107,14 @@ func (w *worker) work(ctx context.Context, delivery github.Delivery) error {
 		return w.keepPullRequest(ctx, delivery.ID, pullRequestChange)
 	}
 
+	deploymentChange, found, err := github.ReadDeploymentChange(delivery)
+	if err != nil {
+		return w.skipUnreadable(ctx, delivery.ID, err)
+	}
+	if found {
+		return w.keepDeployment(ctx, delivery.ID, deploymentChange)
+	}
+
 	installationChange, found, err := github.ReadInstallationChange(delivery)
 	if err != nil {
 		return w.skipUnreadable(ctx, delivery.ID, err)
@@ -155,6 +163,17 @@ func (w *worker) keepPullRequest(ctx context.Context, deliveryID string, change 
 	readErr, err := w.keeper.KeepPullRequest(ctx, change)
 	if readErr != nil {
 		w.config.Log.Warn("the worker cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
+	}
+	if err != nil {
+		return err
+	}
+	return w.store.MarkWorked(ctx, deliveryID)
+}
+
+func (w *worker) keepDeployment(ctx context.Context, deliveryID string, change github.DeploymentChange) error {
+	readErr, err := w.keeper.KeepDeployment(ctx, change)
+	if readErr != nil {
+		w.config.Log.Warn("the worker cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment as the delivery gives it, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
 	}
 	if err != nil {
 		return err
