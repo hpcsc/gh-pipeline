@@ -136,7 +136,9 @@ deployment as for a `deployment_status` delivery.
 - [x] A listed deployment that the store does not hold is new when its ID is greater than the ID of each deployment that
   the store holds for its environment. For an environment of which the store holds no deployment, the 10 newest listed
   deployments of that environment are new. The pass reads the newest status of each new deployment with no ETag, and
-  gives the deployment to `Keeper.KeepDeployment`, also a deployment with no status.
+  gives the deployment to `Keeper.KeepDeployment`, also a deployment with no status. It reads every status of the
+  answer before it keeps any, and keeps the new deployments oldest first, with none that is older than a newer one of
+  its environment with the status `success`.
 - [x] A listed deployment that is not new is not read.
 - [x] An answer of 304 changes nothing. The pass keeps the ETag of the list only after the keeper kept each new
   deployment of the answer.
@@ -182,15 +184,15 @@ the variation is a choice of the listed deployments to read from what the store 
 answer before, and the keeper keeps a changed status.
 
 **Acceptance Criteria:**
-- [ ] A deployment has not ended when it has no status, or its state is queued or in progress. A deployment with the
+- [x] A deployment has not ended when it has no status, or its state is queued or in progress. A deployment with the
   status `success`, `failure`, `error` or `inactive` is not read.
-- [ ] Each read of a status sends the ETag of the answer before for that deployment. A 304 changes nothing. A changed
+- [x] Each read of a status sends the ETag of the answer before for that deployment. A 304 changes nothing. A changed
   status goes to `Keeper.KeepDeployment`, and the pass keeps the ETag after the keep.
-- [ ] A deployment whose statuses GitHub answers with 404 is read no more until the next start, and the log tells it
+- [x] A deployment whose statuses GitHub answers with 404 is read no more until the next start, and the log tells it
   once with the repository and the deployment.
-- [ ] A refused read ends the reads of the repository for the pass, with the warning of a repository that the poll
+- [x] A refused read ends the reads of the repository for the pass, with the warning of a repository that the poll
   cannot read, and keeps no ETag of that answer.
-- [ ] A status that makes a deployment the live deployment of its environment shows on an open environments page within
+- [x] A status that makes a deployment the live deployment of its environment shows on an open environments page within
   the time of a pass, and its commit opens in the commits view with its runs after the reads of the keeper.
 
 **Affected Files/Modules:**

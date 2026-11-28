@@ -23,6 +23,7 @@ const (
 	readFailedForADeploymentKeep  = "the poll cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment, and marks the repository to backfill"
 
 	deploymentsToReadOfANewEnvironment = 10
+	deploymentsToFollow                = 50
 )
 
 type Keeper interface {
@@ -46,10 +47,12 @@ type RepositoryPoller struct {
 	clients       Clients
 	keeper        Keeper
 	unusedShare   float64
-	answersBefore map[int64]*answersBefore
-	unreadable    map[int64]bool
-	gone          map[int64]bool
-	installations map[int64]*polledInstallation
+	answersBefore     map[int64]*answersBefore
+	unreadable        map[int64]bool
+	gone              map[int64]bool
+	goneDeployments   map[int64]bool
+	loggedFollowBound map[int64]bool
+	installations     map[int64]*polledInstallation
 }
 
 func NewRepositoryPoller(log *slog.Logger, ready func() bool, store *store.Store, clients Clients, keeper Keeper, unusedShare float64) *RepositoryPoller {
@@ -60,10 +63,12 @@ func NewRepositoryPoller(log *slog.Logger, ready func() bool, store *store.Store
 		clients:       clients,
 		keeper:        keeper,
 		unusedShare:   unusedShare,
-		answersBefore: map[int64]*answersBefore{},
-		unreadable:    map[int64]bool{},
-		gone:          map[int64]bool{},
-		installations: map[int64]*polledInstallation{},
+		answersBefore:     map[int64]*answersBefore{},
+		unreadable:        map[int64]bool{},
+		gone:              map[int64]bool{},
+		goneDeployments:   map[int64]bool{},
+		loggedFollowBound: map[int64]bool{},
+		installations:     map[int64]*polledInstallation{},
 	}
 }
 
@@ -460,6 +465,67 @@ func (p *RepositoryPoller) pollRuns(ctx context.Context, client *github.Client, 
 }
 
 func (p *RepositoryPoller) pollDeployments(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+	held, err := p.store.Deployments(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	if readErr, err := p.pollDeploymentsNotEnded(ctx, client, repository, before, held); readErr != nil || err != nil {
+		return readErr, err
+	}
+	return p.pollNewDeployments(ctx, client, repository, before, held)
+}
+
+func (p *RepositoryPoller) pollDeploymentsNotEnded(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore, held []pipeline.Deployment) (readErr, err error) {
+	followed := p.followedDeployments(repository, held)
+	before.followDeployments(followed)
+	for _, deployment := range followed {
+		read, _, etag, readErr := client.DeploymentStatusIfChanged(ctx, deployment, before.statusETags[deployment.ID])
+		if errors.Is(readErr, github.ErrNotChanged) {
+			continue
+		}
+		if errors.Is(readErr, github.ErrNotFound) {
+			p.goneDeployments[deployment.ID] = true
+			p.log.Info("GitHub no longer gives the statuses of a deployment that the store holds as not ended, and the poll reads them no more", "repository", repository.FullName(), "deployment", deployment.ID)
+			continue
+		}
+		if readErr != nil {
+			return readErr, nil
+		}
+		if read.StatusID != deployment.StatusID {
+			readErr, err := p.keeper.KeepDeployment(ctx, github.DeploymentChange{Repository: repository, Deployment: read})
+			if err != nil {
+				return nil, err
+			}
+			p.logReadFailedForKeep(repository, readFailedForADeploymentKeep, readErr)
+		}
+		before.recordStatusETag(deployment.ID, etag)
+	}
+	return nil, nil
+}
+
+func (p *RepositoryPoller) followedDeployments(repository github.Repository, newestFirst []pipeline.Deployment) []pipeline.Deployment {
+	var notEnded []pipeline.Deployment
+	for _, deployment := range newestFirst {
+		if !p.ended(deployment) && !p.goneDeployments[deployment.ID] {
+			notEnded = append(notEnded, deployment)
+		}
+	}
+	if len(notEnded) <= deploymentsToFollow {
+		return notEnded
+	}
+	if !p.loggedFollowBound[repository.ID] {
+		p.log.Warn("the poll follows the statuses of only some deployments not ended of a repository: the newest first", "repository", repository.FullName(), "followed", deploymentsToFollow, "left_out", len(notEnded)-deploymentsToFollow)
+		p.loggedFollowBound[repository.ID] = true
+	}
+	return notEnded[:deploymentsToFollow]
+}
+
+func (p *RepositoryPoller) ended(deployment pipeline.Deployment) bool {
+	state, _ := deployment.State()
+	return deployment.Status != "" && state.Completed()
+}
+
+func (p *RepositoryPoller) pollNewDeployments(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore, held []pipeline.Deployment) (readErr, err error) {
 	listed, etag, readErr := client.DeploymentsIfChanged(ctx, "", before.deploymentsETag)
 	if errors.Is(readErr, github.ErrNotChanged) {
 		return nil, nil
@@ -467,23 +533,43 @@ func (p *RepositoryPoller) pollDeployments(ctx context.Context, client *github.C
 	if readErr != nil {
 		return readErr, nil
 	}
-	held, err := p.store.Deployments(ctx, repository.ID)
-	if err != nil {
-		return nil, err
-	}
+	var newestFirst []pipeline.Deployment
+	statusETags := map[int64]string{}
 	for _, deployment := range p.newDeployments(listed, held) {
-		withStatus, _, _, readErr := client.DeploymentStatusIfChanged(ctx, deployment, "")
+		withStatus, _, statusETag, readErr := client.DeploymentStatusIfChanged(ctx, deployment, "")
 		if readErr != nil {
 			return readErr, nil
 		}
-		readErr, err := p.keeper.KeepDeployment(ctx, github.DeploymentChange{Repository: repository, Deployment: withStatus})
+		newestFirst = append(newestFirst, withStatus)
+		statusETags[deployment.ID] = statusETag
+	}
+	for _, deployment := range p.deploymentsToKeep(newestFirst) {
+		readErr, err := p.keeper.KeepDeployment(ctx, github.DeploymentChange{Repository: repository, Deployment: deployment})
 		if err != nil {
 			return nil, err
 		}
 		p.logReadFailedForKeep(repository, readFailedForADeploymentKeep, readErr)
+		before.recordStatusETag(deployment.ID, statusETags[deployment.ID])
 	}
 	before.deploymentsETag = etag
 	return nil, nil
+}
+
+func (p *RepositoryPoller) deploymentsToKeep(newestFirst []pipeline.Deployment) []pipeline.Deployment {
+	succeeded := map[string]bool{}
+	var oldestFirst []pipeline.Deployment
+	for _, deployment := range newestFirst {
+		environment := deployment.EnvironmentKey()
+		if succeeded[environment] {
+			continue
+		}
+		oldestFirst = append(oldestFirst, deployment)
+		if state, _ := deployment.State(); state == pipeline.Success {
+			succeeded[environment] = true
+		}
+	}
+	slices.Reverse(oldestFirst)
+	return oldestFirst
 }
 
 func (p *RepositoryPoller) newDeployments(newestFirst, held []pipeline.Deployment) []pipeline.Deployment {
@@ -581,6 +667,7 @@ type answersBefore struct {
 	runsInProgress         []github.RunOfCommit
 	etagsOfRuns            map[int64]*runETags
 	deploymentsETag        string
+	statusETags            map[int64]string
 }
 
 func (a *answersBefore) readAloneAsOpen(number int) {
@@ -600,6 +687,21 @@ func (a *answersBefore) followRuns(runs []github.RunOfCommit) {
 		followed[run.Run.ID] = cmp.Or(a.etagsOfRuns[run.Run.ID], &runETags{})
 	}
 	a.etagsOfRuns = followed
+}
+
+func (a *answersBefore) followDeployments(deployments []pipeline.Deployment) {
+	followed := map[int64]string{}
+	for _, deployment := range deployments {
+		followed[deployment.ID] = a.statusETags[deployment.ID]
+	}
+	a.statusETags = followed
+}
+
+func (a *answersBefore) recordStatusETag(deploymentID int64, etag string) {
+	if a.statusETags == nil {
+		a.statusETags = map[int64]string{}
+	}
+	a.statusETags[deploymentID] = etag
 }
 
 func (a *answersBefore) etagsOf(runID int64) *runETags {

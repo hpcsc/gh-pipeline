@@ -149,6 +149,14 @@ func (f *fakeGitHub) answerCompare(repository github.Repository, token, before, 
 	)
 }
 
+func (f *fakeGitHub) answerCommitsBehind(repository github.Repository, token, sha, branch, status string, aheadBy int) *fakeGitHub {
+	return f.answer(
+		fmt.Sprintf("GET https://api.github.com/repos/%s/compare/%s...%s?per_page=1 Bearer %s", repository.FullName(), sha, url.QueryEscape(branch), token),
+		http.StatusOK,
+		mustJSON(map[string]any{"status": status, "ahead_by": aheadBy, "commits": []any{}}),
+	)
+}
+
 func (f *fakeGitHub) answerEmptyRepository(repository github.Repository, token string) *fakeGitHub {
 	return f.
 		answerDefaultBranch(repository, token, "main").

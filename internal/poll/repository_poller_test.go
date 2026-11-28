@@ -80,6 +80,25 @@ func TestRepositoryPoller(t *testing.T) {
 			answerDeployments(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"deployments-1"`).
 			answerNotChanged(deploymentsRequest(paymentsOfOctoOrg, tokenOfOctoOrg), `W/"deployments-1"`)
 	}
+	deploymentsOfPayments := "GET https://api.github.com/repos/octo-org/payments/deployments?per_page=100"
+	statusOfPayments := func(deploymentID int64) string {
+		return fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/deployments/%d/statuses?per_page=1", deploymentID)
+	}
+	keepDeploymentLine := `msg="the poll cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment, and marks the repository to backfill"`
+	deploymentOf := func(id int64, environment, status string) pipeline.Deployment {
+		deployment := pipeline.Deployment{ID: id, Environment: environment, SHA: addRetryToPayments.SHA, Ref: "main", CreatedAt: createdAt, Subject: addRetryToPayments.Subject}
+		if status != "" {
+			deployment.Status, deployment.StatusID, deployment.StatusAt = status, id+7, createdAt.Add(3*time.Minute)
+		}
+		return deployment
+	}
+	withStatus := func(deployment pipeline.Deployment, status string) pipeline.Deployment {
+		deployment.Status, deployment.StatusID, deployment.StatusAt = status, deployment.ID+8, createdAt.Add(5*time.Minute)
+		return deployment
+	}
+	keepDeployments := func(t *testing.T, dataFolder string, deployments ...pipeline.Deployment) {
+		require.NoError(t, storeIn(t, dataFolder).KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, deployments))
+	}
 	gitHubOfLocalPayments := func() *fakeGitHub {
 		return newFakeGitHub().
 			answerRateLimit(tokenOfTheSession, 5000, 5000, time.Now().Add(time.Hour)).
@@ -717,22 +736,6 @@ func TestRepositoryPoller(t *testing.T) {
 	})
 
 	t.Run("deployments", func(t *testing.T) {
-		deploymentsOfPayments := "GET https://api.github.com/repos/octo-org/payments/deployments?per_page=100"
-		statusOfPayments := func(deploymentID int64) string {
-			return fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/deployments/%d/statuses?per_page=1", deploymentID)
-		}
-		keepDeploymentLine := `msg="the poll cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment, and marks the repository to backfill"`
-		deploymentOf := func(id int64, environment, status string) pipeline.Deployment {
-			deployment := pipeline.Deployment{ID: id, Environment: environment, SHA: addRetryToPayments.SHA, Ref: "main", CreatedAt: createdAt, Subject: addRetryToPayments.Subject}
-			if status != "" {
-				deployment.Status, deployment.StatusID, deployment.StatusAt = status, id+7, createdAt.Add(3*time.Minute)
-			}
-			return deployment
-		}
-		keepDeployments := func(t *testing.T, dataFolder string, deployments ...pipeline.Deployment) {
-			require.NoError(t, storeIn(t, dataFolder).KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, deployments))
-		}
-
 		t.Run("the first pass after a start reads the 100 newest deployments of the repository with no ETag, after each other read of the repository, and keeps each deployment that GitHub created while the board was stopped with its newest status, also one with no status", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
@@ -829,24 +832,73 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
-		t.Run("a refused read of the status of a new deployment keeps no deployment of the answer, ends the reads of the repository for the pass with the warning of a repository that the poll cannot read, and the next pass asks for the deployments again with no ETag", func(t *testing.T) {
+		t.Run("a refused read of the status of an older new deployment keeps none of the answer, so that the next pass keeps each new deployment of it", func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
-				refused := deploymentOf(41200, "production", "failure")
+				held := deploymentOf(41000, "production", "failure")
+				older := deploymentOf(41200, "production", "failure")
+				newest := deploymentOf(41300, "production", "failure")
 				gitHub := gitHubOfPolledPayments().
-					answerDeployments(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"deployments-1"`, refused).
-					answer(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, refused.ID), http.StatusInternalServerError, `{"message":"Server Error"}`)
+					answerDeployments(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"deployments-1"`, newest, older, held).
+					answer(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, older.ID), http.StatusBadGateway, `{"message":"Bad Gateway"}`)
 				log := &runningLog{}
 				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepDeployments(t, dataFolder, held)
+				run(t, board)
+				requireLogged(t, log, `level=WARN msg="the poll cannot read a repository from GitHub, and reads it again in the next pass" repository=octo-org/payments error="github.com answered 502: Bad Gateway"`)
+				synctest.Wait()
+				require.Equal(t, []pipeline.Deployment{held}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+
+				gitHub.answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, "", older)
+
+				requireDeploymentsWithin(t, dataFolder, []pipeline.Deployment{newest, older, held}, 20*time.Second)
+			})
+		})
+
+		t.Run("an error of the store at the keep of an older new deployment leaves the newer ones of the answer to the next pass, which keeps each of them", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				held := deploymentOf(41000, "production", "failure")
+				older := deploymentOf(41200, "production", "failure")
+				newest := deploymentOf(41300, "production", "failure")
+				gitHub := gitHubOfPolledPayments().answerDeployments(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"deployments-1"`, newest, older, held)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepDeployments(t, dataFolder, held)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_older BEFORE INSERT ON deployments WHEN NEW.id = 41200 BEGIN SELECT RAISE(ABORT, 'the store refuses the deployment'); END`)
+				run(t, board)
+				requireLogged(t, log, `level=ERROR msg="the poll cannot use the store, ends the pass, and tries again in the next pass"`)
+				synctest.Wait()
+
+				execute(t, operator, `DROP TRIGGER refuse_older`)
+
+				requireDeploymentsWithin(t, dataFolder, []pipeline.Deployment{newest, older, held}, 20*time.Second)
+			})
+		})
+
+		t.Run("the pass keeps no listed deployment older than a newer deployment of its environment with the status success, as the backfill reads none, and reads the live commit of that newer deployment once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				failedAfter := deploymentOf(41400, "production", "failure")
+				live := deploymentOf(41300, "production", "success")
+				olderSuccess := deploymentOf(41200, "Production", "success")
+				olderFailure := deploymentOf(41100, "production", "failure")
+				staging := deploymentOf(41250, "staging", "failure")
+				gitHub := gitHubOfPolledPayments().
+					answerDeployments(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"deployments-1"`, failedAfter, live, staging, olderSuccess, olderFailure).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, live.SHA).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, live.SHA, live.Ref, "identical", 0)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
 
 				run(t, board)
 
-				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(deploymentsOfPayments)) == 2 }, 20*time.Second, 50*time.Millisecond)
-				synctest.Wait()
-				require.Equal(t, []string{"", ""}, gitHub.ifNoneMatchOf(deploymentsOfPayments))
-				require.Contains(t, log.String(), `level=WARN msg="the poll cannot read a repository from GitHub, and reads it again in the next pass" repository=octo-org/payments error="github.com answered 500: Server Error"`)
-				require.Empty(t, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				counted := live
+				counted.Behind = &pipeline.CommitsBehind{Count: 0, OnBranch: true}
+				requireDeployments(t, dataFolder, []pipeline.Deployment{failedAfter, counted, staging})
+				require.Len(t, requestsOf(gitHub, "/compare/"), 1)
 			})
 		})
 
@@ -903,6 +955,203 @@ func TestRepositoryPoller(t *testing.T) {
 				require.Contains(t, log.String(), `level=WARN `+keepDeploymentLine+` repository=octo-org/payments error="github.com answered 500: Server Error"`)
 				require.Contains(t, log.String(), `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
 				requireDeployments(t, dataFolder, []pipeline.Deployment{live})
+			})
+		})
+	})
+
+	t.Run("deployments not ended", func(t *testing.T) {
+		t.Run("a pass reads the newest status of each deployment that the store holds with no status, or as queued or in progress, and of no deployment that ended with success, failure, error or inactive", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				notEnded := []pipeline.Deployment{deploymentOf(41700, "canary", ""), deploymentOf(41600, "sandbox", "queued"), deploymentOf(41500, "dev", "in_progress")}
+				ended := []pipeline.Deployment{deploymentOf(41400, "qa", "inactive"), deploymentOf(41300, "preview", "error"), deploymentOf(41200, "staging", "failure"), deploymentOf(41100, "production", "success")}
+				gitHub := gitHubOfPolledPayments()
+				for _, deployment := range slices.Concat(notEnded, ended) {
+					gitHub.answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, "", deployment)
+				}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepDeployments(t, dataFolder, slices.Concat(notEnded, ended)...)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(requestsOf(gitHub, deploymentsOfPayments)) == 1 }, 5*time.Second, 10*time.Millisecond)
+				require.ElementsMatch(t, []string{statusOfPayments(41700), statusOfPayments(41600), statusOfPayments(41500)}, requestsOf(gitHub, "/statuses"))
+			})
+		})
+
+		t.Run("the next pass asks for the status of each deployment not ended with the ETag of its answer before, and an unchanged status or an answer of 304 keeps nothing, sends no update and logs no warning", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				queued := deploymentOf(41600, "sandbox", "queued")
+				inProgress := deploymentOf(41500, "dev", "in_progress")
+				gitHub := gitHubOfPolledPayments().
+					answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"status-of-sandbox"`, queued).
+					answerNotChanged(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, queued.ID), `W/"status-of-sandbox"`).
+					answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"status-of-dev"`, inProgress).
+					answerNotChanged(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, inProgress.ID), `W/"status-of-dev"`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepDeployments(t, dataFolder, queued, inProgress)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				startedAt := time.Now()
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(statusOfPayments(inProgress.ID))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				time.Sleep(1500 * time.Millisecond)
+				require.Equal(t, []string{"", `W/"status-of-sandbox"`}, gitHub.ifNoneMatchOf(statusOfPayments(queued.ID)))
+				require.Equal(t, []string{"", `W/"status-of-dev"`}, gitHub.ifNoneMatchOf(statusOfPayments(inProgress.ID)))
+				require.Empty(t, updatesAfter(stream, startedAt))
+				require.NotContains(t, log.String(), "the poll cannot")
+				require.NotContains(t, log.String(), "only some deployments not ended")
+				requireDeployments(t, dataFolder, []pipeline.Deployment{queued, inProgress})
+			})
+		})
+
+		t.Run("a changed status goes to the keeper, which keeps it and sends an update to the open pages, and the next pass asks with the ETag of the changed answer", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				queued := deploymentOf(41600, "sandbox", "queued")
+				started := withStatus(queued, "in_progress")
+				gitHub := gitHubOfPolledPayments().
+					answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"status-2"`, started).
+					answerNotChanged(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, queued.ID), `W/"status-2"`)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepDeployments(t, dataFolder, queued)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				startedAt := time.Now()
+
+				run(t, board)
+
+				requireUpdateWithin(t, stream, startedAt, 2*time.Second)
+				requireDeployments(t, dataFolder, []pipeline.Deployment{started})
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(statusOfPayments(queued.ID))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				require.Equal(t, []string{"", `W/"status-2"`}, gitHub.ifNoneMatchOf(statusOfPayments(queued.ID)))
+			})
+		})
+
+		t.Run("a new deployment that has not ended is followed from the next pass with the ETag of the read that kept it", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				withNoStatus := deploymentOf(41300, "staging", "")
+				gitHub := gitHubOfPolledPayments().
+					answerDeployments(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"deployments-1"`, withNoStatus).
+					answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"status-of-a-new-deployment"`, withNoStatus).
+					answerNotChanged(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, withNoStatus.ID), `W/"status-of-a-new-deployment"`)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(statusOfPayments(withNoStatus.ID))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				require.Equal(t, []string{"", `W/"status-of-a-new-deployment"`}, gitHub.ifNoneMatchOf(statusOfPayments(withNoStatus.ID)))
+				requireDeployments(t, dataFolder, []pipeline.Deployment{withNoStatus})
+			})
+		})
+
+		t.Run("a deployment whose statuses GitHub answers with 404 is read no more until the next start, the log tells it once with the repository and the deployment, and the pass reads the other deployments not ended", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gone := deploymentOf(41600, "sandbox", "queued")
+				inProgress := deploymentOf(41500, "dev", "in_progress")
+				gitHub := gitHubOfPolledPayments().
+					answer(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, gone.ID), http.StatusNotFound, `{"message":"Not Found"}`).
+					answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"status-1"`, inProgress).
+					answerNotChanged(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, inProgress.ID), `W/"status-1"`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepDeployments(t, dataFolder, gone, inProgress)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(statusOfPayments(inProgress.ID))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Len(t, requestsOf(gitHub, statusOfPayments(gone.ID)), 1)
+				require.Equal(t, 1, strings.Count(log.String(), `level=INFO msg="GitHub no longer gives the statuses of a deployment that the store holds as not ended, and the poll reads them no more" repository=octo-org/payments deployment=41600`), log.String())
+				require.NotContains(t, log.String(), "the poll cannot read")
+			})
+		})
+
+		t.Run("a refused read of the status of a deployment not ended keeps nothing, ends the reads of the repository for the pass with the warning of a repository that the poll cannot read, and the next pass asks for it again", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				refused := deploymentOf(41600, "sandbox", "queued")
+				older := deploymentOf(41500, "dev", "in_progress")
+				gitHub := gitHubOfPolledPayments().
+					answer(deploymentStatusRequest(paymentsOfOctoOrg, tokenOfOctoOrg, refused.ID), http.StatusInternalServerError, `{"message":"Server Error"}`).
+					answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, "", older)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepDeployments(t, dataFolder, refused, older)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(requestsOf(gitHub, statusOfPayments(refused.ID))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Contains(t, log.String(), `level=WARN msg="the poll cannot read a repository from GitHub, and reads it again in the next pass" repository=octo-org/payments error="github.com answered 500: Server Error"`)
+				require.Empty(t, requestsOf(gitHub, statusOfPayments(older.ID)))
+				require.Empty(t, requestsOf(gitHub, deploymentsOfPayments))
+				requireDeployments(t, dataFolder, []pipeline.Deployment{refused, older})
+			})
+		})
+
+		t.Run("a status that makes a deployment the live deployment of its environment sends an update to the open pages, and the keeper keeps its commit with its runs and its commits behind its branch", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				inProgress := deploymentOf(41500, "production", "in_progress")
+				live := withStatus(inProgress, "success")
+				live.Behind = &pipeline.CommitsBehind{Count: 0, OnBranch: true}
+				gitHub := gitHubOfPolledPayments().
+					answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"status-2"`, live).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, live.SHA, ci).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, live.SHA, ci.WorkflowPath, deployWorkflow).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, live.SHA, live.Ref, "identical", 0)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepDeployments(t, dataFolder, inProgress)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				startedAt := time.Now()
+
+				run(t, board)
+
+				requireUpdateWithin(t, stream, startedAt, 2*time.Second)
+				requireDeployments(t, dataFolder, []pipeline.Deployment{live})
+				requireRuns(t, dataFolder, []pipeline.Run{ci})
+			})
+		})
+
+		t.Run("a pass follows the 50 newest deployments not ended of a repository, and the log tells once that the poll leaves the others out", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				var withNoStatus []pipeline.Deployment
+				for n := range 52 {
+					withNoStatus = append(withNoStatus, deploymentOf(int64(43052-n), "preview", ""))
+				}
+				gitHub := gitHubOfPolledPayments()
+				for _, deployment := range withNoStatus {
+					gitHub.answerDeploymentStatus(paymentsOfOctoOrg, tokenOfOctoOrg, "", deployment)
+				}
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepDeployments(t, dataFolder, withNoStatus...)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(requestsOf(gitHub, statusOfPayments(withNoStatus[49].ID))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Empty(t, requestsOf(gitHub, statusOfPayments(withNoStatus[50].ID)))
+				require.Empty(t, requestsOf(gitHub, statusOfPayments(withNoStatus[51].ID)))
+				require.Equal(t, 1, strings.Count(log.String(), `level=WARN msg="the poll follows the statuses of only some deployments not ended of a repository: the newest first" repository=octo-org/payments followed=50 left_out=2`), log.String())
 			})
 		})
 	})
@@ -993,7 +1242,7 @@ func TestRepositoryPoller(t *testing.T) {
 				require.Equal(t, []string{"", `W/"jobs-of-ci"`}, gitHub.ifNoneMatchOf(jobsOfPayments(ci.ID)))
 				require.Equal(t, []string{"", `W/"jobs-of-deploy"`}, gitHub.ifNoneMatchOf(jobsOfPayments(deploy.ID)))
 				require.Equal(t, []string{"", `W/"jobs-of-lint"`}, gitHub.ifNoneMatchOf(jobsOfPayments(lint.ID)))
-				require.Equal(t, []string{"", `W/"deployments-1"`}, gitHub.ifNoneMatchOf("GET https://api.github.com/repos/octo-org/payments/deployments?per_page=100"))
+				require.Equal(t, []string{"", `W/"deployments-1"`}, gitHub.ifNoneMatchOf(deploymentsOfPayments))
 				require.Equal(t, []string{""}, gitHub.ifNoneMatchOf(runOfPayments(gone.ID)))
 				require.Empty(t, gitHub.ifNoneMatchOf(runOfPayments(lint.ID)))
 				require.Empty(t, updatesAfter(stream, afterTheFirstPass))
@@ -1440,6 +1689,20 @@ func TestRepositoryPoller(t *testing.T) {
 						answerJobsOf(ledgerOfOctoOrg, tokenOfOctoOrg, ciRunAt(ledgerRun.ID, createdAt), `W/"jobs-of-ledger"`)
 				},
 				change: `CREATE TRIGGER refuse_jobs BEFORE UPDATE ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`,
+			},
+			{
+				name: "a keep of a changed status of a deployment not ended",
+				answer: func(gitHub *fakeGitHub) {
+					started := ledgerDeployment
+					started.Status, started.StatusID = "in_progress", ledgerDeployment.StatusID+1
+					gitHub.answerDeploymentStatus(ledgerOfOctoOrg, tokenOfOctoOrg, `W/"status-of-ledger"`, started)
+				},
+				hold: func(t *testing.T, dataFolder string) {
+					queued := ledgerDeployment
+					queued.Status = "queued"
+					require.NoError(t, storeIn(t, dataFolder).KeepDeployments(context.Background(), ledgerOfOctoOrg.ID, []pipeline.Deployment{queued}))
+				},
+				change: `CREATE TRIGGER refuse_deployments BEFORE UPDATE ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses deployments'); END`,
 			},
 			{
 				name:   "a read of the deployments",
@@ -2757,11 +3020,15 @@ func requirePullRequests(t *testing.T, dataFolder string, expected []pipeline.Pu
 }
 
 func requireDeployments(t *testing.T, dataFolder string, expected []pipeline.Deployment) {
+	requireDeploymentsWithin(t, dataFolder, expected, 5*time.Second)
+}
+
+func requireDeploymentsWithin(t *testing.T, dataFolder string, expected []pipeline.Deployment, longest time.Duration) {
 	opened := storeIn(t, dataFolder)
 	assert.Eventually(t, func() bool {
 		deployments, err := opened.Deployments(context.Background(), paymentsOfOctoOrg.ID)
 		return err == nil && assert.ObjectsAreEqual(expected, deployments)
-	}, 5*time.Second, 10*time.Millisecond)
+	}, longest, 10*time.Millisecond)
 	require.Equal(t, expected, deploymentsIn(t, opened, paymentsOfOctoOrg))
 }
 

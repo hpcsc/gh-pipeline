@@ -46,7 +46,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Follow the newest status of each deployment that has not ended",
       "language": "Go",
       "testable": true,
