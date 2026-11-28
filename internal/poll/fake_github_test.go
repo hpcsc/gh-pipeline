@@ -239,6 +239,23 @@ func (f *fakeGitHub) answerNewestCommit(repository github.Repository, token, sha
 	return f.answerWithHeader(newestCommitRequest(repository, token), http.StatusOK, sha, http.Header{"Etag": {`"` + sha + `"`}})
 }
 
+func (f *fakeGitHub) answerDeployments(repository github.Repository, token, etag string, newestFirst ...pipeline.Deployment) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, deployment := range newestFirst {
+		listed = append(listed, map[string]any{"id": deployment.ID, "environment": deployment.Environment, "sha": deployment.SHA, "ref": deployment.Ref, "created_at": deployment.CreatedAt.Format(time.RFC3339)})
+		f.answerDeploymentStatus(repository, token, "", deployment)
+	}
+	return f.answerWithHeader(deploymentsRequest(repository, token), http.StatusOK, mustJSON(listed), http.Header{"Etag": {etag}})
+}
+
+func (f *fakeGitHub) answerDeploymentStatus(repository github.Repository, token, etag string, deployment pipeline.Deployment) *fakeGitHub {
+	statuses := []map[string]any{}
+	if deployment.Status != "" {
+		statuses = append(statuses, map[string]any{"id": deployment.StatusID, "state": deployment.Status, "created_at": deployment.StatusAt.Format(time.RFC3339)})
+	}
+	return f.answerWithHeader(deploymentStatusRequest(repository, token, deployment.ID), http.StatusOK, mustJSON(statuses), http.Header{"Etag": {etag}})
+}
+
 func (f *fakeGitHub) answerPolledPullRequests(repository github.Repository, token, etag string, pullRequests ...pipeline.PullRequest) *fakeGitHub {
 	listed := []map[string]any{}
 	for _, pullRequest := range pullRequests {
@@ -424,6 +441,14 @@ func pullRequestJSON(pullRequest pipeline.PullRequest, state string) map[string]
 
 func newestCommitRequest(repository github.Repository, token string) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/commits/HEAD Bearer %s", repository.FullName(), token)
+}
+
+func deploymentsRequest(repository github.Repository, token string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments?per_page=100 Bearer %s", repository.FullName(), token)
+}
+
+func deploymentStatusRequest(repository github.Repository, token string, deploymentID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments/%d/statuses?per_page=1 Bearer %s", repository.FullName(), deploymentID, token)
 }
 
 func polledPullRequestsRequest(repository github.Repository, token string) string {

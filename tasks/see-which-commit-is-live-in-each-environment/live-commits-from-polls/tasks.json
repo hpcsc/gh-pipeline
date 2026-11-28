@@ -23,7 +23,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep each new deployment that the newest deployments of a repository list",
       "language": "Go",
       "testable": true,

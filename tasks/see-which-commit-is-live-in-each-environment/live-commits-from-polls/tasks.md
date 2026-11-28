@@ -131,22 +131,22 @@ the answer before. For each new deployment that it must show, it reads its newes
 deployment as for a `deployment_status` delivery.
 
 **Acceptance Criteria:**
-- [ ] The pass reads the deployments after each other read of the repository, so a refusal of the deployments changes
+- [x] The pass reads the deployments after each other read of the repository, so a refusal of the deployments changes
   none of the other reads of the pass.
-- [ ] A listed deployment that the store does not hold is new when its ID is greater than the ID of each deployment that
+- [x] A listed deployment that the store does not hold is new when its ID is greater than the ID of each deployment that
   the store holds for its environment. For an environment of which the store holds no deployment, the 10 newest listed
   deployments of that environment are new. The pass reads the newest status of each new deployment with no ETag, and
   gives the deployment to `Keeper.KeepDeployment`, also a deployment with no status.
-- [ ] A listed deployment that is not new is not read.
-- [ ] An answer of 304 changes nothing. The pass keeps the ETag of the list only after the keeper kept each new
+- [x] A listed deployment that is not new is not read.
+- [x] An answer of 304 changes nothing. The pass keeps the ETag of the list only after the keeper kept each new
   deployment of the answer.
-- [ ] A 404 of the list gives no deployment and no warning. A 403 or another refusal ends the reads of the repository
+- [x] A 404 of the list gives no deployment and no warning. A 403 or another refusal ends the reads of the repository
   for the pass with the warning of a repository that the poll cannot read, and the next pass reads it again.
-- [ ] A refused read of the status of a new deployment ends the reads of the repository for the pass in the same way,
+- [x] A refused read of the status of a new deployment ends the reads of the repository for the pass in the same way,
   and keeps no ETag of the list.
-- [ ] A pass that keeps a deployment sends an update to the open pages of its repository, so the environments page
+- [x] A pass that keeps a deployment sends an update to the open pages of its repository, so the environments page
   shows the deployment within the time of a pass, as a new run shows.
-- [ ] The first pass after a start asks with no ETag, so it keeps each deployment that GitHub created while the board
+- [x] The first pass after a start asks with no ETag, so it keeps each deployment that GitHub created while the board
   was stopped.
 
 **Affected Files/Modules:**

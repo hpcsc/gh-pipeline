@@ -670,7 +670,9 @@ func TestServer(t *testing.T) {
 					answerPolledPullRequests(repository, tokenOfTheSession, `W/"open-1"`).
 					answerNewestRuns(repository, tokenOfTheSession, `W/"newest-1"`).
 					answerRunsInProgress(repository, tokenOfTheSession, `W/"in-progress-1"`).
-					answerMergedPullRequests(repository, tokenOfTheSession)
+					answerMergedPullRequests(repository, tokenOfTheSession).
+					answerWithHeader(deploymentsRequest(repository, tokenOfTheSession, ""), http.StatusOK, deploymentsJSON(), http.Header{"Etag": {`W/"deployments-1"`}}).
+					answer(deploymentsRequest(repository, tokenOfTheSession, "")+` If-None-Match W/"deployments-1"`, http.StatusNotModified, "")
 			}
 			return gitHub
 		}
@@ -704,7 +706,7 @@ func TestServer(t *testing.T) {
 				dataFolder := t.TempDir()
 				backfilledInLocalMode(t, dataFolder, paymentsOfOctoOrg)
 				reset := time.Now().Add(20 * time.Minute)
-				gitHub := gitHubOfTheLocalPoll(paymentsOfOctoOrg).answerWithHeader("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfTheSession, http.StatusOK, `[]`, http.Header{
+				gitHub := gitHubOfTheLocalPoll(paymentsOfOctoOrg).answerWithHeader(deploymentsRequest(paymentsOfOctoOrg, tokenOfTheSession, ""), http.StatusOK, `[]`, http.Header{
 					"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"2500"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)},
 				})
 				log := &runningLog{}

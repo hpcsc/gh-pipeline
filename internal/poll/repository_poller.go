@@ -20,6 +20,9 @@ const (
 	readFailedForARunKeep         = "the poll cannot read the jobs or the workflow file of a run from GitHub, keeps the run as GitHub gives it, and marks the repository to backfill"
 	readFailedForAPushKeep        = "the poll cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill"
 	readFailedForAPullRequestKeep = "the poll cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill"
+	readFailedForADeploymentKeep  = "the poll cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment, and marks the repository to backfill"
+
+	deploymentsToReadOfANewEnvironment = 10
 )
 
 type Keeper interface {
@@ -27,6 +30,7 @@ type Keeper interface {
 	KeepJob(ctx context.Context, change github.JobChange) error
 	KeepPush(ctx context.Context, change github.PushChange) (readErr, err error)
 	KeepPullRequest(ctx context.Context, change github.PullRequestChange) (readErr, err error)
+	KeepDeployment(ctx context.Context, change github.DeploymentChange) (readErr, err error)
 }
 
 type Clients interface {
@@ -232,6 +236,7 @@ func (p *RepositoryPoller) pollChanges(ctx context.Context, client *github.Clien
 		p.pollRuns,
 		p.pollPullRequestsLeftOut,
 		p.pollClosedPullRequests,
+		p.pollDeployments,
 	} {
 		if readErr, err := pollChange(ctx, client, repository, before); readErr != nil || err != nil {
 			return readErr, err
@@ -454,6 +459,56 @@ func (p *RepositoryPoller) pollRuns(ctx context.Context, client *github.Client, 
 	return nil, nil
 }
 
+func (p *RepositoryPoller) pollDeployments(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+	listed, etag, readErr := client.DeploymentsIfChanged(ctx, "", before.deploymentsETag)
+	if errors.Is(readErr, github.ErrNotChanged) {
+		return nil, nil
+	}
+	if readErr != nil {
+		return readErr, nil
+	}
+	held, err := p.store.Deployments(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, deployment := range p.newDeployments(listed, held) {
+		withStatus, _, _, readErr := client.DeploymentStatusIfChanged(ctx, deployment, "")
+		if readErr != nil {
+			return readErr, nil
+		}
+		readErr, err := p.keeper.KeepDeployment(ctx, github.DeploymentChange{Repository: repository, Deployment: withStatus})
+		if err != nil {
+			return nil, err
+		}
+		p.logReadFailedForKeep(repository, readFailedForADeploymentKeep, readErr)
+	}
+	before.deploymentsETag = etag
+	return nil, nil
+}
+
+func (p *RepositoryPoller) newDeployments(newestFirst, held []pipeline.Deployment) []pipeline.Deployment {
+	newestHeld := map[string]int64{}
+	for _, deployment := range held {
+		newestHeld[deployment.EnvironmentKey()] = max(newestHeld[deployment.EnvironmentKey()], deployment.ID)
+	}
+	ofANewEnvironment := map[string]int{}
+	var newDeployments []pipeline.Deployment
+	for _, deployment := range newestFirst {
+		environment := deployment.EnvironmentKey()
+		if newest, heldAny := newestHeld[environment]; heldAny {
+			if deployment.ID > newest {
+				newDeployments = append(newDeployments, deployment)
+			}
+			continue
+		}
+		if ofANewEnvironment[environment] < deploymentsToReadOfANewEnvironment {
+			ofANewEnvironment[environment]++
+			newDeployments = append(newDeployments, deployment)
+		}
+	}
+	return newDeployments
+}
+
 func (p *RepositoryPoller) pollJobs(ctx context.Context, client *github.Client, repository github.Repository, run github.RunOfCommit, etags *runETags) (readErr, err error) {
 	jobs, etag, readErr := client.JobsIfChanged(ctx, run.Run.ID, etags.jobs)
 	if errors.Is(readErr, github.ErrNotChanged) {
@@ -525,6 +580,7 @@ type answersBefore struct {
 	runsInProgressETag     string
 	runsInProgress         []github.RunOfCommit
 	etagsOfRuns            map[int64]*runETags
+	deploymentsETag        string
 }
 
 func (a *answersBefore) readAloneAsOpen(number int) {

@@ -62,7 +62,7 @@ func (d Deployment) fromBranch() bool {
 	return !fullSHA
 }
 
-func (d Deployment) environmentKey() string {
+func (d Deployment) EnvironmentKey() string {
 	// GitHub matches the names of environments with no regard to case
 	return strings.ToLower(d.Environment)
 }
