@@ -52,16 +52,18 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []string{"backfills", "commits", "deliveries", "deployments", "installations", "jobs", "pull_requests", "repositories", "runs", "workflow_files"}, tables)
 		})
 
-		t.Run("a store of the current version keeps every row at open, also its commits, runs, workflow files, pull requests, deployments with their commits behind and deployed commits, and backfills", func(t *testing.T) {
+		t.Run("a store of the current version keeps every row at open, also its commits, runs, workflow files, pull requests, deployments with their commits behind, deployed commits and deploy jobs, and backfills", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			first, err := store.Open(context.Background(), path)
 			require.NoError(t, err)
 			installRepositories(t, first, payments, ledger)
 			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
 			require.NoError(t, first.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{ciRun()}, nil))
-			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, releaseDeployment}))
+			invoicesToWorkers := workersDeployment(1810, 86210001)
+			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, releaseDeployment, invoicesToWorkers}))
 			require.NoError(t, first.KeepCommitsBehind(context.Background(), payments.ID, productionDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true}))
 			keepDeployedCommit(t, first, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+			require.NoError(t, first.KeepDeployJob(context.Background(), payments.ID, invoicesToWorkers.ID, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
 			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
 			require.NoError(t, first.Close())
 
@@ -76,6 +78,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
 			require.Equal(t, []pipeline.Deployment{
+				withMatrixValues(withSubject(invoicesToWorkers, retryCommit.Subject), "invoices"),
 				withSubject(withBehind(productionDeployment, pipeline.CommitsBehind{Count: 3, OnBranch: true}), retryCommit.Subject),
 				withSubject(releaseDeployment, releaseCommit.Subject),
 			}, deploymentsIn(t, opened, payments.ID))
@@ -96,7 +99,7 @@ func TestStore(t *testing.T) {
 			}, keptDeliveries(t, path))
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 5, versionOf(t, path))
+			require.Equal(t, 6, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1, before the pull requests, opens with its installations, repositories and deliveries as they were, no commit, run, job, pull request or backfill, and every repository to backfill", func(t *testing.T) {
@@ -113,7 +116,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 5, versionOf(t, path))
+			require.Equal(t, 6, versionOf(t, path))
 		})
 
 		t.Run("a store of an earlier version that holds pull requests opens with none, because the rebuild drops the table of pull requests too", func(t *testing.T) {
@@ -130,7 +133,7 @@ func TestStore(t *testing.T) {
 
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
-			require.Equal(t, 5, versionOf(t, path))
+			require.Equal(t, 6, versionOf(t, path))
 		})
 
 		t.Run("a store of version 2, before the workflow files, opens with no workflow file, its installations and repositories as they were, and every repository to backfill", func(t *testing.T) {
@@ -150,7 +153,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
 			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 5, versionOf(t, path))
+			require.Equal(t, 6, versionOf(t, path))
 		})
 
 		t.Run("a store of version 3, before the deployments, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, because the rebuild drops the table of deployments too", func(t *testing.T) {
@@ -173,7 +176,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 5, versionOf(t, path))
+			require.Equal(t, 6, versionOf(t, path))
 		})
 
 		t.Run("a store of version 4, before the commits behind, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the commits of the live deployments", func(t *testing.T) {
@@ -197,7 +200,31 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 5, versionOf(t, path))
+			require.Equal(t, 6, versionOf(t, path))
+		})
+
+		t.Run("a store of version 5, before the deploy jobs, opens with no deployment, no commit, run, workflow file or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the deploy job of each deployment", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments, ledger)
+			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, releaseDeployment}))
+			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+			require.NoError(t, first.Close())
+			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 5`)
+			require.NoError(t, err)
+
+			opened := openStore(t, path)
+
+			require.Equal(t, 0, rowsIn(t, path, "deployments"))
+			require.Equal(t, 0, rowsIn(t, path, "workflow_files"))
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+			require.Len(t, keptDeliveries(t, path), 1)
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
+			require.Equal(t, 6, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1 keeps a pull request with its head commit and its runs after the open", func(t *testing.T) {
@@ -257,17 +284,17 @@ func TestStore(t *testing.T) {
 			installRepositories(t, first, payments)
 			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
 			require.NoError(t, first.Close())
-			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 1000`)
+			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 7`)
 			require.NoError(t, err)
 			tables := tablesOf(t, path)
 
 			_, err = store.Open(context.Background(), path)
 
 			require.ErrorContains(t, err, "the server cannot open the store "+path)
-			require.ErrorContains(t, err, "version 1000")
+			require.ErrorContains(t, err, "version 7")
 			require.Equal(t, tables, tablesOf(t, path))
 			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 2}, rowsOfCommits(t, path))
-			require.Equal(t, 1000, versionOf(t, path))
+			require.Equal(t, 7, versionOf(t, path))
 		})
 
 		failedRebuilds := []struct {
@@ -3562,6 +3589,102 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []pipeline.Deployment{withBehind(productionDeployment, pipeline.CommitsBehind{Count: 2, OnBranch: true})}, deploymentsIn(t, opened, payments.ID))
 		})
 
+		t.Run("keeps the job that the status of a deployment names, as a deploy job to read while the store holds no such job", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withJobToRead(workersDeployment(1810, 86210001))}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment whose job the store holds as a job of a run that it keeps with its workflow file takes the job in the same keep, has no deploy job to read, and gives the matrix values of the job", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{workersRun()}, github.WorkflowFiles{workersWorkflowPath: workersWorkflowFile}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withMatrixValues(withSubject(workersDeployment(1810, 86210001), retryCommit.Subject), "invoices")}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment whose job the store holds as a job of a run with no workflow file has its deploy job to read", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{workersRun()}, nil))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withJobToRead(withSubject(workersDeployment(1810, 86210001), retryCommit.Subject))}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment whose job the store holds only as a job of a run of another repository has its deploy job to read", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, []pipeline.Run{workersRun()}, github.WorkflowFiles{workersWorkflowPath: workersWorkflowFile}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withJobToRead(workersDeployment(1810, 86210001))}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		for name, laterJobID := range map[string]int64{"another job": 86210002, "no job": 0} {
+			t.Run("a later status that names "+name+" keeps the job ID that the store holds", func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withStatus(workersDeployment(1810, 86210001), "in_progress", 52004510)}))
+				later := workersDeployment(1810, laterJobID)
+
+				err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{later})
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Deployment{withJobToRead(workersDeployment(1810, 86210001))}, deploymentsIn(t, opened, payments.ID))
+			})
+		}
+
+		t.Run("a later status keeps the deploy job that the store holds, with its matrix values", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withStatus(workersDeployment(1810, 86210001), "in_progress", 52004510)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 0)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withMatrixValues(workersDeployment(1810, 86210001), "invoices")}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment that the store holds with no job takes the job of a later status that names one", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withStatus(workersDeployment(1810, 0), "queued", 52004510)}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withJobToRead(workersDeployment(1810, 86210001))}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deploy job that the store took from a job of a run stays, with its matrix values, after a new attempt of the run takes that job out of the store", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{workersRun()}, github.WorkflowFiles{workersWorkflowPath: workersWorkflowFile}))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+			secondAttempt := workersRun()
+			secondAttempt.Attempt = 2
+			secondAttempt.Jobs = []pipeline.Job{{ID: 86210101, Name: "Deploy invoices to workers", Status: "queued"}}
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, secondAttempt, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{{ID: 86210101, Name: "Deploy invoices to workers", Status: "queued"}}, runsIn(t, opened, payments.ID, retryCommit.SHA)[0].Jobs)
+			require.Equal(t, []pipeline.Deployment{withMatrixValues(withSubject(workersDeployment(1810, 86210001), retryCommit.Subject), "invoices")}, deploymentsIn(t, opened, payments.ID))
+		})
+
 		hundredNewerDeployments := func() []pipeline.Deployment {
 			var newer []pipeline.Deployment
 			for id := int64(2001); id <= 2100; id++ {
@@ -3708,6 +3831,20 @@ func TestStore(t *testing.T) {
 			})
 		}
 
+		t.Run("a keep of the deploy job of a deployment from a job of a run that the store refuses gives an error that names the repository, and the store keeps nothing of the keep", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{workersRun()}, github.WorkflowFiles{workersWorkflowPath: workersWorkflowFile}))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE UPDATE OF job_name ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses the deploy job'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)})
+
+			require.ErrorContains(t, err, "the server cannot keep the deployments of the repository 718302541")
+			require.Equal(t, 0, rowsIn(t, path, "deployments"))
+		})
+
 		t.Run("a store that cannot read whether it holds the repository gives an error that names the repository", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			opened := openStore(t, path)
@@ -3737,6 +3874,46 @@ func TestStore(t *testing.T) {
 				withSubject(stagingDeployment, refundRetryHead.Subject),
 				withSubject(productionDeployment, retryCommit.Subject),
 				ofReleaseBranch,
+			}, deployments)
+		})
+
+		t.Run("gives each deployment the matrix values that the name rule reads from the name of its deploy job in the workflow file of its run, and none for a job of no matrix or a job that no YAML job matches", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{workersRun()}, github.WorkflowFiles{workersWorkflowPath: workersWorkflowFile}))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{
+				workersDeployment(1810, 86210001),
+				workersDeployment(1811, 86210003),
+				workersDeployment(1812, 86210004),
+				workersDeployment(1813, 86210005),
+			}))
+
+			deployments, err := opened.Deployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{
+				withSubject(workersDeployment(1813, 86210005), retryCommit.Subject),
+				withSubject(workersDeployment(1812, 86210004), retryCommit.Subject),
+				withMatrixValues(withSubject(workersDeployment(1811, 86210003), retryCommit.Subject), "invoices, eu"),
+				withMatrixValues(withSubject(workersDeployment(1810, 86210001), retryCommit.Subject), "invoices"),
+			}, deployments)
+		})
+
+		t.Run("gives the deploy jobs of two workflow files each the matrix values of its own file", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001), workersDeployment(1811, 86220001)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			regions := github.WorkflowFile{BlobSHA: "6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d", Content: "name: Regions\non: push\njobs:\n  payouts:\n    name: Deploy payouts to ${{ matrix.region }}\n    strategy:\n      matrix:\n        region: [eu, us]\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
+			payoutsToEU := github.JobChange{RunID: 30435002, RunAttempt: 1, Job: pipeline.Job{ID: 86220001, Name: "Deploy payouts to eu"}}
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1811, payoutsToEU, ".github/workflows/regions.yml", regions))
+
+			deployments, err := opened.Deployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{
+				withMatrixValues(workersDeployment(1811, 86220001), "eu"),
+				withMatrixValues(workersDeployment(1810, 86210001), "invoices"),
 			}, deployments)
 		})
 
@@ -3790,7 +3967,7 @@ func TestStore(t *testing.T) {
 			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, stagingDeployment}))
 			_, err := asOperator(t, path).Exec(`ALTER TABLE deployments RENAME TO deployments_aside;
 				CREATE VIEW deployments AS SELECT repository_id, id, CASE WHEN id = 1802 THEN json('the store cannot read this row') ELSE environment END AS environment,
-					sha, ref, created_at, status, status_id, status_at FROM deployments_aside`)
+					sha, ref, created_at, status, status_id, status_at, commits_behind, on_branch, job_id, job_name, run_id, workflow_path, workflow_blob_sha FROM deployments_aside`)
 			require.NoError(t, err)
 
 			deployments, err := opened.Deployments(context.Background(), payments.ID)
@@ -3798,6 +3975,35 @@ func TestStore(t *testing.T) {
 			require.Nil(t, deployments)
 			require.ErrorContains(t, err, "the server cannot read the deployments of the repository 718302541")
 		})
+
+		fileFailures := []struct {
+			name   string
+			change string
+		}{
+			{name: "cannot read the workflow files of the deploy jobs", change: `ALTER TABLE workflow_files RENAME TO workflow_files_aside`},
+			{name: "holds a workflow file of a deploy job with no content", change: `ALTER TABLE workflow_files RENAME TO workflow_files_aside;
+				CREATE VIEW workflow_files AS SELECT repository_id, path, blob_sha, NULL AS content FROM workflow_files_aside`},
+			{name: "fails on a later workflow file of the deploy jobs", change: `ALTER TABLE workflow_files RENAME TO workflow_files_aside;
+				CREATE VIEW workflow_files AS SELECT repository_id, path, blob_sha, CASE WHEN path = '.github/workflows/workers.yml' THEN json('the store cannot read this file') ELSE content END AS content FROM workflow_files_aside`},
+		}
+		for _, failure := range fileFailures {
+			t.Run("a store that "+failure.name+" gives an error that names the repository, and no deployments", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001), workersDeployment(1811, 86220001)}))
+				require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+				regions := github.WorkflowFile{BlobSHA: "6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d", Content: "name: Regions\non: push\njobs:\n  payouts:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
+				require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1811, github.JobChange{RunID: 30435002, RunAttempt: 1, Job: pipeline.Job{ID: 86220001, Name: "payouts"}}, ".github/workflows/regions.yml", regions))
+				_, err := asOperator(t, path).Exec(failure.change)
+				require.NoError(t, err)
+
+				deployments, err := opened.Deployments(context.Background(), payments.ID)
+
+				require.Nil(t, deployments)
+				require.ErrorContains(t, err, "the server cannot read the deployments of the repository 718302541")
+			})
+		}
 
 		for _, column := range []string{"created_at", "status_at", "status_id"} {
 			t.Run("a deployment whose "+column+" the store cannot read gives an error that names the repository, and no deployments", func(t *testing.T) {
@@ -3814,6 +4020,192 @@ func TestStore(t *testing.T) {
 				require.ErrorContains(t, err, "the server cannot read the deployments of the repository 718302541")
 			})
 		}
+	})
+
+	t.Run("keep deploy job", func(t *testing.T) {
+		t.Run("keeps the job name, the run and the workflow file that the board read for a deployment whose deploy job is to read, and the deployment has no deploy job to read and gives the matrix values of the job", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1811, 86210003)}))
+
+			err := opened.KeepDeployJob(context.Background(), payments.ID, 1811, workersJob(86210003), workersWorkflowPath, workersWorkflowFile)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withMatrixValues(workersDeployment(1811, 86210003), "invoices, eu")}, deploymentsIn(t, opened, payments.ID))
+			path, file, found, err := opened.WorkflowFileOfRun(context.Background(), payments.ID, 30435001)
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, workersWorkflowPath, path)
+			require.Equal(t, workersWorkflowFile, file)
+		})
+
+		notGiven := []struct {
+			name string
+			job  github.JobChange
+			path string
+		}{
+			{name: "a job that GitHub does not give"},
+			{name: "a run that GitHub does not give", job: workersJob(86210001)},
+			{name: "a workflow file that GitHub does not give", job: workersJob(86210001), path: workersWorkflowPath},
+		}
+		for _, read := range notGiven {
+			t.Run(read.name+" keeps the deploy job as read, with no matrix values", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+
+				err := opened.KeepDeployJob(context.Background(), payments.ID, 1810, read.job, read.path, github.WorkflowFile{})
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Deployment{workersDeployment(1810, 86210001)}, deploymentsIn(t, opened, payments.ID))
+				require.Equal(t, 0, rowsIn(t, path, "workflow_files"))
+			})
+		}
+
+		t.Run("a deployment whose deploy job the store holds keeps the held deploy job", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+
+			err := opened.KeepDeployJob(context.Background(), payments.ID, 1810, github.JobChange{}, "", github.WorkflowFile{})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withMatrixValues(workersDeployment(1810, 86210001), "invoices")}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment that the store does not hold, or holds only for another repository, keeps nothing and gives no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+
+			err := opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile)
+
+			require.NoError(t, err)
+			require.Equal(t, 0, rowsIn(t, path, "workflow_files"))
+			require.Equal(t, []pipeline.Deployment{withJobToRead(workersDeployment(1810, 86210001))}, deploymentsIn(t, opened, ledger.ID))
+		})
+
+		t.Run("a deployment that another connection trims while the keep waits for the write lock keeps nothing and gives no error", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+				holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1810`)
+
+				err := opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile)
+
+				require.NoError(t, err)
+				require.Equal(t, 0, rowsIn(t, path, "workflow_files"))
+				require.Equal(t, 0, rowsIn(t, path, "deployments"))
+			})
+		})
+
+		refusals := map[string]string{
+			"the deploy job":    `CREATE TRIGGER refuse BEFORE UPDATE ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses the deploy job'); END`,
+			"the workflow file": `CREATE TRIGGER refuse BEFORE INSERT ON workflow_files BEGIN SELECT RAISE(ABORT, 'the store refuses the workflow file'); END`,
+		}
+		for refused, trigger := range refusals {
+			t.Run("a keep whose "+refused+" the store refuses gives an error that names the deployment and the repository, and the deploy job stays to read", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+				_, err := asOperator(t, path).Exec(trigger)
+				require.NoError(t, err)
+
+				err = opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile)
+
+				require.ErrorContains(t, err, "the server cannot keep the deploy job of the deployment 1810 of the repository 718302541")
+				require.Equal(t, []pipeline.Deployment{withJobToRead(workersDeployment(1810, 86210001))}, deploymentsIn(t, opened, payments.ID))
+			})
+		}
+	})
+
+	t.Run("workflow file of run", func(t *testing.T) {
+		t.Run("gives the workflow path and the workflow file of a run that the store keeps, also when the store holds the run at a later attempt than the attempt of a job", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+
+			path, file, found, err := opened.WorkflowFileOfRun(context.Background(), payments.ID, deployRun().ID)
+
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, deployWorkflowPath, path)
+			require.Equal(t, deployWorkflowFile, file)
+		})
+
+		t.Run("gives the workflow path and the workflow file of a run whose file the deploy job of another deployment holds", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+
+			path, file, found, err := opened.WorkflowFileOfRun(context.Background(), payments.ID, 30435001)
+
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, workersWorkflowPath, path)
+			require.Equal(t, workersWorkflowFile, file)
+		})
+
+		noFile := []struct {
+			name string
+			keep func(t *testing.T, opened *store.Store)
+		}{
+			{
+				name: "a run that the store holds only for another repository",
+				keep: func(t *testing.T, opened *store.Store) {
+					require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, []pipeline.Run{workersRun()}, github.WorkflowFiles{workersWorkflowPath: workersWorkflowFile}))
+				},
+			},
+			{
+				name: "a run that the store holds with no workflow file",
+				keep: func(t *testing.T, opened *store.Store) {
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{workersRun()}, nil))
+				},
+			},
+			{
+				name: "a run whose deploy job the store holds with no workflow file",
+				keep: func(t *testing.T, opened *store.Store) {
+					require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+					require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, github.WorkflowFile{}))
+				},
+			},
+			{
+				name: "a run that the store does not hold",
+				keep: func(t *testing.T, opened *store.Store) {},
+			},
+		}
+		for _, run := range noFile {
+			t.Run(run.name+" gives found = false", func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments, ledger)
+				run.keep(t, opened)
+
+				_, _, found, err := opened.WorkflowFileOfRun(context.Background(), payments.ID, 30435001)
+
+				require.NoError(t, err)
+				require.False(t, found)
+			})
+		}
+
+		t.Run("a store that cannot read the workflow files gives an error that names the run and the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE workflow_files RENAME TO workflow_files_aside`)
+			require.NoError(t, err)
+
+			_, _, found, err := opened.WorkflowFileOfRun(context.Background(), payments.ID, 30435001)
+
+			require.ErrorContains(t, err, "the server cannot read the workflow file of the run 30435001 of the repository 718302541")
+			require.False(t, found)
+		})
 	})
 
 	t.Run("keep deployed commit", func(t *testing.T) {
@@ -4248,6 +4640,77 @@ func releaseRun() pipeline.Run {
 			{ID: 86200801, Name: "deploy", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 19, 16, 21, 9, 0, time.UTC), EndedAt: time.Date(2026, 11, 19, 16, 44, 50, 0, time.UTC)},
 		},
 	}
+}
+
+const workersWorkflowPath = ".github/workflows/workers.yml"
+
+var workersWorkflowFile = github.WorkflowFile{
+	BlobSHA: "4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f",
+	Content: "name: Workers\non: push\njobs:\n" +
+		"  workers:\n    name: Deploy ${{ matrix.service }} to workers\n    strategy:\n      matrix:\n        service: [invoices, payouts]\n    runs-on: ubuntu-latest\n    environment: workers\n    steps:\n      - run: ./deploy\n" +
+		"  release:\n    strategy:\n      matrix:\n        service: [invoices]\n        region: [eu]\n    runs-on: ubuntu-latest\n    environment: workers\n    steps:\n      - run: ./release\n" +
+		"  smoke:\n    runs-on: ubuntu-latest\n    environment: workers\n    steps:\n      - run: ./smoke\n",
+}
+
+func workersRun() pipeline.Run {
+	job := func(id int64, name string) pipeline.Job {
+		return pipeline.Job{ID: id, Name: name, Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 32, 0, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 35, 0, 0, time.UTC)}
+	}
+	return pipeline.Run{
+		ID:           30435001,
+		WorkflowName: "Workers",
+		WorkflowPath: workersWorkflowPath,
+		Event:        "push",
+		Actor:        "mona",
+		Status:       "completed",
+		Conclusion:   "success",
+		Attempt:      1,
+		URL:          "https://github.com/octo-org/payments/actions/runs/30435001",
+		CreatedAt:    time.Date(2026, 11, 20, 9, 31, 30, 0, time.UTC),
+		StartedAt:    time.Date(2026, 11, 20, 9, 31, 40, 0, time.UTC),
+		EndedAt:      time.Date(2026, 11, 20, 9, 35, 0, 0, time.UTC),
+		Jobs: []pipeline.Job{
+			job(86210001, "Deploy invoices to workers"),
+			job(86210002, "Deploy payouts to workers"),
+			job(86210003, "release (invoices, eu)"),
+			job(86210004, "smoke"),
+			job(86210005, "cleanup"),
+		},
+	}
+}
+
+func workersJob(jobID int64) github.JobChange {
+	for _, job := range workersRun().Jobs {
+		if job.ID == jobID {
+			return github.JobChange{RunID: workersRun().ID, RunAttempt: 1, Job: job}
+		}
+	}
+	panic(fmt.Sprintf("the run of the workers has no job %d", jobID))
+}
+
+func workersDeployment(id, jobID int64) pipeline.Deployment {
+	createdAt := time.Date(2026, 11, 20, 9, 32, 0, 0, time.UTC)
+	return pipeline.Deployment{
+		ID:          id,
+		Environment: "workers",
+		SHA:         retryCommit.SHA,
+		Ref:         "main",
+		CreatedAt:   createdAt,
+		Status:      "success",
+		StatusID:    52004500 + id,
+		StatusAt:    createdAt.Add(3 * time.Minute),
+		JobID:       jobID,
+	}
+}
+
+func withJobToRead(deployment pipeline.Deployment) pipeline.Deployment {
+	deployment.JobToRead = true
+	return deployment
+}
+
+func withMatrixValues(deployment pipeline.Deployment, matrixValues string) pipeline.Deployment {
+	deployment.MatrixValues = matrixValues
+	return deployment
 }
 
 func keepDeployedCommit(t *testing.T, opened *store.Store, repositoryID, deploymentID int64, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) {

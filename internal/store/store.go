@@ -23,7 +23,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 5
+const version = 6
 
 const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2
 	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)`
@@ -124,10 +124,16 @@ var schema = []string{
 		status_at TEXT NOT NULL,
 		commits_behind INTEGER,
 		on_branch INTEGER,
+		job_id INTEGER NOT NULL,
+		job_name TEXT,
+		run_id INTEGER NOT NULL DEFAULT 0,
+		workflow_path TEXT NOT NULL DEFAULT '',
+		workflow_blob_sha TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (repository_id, id)
 	)`,
 	`CREATE INDEX IF NOT EXISTS deployments_of_environment ON deployments (repository_id, environment, id)`,
 	`CREATE INDEX IF NOT EXISTS deployments_of_commit ON deployments (repository_id, sha)`,
+	`CREATE INDEX IF NOT EXISTS deployments_of_run ON deployments (repository_id, run_id)`,
 	`CREATE TABLE IF NOT EXISTS backfills (
 		repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
 		finished_at TEXT NOT NULL
@@ -896,14 +902,25 @@ func (s *Store) KeepDeployments(ctx context.Context, repositoryID int64, deploym
 		for _, deployment := range deployments {
 			environments[deployment.Environment] = true
 			_, err := conn.ExecContext(ctx,
-				`INSERT INTO deployments (repository_id, id, environment, sha, ref, created_at, status, status_id, status_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT (repository_id, id) DO UPDATE SET status = excluded.status, status_id = excluded.status_id, status_at = excluded.status_at
+				`INSERT INTO deployments (repository_id, id, environment, sha, ref, created_at, status, status_id, status_at, job_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT (repository_id, id) DO UPDATE SET status = excluded.status, status_id = excluded.status_id, status_at = excluded.status_at,
+						job_id = CASE deployments.job_id WHEN 0 THEN excluded.job_id ELSE deployments.job_id END
 					WHERE excluded.status_id > deployments.status_id`,
-				repositoryID, deployment.ID, deployment.Environment, deployment.SHA, deployment.Ref, s.timeText(deployment.CreatedAt), deployment.Status, deployment.StatusID, s.timeText(deployment.StatusAt),
+				repositoryID, deployment.ID, deployment.Environment, deployment.SHA, deployment.Ref, s.timeText(deployment.CreatedAt), deployment.Status, deployment.StatusID, s.timeText(deployment.StatusAt), deployment.JobID,
 			)
 			if err != nil {
 				return err
 			}
+		}
+		_, err := conn.ExecContext(ctx,
+			`UPDATE deployments SET job_name = jobs.name, run_id = runs.id, workflow_path = runs.workflow_path, workflow_blob_sha = runs.workflow_blob_sha
+				FROM jobs JOIN runs ON runs.id = jobs.run_id AND runs.attempt = jobs.run_attempt
+					JOIN workflow_files ON workflow_files.repository_id = runs.repository_id AND workflow_files.path = runs.workflow_path AND workflow_files.blob_sha = runs.workflow_blob_sha
+				WHERE deployments.repository_id = ?1 AND deployments.job_name IS NULL AND jobs.id = deployments.job_id AND runs.repository_id = ?1`,
+			repositoryID,
+		)
+		if err != nil {
+			return err
 		}
 		for environment := range environments {
 			for _, statement := range []statement{s.unneededCommitsOfTrimmedDeploymentsStatement(repositoryID, environment), s.trimDeploymentsStatement(repositoryID, environment)} {
@@ -937,6 +954,50 @@ func (s *Store) KeepDeployedCommit(ctx context.Context, repositoryID, deployment
 	return kept, nil
 }
 
+func (s *Store) KeepDeployJob(ctx context.Context, repositoryID, deploymentID int64, job github.JobChange, workflowPath string, file github.WorkflowFile) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		kept, err := conn.ExecContext(ctx,
+			`UPDATE deployments SET job_name = ?, run_id = ?, workflow_path = ?, workflow_blob_sha = ? WHERE repository_id = ? AND id = ? AND job_name IS NULL`,
+			job.Job.Name, job.RunID, workflowPath, file.BlobSHA, repositoryID, deploymentID,
+		)
+		if err != nil {
+			return err
+		}
+		if count, _ := kept.RowsAffected(); count == 0 || file.BlobSHA == "" {
+			return nil
+		}
+		_, err = conn.ExecContext(ctx,
+			`INSERT INTO workflow_files (repository_id, path, blob_sha, content) VALUES (?, ?, ?, ?) ON CONFLICT (repository_id, path, blob_sha) DO NOTHING`,
+			repositoryID, workflowPath, file.BlobSHA, file.Content,
+		)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the deploy job of the deployment %d of the repository %d: %w", deploymentID, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) WorkflowFileOfRun(ctx context.Context, repositoryID, runID int64) (path string, file github.WorkflowFile, found bool, err error) {
+	err = s.db.QueryRowContext(ctx,
+		`SELECT workflow_files.path, workflow_files.blob_sha, workflow_files.content FROM (
+				SELECT workflow_path, workflow_blob_sha FROM runs WHERE repository_id = ?1 AND id = ?2
+				UNION ALL
+				SELECT workflow_path, workflow_blob_sha FROM deployments WHERE repository_id = ?1 AND run_id = ?2
+			) AS held
+			JOIN workflow_files ON workflow_files.repository_id = ?1 AND workflow_files.path = held.workflow_path AND workflow_files.blob_sha = held.workflow_blob_sha
+			LIMIT 1`,
+		repositoryID, runID,
+	).Scan(&path, &file.BlobSHA, &file.Content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", github.WorkflowFile{}, false, nil
+	}
+	if err != nil {
+		return "", github.WorkflowFile{}, false, fmt.Errorf("the server cannot read the workflow file of the run %d of the repository %d: %w", runID, repositoryID, err)
+	}
+	return path, file, true, nil
+}
+
 func (s *Store) KeepCommitsBehind(ctx context.Context, repositoryID, deploymentID int64, behind pipeline.CommitsBehind) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE deployments SET commits_behind = ?, on_branch = ? WHERE repository_id = ? AND id = ?`,
@@ -959,7 +1020,7 @@ func (s *Store) Deployments(ctx context.Context, repositoryID int64) ([]pipeline
 func (s *Store) deployments(ctx context.Context, repositoryID int64) ([]pipeline.Deployment, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT deployments.created_at, deployments.status_at, deployments.id, deployments.environment, deployments.sha, deployments.ref, deployments.status, deployments.status_id, coalesce(commits.subject, ''),
-				deployments.commits_behind, deployments.on_branch
+				deployments.commits_behind, deployments.on_branch, deployments.job_id, deployments.job_id != 0 AND deployments.job_name IS NULL, coalesce(deployments.job_name, ''), deployments.workflow_blob_sha
 			FROM deployments LEFT JOIN commits ON commits.repository_id = deployments.repository_id AND commits.sha = deployments.sha
 			WHERE deployments.repository_id = ? ORDER BY deployments.id DESC`,
 		repositoryID,
@@ -970,12 +1031,15 @@ func (s *Store) deployments(ctx context.Context, repositoryID int64) ([]pipeline
 	defer func() { _ = rows.Close() }()
 
 	var deployments []pipeline.Deployment
+	deployJobsOfFile := map[string][]int{}
+	var jobNames []string
 	for rows.Next() {
 		var deployment pipeline.Deployment
-		var createdAt, statusAt string
+		var createdAt, statusAt, jobName, blobSHA string
 		var commitsBehind sql.NullInt64
 		var onBranch sql.NullBool
-		if err := rows.Scan(&createdAt, &statusAt, &deployment.ID, &deployment.Environment, &deployment.SHA, &deployment.Ref, &deployment.Status, &deployment.StatusID, &deployment.Subject, &commitsBehind, &onBranch); err != nil {
+		if err := rows.Scan(&createdAt, &statusAt, &deployment.ID, &deployment.Environment, &deployment.SHA, &deployment.Ref, &deployment.Status, &deployment.StatusID, &deployment.Subject, &commitsBehind, &onBranch,
+			&deployment.JobID, &deployment.JobToRead, &jobName, &blobSHA); err != nil {
 			return nil, err
 		}
 		if deployment.CreatedAt, err = s.timeOf(createdAt); err != nil {
@@ -987,9 +1051,51 @@ func (s *Store) deployments(ctx context.Context, repositoryID int64) ([]pipeline
 		if commitsBehind.Valid {
 			deployment.Behind = &pipeline.CommitsBehind{Count: int(commitsBehind.Int64), OnBranch: onBranch.Bool}
 		}
+		deployJobsOfFile[blobSHA] = append(deployJobsOfFile[blobSHA], len(deployments))
+		jobNames = append(jobNames, jobName)
 		deployments = append(deployments, deployment)
 	}
-	return deployments, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	contents, err := s.contentsOfFiles(ctx, repositoryID, slices.Collect(maps.Keys(deployJobsOfFile)))
+	if err != nil {
+		return nil, err
+	}
+	for blobSHA, indexes := range deployJobsOfFile {
+		var deployJobs []pipeline.Job
+		for _, i := range indexes {
+			deployJobs = append(deployJobs, pipeline.Job{Name: jobNames[i]})
+		}
+		given := github.WorkflowFile{Content: contents[blobSHA]}.GiveYAMLJobs(deployJobs)
+		for n, i := range indexes {
+			deployments[i].MatrixValues = given[n].MatrixValues
+		}
+	}
+	return deployments, nil
+}
+
+func (s *Store) contentsOfFiles(ctx context.Context, repositoryID int64, blobSHAs []string) (map[string]string, error) {
+	held, _ := json.Marshal(blobSHAs)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT blob_sha, content FROM workflow_files WHERE repository_id = ? AND blob_sha IN (SELECT value FROM json_each(?)) ORDER BY path, blob_sha`,
+		repositoryID, string(held),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	contents := map[string]string{}
+	for rows.Next() {
+		var blobSHA, content string
+		if err := rows.Scan(&blobSHA, &content); err != nil {
+			return nil, err
+		}
+		contents[blobSHA] = content
+	}
+	return contents, rows.Err()
 }
 
 func (s *Store) DeletePullRequest(ctx context.Context, repositoryID int64, number int) error {

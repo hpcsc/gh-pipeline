@@ -31,7 +31,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the deploy job of each deployment in the store, and give its matrix values at each read",
       "language": "Go",
       "testable": true,

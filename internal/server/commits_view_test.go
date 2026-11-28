@@ -716,7 +716,7 @@ func TestCommitsView(t *testing.T) {
 		}{
 			{name: "the pull requests of the repository", change: `ALTER TABLE pull_requests RENAME TO pull_requests_aside`},
 			{name: "the runs of a head commit", change: `ALTER TABLE jobs RENAME TO jobs_aside`},
-			{name: "the workflow files of a head commit", change: `ALTER TABLE workflow_files RENAME TO workflow_files_aside`},
+			{name: "the workflow files of a head commit", change: `ALTER TABLE runs RENAME COLUMN workflow_blob_sha TO workflow_blob_sha_aside`},
 		}
 		for _, failure := range failures {
 			t.Run("a store that cannot read "+failure.name+" shows a message and writes the error to the log", func(t *testing.T) {
@@ -1055,7 +1055,7 @@ func TestCommitsView(t *testing.T) {
 		}{
 			{name: "the selected commit", change: `UPDATE commits SET committed_at = 'yesterday' WHERE on_default_branch = 0`},
 			{name: "the runs of the selected commit", change: `ALTER TABLE jobs RENAME TO jobs_aside`},
-			{name: "the workflow files of the selected commit", change: `ALTER TABLE workflow_files RENAME TO workflow_files_aside`},
+			{name: "the workflow files of the selected commit", change: `ALTER TABLE runs RENAME COLUMN workflow_blob_sha TO workflow_blob_sha_aside`},
 		}
 		for _, failure := range failures {
 			t.Run("a store that cannot read "+failure.name+" shows a message and writes the error to the log", func(t *testing.T) {

@@ -172,29 +172,29 @@ deployment its `JobID`, `JobToRead` and `MatrixValues`: the matrix values that t
 workflow file of its run, through `github.WorkflowFile.GiveYAMLJobs`.
 
 **Acceptance Criteria:**
-- [ ] The first open of a store of version 5 drops and creates the tables of the backfill, so each repository needs a
+- [x] The first open of a store of version 5 drops and creates the tables of the backfill, so each repository needs a
   backfill again; a store of version 6 opens with its rows; a store of version 7 does not open.
-- [ ] `KeepDeployments` keeps the job ID of the status. A later status of the same deployment keeps the held job ID and
+- [x] `KeepDeployments` keeps the job ID of the status. A later status of the same deployment keeps the held job ID and
   the held deploy job, also a later status that names no job. A held deployment with no job ID takes the job ID of a
   later status that names one.
-- [ ] A deployment whose job the store holds, as a job of a run that the store keeps with a workflow file, is kept with
+- [x] A deployment whose job the store holds, as a job of a run that the store keeps with a workflow file, is kept with
   the job name, the run ID, the workflow path and the hash of the file, with no call to GitHub, and `JobToRead` is
   false.
-- [ ] A deployment with a job ID whose job the store does not hold, or whose run the store holds with no workflow file,
+- [x] A deployment with a job ID whose job the store does not hold, or whose run the store holds with no workflow file,
   has `JobToRead` true until `KeepDeployJob`. A deployment with no job ID has `JobToRead` false and no matrix values.
-- [ ] `KeepDeployJob` keeps the job name, the run ID, the workflow path and the workflow file, and `JobToRead` becomes
+- [x] `KeepDeployJob` keeps the job name, the run ID, the workflow path and the workflow file, and `JobToRead` becomes
   false. A job that GitHub does not give, and a run or a file that GitHub does not give, keep the deploy job as read
   with no matrix values. `KeepDeployJob` of a deployment that the store does not hold keeps nothing and gives no error,
   with the check inside the write lock: a test that holds the write lock with another connection proves it.
-- [ ] `WorkflowFileOfRun` gives the workflow path and file of a run that the store keeps, also of an earlier attempt,
+- [x] `WorkflowFileOfRun` gives the workflow path and file of a run that the store keeps, also of an earlier attempt,
   and of a run whose file the deploy job of another deployment holds. A run of another repository, and a run that the
   store holds with no file, give found = false.
-- [ ] `Deployments` gives the matrix values by the name rule: the YAML job `Deploy ${{ matrix.service }} to workers`
+- [x] `Deployments` gives the matrix values by the name rule: the YAML job `Deploy ${{ matrix.service }} to workers`
   and the job name `Deploy invoices to workers` give `invoices`; a matrix job with no expression in its name and the
   job name `release (invoices, eu)` give `invoices, eu`; a job of no matrix, and a job name that no YAML job matches,
   give none. It parses each workflow file once for one read.
-- [ ] A read that fails between two rows gives the error, as the other reads of the store do.
-- [ ] The expected deployments of the group `deployment_status` of `TestWorker` hold the job of the recorded payload,
+- [x] A read that fails between two rows gives the error, as the other reads of the store do.
+- [x] The expected deployments of the group `deployment_status` of `TestWorker` hold the job of the recorded payload,
   with `JobToRead` true, because no code reads the deploy job from GitHub yet.
 
 **Affected Files/Modules:**

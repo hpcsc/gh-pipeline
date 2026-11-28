@@ -15,17 +15,19 @@ func (b CommitsBehind) UpToDate() bool {
 }
 
 type Deployment struct {
-	ID          int64
-	Environment string
-	SHA         string
-	Ref         string
-	CreatedAt   time.Time
-	Status      string
-	StatusID    int64
-	StatusAt    time.Time
-	JobID       int64
-	Subject     string
-	Behind      *CommitsBehind
+	ID           int64
+	Environment  string
+	SHA          string
+	Ref          string
+	CreatedAt    time.Time
+	Status       string
+	StatusID     int64
+	StatusAt     time.Time
+	JobID        int64
+	JobToRead    bool
+	MatrixValues string
+	Subject      string
+	Behind       *CommitsBehind
 }
 
 func (d Deployment) State() (State, bool) {

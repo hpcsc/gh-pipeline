@@ -18,7 +18,7 @@ func (f WorkflowFile) upstreamWorkflows() []string {
 	return parsed.UpstreamWorkflows
 }
 
-func (f WorkflowFile) giveYAMLJobs(jobs []pipeline.Job) []pipeline.Job {
+func (f WorkflowFile) GiveYAMLJobs(jobs []pipeline.Job) []pipeline.Job {
 	parsed, err := workflow.Parse([]byte(f.Content))
 	if err != nil {
 		return jobs
@@ -50,7 +50,7 @@ func (f WorkflowFiles) GiveYAMLJobs(runs []pipeline.Run) []pipeline.Run {
 	var given []pipeline.Run
 	for _, run := range runs {
 		if file, held := f[run.WorkflowPath]; held {
-			run.Jobs = file.giveYAMLJobs(run.Jobs)
+			run.Jobs = file.GiveYAMLJobs(run.Jobs)
 		}
 		given = append(given, run)
 	}

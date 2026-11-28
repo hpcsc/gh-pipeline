@@ -2116,6 +2116,8 @@ func TestWorker(t *testing.T) {
 			Status:      "success",
 			StatusID:    52005807,
 			StatusAt:    time.Date(2026, 11, 27, 3, 12, 41, 0, time.UTC),
+			JobID:       86201300,
+			JobToRead:   true,
 		}
 		withStatus := func(deployment pipeline.Deployment, statusID int64, status string) pipeline.Deployment {
 			deployment.StatusID, deployment.Status = statusID, status
