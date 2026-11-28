@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -51,14 +52,16 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []string{"backfills", "commits", "deliveries", "deployments", "installations", "jobs", "pull_requests", "repositories", "runs", "workflow_files"}, tables)
 		})
 
-		t.Run("a store of the current version keeps every row at open, also its commits, runs, workflow files, pull requests, deployments and backfills", func(t *testing.T) {
+		t.Run("a store of the current version keeps every row at open, also its commits, runs, workflow files, pull requests, deployments with their commits behind and deployed commits, and backfills", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			first, err := store.Open(context.Background(), path)
 			require.NoError(t, err)
 			installRepositories(t, first, payments, ledger)
 			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
 			require.NoError(t, first.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{ciRun()}, nil))
-			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, releaseDeployment}))
+			require.NoError(t, first.KeepCommitsBehind(context.Background(), payments.ID, productionDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true}))
+			keepDeployedCommit(t, first, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
 			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
 			require.NoError(t, first.Close())
 
@@ -72,7 +75,11 @@ func TestStore(t *testing.T) {
 			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
-			require.Equal(t, []pipeline.Deployment{withSubject(productionDeployment, retryCommit.Subject)}, deploymentsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Deployment{
+				withSubject(withBehind(productionDeployment, pipeline.CommitsBehind{Count: 3, OnBranch: true}), retryCommit.Subject),
+				withSubject(releaseDeployment, releaseCommit.Subject),
+			}, deploymentsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{releaseRun()}, runsIn(t, opened, payments.ID, releaseCommit.SHA))
 			require.Equal(t, []github.Repository{ledger}, repositoriesToBackfillIn(t, opened))
 		})
 
@@ -89,7 +96,7 @@ func TestStore(t *testing.T) {
 			}, keptDeliveries(t, path))
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 4, versionOf(t, path))
+			require.Equal(t, 5, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1, before the pull requests, opens with its installations, repositories and deliveries as they were, no commit, run, job, pull request or backfill, and every repository to backfill", func(t *testing.T) {
@@ -106,7 +113,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 4, versionOf(t, path))
+			require.Equal(t, 5, versionOf(t, path))
 		})
 
 		t.Run("a store of an earlier version that holds pull requests opens with none, because the rebuild drops the table of pull requests too", func(t *testing.T) {
@@ -123,7 +130,7 @@ func TestStore(t *testing.T) {
 
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
-			require.Equal(t, 4, versionOf(t, path))
+			require.Equal(t, 5, versionOf(t, path))
 		})
 
 		t.Run("a store of version 2, before the workflow files, opens with no workflow file, its installations and repositories as they were, and every repository to backfill", func(t *testing.T) {
@@ -143,7 +150,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
 			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 4, versionOf(t, path))
+			require.Equal(t, 5, versionOf(t, path))
 		})
 
 		t.Run("a store of version 3, before the deployments, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, because the rebuild drops the table of deployments too", func(t *testing.T) {
@@ -166,7 +173,31 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 4, versionOf(t, path))
+			require.Equal(t, 5, versionOf(t, path))
+		})
+
+		t.Run("a store of version 4, before the commits behind, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the commits of the live deployments", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments, ledger)
+			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, releaseDeployment}))
+			keepDeployedCommit(t, first, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+			require.NoError(t, first.Close())
+			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 4`)
+			require.NoError(t, err)
+
+			opened := openStore(t, path)
+
+			require.Equal(t, 0, rowsIn(t, path, "deployments"))
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+			require.Len(t, keptDeliveries(t, path), 1)
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
+			require.Equal(t, 5, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1 keeps a pull request with its head commit and its runs after the open", func(t *testing.T) {
@@ -2607,6 +2638,22 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, ledger.ID, refundRetryHead.SHA))
 		})
 
+		t.Run("an old head commit with the SHA of a deployment of another repository leaves the store with its runs", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{stagingDeployment}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}, nil))
+			pushed := refundRetry
+			pushed.HeadSHA = refundRetryPushedHead.SHA
+
+			err := opened.KeepOpenPullRequest(context.Background(), payments.ID, pushed, refundRetryPushedHead, nil, nil)
+
+			require.NoError(t, err)
+			require.False(t, holdsCommit(t, opened, payments.ID, refundRetryHead.SHA))
+			require.Equal(t, map[string]int{"commits": 1, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
 		t.Run("a delete of the old head commit that the store refuses gives an error that names the pull request, and the pull request keeps its old head commit with its runs", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			opened := openStore(t, path)
@@ -3231,6 +3278,47 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
+		t.Run("a commit that the store keeps for a deployment stays with its runs, and the head commit of a deleted pull request that no deployment names goes", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+			keepDeployedCommit(t, opened, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}, nil))
+
+			err := opened.DeletePullRequestsExcept(context.Background(), payments.ID, nil)
+
+			require.NoError(t, err)
+			require.False(t, holdsCommit(t, opened, payments.ID, refundRetryHead.SHA))
+			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 1}, rowsOfCommits(t, path))
+			require.Equal(t, []pipeline.Run{releaseRun()}, runsIn(t, opened, payments.ID, releaseCommit.SHA))
+		})
+
+		t.Run("the head commit of a deleted pull request that a deployment names stays with its runs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{stagingDeployment}))
+
+			err := opened.DeletePullRequestsExcept(context.Background(), payments.ID, nil)
+
+			require.NoError(t, err)
+			require.True(t, holdsCommit(t, opened, payments.ID, refundRetryHead.SHA))
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
+		})
+
+		t.Run("a head commit with the SHA of a deployment of another repository goes with its pull request", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{stagingDeployment}))
+
+			err := opened.DeletePullRequestsExcept(context.Background(), payments.ID, nil)
+
+			require.NoError(t, err)
+			require.False(t, holdsCommit(t, opened, payments.ID, refundRetryHead.SHA))
+		})
+
 		t.Run("the head commit of a pull request that stays keeps its runs", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			opened := openStore(t, path)
@@ -3295,6 +3383,47 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []pipeline.Run{atTheLimit}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Empty(t, runsIn(t, opened, ledger.ID, retryCommit.SHA))
 			require.Equal(t, map[string]int{"commits": 2, "runs": 1, "jobs": 2}, rowsOfCommits(t, path))
+		})
+
+		t.Run("keeps each run of a commit that a deployment of the store names, also a run that GitHub created before the time, and counts only the runs that it deleted", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			limit := time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC)
+			oldRelease := releaseRun()
+			oldRelease.CreatedAt = limit.Add(-90 * 24 * time.Hour)
+			oldOfDefaultBranch := ciRun()
+			oldOfDefaultBranch.CreatedAt = limit.Add(-time.Hour)
+			oldOfProduction := deployRun()
+			oldOfProduction.CreatedAt = limit.Add(-time.Hour)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+			keepDeployedCommit(t, opened, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{oldRelease}, nil)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{oldOfDefaultBranch}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, []pipeline.Run{oldOfProduction}, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{{ID: 1795, Environment: "production", SHA: mergeCommit.SHA, Ref: "main", CreatedAt: limit.Add(-time.Hour)}}))
+
+			deleted, err := opened.DeleteRunsCreatedBefore(context.Background(), limit)
+
+			require.NoError(t, err)
+			require.Equal(t, int64(1), deleted)
+			require.Equal(t, []pipeline.Run{oldRelease}, runsIn(t, opened, payments.ID, releaseCommit.SHA))
+			require.Equal(t, []pipeline.Run{oldOfProduction}, runsIn(t, opened, payments.ID, mergeCommit.SHA))
+			require.Empty(t, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a run of a commit with the SHA of a deployment of another repository is deleted", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			limit := time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC)
+			old := ciRun()
+			old.CreatedAt = limit.Add(-time.Hour)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{old}, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{productionDeployment}))
+
+			deleted, err := opened.DeleteRunsCreatedBefore(context.Background(), limit)
+
+			require.NoError(t, err)
+			require.Equal(t, int64(1), deleted)
+			require.Empty(t, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
 		t.Run("a store with no run created before the time deletes none", func(t *testing.T) {
@@ -3419,6 +3548,130 @@ func TestStore(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, deploymentsIn(t, opened, ledger.ID), 100)
 			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a newer status of a deployment keeps the commits behind of the deployment", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withStatus(productionDeployment, "in_progress", 52004410)}))
+			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, productionDeployment.ID, pipeline.CommitsBehind{Count: 2, OnBranch: true}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withBehind(productionDeployment, pipeline.CommitsBehind{Count: 2, OnBranch: true})}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		hundredNewerDeployments := func() []pipeline.Deployment {
+			var newer []pipeline.Deployment
+			for id := int64(2001); id <= 2100; id++ {
+				newer = append(newer, pipeline.Deployment{ID: id, Environment: "production", SHA: retryCommit.SHA, Ref: "main", CreatedAt: productionDeployment.CreatedAt})
+			}
+			return newer
+		}
+
+		t.Run("a trim of the last deployment that names a deployed commit off the default branch removes the commit with its runs and jobs, also when a deployment of another repository names its SHA, and the deployed commit of a deployment that stays keeps its runs", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{{ID: 1901, Environment: "production", SHA: releaseCommit.SHA, Ref: "release/1.2", CreatedAt: releaseDeployment.CreatedAt}}))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, append([]pipeline.Deployment{releaseDeployment}, hundredNewerDeployments()[:99]...)))
+			keepDeployedCommit(t, opened, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+			keepDeployedCommit(t, opened, payments.ID, 2050, retryCommit, []pipeline.Run{ciRun()}, nil)
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments()[99:])
+
+			require.NoError(t, err)
+			require.False(t, holdsCommit(t, opened, payments.ID, releaseCommit.SHA))
+			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 1}, rowsOfCommits(t, path))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		needsAfterTheTrim := []struct {
+			name string
+			keep func(t *testing.T, opened *store.Store)
+		}{
+			{
+				name: "the deployed commit of a deployment of another environment",
+				keep: func(t *testing.T, opened *store.Store) {
+					require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{{ID: 1790, Environment: "staging", SHA: releaseCommit.SHA, Ref: "release/1.2", CreatedAt: releaseDeployment.CreatedAt}}))
+				},
+			},
+			{
+				name: "the head commit of an open pull request",
+				keep: func(t *testing.T, opened *store.Store) {
+					releasePullRequest := pipeline.PullRequest{Number: 57, Title: "Release 1.2", URL: "https://github.com/octo-org/payments/pull/57", HeadSHA: releaseCommit.SHA}
+					require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, releasePullRequest, releaseCommit, nil, nil))
+				},
+			},
+			{
+				name: "a commit of the default branch",
+				keep: func(t *testing.T, opened *store.Store) {
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, releaseCommit, nil, nil))
+				},
+			},
+		}
+		for _, need := range needsAfterTheTrim {
+			t.Run("a deployed commit of a trimmed deployment that is also "+need.name+" stays with its runs", func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+				keepDeployedCommit(t, opened, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+				need.keep(t, opened)
+
+				err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+				require.NoError(t, err)
+				require.True(t, holdsCommit(t, opened, payments.ID, releaseCommit.SHA))
+				require.Equal(t, []pipeline.Run{releaseRun()}, runsIn(t, opened, payments.ID, releaseCommit.SHA))
+			})
+		}
+
+		t.Run("a keep of deployments leaves each commit off the default branch that no trimmed deployment named, such as the head commit of a merged pull request whose push can still bring it to the default branch, also when a deployment of another repository names its SHA", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{stagingDeployment}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{deployRun()}, nil))
+			merged := pipeline.PullRequest{Number: refundRetry.Number, Title: refundRetry.Title, URL: refundRetry.URL, MergeCommitSHA: mergeCommit.SHA}
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{merged}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+			require.NoError(t, err)
+			require.True(t, holdsCommit(t, opened, payments.ID, refundRetryHead.SHA))
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
+		})
+
+		t.Run("a trim in one repository leaves the commit with the same SHA of another repository, with its runs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			ledgerRelease := pipeline.PullRequest{Number: 61, Title: "Release 1.2 of the ledger", URL: "https://github.com/octo-org/ledger/pull/61", HeadSHA: releaseCommit.SHA}
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), ledger.ID, ledgerRelease, releaseCommit, []pipeline.Run{ciRun()}, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+			keepDeployedCommit(t, opened, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+			require.NoError(t, err)
+			require.False(t, holdsCommit(t, opened, payments.ID, releaseCommit.SHA))
+			require.True(t, holdsCommit(t, opened, ledger.ID, releaseCommit.SHA))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, ledger.ID, releaseCommit.SHA))
+		})
+
+		t.Run("a removal of the commit of a trimmed deployment that the store refuses gives an error that names the repository, and the store keeps the deployment with its commit", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+			keepDeployedCommit(t, opened, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE DELETE ON commits BEGIN SELECT RAISE(ABORT, 'the store refuses the delete'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+			require.ErrorContains(t, err, "the server cannot keep the deployments of the repository 718302541")
+			require.Equal(t, []pipeline.Deployment{withSubject(releaseDeployment, releaseCommit.Subject)}, deploymentsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{releaseRun()}, runsIn(t, opened, payments.ID, releaseCommit.SHA))
 		})
 
 		t.Run("a repository that the store does not hold keeps nothing and gives no error", func(t *testing.T) {
@@ -3561,6 +3814,221 @@ func TestStore(t *testing.T) {
 				require.ErrorContains(t, err, "the server cannot read the deployments of the repository 718302541")
 			})
 		}
+	})
+
+	t.Run("keep deployed commit", func(t *testing.T) {
+		t.Run("keeps the deployed commit of a deployment that the store holds, with the runs, the jobs and the workflow files of the commit, as a commit off the default branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun(), deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.NoError(t, err)
+			require.True(t, kept)
+			held, found, err := opened.Commit(context.Background(), payments.ID, releaseCommit.SHA)
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, store.HeldCommit{Commit: releaseCommit, OnDefaultBranch: false}, held)
+			require.Equal(t, []pipeline.Run{releaseRun(), deployRun()}, runsIn(t, opened, payments.ID, releaseCommit.SHA))
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, releaseCommit.SHA))
+			require.Empty(t, commitsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployed commit that the store holds as a commit of the default branch stays a commit of the default branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, productionDeployment.ID, retryCommit, []pipeline.Run{ciRun()}, nil)
+
+			require.NoError(t, err)
+			require.True(t, kept)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a later keep with an older state of a run of the commit keeps the newer state that the store holds", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+			keepDeployedCommit(t, opened, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{deployRun()}, nil)
+			completed := deployRun()
+			completed.Status = "completed"
+			completed.Conclusion = "success"
+			completed.EndedAt = time.Date(2026, 11, 20, 9, 40, 2, 0, time.UTC)
+			completed.Jobs = nil
+			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, releaseCommit.SHA, completed, nil))
+
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{deployRun()}, nil)
+
+			require.NoError(t, err)
+			require.True(t, kept)
+			completed.Jobs = deployRun().Jobs
+			require.Equal(t, []pipeline.Run{completed}, runsIn(t, opened, payments.ID, releaseCommit.SHA))
+		})
+
+		t.Run("a deployment that the store does not hold keeps nothing and gives no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+
+			require.NoError(t, err)
+			require.False(t, kept)
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a deployment that the store holds only for another repository keeps nothing and gives no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{releaseDeployment}))
+
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+
+			require.NoError(t, err)
+			require.False(t, kept)
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a commit that is not the deployed commit of the deployment keeps nothing and gives no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, retryCommit, []pipeline.Run{ciRun()}, nil)
+
+			require.NoError(t, err)
+			require.False(t, kept)
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+		})
+
+		t.Run("a deployment that another connection trims while the keep waits for the write lock keeps nothing and gives no error", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+				holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1801`)
+
+				kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+
+				require.NoError(t, err)
+				require.False(t, kept)
+				require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			})
+		})
+
+		refusals := []struct {
+			refused string
+			trigger string
+			runs    []pipeline.Run
+		}{
+			{refused: "the commit", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON commits BEGIN SELECT RAISE(ABORT, 'the store refuses commits'); END`},
+			{refused: "a job", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`, runs: []pipeline.Run{releaseRun()}},
+		}
+		for _, refusal := range refusals {
+			t.Run(refusal.refused+" that the store refuses gives an error that names the commit, the deployment and the repository, and the store keeps nothing of the commit", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+				_, err := asOperator(t, path).Exec(refusal.trigger)
+				require.NoError(t, err)
+
+				kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, refusal.runs, nil)
+
+				require.ErrorContains(t, err, "the server cannot keep the commit 9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d of the deployment 1801 of the repository 718302541")
+				require.False(t, kept)
+				require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			})
+		}
+
+		t.Run("a store that cannot read whether it holds the deployment gives an error that names the deployment", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE deployments RENAME TO deployments_aside`)
+			require.NoError(t, err)
+
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, nil, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the commit 9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d of the deployment 1801 of the repository 718302541")
+			require.False(t, kept)
+		})
+	})
+
+	t.Run("keep commits behind", func(t *testing.T) {
+		t.Run("keeps the commits behind of a deployment that the store holds, which its deployments give with it, and a deployment with no commits behind gives none", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, stagingDeployment}))
+
+			err := opened.KeepCommitsBehind(context.Background(), payments.ID, productionDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{
+				stagingDeployment,
+				withBehind(productionDeployment, pipeline.CommitsBehind{Count: 3, OnBranch: true}),
+			}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("keeps a commit that is not on the branch as not on the branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+
+			err := opened.KeepCommitsBehind(context.Background(), payments.ID, releaseDeployment.ID, pipeline.CommitsBehind{OnBranch: false})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{withBehind(releaseDeployment, pipeline.CommitsBehind{OnBranch: false})}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment that the store holds only for another repository keeps nothing and gives no error", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{productionDeployment}))
+
+			err := opened.KeepCommitsBehind(context.Background(), payments.ID, productionDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, ledger.ID))
+			require.Empty(t, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment that another connection trims while the keep waits for the write lock keeps nothing and gives no error", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+				holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1801`)
+
+				err := opened.KeepCommitsBehind(context.Background(), payments.ID, releaseDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true})
+
+				require.NoError(t, err)
+				require.Equal(t, 0, rowsIn(t, path, "deployments"))
+			})
+		})
+
+		t.Run("a keep that the store refuses gives an error that names the deployment and the repository, and the deployment keeps no commits behind", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses the keep'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepCommitsBehind(context.Background(), payments.ID, productionDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true})
+
+			require.ErrorContains(t, err, "the server cannot keep the commits behind of the deployment 1802 of the repository 718302541")
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
 	})
 
 	t.Run("delete deliveries received before", func(t *testing.T) {
@@ -3743,6 +4211,56 @@ var stagingDeployment = pipeline.Deployment{
 	StatusAt:    time.Date(2026, 11, 21, 4, 51, 3, 0, time.UTC),
 }
 
+var releaseCommit = pipeline.Commit{
+	SHA:         "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d",
+	Subject:     "Release 1.2 with the payment retry",
+	Author:      "Grace Hopper",
+	CommittedAt: time.Date(2026, 11, 19, 16, 20, 0, 0, time.UTC),
+	Parents:     []string{"8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c"},
+}
+
+var releaseDeployment = pipeline.Deployment{
+	ID:          1801,
+	Environment: "production",
+	SHA:         releaseCommit.SHA,
+	Ref:         "release/1.2",
+	CreatedAt:   time.Date(2026, 11, 19, 16, 45, 0, 0, time.UTC),
+	Status:      "success",
+	StatusID:    52004401,
+	StatusAt:    time.Date(2026, 11, 19, 16, 49, 30, 0, time.UTC),
+}
+
+func releaseRun() pipeline.Run {
+	return pipeline.Run{
+		ID:           30433510,
+		WorkflowName: "Release",
+		WorkflowPath: ".github/workflows/release.yml",
+		Event:        "push",
+		Actor:        "grace",
+		Status:       "completed",
+		Conclusion:   "success",
+		Attempt:      1,
+		URL:          "https://github.com/octo-org/payments/actions/runs/30433510",
+		CreatedAt:    time.Date(2026, 11, 19, 16, 21, 0, 0, time.UTC),
+		StartedAt:    time.Date(2026, 11, 19, 16, 21, 4, 0, time.UTC),
+		EndedAt:      time.Date(2026, 11, 19, 16, 44, 51, 0, time.UTC),
+		Jobs: []pipeline.Job{
+			{ID: 86200801, Name: "deploy", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 19, 16, 21, 9, 0, time.UTC), EndedAt: time.Date(2026, 11, 19, 16, 44, 50, 0, time.UTC)},
+		},
+	}
+}
+
+func keepDeployedCommit(t *testing.T, opened *store.Store, repositoryID, deploymentID int64, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) {
+	kept, err := opened.KeepDeployedCommit(context.Background(), repositoryID, deploymentID, commit, runs, files)
+	require.NoError(t, err)
+	require.True(t, kept)
+}
+
+func withBehind(deployment pipeline.Deployment, behind pipeline.CommitsBehind) pipeline.Deployment {
+	deployment.Behind = &behind
+	return deployment
+}
+
 func withSubject(deployment pipeline.Deployment, subject string) pipeline.Deployment {
 	deployment.Subject = subject
 	return deployment
@@ -3803,6 +4321,13 @@ func otherNeedsOfRetryCommit() []struct {
 				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, releaseRetry, retryCommit, []pipeline.Run{ciRun()}, nil))
 			},
 		},
+		{
+			name: "the deployed commit of a deployment of the store",
+			keep: func(t *testing.T, opened *store.Store) {
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+				keepDeployedCommit(t, opened, payments.ID, productionDeployment.ID, retryCommit, []pipeline.Run{ciRun()}, nil)
+			},
+		},
 	}
 }
 
@@ -3849,12 +4374,16 @@ func pullRequestsIn(t *testing.T, opened *store.Store, repositoryID int64) []pip
 }
 
 func holdWriteLock(t *testing.T, path string, hold time.Duration) {
+	holdWriteLockWith(t, path, hold, `INSERT INTO installations (id, account) VALUES (61029384, 'octocat')`)
+}
+
+func holdWriteLockWith(t *testing.T, path string, hold time.Duration, write string) {
 	writer, err := asOperator(t, path).Conn(context.Background())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = writer.Close() })
 	_, err = writer.ExecContext(context.Background(), `BEGIN IMMEDIATE`)
 	require.NoError(t, err)
-	_, err = writer.ExecContext(context.Background(), `INSERT INTO installations (id, account) VALUES (61029384, 'octocat')`)
+	_, err = writer.ExecContext(context.Background(), write)
 	require.NoError(t, err)
 	committed := make(chan error, 1)
 	go func() {

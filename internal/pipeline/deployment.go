@@ -20,6 +20,7 @@ type Deployment struct {
 	StatusID    int64
 	StatusAt    time.Time
 	Subject     string
+	Behind      *CommitsBehind
 }
 
 func (d Deployment) State() (State, bool) {

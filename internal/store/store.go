@@ -23,7 +23,10 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 4
+const version = 5
+
+const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2
+	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)`
 
 var ErrHoldsInstallation = errors.New("the store holds an installation of a GitHub App")
 
@@ -119,9 +122,12 @@ var schema = []string{
 		status TEXT NOT NULL,
 		status_id INTEGER NOT NULL,
 		status_at TEXT NOT NULL,
+		commits_behind INTEGER,
+		on_branch INTEGER,
 		PRIMARY KEY (repository_id, id)
 	)`,
 	`CREATE INDEX IF NOT EXISTS deployments_of_environment ON deployments (repository_id, environment, id)`,
+	`CREATE INDEX IF NOT EXISTS deployments_of_commit ON deployments (repository_id, sha)`,
 	`CREATE TABLE IF NOT EXISTS backfills (
 		repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
 		finished_at TEXT NOT NULL
@@ -386,6 +392,18 @@ func (s *Store) keepCommit(ctx context.Context, conn *sql.Conn, repositoryID int
 	return s.keepRuns(ctx, conn, repositoryID, commit.SHA, runs, files)
 }
 
+func (s *Store) keepCommitOffDefaultBranch(ctx context.Context, conn *sql.Conn, repositoryID int64, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 0)
+			ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
+		s.commitArgs(repositoryID, commit)...,
+	)
+	if err != nil {
+		return err
+	}
+	return s.keepRuns(ctx, conn, repositoryID, commit.SHA, runs, files)
+}
+
 func (s *Store) KeepRun(ctx context.Context, repositoryID int64, sha string, run pipeline.Run, files github.WorkflowFiles) error {
 	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
 		var commits int
@@ -575,15 +593,7 @@ func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pul
 		if merged {
 			return nil
 		}
-		_, err = conn.ExecContext(ctx,
-			`INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) VALUES (?, ?, ?, ?, ?, ?, 0)
-				ON CONFLICT (repository_id, sha) DO UPDATE SET subject = excluded.subject, author = excluded.author, committed_at = excluded.committed_at, parents = excluded.parents`,
-			s.commitArgs(repositoryID, head)...,
-		)
-		if err != nil {
-			return err
-		}
-		if err := s.keepRuns(ctx, conn, repositoryID, head.SHA, runs, files); err != nil {
+		if err := s.keepCommitOffDefaultBranch(ctx, conn, repositoryID, head, runs, files); err != nil {
 			return err
 		}
 		for _, statement := range []statement{s.oldHeadCommitStatement(repositoryID, pullRequest.Number, pullRequest.HeadSHA), s.pullRequestStatement(repositoryID, pullRequest)} {
@@ -896,19 +906,44 @@ func (s *Store) KeepDeployments(ctx context.Context, repositoryID int64, deploym
 			}
 		}
 		for environment := range environments {
-			_, err := conn.ExecContext(ctx,
-				`DELETE FROM deployments WHERE repository_id = ?1 AND environment = ?2
-					AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)`,
-				repositoryID, environment,
-			)
-			if err != nil {
-				return err
+			for _, statement := range []statement{s.unneededCommitsOfTrimmedDeploymentsStatement(repositoryID, environment), s.trimDeploymentsStatement(repositoryID, environment)} {
+				if _, err := conn.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("the server cannot keep the deployments of the repository %d: %w", repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) KeepDeployedCommit(ctx context.Context, repositoryID, deploymentID int64, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) (kept bool, err error) {
+	err = s.writeLocked(ctx, func(conn *sql.Conn) error {
+		err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deployments WHERE repository_id = ? AND id = ? AND sha = ?)`, repositoryID, deploymentID, commit.SHA).Scan(&kept)
+		if err != nil {
+			return err
+		}
+		if !kept {
+			return nil
+		}
+		return s.keepCommitOffDefaultBranch(ctx, conn, repositoryID, commit, runs, files)
+	})
+	if err != nil {
+		return false, fmt.Errorf("the server cannot keep the commit %s of the deployment %d of the repository %d: %w", commit.SHA, deploymentID, repositoryID, err)
+	}
+	return kept, nil
+}
+
+func (s *Store) KeepCommitsBehind(ctx context.Context, repositoryID, deploymentID int64, behind pipeline.CommitsBehind) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE deployments SET commits_behind = ?, on_branch = ? WHERE repository_id = ? AND id = ?`,
+		behind.Count, behind.OnBranch, repositoryID, deploymentID,
+	)
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the commits behind of the deployment %d of the repository %d: %w", deploymentID, repositoryID, err)
 	}
 	return nil
 }
@@ -923,7 +958,8 @@ func (s *Store) Deployments(ctx context.Context, repositoryID int64) ([]pipeline
 
 func (s *Store) deployments(ctx context.Context, repositoryID int64) ([]pipeline.Deployment, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT deployments.created_at, deployments.status_at, deployments.id, deployments.environment, deployments.sha, deployments.ref, deployments.status, deployments.status_id, coalesce(commits.subject, '')
+		`SELECT deployments.created_at, deployments.status_at, deployments.id, deployments.environment, deployments.sha, deployments.ref, deployments.status, deployments.status_id, coalesce(commits.subject, ''),
+				deployments.commits_behind, deployments.on_branch
 			FROM deployments LEFT JOIN commits ON commits.repository_id = deployments.repository_id AND commits.sha = deployments.sha
 			WHERE deployments.repository_id = ? ORDER BY deployments.id DESC`,
 		repositoryID,
@@ -937,7 +973,9 @@ func (s *Store) deployments(ctx context.Context, repositoryID int64) ([]pipeline
 	for rows.Next() {
 		var deployment pipeline.Deployment
 		var createdAt, statusAt string
-		if err := rows.Scan(&createdAt, &statusAt, &deployment.ID, &deployment.Environment, &deployment.SHA, &deployment.Ref, &deployment.Status, &deployment.StatusID, &deployment.Subject); err != nil {
+		var commitsBehind sql.NullInt64
+		var onBranch sql.NullBool
+		if err := rows.Scan(&createdAt, &statusAt, &deployment.ID, &deployment.Environment, &deployment.SHA, &deployment.Ref, &deployment.Status, &deployment.StatusID, &deployment.Subject, &commitsBehind, &onBranch); err != nil {
 			return nil, err
 		}
 		if deployment.CreatedAt, err = s.timeOf(createdAt); err != nil {
@@ -945,6 +983,9 @@ func (s *Store) deployments(ctx context.Context, repositoryID int64) ([]pipeline
 		}
 		if deployment.StatusAt, err = s.timeOf(statusAt); err != nil {
 			return nil, err
+		}
+		if commitsBehind.Valid {
+			deployment.Behind = &pipeline.CommitsBehind{Count: int(commitsBehind.Int64), OnBranch: onBranch.Bool}
 		}
 		deployments = append(deployments, deployment)
 	}
@@ -969,7 +1010,7 @@ func (s *Store) DeletePullRequestsExcept(ctx context.Context, repositoryID int64
 			sql:  `DELETE FROM pull_requests WHERE repository_id = ? AND number NOT IN (SELECT value FROM json_each(?))`,
 			args: []any{repositoryID, string(kept)},
 		},
-		s.unneededHeadCommitsStatement(repositoryID),
+		s.unneededCommitsStatement(repositoryID),
 	})
 	if err != nil {
 		return fmt.Errorf("the server cannot delete the pull requests of the repository %d: %w", repositoryID, err)
@@ -978,7 +1019,11 @@ func (s *Store) DeletePullRequestsExcept(ctx context.Context, repositoryID int64
 }
 
 func (s *Store) DeleteRunsCreatedBefore(ctx context.Context, before time.Time) (int64, error) {
-	deleted, err := s.db.ExecContext(ctx, `DELETE FROM runs WHERE created_at < ?`, s.timeText(before))
+	deleted, err := s.db.ExecContext(ctx,
+		`DELETE FROM runs WHERE created_at < ?
+			AND NOT EXISTS (SELECT 1 FROM deployments WHERE deployments.repository_id = runs.repository_id AND deployments.sha = runs.head_sha)`,
+		s.timeText(before),
+	)
 	if err != nil {
 		return 0, fmt.Errorf("the server cannot delete the runs created before %s: %w", s.timeText(before), err)
 	}
@@ -1249,16 +1294,35 @@ func (s *Store) oldHeadCommitStatement(repositoryID int64, number int, newHeadSH
 	return statement{
 		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0 AND sha != ?3
 			AND sha = (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number = ?2)
-			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number != ?2)`,
+			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number != ?2)
+			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)`,
 		args: []any{repositoryID, number, newHeadSHA},
 	}
 }
 
-func (s *Store) unneededHeadCommitsStatement(repositoryID int64) statement {
+func (s *Store) unneededCommitsStatement(repositoryID int64) statement {
 	return statement{
-		sql: `DELETE FROM commits WHERE repository_id = ? AND on_default_branch = 0
-			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?)`,
-		args: []any{repositoryID, repositoryID},
+		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0
+			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)`,
+		args: []any{repositoryID},
+	}
+}
+
+func (s *Store) unneededCommitsOfTrimmedDeploymentsStatement(repositoryID int64, environment string) statement {
+	return statement{
+		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0
+			AND sha IN (SELECT sha FROM deployments WHERE repository_id = ?1 AND id IN (` + trimmedDeployments + `))
+			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1 AND id NOT IN (` + trimmedDeployments + `))`,
+		args: []any{repositoryID, environment},
+	}
+}
+
+func (s *Store) trimDeploymentsStatement(repositoryID int64, environment string) statement {
+	return statement{
+		sql:  `DELETE FROM deployments WHERE repository_id = ?1 AND id IN (` + trimmedDeployments + `)`,
+		args: []any{repositoryID, environment},
 	}
 }
 

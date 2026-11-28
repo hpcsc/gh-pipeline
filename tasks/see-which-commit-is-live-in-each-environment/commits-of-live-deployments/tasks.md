@@ -136,24 +136,24 @@ runs, through the removals of head commits, the trim of old deployments and the 
 store get version 5.
 
 **Acceptance Criteria:**
-- [ ] `pipeline.Deployment` holds the commits behind that the board read for it, as a `pipeline.CommitsBehind` with a
+- [x] `pipeline.Deployment` holds the commits behind that the board read for it, as a `pipeline.CommitsBehind` with a
   count and whether the branch holds the commit, or none.
-- [ ] `Store.KeepDeployedCommit` keeps the commit of a deployment that the store holds, with the runs and the workflow
+- [x] `Store.KeepDeployedCommit` keeps the commit of a deployment that the store holds, with the runs and the workflow
   files that it gets. A commit that the store did not hold becomes a commit off the default branch. A commit that the
   store holds keeps whether it is a commit of the default branch. Each run is kept at the newer state, as for the runs
   of a commit.
-- [ ] `Store.KeepCommitsBehind` keeps the commits behind of a deployment that the store holds.
-- [ ] Both keep nothing for a deployment that the store does not hold, also when the trim removes it during the reads,
+- [x] `Store.KeepCommitsBehind` keeps the commits behind of a deployment that the store holds.
+- [x] Both keep nothing for a deployment that the store does not hold, also when the trim removes it during the reads,
   and check it inside the write lock of the keep.
-- [ ] `Store.Deployments` gives each deployment with its commits behind, and with no commits behind when the board read
+- [x] `Store.Deployments` gives each deployment with its commits behind, and with no commits behind when the board read
   none. A keep of a newer status keeps the commits behind of the deployment.
-- [ ] The removal of the old head commit of a pull request, of the head commits that no open pull request needs, and of
+- [x] The removal of the old head commit of a pull request, of the head commits that no open pull request needs, and of
   the commits of the deployments that the trim removes, leaves each commit that a deployment of the store names, with
   its runs. A commit off the default branch that no open pull request and no deployment of the store needs is removed,
   also after the trim removes the last deployment that named it.
-- [ ] `Store.DeleteRunsCreatedBefore` keeps each run of a commit that a deployment of the store names, and deletes each
+- [x] `Store.DeleteRunsCreatedBefore` keeps each run of a commit that a deployment of the store names, and deletes each
   other run created before the time that it gets. Its count names only the runs that it deleted.
-- [ ] A store of version 4 or older opens with no deployment, keeps its installations, repositories and deliveries, and
+- [x] A store of version 4 or older opens with no deployment, keeps its installations, repositories and deliveries, and
   gives every repository to backfill. A store of a newer version stops the open as before.
 
 **Affected Files/Modules:**
