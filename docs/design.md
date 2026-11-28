@@ -307,9 +307,12 @@ address, `gh-pipeline serve` starts the local mode:
   pages key it by owner and name, and two hosts can give the same ID or the same owner and name. Names on two hosts
   stop the start.
 - The server reads each repository with the token that `gh` holds for the host, as the CLI does, and sends the
-  token only to that host. When `gh` holds no token for the host, or the token cannot read a repository, the server
-  does not start. When GitHub refuses the token later, each page says so, and the server reads the token from `gh`
-  again before its next request. So a new `gh auth login` takes effect with no restart.
+  token only to the API of that host. When `gh` holds no token for the host, or the token cannot read a repository,
+  the server does not start. The server keeps the token in its memory and reads it from `gh` again before its next
+  request after GitHub refuses it, and before the first request 15 seconds or more after the last read. While GitHub
+  refuses the token, or `gh` holds none, each page says so. So a new `gh auth login` takes effect with no restart, and
+  so does a `gh auth logout`, also when GitHub keeps accepting the token that `gh` no longer holds. The server runs
+  `gh auth token` for each read, because go-gh reads the config file of `gh` once in a process.
 - The board backfills each repository, and polls it as in [poll mode](#poll-mode), with the token that `gh` holds for
   the host. The pages get the same updates: a new run or job shows on an open page within 60 seconds after GitHub
   records it.
@@ -445,8 +448,10 @@ from `created_at` to `started_at`, and the run time, from `started_at` to `compl
 - The receiver refuses a webhook with no valid signature.
 - The private key and the webhook secret stay in a file with mode `0600`, not in the database.
 - With a GitHub App, every page needs a signed-in viewer who can read the repository.
-- In local mode, the token of the `gh` session can often also write. The server uses it only to read, sends it only
-  to the host of the token, and writes it to no file, no page and no log line.
+- In local mode, the token of the `gh` session can often also write. The server uses it only to read, and keeps it
+  only in its memory: it writes it to no file, no page and no log line. It adds the token only to a request over
+  https for the API of the host of the token, so a request that GitHub sends on to another host, or to http, carries
+  no token. The HTTP client of the server holds no token.
 - In local mode, the pages need no sign-in, so the loopback address is their only protection. The server refuses
   each request whose `Host` header does not name the loopback address, so a web page in another tab cannot read the
   board through DNS rebinding. Other accounts on the same machine can also reach the loopback address, so the local

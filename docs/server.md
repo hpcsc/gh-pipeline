@@ -147,9 +147,9 @@ gh-pipeline serve -R octo-org/payments
 ```
 
 Before the board starts, `gh-pipeline serve` reads each repository once from GitHub, with the token that `gh` holds
-for its host. It sends that token only to that host. The board gets the ID of each repository, and its owner and name
-as GitHub gives them: a repository that GitHub renamed shows with its new name. Two names of one repository, for
-example its old and its new name, show it once.
+for its host, as [The Token of the Local Mode](#the-token-of-the-local-mode) tells. The board gets the ID of each
+repository, and its owner and name as GitHub gives them: a repository that GitHub renamed shows with its new name. Two
+names of one repository, for example its old and its new name, show it once.
 
 Each of these stops the start with a message, and the command exits with 1. The board does not start, and the server
 writes no file in the data folder:
@@ -159,7 +159,7 @@ writes no file in the data folder:
 | No argument, no `-R`, no `GH_REPO`, and a current folder that is not a clone of a GitHub repository | Says to run `gh-pipeline serve` in a clone, or to name the repositories as `[HOST/]OWNER/REPO`. |
 | A name that is not in the form `[HOST/]OWNER/REPO` | Names it. |
 | Names on two hosts | Names a repository on each host, and both hosts. One board of the local mode shows the repositories of one host: start one board for each host, each with its own `--listen` and `--data`. |
-| `gh` holds no token for the host | Names the repositories and the host, and says to run `gh auth login --hostname <host>`. The start reads nothing from GitHub. |
+| `gh` holds no token for the host | Names the first repository and the host, says that `gh` holds no token for the host, and says to run `gh auth login --hostname <host>`. The start reads nothing from GitHub. |
 | A repository that does not exist, or that the token cannot read | Names the repository and the host, and says to run `gh auth login --hostname <host>` with an account that can read it. |
 | GitHub refuses the token | Names the repository and the host, says that the host refused the token, and says to run `gh auth login --hostname <host>`. |
 | A policy of the organization refuses the token, for example SAML single sign-on or an IP allow list (GitHub answers 403) | Names the repository and the host, gives the message of GitHub, which names the cause, and says to run `gh auth login --hostname <host>` with an account that can read the repository. |
@@ -180,9 +180,8 @@ still gets the tables of this version first, as [The Store](#the-store) tells.
 
 #### The Reads of the Local Mode
 
-After the start, the board reads each repository of the local mode with the token that `gh` holds for its host, through
-the HTTP client of the `gh` session. That client sends the token only to that host: to `api.github.com` for
-github.com, and to the host of a GitHub Enterprise Server for its repositories.
+After the start, the board reads each repository of the local mode with the token that `gh` holds for its host, as
+[The Token of the Local Mode](#the-token-of-the-local-mode) tells.
 
 - The backfill reads each repository that the store holds as not backfilled, as [The Backfill](#the-backfill) tells: at
   start, every hour for a backfill that did not finish, and at once after the poll marks a repository to backfill.
@@ -225,9 +224,66 @@ A GitHub Enterprise Server with no rate limit answers `GET /rate_limit` with an 
 cannot read the rate limit of the token, and waits 15 seconds between two passes, as
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells.
 
-The board reads with the token that `gh` held at the start. When GitHub refuses that token, each read fails as any
-refused read does: the log names the read and the cause, and no page says so. A new `gh auth login` takes effect at the
-next start. No page shows the rate limit or the wait of the poll: the log does.
+No page shows the rate limit or the wait of the poll: the log does.
+
+#### The Token of the Local Mode
+
+The token of a `gh` session can often write to the repositories of the person. The board uses it only to read. It keeps
+the token in its memory, and writes it to no file, no page and no log line.
+
+The board gets the token of the host of its repositories as `gh` does:
+
+1. For github.com, the value of `GH_TOKEN`, else of `GITHUB_TOKEN`. For a GitHub Enterprise Server, the value of
+   `GH_ENTERPRISE_TOKEN`, else of `GITHUB_ENTERPRISE_TOKEN`.
+2. With no such variable, the output of `gh auth token --hostname <host>`. The board runs the `gh` of `GH_PATH`, else
+   the `gh` on the `PATH`, and `gh` gives the token of its keyring or of its config file. A `gh` that fails gives no
+   token, and the board writes nothing of its output to the standard error.
+
+The board adds the token only to a request over https for the API of the host: `https://api.github.com` for
+github.com, and the host of a GitHub Enterprise Server for its repositories. The HTTP client of the board holds no
+token, so a request that GitHub sends on to another host, or to http, carries no token.
+
+The start reads the token once, before it reads the repositories that it names. After the start, the board reads the
+token from `gh` again at these times, and at no other time:
+
+- Before its first request to GitHub.
+- Before the next request after GitHub answers 401 to the token.
+- Before the first request 15 seconds or more after the last read.
+
+Requests at the same time wait for one read. With no token from `gh`, the board sends no request to GitHub.
+
+While GitHub refuses the token, or `gh` holds no token for the host, `/`, the page of each repository and the page of
+each commit show the reason above their data, and the data stays as the store holds it:
+
+| Cause | The message on each page |
+| --- | --- |
+| GitHub answers 401 to the token, for example after the person revokes it on GitHub | `GitHub refuses the token that gh holds for github.com: run gh auth login --hostname github.com, and the board continues with no restart. For a token of GH_TOKEN or GITHUB_TOKEN, start the board again with a new value.` For a GitHub Enterprise Server, the message names `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN`. |
+| `gh` holds no token for the host, for example after `gh auth logout` | `gh holds no token for github.com: run gh auth login --hostname github.com, and the board continues with no restart.` |
+
+The first answer that is not 401 ends the message of a refused token. Each change of the message sends an update to
+each open page of each repository, as [Updates With No Reload](#updates-with-no-reload) tells. So an open page of a
+repository or of a commit shows the message, and hides it again after a new login, with no reload, and its stream
+stays open in between. The list of repositories `/` follows no updates: it shows the message at its next load.
+
+While GitHub refuses the token, or `gh` holds none, the backfill and the poll log each read that fails, with the
+cause:
+
+```
+level=WARN msg="the poll cannot read a repository from GitHub, and reads it again in the next pass" repository=octo-org/payments error="github.com refused the token: Bad credentials"
+level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="gh holds no token for github.com: run gh auth login --hostname github.com"
+```
+
+`gh auth login` and `gh auth logout` take effect with no restart:
+
+- After a new `gh auth login`, the board gets the new token at its next read of the token: at the next request after a
+  401, or at the first request 15 seconds or more after the last read. The next pass of the poll reads with it. When the board can read again, the
+  backfill of each repository that a failed read stopped starts again at once, and does not wait for the hour.
+- After `gh auth logout`, `gh` holds no token. The first request 15 seconds or more after the last read of the token
+  reads it again and gets none. From that request on, no request carries the old token, also when GitHub still accepts
+  it, and each page says that `gh` holds no token.
+
+A token from a variable stays the same while the board runs, because the variables of a process do not change. To
+use another token of a variable, start the board again with the new value.
 
 ### Start the Board From the Image
 
@@ -767,10 +823,11 @@ server sends an update to each open page of that repository. In the poll mode an
 after the next pass of the poll that reads the repository: a pass of 20 repositories whose reads take a second each
 shows a change within 60 seconds while the poll waits 15 seconds between two passes, as
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
-carries no data. On each update, the page fetches the page of the commit that it shows, or the
-page of the repository when it shows no commit, with the rules of the page. Then it changes four parts: the list of
-pushes and open pull requests, the header of the selected commit, the graph, and the other runs on the SHA. It also
-takes from the fetched page the address that it fetches on the next update.
+carries no data. On each update, the page fetches the page of the commit that it shows, or the page of the repository
+when it shows no commit, with the rules of the page. Then it changes five parts: the message of a problem with the token
+of `gh`, which only the local mode shows, the list of pushes and open pull requests, the header of the selected commit,
+the graph, and the other runs on the SHA. It also takes from the fetched page the address that it fetches on the next
+update.
 
 - The selected commit stays the commit that the page shows, and its row stays marked. A new push shows at the top of
   the list. A page that shows no commit shows the newest push, selected, when the first push comes.
@@ -788,6 +845,8 @@ takes from the fetched page the address that it fetches on the next update.
   open pull requests or a list of closed pull requests that holds only what the store holds. A changed list of runs sends an update when a run of a
   commit that the store holds changed since the answer before; the first pass after a start keeps each such run. A
   changed answer of the jobs of a run sends an update when a job of it is not in the store at the same state.
+- In the local mode, each change of the message of a problem with the token of `gh` sends an update to each open
+  page of each repository, as [The Token of the Local Mode](#the-token-of-the-local-mode) tells.
 
 The page reads the updates from the stream `/repositories/{owner}/{name}/updates`, as server-sent events:
 
@@ -802,7 +861,8 @@ The page reads the updates from the stream `/repositories/{owner}/{name}/updates
 - With a public address, the stream ends at its next line after the sign-in of its viewer ends, by a sign-out or by
   the expiry of the user token. It also ends at its next line after the list of the viewer, which the board reads from GitHub again after 10
   minutes, no longer holds the repository, or when GitHub refuses that read or fails. In the local mode, a stream stays
-  open while the board runs. A stop of the server ends each stream at once.
+  open while the board runs, also while GitHub refuses the token of `gh`. A stop of the server ends each stream at
+  once.
 
 When the connection to the board drops, the page shows a note and connects again. When it connects again, the note
 goes, and the page shows the newest state, because the stream sends an update at once. While the note stays, reload the

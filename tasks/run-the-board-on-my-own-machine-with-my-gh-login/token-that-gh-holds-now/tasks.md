@@ -221,13 +221,13 @@ and how `gh` answers after `gh auth logout` and a new `gh auth login` is not che
 from `gh` again, and what each page shows while GitHub refuses it.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` has a section on the token of the local mode: the host and the requests that get it, that the board
+- [x] `docs/server.md` has a section on the token of the local mode: the host and the requests that get it, that the board
   writes it to no file, no page and no log line, the three times at which the board reads it from `gh`, the message of each
   page while GitHub refuses it or `gh` holds none, and that `gh auth login` and `gh auth logout` take effect with no
   restart.
-- [ ] "Local Mode" of `docs/design.md` says that the board reads the token from `gh` again after a refusal, and before the
+- [x] "Local Mode" of `docs/design.md` says that the board reads the token from `gh` again after a refusal, and before the
   first request 15 seconds or more after the last read.
-- [ ] "Security" of `docs/design.md` and of `docs/server.md` agree with the section of the token.
+- [x] "Security" of `docs/design.md` and of `docs/server.md` agree with the section of the token.
 
 **Affected Files/Modules:**
 - `docs/server.md` — the token of the local mode
