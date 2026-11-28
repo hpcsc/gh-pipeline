@@ -8,11 +8,10 @@
 - Apply when: Writing or changing a test of a gh pipeline command in internal/cli
 ## clerk mutants judges a mutant only with the tests of its package
 - Type: constraint
-- Recorded: 2026-11-25
-- Observed: task 2,4 — list-every-run-and-job-of-a-commit-in-the-terminal-commit-of-a-ref
-- Learning: A test through cli.Run does not kill a mutant in internal/github: clerk mutants runs only the tests of the package of the mutant, and reports the missing test of the caller apart as a caller gap. Each branch of github.Client needs a test in internal/github/client_test.go, and each message that the CLI prints needs a case in the refusal table of internal/cli/root_test.go.
-- Apply when: Adding a read or an error branch to github.Client, or a new error that the CLI prints
-
+- Recorded: 2026-11-28
+- Observed: run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: A test through cli.Run does not kill a mutant in internal/github: clerk mutants runs only the tests of the package of the mutant, and reports the missing test of the caller apart as a caller gap. Each branch of github.Client needs a test in internal/github/client_test.go, and each message that the CLI prints needs a case in the refusal table of internal/cli/root_test.go. The same holds between internal/poll and internal/server: the tests of internal/poll start the board through server.New, but they do not kill a mutant of internal/server, so a method of internal/server that only the poller reads (SessionHost of the clients, the local pace) needs its own test in internal/server.
+- Apply when: Adding a read or an error branch to github.Client, a new error that the CLI prints, or a method of internal/server that only internal/poll calls, such as a method of poll.Clients
 ## Plan a read of github.Client and its errors as one task
 - Type: pattern
 - Recorded: 2026-11-28
@@ -660,10 +659,9 @@
 ## clerk finish of the last task refuses an exported method of an interface that only the standard library calls
 - Type: constraint
 - Recorded: 2026-11-28
-- Observed: task 4 — run-a-board-with-no-public-address-polls-within-the-rate-limit
-- Learning: At the last task, clerk finish refuses each exported name that nothing outside its package uses, also RoundTrip of an unexported http.RoundTripper (callCounter in internal/github), so a docs-only last task was refused for Go code of an earlier task. Answer it with clerk design note RoundTrip naming the interface; the note then gets its own design check.
-- Apply when: Adding to gh-pipeline an unexported type that implements a standard interface, such as an http.RoundTripper or an error, in a run whose last task changes no Go
-
+- Observed: task 5 — run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: At the last task, clerk finish refuses each exported name that nothing outside its package uses, also RoundTrip of an unexported http.RoundTripper (callCounter, rateLimitStopTransport in internal/github), and a method of an exported interface whose only caller is in its package while another package implements it (SessionHost of poll.Clients). So a docs-only last task was refused for Go code of earlier tasks. Answer each with clerk design note <method> naming the interface; each note then gets its own design check.
+- Apply when: Adding to gh-pipeline an unexported type that implements a standard interface, such as an http.RoundTripper or an error, or a method of an interface that a type of another package implements, in a run whose last task changes no Go
 ## A test of the local mode of internal/server sends its request to http://127.0.0.1:8080
 - Type: constraint
 - Recorded: 2026-11-28
@@ -705,3 +703,52 @@
 - Observed: task 4 — run-the-board-on-my-own-machine-with-my-gh-login-repositories-named-at-the-start
 - Learning: run in internal/cli/root_test.go calls cli.Run with a context that never ends, so a mutant that lets serve start the board makes the test wait until the time limit of clerk mutants: 15 rows came back TIMED OUT. The refusal tests of serve pass heldAddress(t), so such a mutant fails at once with 'cannot listen' and leaves the data folder that the test checks with NoDirExists.
 - Apply when: Writing a test of internal/cli that expects gh-pipeline serve to stop before the board starts, or closing TIMED OUT rows of clerk mutants on serve
+
+## GitHub gives a 401 answer the rate limit of a request with no token
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 3 — run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: When GitHub refuses a token with 401, the X-RateLimit headers of the answer are those of a request with no token (a limit of 60), not of the token. A record of the rate limit that reads the headers of every answer then stops at 30 calls left and hides the token refusal behind a rate-limit refusal; github.RateLimitStop skips the headers of a 401. The audit of reads-within-half-the-rate-limit found it with a fake; nobody checked the headers of GitHub live.
+- Apply when: Reading the X-RateLimit headers of the answers of GitHub in gh-pipeline, such as RateLimitStop, a pace of the poll, or a read of the token of gh again after a refusal
+
+## At one half of the limit, the poll of the local mode shows a change within 60 seconds only while a pass counts about 40 calls or fewer
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: The pace waits T x N / M after a pass that counted N calls, with M calls above the unused share: at the start of an hour with 5,000 calls and one half unused, that is about 1.44 seconds for each counted call. So the 60-second criterion of US-019 holds only while a pass of all repositories of the local mode counts about 40 calls or fewer (about 8 for each of 5 repositories); above about 31 calls the wait passes 45 seconds and the log says so. A test of the 60 seconds with one repository and a full limit, as in reads-within-half-the-rate-limit, waits 15 seconds and measures a proxy.
+- Apply when: Planning or testing a criterion that a change shows within a time in a mode whose poll leaves a share of a rate limit unused, such as the local mode of US-019, or answering how many active repositories the local mode can show within 60 seconds
+
+## In zsh, PIPESTATUS is empty, and task test:unit reads the test cache
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: The shell of the runs is zsh, where ${PIPESTATUS[0]} is empty, so a suite log that ends with clerk_exit= from it carries no exit code; run the capture with bash -c '... | tee "$1"; echo "clerk_exit=${PIPESTATUS[0]}" >> "$1"' _ <log>. A second task test:unit at the same tree takes under a second from the Go test cache; pass -- -count=1 for a receipt that ran each test.
+- Apply when: Capturing the suite for clerk receipt in gh-pipeline, at the suite step or after audit fixes
+
+## The test of the installations at start in the poll mode fails about once in 30 under -race
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: TestServer/run/'a board in the poll mode keeps at start each installation that GitHub lists for the App, and each new run of a commit that the store holds' failed 1 time in 30 with -race -count=30 at 9174e71, before reads-within-half-the-rate-limit, and 2 in 20 on that branch: it can see one installation of two. It is not a defect of a run that does not touch the installation poller.
+- Apply when: A run of gh-pipeline sees that test fail once in task test:unit or under -race, above all when its change does not touch internal/poll/installation_poller.go
+
+## Give one reviewer the design prompts of every note of one change
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: A rename that a design check asks for needs a note for the planned name, the new type and each renamed satellite type, and clerk step then asks for one design check for each note (D2, D3 and D4 for UnusedShare to RateLimitStop). One semantic-reviewer that reads all their prompts judged the three notes in one pass, and clerk step done design-check closed each.
+- Apply when: clerk step asks for more than one design check for notes that record one rename, move or split in gh-pipeline
+
+## Name a planned type for what it does, not for the value that it is made with
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: The plan of reads-within-half-the-rate-limit named the type that stops the reads at a share of the limit UnusedShare, the word of its list for the fraction, so the design check of the first task that declared it found one word for two concepts; the rename to RateLimitStop cost a fold and three more design checks. A planned type that holds state and acts on a value, such as a stop at a share or a pace, takes the name of what it does.
+- Apply when: Decomposing a story of gh-pipeline and writing the types and the words of its design.yaml, above all a type made from one value of the word list, such as a share, a limit or a host
+
+## A reply of clerk audit run that a pipe cuts still has its report in audit.json
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
+- Learning: clerk audit run piped through tail keeps only the last lines of the reply, and the first findings are gone; the whole report of the round stays in .git/clerk/runs/<run>/audit.json under .live.report until clerk audit round records it, so jq '.live.report' writes the file that clerk audit round --report takes.
+- Apply when: Running clerk audit run in gh-pipeline, or a reply of it that lacks findings
