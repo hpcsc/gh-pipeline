@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each matrix value of a deploy job its own row",
       "language": "Go",
       "testable": true,
@@ -38,7 +38,9 @@
         "internal/server/environments_view_test.go:113-262",
         "internal/server/commits_view_test.go:495-545"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/environments_view.go",
         "internal/server/environments_view_test.go",
@@ -60,7 +62,9 @@
         "internal/server/backfiller_test.go:391-485",
         "internal/server/backfiller_test.go:928-950"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/backfiller.go",
         "internal/server/live_commits.go",
@@ -100,7 +104,12 @@
         "docs/design.md:38-73",
         "docs/design.md:371-381"
       ],
-      "depends_on": [1, 2, 3, 4],
+      "depends_on": [
+        1,
+        2,
+        3,
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

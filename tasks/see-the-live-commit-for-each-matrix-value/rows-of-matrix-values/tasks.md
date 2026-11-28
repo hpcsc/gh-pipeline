@@ -94,23 +94,23 @@ deployment with the status `inactive` counts as a success in its row when anothe
 deployment with the status `success`.
 
 **Acceptance Criteria:**
-- [ ] Three deployments to `workers` whose deploy jobs have the matrix values `api`, `emails` and `invoices` give three
+- [x] Three deployments to `workers` whose deploy jobs have the matrix values `api`, `emails` and `invoices` give three
   rows of `workers`, each with its own live deployment and its own newer deployment.
-- [ ] A deployment with no matrix values counts in the row of its environment with no matrix values, also when the
+- [x] A deployment with no matrix values counts in the row of its environment with no matrix values, also when the
   environment has rows of matrix values.
-- [ ] Two deployments of one environment with no matrix values share one row, also from two jobs; two deployments with
+- [x] Two deployments of one environment with no matrix values share one row, also from two jobs; two deployments with
   the same matrix values share one row; the matrix values `API` and `api` are two rows.
-- [ ] A deployment whose deploy job is to read counts in no row: it is not the live deployment and not the newer
+- [x] A deployment whose deploy job is to read counts in no row: it is not the live deployment and not the newer
   deployment of any row, and an environment of only such deployments gives no row.
-- [ ] A deployment with the status `inactive` is the live deployment of its row when it is the newest deployment of the
+- [x] A deployment with the status `inactive` is the live deployment of its row when it is the newest deployment of the
   row with the status `success` or `inactive`, and another row of its environment holds a deployment with the status
   `success`. In an environment of one row, a deployment with the status `inactive` is never the live deployment, as
   before.
-- [ ] The rows of one environment take the name of the newest deployment of the environment, so each of them has one
+- [x] The rows of one environment take the name of the newest deployment of the environment, so each of them has one
   spelling.
-- [ ] The rows come sorted by the name of the environment with no regard to case, then the row with no matrix values
+- [x] The rows come sorted by the name of the environment with no regard to case, then the row with no matrix values
   first, then by the matrix values with no regard to case. The test lists the rows in an order that no rotation sorts.
-- [ ] A deployment counts only in its own row.
+- [x] A deployment counts only in its own row.
 
 **Affected Files/Modules:**
 - `internal/pipeline/environment.go` — `Environment.MatrixValues`, and the rows of `Environments`
