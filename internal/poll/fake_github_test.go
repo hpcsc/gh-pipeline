@@ -264,6 +264,10 @@ func (f *fakeGitHub) answerDeploymentStatus(repository github.Repository, token,
 	return f.answerWithHeader(deploymentStatusRequest(repository, token, deployment.ID), http.StatusOK, mustJSON(statuses), http.Header{"Etag": {etag}})
 }
 
+func (f *fakeGitHub) answerNewestCommitOfBranch(repository github.Repository, token, branch, sha string) *fakeGitHub {
+	return f.answerWithHeader(newestCommitOfBranchRequest(repository, token, branch), http.StatusOK, sha, http.Header{"Etag": {`"` + sha + `"`}})
+}
+
 func (f *fakeGitHub) answerPolledPullRequests(repository github.Repository, token, etag string, pullRequests ...pipeline.PullRequest) *fakeGitHub {
 	listed := []map[string]any{}
 	for _, pullRequest := range pullRequests {
@@ -457,6 +461,10 @@ func deploymentsRequest(repository github.Repository, token string) string {
 
 func deploymentStatusRequest(repository github.Repository, token string, deploymentID int64) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments/%d/statuses?per_page=1 Bearer %s", repository.FullName(), deploymentID, token)
+}
+
+func newestCommitOfBranchRequest(repository github.Repository, token, branch string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/commits/heads/%s Bearer %s", repository.FullName(), branch, token)
 }
 
 func polledPullRequestsRequest(repository github.Repository, token string) string {

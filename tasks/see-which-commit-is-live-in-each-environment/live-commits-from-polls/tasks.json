@@ -69,7 +69,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Count the commits behind again when the newest commit of the branch of a live deployment changes",
       "language": "Go",
       "testable": true,

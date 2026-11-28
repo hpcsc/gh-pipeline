@@ -226,17 +226,17 @@ the pass before read. When it changed, the keeper counts again the commits behin
 branch, as for a push delivery.
 
 **Acceptance Criteria:**
-- [ ] The branches are the branches of the live deployments of `pipeline.Environments` over the deployments of the
+- [x] The branches are the branches of the live deployments of `pipeline.Environments` over the deployments of the
   store, each read once in a pass.
-- [ ] A read that GitHub answers with 304 changes nothing. A new SHA goes to `Keeper.KeepCommitsBehind`, and the pass
+- [x] A read that GitHub answers with 304 changes nothing. A new SHA goes to `Keeper.KeepCommitsBehind`, and the pass
   keeps the SHA after the keep.
-- [ ] The first pass after a start reads each branch with no SHA before, so it counts again each live deployment, also
+- [x] The first pass after a start reads each branch with no SHA before, so it counts again each live deployment, also
   after a stop of the board.
-- [ ] A branch that GitHub no longer holds goes to the keeper once, so its rows show that the commit is not on the
-  branch, and the next passes do not count it again until its SHA changes.
-- [ ] A refused read ends the reads of the repository for the pass, with the warning of a repository that the poll
+- [x] A branch that GitHub no longer holds goes to the keeper once, so its rows show that the commit is not on the
+  branch, and the poll reads it no more until the next start, because GitHub counts each answer of 422.
+- [x] A refused read ends the reads of the repository for the pass, with the warning of a repository that the poll
   cannot read, and keeps no SHA of that answer.
-- [ ] A push to the branch of a live deployment shows its new count on an open environments page within the time of a
+- [x] A push to the branch of a live deployment shows its new count on an open environments page within the time of a
   pass.
 
 **Affected Files/Modules:**

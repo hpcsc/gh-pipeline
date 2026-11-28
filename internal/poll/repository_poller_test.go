@@ -1156,6 +1156,249 @@ func TestRepositoryPoller(t *testing.T) {
 		})
 	})
 
+	t.Run("branches of live deployments", func(t *testing.T) {
+		newestOfRelease := "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c"
+		pushedToRelease := "1e2d3c4b5a6f7e8d9c0b1a2f3e4d5c6b7a8f9e0d"
+		branchOfPayments := func(branch string) string {
+			return "GET https://api.github.com/repos/octo-org/payments/commits/heads/" + branch
+		}
+		compareOfPayments := func(branch string) string {
+			return fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s?per_page=1", addRetryToPayments.SHA, url.QueryEscape(branch))
+		}
+		keepBranchLine := `msg="the poll cannot read the commits behind of a live deployment of a branch whose newest commit changed from GitHub, keeps the commits behind before the change, and marks the repository to backfill"`
+		liveOn := func(id int64, environment, branch string, behind int) pipeline.Deployment {
+			live := deploymentOf(id, environment, "success")
+			live.Ref, live.Behind = branch, &pipeline.CommitsBehind{Count: behind, OnBranch: true}
+			return live
+		}
+		keepLive := func(t *testing.T, dataFolder string, deployments ...pipeline.Deployment) {
+			keepDeployments(t, dataFolder, deployments...)
+			for _, deployment := range deployments {
+				if deployment.Behind != nil {
+					require.NoError(t, storeIn(t, dataFolder).KeepCommitsBehind(context.Background(), paymentsOfOctoOrg.ID, deployment.ID, *deployment.Behind))
+				}
+			}
+		}
+		counted := func(deployment pipeline.Deployment, behind pipeline.CommitsBehind) pipeline.Deployment {
+			deployment.Behind = &behind
+			return deployment
+		}
+
+		t.Run("the first pass after a start reads the newest commit of each branch of a live deployment once, with no SHA before, and counts again the commits behind of each live deployment of that branch; it reads no branch of a live deployment with no count, from a tag, or of a deployment that is not live", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				production := liveOn(41500, "production", "release/1.2", 2)
+				staging := liveOn(41400, "staging", "release/1.2", 2)
+				fromATag := liveOn(41300, "qa", "refs/tags/v1.0.0", 0)
+				withNoCount := deploymentOf(41200, "preview", "success")
+				withNoCount.Ref = "feature/receipt"
+				replaced := liveOn(41050, "production", "release/1.1", 4)
+				gitHub := gitHubOfPolledPayments().
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2", newestOfRelease).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, "release/1.2", "ahead", 3)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepLive(t, dataFolder, production, staging, fromATag, withNoCount, replaced)
+
+				run(t, board)
+
+				threeBehind := pipeline.CommitsBehind{Count: 3, OnBranch: true}
+				requireDeployments(t, dataFolder, []pipeline.Deployment{counted(production, threeBehind), counted(staging, threeBehind), fromATag, withNoCount, replaced})
+				require.Equal(t, []string{branchOfPayments("release/1.2")}, requestsOf(gitHub, "/commits/heads/"))
+				require.Equal(t, []string{""}, gitHub.ifNoneMatchOf(branchOfPayments("release/1.2")))
+			})
+		})
+
+		t.Run("the next pass reads each branch with the SHA that the pass before read, and an answer of 304 counts nothing again and sends no update", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				production := liveOn(41500, "production", "release/1.2", 2)
+				gitHub := gitHubOfPolledPayments().
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2", newestOfRelease).
+					answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2"), `"`+newestOfRelease+`"`).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, "release/1.2", "ahead", 2)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepLive(t, dataFolder, production)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(requestsOf(gitHub, compareOfPayments("release/1.2"))) == 1 }, 5*time.Second, 10*time.Millisecond)
+				time.Sleep(1500 * time.Millisecond)
+				afterTheFirstPass := time.Now()
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments("release/1.2"))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				time.Sleep(1500 * time.Millisecond)
+				require.Equal(t, []string{"", `"` + newestOfRelease + `"`}, gitHub.ifNoneMatchOf(branchOfPayments("release/1.2")))
+				require.Len(t, requestsOf(gitHub, compareOfPayments("release/1.2")), 1)
+				require.Empty(t, updatesAfter(stream, afterTheFirstPass))
+			})
+		})
+
+		t.Run("a push to the branch of a live deployment counts again its commits behind and shows the new count on the open pages within the time of a pass, and the next pass asks with the new SHA", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				production := liveOn(41500, "production", "release/1.2", 0)
+				gitHub := gitHubOfPolledPayments().
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2", newestOfRelease).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, "release/1.2", "identical", 0)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepLive(t, dataFolder, production)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				run(t, board)
+				require.Eventually(t, func() bool { return len(requestsOf(gitHub, compareOfPayments("release/1.2"))) == 1 }, 5*time.Second, 10*time.Millisecond)
+				synctest.Wait()
+				afterTheFirstPass := time.Now()
+
+				gitHub.
+					answerWithHeader(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2")+` If-None-Match "`+newestOfRelease+`"`, http.StatusOK, pushedToRelease, http.Header{"Etag": {`"` + pushedToRelease + `"`}}).
+					answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2"), `"`+pushedToRelease+`"`).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, "release/1.2", "ahead", 1)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments("release/1.2"))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				requireUpdateWithin(t, stream, afterTheFirstPass, 20*time.Second)
+				requireDeployments(t, dataFolder, []pipeline.Deployment{counted(production, pipeline.CommitsBehind{Count: 1, OnBranch: true})})
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments("release/1.2"))) == 3 }, 20*time.Second, 50*time.Millisecond)
+				require.Equal(t, []string{"", `"` + newestOfRelease + `"`, `"` + pushedToRelease + `"`}, gitHub.ifNoneMatchOf(branchOfPayments("release/1.2")))
+			})
+		})
+
+		t.Run("a branch that GitHub no longer holds counts again once, so that its rows show that the commit is not on the branch, and the poll reads it no more until the next start, and the log tells it once", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				production := liveOn(41500, "production", "feature/retry", 0)
+				gitHub := gitHubOfPolledPayments().
+					answer(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, "feature/retry"), http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: heads/feature/retry","status":"422"}`).
+					answer(compareOfPayments("feature/retry")+" Bearer "+tokenOfOctoOrg, http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepLive(t, dataFolder, production)
+
+				run(t, board)
+
+				requireDeployments(t, dataFolder, []pipeline.Deployment{counted(production, pipeline.CommitsBehind{Count: 0, OnBranch: false})})
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(deploymentsOfPayments)) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Len(t, requestsOf(gitHub, branchOfPayments("feature/retry")), 1)
+				require.Len(t, requestsOf(gitHub, compareOfPayments("feature/retry")), 1)
+				require.Equal(t, 1, strings.Count(log.String(), `level=INFO msg="GitHub no longer holds the branch of a live deployment, and the poll reads it no more" repository=octo-org/payments branch=feature/retry`), log.String())
+				require.NotContains(t, log.String(), "the poll cannot")
+				require.NotContains(t, log.String(), "only some branches")
+			})
+		})
+
+		t.Run("a branch that GitHub no longer holds and whose compare GitHub refuses is read again in the next pass, so that its rows show that the commit is not on the branch once the compare succeeds", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				production := liveOn(41500, "production", "feature/retry", 0)
+				gitHub := gitHubOfPolledPayments().
+					answer(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, "feature/retry"), http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: heads/feature/retry","status":"422"}`).
+					answer(compareOfPayments("feature/retry")+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error"}`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepLive(t, dataFolder, production)
+				run(t, board)
+				require.Eventually(t, func() bool { return len(requestsOf(gitHub, compareOfPayments("feature/retry"))) == 1 }, 5*time.Second, 10*time.Millisecond)
+				synctest.Wait()
+
+				gitHub.answer(compareOfPayments("feature/retry")+" Bearer "+tokenOfOctoOrg, http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
+
+				requireDeploymentsWithin(t, dataFolder, []pipeline.Deployment{counted(production, pipeline.CommitsBehind{Count: 0, OnBranch: false})}, 20*time.Second)
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(deploymentsOfPayments)) == 3 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Len(t, requestsOf(gitHub, branchOfPayments("feature/retry")), 2)
+				require.Equal(t, 1, strings.Count(log.String(), `msg="GitHub no longer holds the branch of a live deployment, and the poll reads it no more"`), log.String())
+			})
+		})
+
+		t.Run("a refused read of the newest commit of a branch counts nothing again, ends the reads of the repository for the pass with the warning of a repository that the poll cannot read, and the next pass reads the branch again with no SHA before", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				production := liveOn(41500, "production", "release/1.2", 2)
+				gitHub := gitHubOfPolledPayments().answer(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2"), http.StatusInternalServerError, `{"message":"Server Error"}`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepLive(t, dataFolder, production)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments("release/1.2"))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Equal(t, []string{"", ""}, gitHub.ifNoneMatchOf(branchOfPayments("release/1.2")))
+				require.Contains(t, log.String(), `level=WARN msg="the poll cannot read a repository from GitHub, and reads it again in the next pass" repository=octo-org/payments error="github.com answered 500: Server Error"`)
+				require.Empty(t, requestsOf(gitHub, compareOfPayments("release/1.2")))
+				require.Empty(t, requestsOf(gitHub, deploymentsOfPayments))
+				requireDeployments(t, dataFolder, []pipeline.Deployment{production})
+			})
+		})
+
+		t.Run("a refused compare that the new count needs keeps the count before, marks the repository to backfill, the log names the repository, the branch and the cause, and the next pass asks with the SHA that the poll kept", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				production := liveOn(41500, "production", "release/1.2", 2)
+				gitHub := gitHubOfPolledPayments().
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2", newestOfRelease).
+					answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, "release/1.2"), `"`+newestOfRelease+`"`).
+					answer(compareOfPayments("release/1.2")+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error"}`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepLive(t, dataFolder, production)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments("release/1.2"))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Equal(t, []string{"", `"` + newestOfRelease + `"`}, gitHub.ifNoneMatchOf(branchOfPayments("release/1.2")))
+				require.Equal(t, 1, strings.Count(log.String(), `level=WARN `+keepBranchLine+` repository=octo-org/payments branch=release/1.2 error="github.com answered 500: Server Error"`), log.String())
+				require.Contains(t, log.String(), `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				requireDeployments(t, dataFolder, []pipeline.Deployment{production})
+			})
+		})
+
+		t.Run("a pass reads at most 50 branches, those of the newest live deployments first, and the log tells once that the poll leaves the others out", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				var previewsOldestFirst []pipeline.Deployment
+				for n := range 52 {
+					previewsOldestFirst = append(previewsOldestFirst, liveOn(int64(44001+n), fmt.Sprintf("preview-%02d", n), fmt.Sprintf("preview/%02d", n), 0))
+				}
+				var newestOnMain []pipeline.Deployment
+				for n := range 5 {
+					newestOnMain = append(newestOnMain, liveOn(int64(44101+n), fmt.Sprintf("main-%d", n), "main", 0))
+				}
+				gitHub := gitHubOfPolledPayments()
+				for _, live := range slices.Concat(previewsOldestFirst, newestOnMain[:1]) {
+					gitHub.
+						answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, live.Ref, newestOfRelease).
+						answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, live.Ref), `"`+newestOfRelease+`"`).
+						answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, live.Ref, "identical", 0)
+				}
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepLive(t, dataFolder, slices.Concat(previewsOldestFirst, newestOnMain)...)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(previewsOldestFirst[3].Ref))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Len(t, requestsOf(gitHub, branchOfPayments("main")), 2)
+				require.Empty(t, requestsOf(gitHub, branchOfPayments(previewsOldestFirst[0].Ref)))
+				require.Empty(t, requestsOf(gitHub, branchOfPayments(previewsOldestFirst[1].Ref)))
+				require.Empty(t, requestsOf(gitHub, branchOfPayments(previewsOldestFirst[2].Ref)))
+				require.Equal(t, 1, strings.Count(log.String(), `level=WARN msg="the poll reads only some branches of the live deployments of a repository: those of the newest live deployments first" repository=octo-org/payments read=50 left_out=3`), log.String())
+			})
+		})
+	})
+
 	t.Run("answers before", func(t *testing.T) {
 		t.Run("the first pass after a start asks with no ETag, so on a store that a board with webhooks kept before a stop it keeps each change that GitHub made in the meantime to the newest runs and to each run not completed, and every row stays", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -1701,6 +1944,21 @@ func TestRepositoryPoller(t *testing.T) {
 					queued := ledgerDeployment
 					queued.Status = "queued"
 					require.NoError(t, storeIn(t, dataFolder).KeepDeployments(context.Background(), ledgerOfOctoOrg.ID, []pipeline.Deployment{queued}))
+				},
+				change: `CREATE TRIGGER refuse_deployments BEFORE UPDATE ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses deployments'); END`,
+			},
+			{
+				name: "a keep of the commits behind of a branch whose newest commit changed",
+				answer: func(gitHub *fakeGitHub) {
+					gitHub.answerNewestCommitOfBranch(ledgerOfOctoOrg, tokenOfOctoOrg, "release/1.2", ledgerCommit.SHA).
+						answerCommitsBehind(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerCommit.SHA, "release/1.2", "ahead", 1)
+				},
+				hold: func(t *testing.T, dataFolder string) {
+					live := ledgerDeployment
+					live.Status, live.Ref = "success", "release/1.2"
+					opened := storeIn(t, dataFolder)
+					require.NoError(t, opened.KeepDeployments(context.Background(), ledgerOfOctoOrg.ID, []pipeline.Deployment{live}))
+					require.NoError(t, opened.KeepCommitsBehind(context.Background(), ledgerOfOctoOrg.ID, live.ID, pipeline.CommitsBehind{Count: 0, OnBranch: true}))
 				},
 				change: `CREATE TRIGGER refuse_deployments BEFORE UPDATE ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses deployments'); END`,
 			},
