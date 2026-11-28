@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -26,9 +29,27 @@ func sessionHTTPClient(host string) (*http.Client, error) {
 	return httpClient, nil
 }
 
-func tokenOfGH(_ context.Context, host string) string {
-	token, _ := auth.TokenForHost(host)
-	return token
+func tokenOfGH(ctx context.Context, host string) string {
+	variables := []string{"GH_TOKEN", "GITHUB_TOKEN"}
+	if auth.IsEnterprise(host) {
+		variables = []string{"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+	}
+	for _, variable := range variables {
+		if token := os.Getenv(variable); token != "" {
+			return token
+		}
+	}
+
+	gh := os.Getenv("GH_PATH")
+	if gh == "" {
+		gh, _ = exec.LookPath("gh")
+	}
+	// go-gh reads the config file of gh once in a process, so only a new run of gh sees a new login
+	out, err := exec.CommandContext(ctx, gh, "auth", "token", "--hostname", host).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func httpClientWithNoToken() *http.Client {

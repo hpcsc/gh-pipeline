@@ -53,7 +53,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Read the token that gh holds at the time of each read",
       "language": "Go",
       "testable": true,

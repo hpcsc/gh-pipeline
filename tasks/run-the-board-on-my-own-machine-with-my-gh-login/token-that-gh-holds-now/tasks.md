@@ -183,15 +183,15 @@ or a file.
 `gh` holds for the host at that time, also when `gh` keeps it in its config file.
 
 **Acceptance Criteria:**
-- [ ] With `GH_TOKEN` or `GITHUB_TOKEN` for github.com, or `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` for
+- [x] With `GH_TOKEN` or `GITHUB_TOKEN` for github.com, or `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` for
   another host, the read gives that token, as go-gh does.
-- [ ] With no such variable, each read runs `gh` (`GH_PATH`, else `gh` on the `PATH`) for the host, so a read after
+- [x] With no such variable, each read runs `gh` (`GH_PATH`, else `gh` on the `PATH`) for the host, so a read after
   `gh auth login` gives the new token, from the keyring or from the config file of `gh`.
-- [ ] With no variable and no `gh` that gives a token, the read gives no token, and the start stops with the message of a
+- [x] With no variable and no `gh` that gives a token, the read gives no token, and the start stops with the message of a
   host for which `gh` holds no token.
-- [ ] The start and the first read of the board each run `gh`, and the board reads with the token that the later run
+- [x] The start and the first read of the board each run `gh`, and the board reads with the token that the later run
   gave.
-- [ ] A read writes nothing to the standard error, and no message of a failed read holds the token.
+- [x] A read writes nothing to the standard error, and no message of a failed read holds the token.
 
 **Affected Files/Modules:**
 - `internal/cli/session.go` — the reader of the token of `gh`

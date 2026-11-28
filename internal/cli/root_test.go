@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -17,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -967,6 +969,78 @@ func TestRun(t *testing.T) {
 			})
 		}
 
+		for _, variable := range []struct {
+			name, repository, apiHost, path string
+			env                             map[string]string
+		}{
+			{name: "GH_TOKEN", repository: "octo-org/payments", apiHost: "api.github.com", path: "/repos/octo-org/payments", env: map[string]string{"GH_TOKEN": "gho_variable", "GITHUB_TOKEN": "gho_other"}},
+			{name: "GITHUB_TOKEN", repository: "octo-org/payments", apiHost: "api.github.com", path: "/repos/octo-org/payments", env: map[string]string{"GITHUB_TOKEN": "gho_variable", "GH_ENTERPRISE_TOKEN": "ghe_other"}},
+			{name: "GH_ENTERPRISE_TOKEN", repository: "ghe.example.com/octo-org/payments", apiHost: "ghe.example.com", path: "/api/v3/repos/octo-org/payments", env: map[string]string{"GH_ENTERPRISE_TOKEN": "gho_variable", "GITHUB_ENTERPRISE_TOKEN": "ghe_other", "GH_TOKEN": "gho_other"}},
+			{name: "GITHUB_ENTERPRISE_TOKEN", repository: "ghe.example.com/octo-org/payments", apiHost: "ghe.example.com", path: "/api/v3/repos/octo-org/payments", env: map[string]string{"GITHUB_ENTERPRISE_TOKEN": "gho_variable", "GH_TOKEN": "gho_other"}},
+		} {
+			t.Run("in the local mode, the start and the board read "+variable.repository+" with the token of "+variable.name+", as go-gh does, and run no gh", func(t *testing.T) {
+				useServeEnv(t, nil)
+				gitHub := newFakeGitHub(t).answer(variable.apiHost, variable.path, http.StatusOK, readBody(t, "repository.json"), nil)
+				useSession(t, variable.env)
+				gh := useGH(t, "gho_of_gh")
+
+				code, stderr := serveUntilLogged(t, `msg="the backfill of a repository stopped`, "serve", "--data", t.TempDir(), "--listen", freeAddress(t), variable.repository)
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, []string{variable.apiHost + " Bearer gho_variable"}, hostsAndTokens(gitHub.requests()))
+				require.Empty(t, gh.runs())
+			})
+		}
+
+		t.Run("in the local mode with no token in a variable, the start and the first read of the board each run gh at GH_PATH for the host, and the board reads with the token of the later run", func(t *testing.T) {
+			useServeEnv(t, nil)
+			gitHub := newFakeGitHub(t).
+				answer("ghe.example.com", "/api/v3/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("ghe.example.com", "/api/v3/repos/octo-org/payments/commits?sha=trunk", http.StatusOK, `[]`, nil).
+				answer("ghe.example.com", "/api/v3/repos/octo-org/payments/pulls", http.StatusOK, `[]`, nil)
+			useSession(t, nil)
+			gh := useGH(t, "gho_before_login", "gho_after_login")
+
+			code, stderr := serveUntilLogged(t, `msg="the backfill of a repository finished"`, "serve", "--data", t.TempDir(), "--listen", freeAddress(t), "ghe.example.com/octo-org/payments")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, []string{"ghe.example.com Bearer gho_before_login", "ghe.example.com Bearer gho_after_login"}, hostsAndTokens(gitHub.requests()))
+			require.Equal(t, []string{"auth token --hostname ghe.example.com", "auth token --hostname ghe.example.com"}, gh.runs())
+		})
+
+		t.Run("in the local mode with no token in a variable and no GH_PATH, the start runs the gh of the PATH", func(t *testing.T) {
+			useServeEnv(t, nil)
+			gitHub := usePaymentsOnGitHub(t)
+			useSession(t, nil)
+			gh := useGH(t, "gho_of_the_path")
+			t.Setenv("GH_PATH", "")
+			t.Setenv("PATH", gh.folder+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--data", t.TempDir(), "--listen", freeAddress(t), "octo-org/payments")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "api.github.com Bearer gho_of_the_path", hostsAndTokens(gitHub.requests())[0])
+		})
+
+		t.Run("in the local mode, a gh that fails gives no token, also when it writes a line to its standard output, so the start stops with the message of a host for which gh holds no token, and writes nothing of gh to the standard error", func(t *testing.T) {
+			useServeEnv(t, nil)
+			gitHub := usePaymentsOnGitHub(t)
+			useSession(t, nil)
+			useFailingGH(t, "gho_from_a_failed_run", "no oauth token found for github.com")
+			dataFolder := filepath.Join(t.TempDir(), "data")
+			stderrOfProcess := captureStderrOfProcess(t)
+
+			code, stdout, stderr := run(t, "serve", "--data", dataFolder, "--listen", heldAddress(t), "octo-org/payments")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "gh holds no token for github.com: run gh auth login --hostname github.com")
+			require.NotContains(t, stderr, "no oauth token found")
+			require.NotContains(t, stderrOfProcess(), "no oauth token found")
+			require.Empty(t, gitHub.requests())
+			require.NoDirExists(t, dataFolder)
+		})
+
 		for _, elsewhere := range []struct{ scheme, host string }{
 			{scheme: "https", host: "codeload.github.com"},
 			{scheme: "http", host: "downloads.example.invalid"},
@@ -1562,6 +1636,63 @@ func useSession(t *testing.T, env map[string]string) {
 	for name, value := range env {
 		t.Setenv(name, value)
 	}
+}
+
+func captureStderrOfProcess(t *testing.T) func() string {
+	read, write, err := os.Pipe()
+	require.NoError(t, err)
+	original := os.Stderr
+	os.Stderr = write
+	captured := make(chan string, 1)
+	go func() {
+		content, _ := io.ReadAll(read)
+		captured <- string(content)
+	}()
+	restore := sync.OnceValue(func() string {
+		os.Stderr = original
+		_ = write.Close()
+		return <-captured
+	})
+	t.Cleanup(func() { restore() })
+	return restore
+}
+
+type ghScript struct {
+	t      *testing.T
+	folder string
+}
+
+func useGH(t *testing.T, tokens ...string) *ghScript {
+	var answers strings.Builder
+	for n, token := range tokens {
+		pattern := strconv.Itoa(n + 1)
+		if n == len(tokens)-1 {
+			pattern = "*"
+		}
+		fmt.Fprintf(&answers, "%s) echo %s ;;\n", pattern, token)
+	}
+	return writeGH(t, "case \"$runs\" in\n"+answers.String()+"esac\n")
+}
+
+func useFailingGH(t *testing.T, stdout, stderr string) *ghScript {
+	return writeGH(t, fmt.Sprintf("echo %q\necho %q >&2\nexit 1\n", stdout, stderr))
+}
+
+func writeGH(t *testing.T, answer string) *ghScript {
+	folder := t.TempDir()
+	script := "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/runs\"\nruns=$(wc -l < \"$(dirname \"$0\")/runs\" | tr -d ' ')\n" + answer
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "gh"), []byte(script), 0o700))
+	t.Setenv("GH_PATH", filepath.Join(folder, "gh"))
+	return &ghScript{t: t, folder: folder}
+}
+
+func (s *ghScript) runs() []string {
+	content, err := os.ReadFile(filepath.Join(s.folder, "runs"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	require.NoError(s.t, err)
+	return strings.Split(strings.TrimSuffix(string(content), "\n"), "\n")
 }
 
 func useLocalClone(t *testing.T, remote string) {
