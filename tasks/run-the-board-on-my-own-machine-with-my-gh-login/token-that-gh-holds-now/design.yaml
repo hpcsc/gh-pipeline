@@ -1,0 +1,58 @@
+design: planned
+# Time: Session reads the time with the time package and takes no clock. Each test gives it a fake transport, so the
+# tests run in testing/synctest and the 15 seconds between two reads of the token pass with no real wait.
+types:
+  - name: Session
+    package: internal/github
+    change: new
+    does: the login of gh on one host, whose token the board adds to each request for the API of that host
+    owns:
+      - the token goes only to a request for the API of the host over https, never to another host, to http or to a redirect
+      - the token is read from gh before the first request, before the next request after a 401, and before the first request 15 seconds or more after the last read
+      - with no token from gh, no request goes to GitHub, and each request gets an error that names gh auth login --hostname
+      - a 401 makes the session refused until an answer that is not 401; no token from gh makes it refused too; each change calls the function of changes once
+      - no error of the session holds the token
+    fields: [host, readToken, changed]
+    methods: [Client, Refused]
+  - name: Config
+    package: internal/server
+    change: changed
+    does: the values that start the board, from the flags and variables of serve
+    owns:
+      - in the local mode the board reads the token of Host with ReadToken each time that its session needs it, and HTTPClient carries no token
+    fields: [DataFolder, PublicAddress, Listen, KeepRunsDays, Log, HTTPClient, Poll, Repositories, Host, ReadToken]
+    methods: []
+  - name: sessionClients
+    package: internal/server
+    change: changed
+    does: gives the client of each repository of the local mode, made from the gh session
+    owns:
+      - each client of the local mode carries the token through the one Session of the board
+    fields: [session, unusedShare, byRepository]
+    methods: [ForRepository, CallsCountedSoFar]
+  - name: localViewer
+    package: internal/server
+    change: changed
+    does: the person at the machine, who sees each repository of the local mode with no sign-in
+    owns:
+      - while the session is refused, each page says that GitHub refuses the token that gh holds for the host, or that gh holds none, and names gh auth login --hostname
+    fields: [repositories, session]
+    methods: [listOf, repositoryOf, canRead]
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board, with its routes and the jobs that it runs in the background
+    owns:
+      - each change of the session sends an update to the open pages of each repository of the local mode
+    fields: []
+    methods: []
+functions:
+  - NewSession(host, readToken, changed) *Session
+words:
+  - concept: the login of gh on one host, with its token
+    word: gh session
+    not: [login, credentials, account, auth]
+  - concept: a token that GitHub answers with 401
+    word: refused
+    not: [rejected, revoked, invalid, expired]
+dependencies: []

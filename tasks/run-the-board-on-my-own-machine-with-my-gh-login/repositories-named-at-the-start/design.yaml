@@ -1,0 +1,38 @@
+design: planned
+types:
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads the runs, jobs, commits, pull requests and workflow files of one repository through the REST API
+    owns:
+      - a read of the repository gives its ID, and its owner and name as GitHub gives them, also after a rename
+    fields: []
+    methods: [Repository]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - a replace of the repositories leaves the store holding exactly the given repositories, under no installation, in one locked write
+      - a repository that leaves the store takes its commits, runs, jobs, workflow files, pull requests and backfill with it
+      - the store tells whether it holds an installation of a GitHub App
+    fields: []
+    methods: [ReplaceRepositories, HoldsInstallations]
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board, with its routes and the jobs that it runs in the background
+    owns:
+      - in the local mode a store that holds an installation of a GitHub App stops the start with ErrNeedsPublicAddress, and the store changes nothing
+      - in the local mode the start keeps exactly the repositories of the Config in the store before the board serves a page
+    fields: []
+    methods: []
+functions: []
+words:
+  - concept: the repositories that the developer names as arguments of serve, or with no name the repository that the CLI reads
+    word: the repositories of the local mode
+    not: [watched repositories, tracked repositories, configured repositories, favourites]
+  - concept: the server of GitHub that holds a repository, github.com or a GitHub Enterprise Server
+    word: host
+    not: [server, instance, domain]
+dependencies: []

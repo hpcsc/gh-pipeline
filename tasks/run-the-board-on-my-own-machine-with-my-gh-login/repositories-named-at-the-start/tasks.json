@@ -1,0 +1,109 @@
+{
+  "story": "The local mode shows the repositories that the developer names at the start",
+  "story_id": "gh-pipeline/US-019",
+  "tasks_file": "tasks/run-the-board-on-my-own-machine-with-my-gh-login/repositories-named-at-the-start/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read a repository with its ID from GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:72-79",
+        "internal/github/client.go:535-552",
+        "internal/github/client_test.go:208-231"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep exactly the repositories of the local mode in the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:197-222",
+        "internal/store/store.go:232-239",
+        "internal/store/store.go:947-1020",
+        "internal/store/store_test.go:626-946",
+        "internal/store/store_test.go:2712-2737"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep the repositories of the local mode in its store at the start, never in the store of a board with a GitHub App",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "task:2",
+        "internal/server/server.go:88-101",
+        "internal/server/server_test.go:80-88"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/server_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Name the repositories of the local mode at the start of serve",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/cli/root.go:199-209",
+        "internal/cli/session.go:12-24",
+        "internal/cli/root_test.go:399-480",
+        "internal/cli/root_test.go:579-689"
+      ],
+      "depends_on": [1, 3],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the repositories of the local mode",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:246-292",
+        "docs/server.md:444-468",
+        "docs/design.md:299-321",
+        "README.md:9-11"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md",
+        "README.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-the-board-on-my-own-machine-with-my-gh-login/repositories-named-at-the-start/design.yaml"
+}

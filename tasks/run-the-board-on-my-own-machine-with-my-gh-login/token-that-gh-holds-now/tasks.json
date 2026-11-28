@@ -1,0 +1,94 @@
+{
+  "story": "Each page of the local mode tells of a refused gh token until a new gh login",
+  "story_id": "gh-pipeline/US-019",
+  "tasks_file": "tasks/run-the-board-on-my-own-machine-with-my-gh-login/token-that-gh-holds-now/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Carry the token of a gh session to the API of its host only, as gh holds it now",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/github/installation_token_transport.go:1-31",
+        "internal/github/api_only_transport.go:1-19",
+        "internal/github/app.go:112-122",
+        "internal/github/viewer.go:82-100",
+        "internal/github/client.go:30-52"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/session.go",
+        "internal/github/session_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Show on each page of the local mode that GitHub refuses the token of gh, until a new login",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/server/sign_in.go:203-224",
+        "internal/server/repositories_view.go:41-49",
+        "internal/server/updates.go:95-104",
+        "internal/server/updates_test.go:121-200"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/session_clients.go",
+        "internal/server/local_viewer.go",
+        "internal/server/local_viewer_test.go",
+        "internal/cli/root.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the token that gh holds at the time of each read",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/cli/session.go:12-24",
+        "internal/cli/root_test.go:1076-1084",
+        "internal/cli/root_test.go:579-628",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/cli/session.go",
+        "internal/cli/root.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Document the token of the local mode",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:402-443",
+        "docs/design.md:299-321",
+        "docs/design.md:427-442"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-the-board-on-my-own-machine-with-my-gh-login/token-that-gh-holds-now/design.yaml"
+}

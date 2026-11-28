@@ -1,0 +1,65 @@
+design: planned
+types:
+  - name: Config
+    package: internal/server
+    change: changed
+    does: the values that start the board, from the flags and variables of serve
+    owns:
+      - a Config with no public address starts the local mode; a Config with one starts a board with a GitHub App
+      - in the local mode the board shows exactly the repositories of Repositories
+    fields: [DataFolder, PublicAddress, Listen, KeepRunsDays, Log, HTTPClient, Poll, Repositories]
+    methods: []
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board, with its routes and the jobs that it runs in the background
+    owns:
+      - in the local mode a listen address that another machine can reach stops the start with ErrListenNotLoopback
+      - in the local mode a data folder that holds app.json stops the start with ErrNeedsPublicAddress, and the start writes no file
+      - in the local mode the board answers only a request whose Host header names the loopback address
+      - in the local mode no page asks for a sign-in, and the board has no setup, sign-in, sign-out or webhook route
+      - in the local mode the board runs only the deletion of old runs, and its log line names the local mode and the address to open
+    fields: []
+    methods: [Serve, ServeHTTP]
+  - name: viewers
+    package: internal/server
+    change: new
+    does: tells which repositories a request can see
+    owns:
+      - a view or a stream shows a repository only when viewers gives it for the request
+      - an open stream writes its next line only while viewers lets it
+    fields: []
+    methods: [listOf, repositoryOf, canRead]
+  - name: signIns
+    package: internal/server
+    change: changed
+    does: the sign-ins of the viewers of a board with a GitHub App
+    owns:
+      - it implements viewers with the list that GitHub gives for the user token of each viewer
+    fields: []
+    methods: [listOf, repositoryOf, canRead]
+  - name: localViewer
+    package: internal/server
+    change: new
+    does: the person at the machine, who sees each repository of the local mode with no sign-in
+    owns:
+      - a request of the local mode sees exactly the repositories of the Config, sorted by owner and name
+      - an open stream of the local mode stays open while the board runs
+    fields: [repositories]
+    methods: [listOf, repositoryOf, canRead]
+functions:
+  - New(config) (*Server, error)
+words:
+  - concept: the mode of a board with no address, for the person at the machine, which needs no GitHub App
+    word: local mode
+    not: [dev mode, personal mode, single-user mode, desktop mode]
+  - concept: the addresses of the machine that no other machine can reach, 127.0.0.0/8, ::1 and localhost
+    word: loopback address
+    not: [localhost address, local address, private address]
+  - concept: the person who uses a board of the local mode, with no sign-in
+    word: the person at the machine
+    not: [user, owner, operator, developer account]
+  - concept: the address at which the browsers of a team reach a board with a GitHub App
+    word: public address
+    not: [base URL, external address, host]
+dependencies: []

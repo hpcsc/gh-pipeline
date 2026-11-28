@@ -1,0 +1,117 @@
+{
+  "story": "The local mode reads its repositories with the gh token within half of its rate limit",
+  "story_id": "gh-pipeline/US-019",
+  "tasks_file": "tasks/run-the-board-on-my-own-machine-with-my-gh-login/reads-within-half-the-rate-limit/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Backfill the repositories of the local mode with the token that gh holds for their host",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/clients.go:19-49",
+        "internal/server/backfiller.go:80-130",
+        "internal/github/app.go:112-122",
+        "internal/server/backfiller_test.go:33-120",
+        "internal/cli/root_test.go:579-628"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/server/session_clients.go",
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go",
+        "internal/server/server.go",
+        "internal/cli/root.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Poll the repositories of the local mode so that an open page changes within 60 seconds",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/server.go:122-129",
+        "internal/poll/repository_poller.go:50-75",
+        "internal/poll/repository_poller_test.go:82-160",
+        "internal/poll/repository_poller_test.go:1678-1683"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/poll/repository_poller.go",
+        "internal/poll/repository_poller_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Stop every read of the local mode at half of the rate limit of the token until the reset",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/call_counter.go:1-27",
+        "internal/github/rate_limit_refusal.go:1-36",
+        "internal/github/rate_limit.go:1-22",
+        "internal/github/client_test.go:1630-1764",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/unused_share.go",
+        "internal/github/unused_share_test.go",
+        "internal/server/session_clients.go",
+        "internal/server/backfiller_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Pace the polls of the local mode to half of the rate limit of the token",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/pace.go:1-38",
+        "internal/poll/repository_poller.go:160-187",
+        "internal/poll/repository_poller_test.go:1266-1420",
+        "task:2"
+      ],
+      "depends_on": [2, 3],
+      "affected_files": [
+        "internal/poll/repository_poller.go",
+        "internal/poll/repository_poller_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the reads of the local mode",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1077-1230",
+        "docs/server.md:1313-1360",
+        "docs/design.md:260-321"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/run-the-board-on-my-own-machine-with-my-gh-login/reads-within-half-the-rate-limit/design.yaml"
+}

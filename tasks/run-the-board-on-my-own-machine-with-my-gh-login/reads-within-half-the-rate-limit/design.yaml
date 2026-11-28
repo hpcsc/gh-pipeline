@@ -1,0 +1,67 @@
+design: planned
+# Time: UnusedShare and RepositoryPoller read the time with the time package and take no clock. Their code waits on
+# no real network I/O in a test, because each test gives them a fake transport, so every test that moves the time runs
+# in testing/synctest.
+types:
+  - name: Config
+    package: internal/server
+    change: changed
+    does: the values that start the board, from the flags and variables of serve
+    owns:
+      - in the local mode HTTPClient carries the token that gh holds for Host, and the board reads each repository of the local mode on Host with it
+    fields: [DataFolder, PublicAddress, Listen, KeepRunsDays, Log, HTTPClient, Poll, Repositories, Host]
+    methods: []
+  - name: sessionClients
+    package: internal/server
+    change: new
+    does: gives the client of each repository of the local mode, made from the HTTP client of the gh session
+    owns:
+      - each client of the local mode reads the API of the host of the Config, and goes through one unused share of one half
+      - the calls counted so far are the calls of every client of the local mode, which share one token
+    fields: [httpClient, host, unusedShare, byRepository]
+    methods: [ForRepository, CallsCountedSoFar]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the newest commits, runs and pull requests of each repository that the store holds as not backfilled
+    owns:
+      - in the local mode it reads each repository through the clients of the gh session; with a GitHub App, with an installation token
+    fields: []
+    methods: [backfillEach]
+  - name: RepositoryPoller
+    package: internal/poll
+    change: changed
+    does: reads each repository of the store with the answer before, and gives each change that it finds to its keeper
+    owns:
+      - it reads nothing while its readiness check says no
+      - the pace of each group of repositories keeps the unused share that the constructor gives, one fifth with a GitHub App and one half in the local mode
+      - in the local mode a log line of the rate limit names the host of the token, and no installation
+    fields: []
+    methods: [Poll]
+  - name: UnusedShare
+    package: internal/github
+    change: new
+    does: the share of the rate limit of one token that the board leaves to the other users of the token
+    owns:
+      - while the calls left of the token are at or below the share of its limit, each request gets a RateLimitRefusal until the reset, and GitHub gets no request
+      - an answer with no header of the rate limit changes nothing
+      - every client that shares one UnusedShare stops together
+    fields: [share, limit, remaining, reset]
+    methods: [Transport]
+functions:
+  - NewRepositoryPoller(log, ready, store, clients, keeper, unusedShare) *RepositoryPoller
+  - NewUnusedShare(share) *UnusedShare
+words:
+  - concept: the share of the rate limit of a token that the board leaves to the other users of the token
+    word: unused share
+    not: [reserve, headroom, buffer, kept share, budget]
+  - concept: the calls of the hour that GitHub has not counted yet for a token
+    word: calls left
+    not: [budget, quota, remaining budget]
+  - concept: the time when GitHub gives a token the calls of the next hour
+    word: reset
+    not: [refill, renewal, window end]
+  - concept: the login of gh on one host, whose token the local mode reads with
+    word: gh session
+    not: [login, credentials, account]
+dependencies: []
