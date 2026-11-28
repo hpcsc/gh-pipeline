@@ -97,13 +97,13 @@ Story acceptance criteria that this change covers:
 the commit, or that the branch does not hold the commit.
 
 **Acceptance Criteria:**
-- [ ] `identical` gives a count of 0 on the branch. `ahead` gives `ahead_by` on the branch.
-- [ ] `behind` and `diverged` give a commit that is not on the branch.
-- [ ] A 404, for a branch that GitHub does not hold or a commit with no common ancestor, gives a commit that is not on
+- [x] `identical` gives a count of 0 on the branch. `ahead` gives `ahead_by` on the branch.
+- [x] `behind` and `diverged` give a commit that is not on the branch.
+- [x] A 404, for a branch that GitHub does not hold or a commit with no common ancestor, gives a commit that is not on
   the branch and no error.
-- [ ] A branch whose name holds a slash, for example `release/1.2`, is compared as one branch.
-- [ ] The read asks GitHub for one commit of the compare, because the count needs only `status` and `ahead_by`.
-- [ ] Each other refusal goes through `explain`, so a used-up rate limit gives a `RateLimitRefusal`, and a 401 gives
+- [x] A branch whose name holds a slash, for example `release/1.2`, is compared as one branch.
+- [x] The read asks GitHub for one commit of the compare, because the count needs only `status` and `ahead_by`.
+- [x] Each other refusal goes through `explain`, so a used-up rate limit gives a `RateLimitRefusal`, and a 401 gives
   `ErrTokenRefused`.
 
 **Affected Files/Modules:**

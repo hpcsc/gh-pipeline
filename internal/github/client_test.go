@@ -1224,6 +1224,111 @@ func TestClient(t *testing.T) {
 		}
 	})
 
+	t.Run("commits behind", func(t *testing.T) {
+		const deployed = "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"
+		compareURL := "https://api.github.com/repos/octo-org/payments/compare/" + deployed + "...trunk?per_page=1"
+
+		t.Run("a branch whose newest commit is the commit gives a count of 0 on the branch, from a compare that asks for one commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, "compare_identical.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.CommitsBehind{Count: 0, OnBranch: true}, behind)
+			require.Equal(t, []string{compareURL}, gitHub.requests)
+		})
+
+		t.Run("a branch ahead of the commit gives the count of commits that the branch holds after it, on the branch", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, "compare_ahead.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.CommitsBehind{Count: 4, OnBranch: true}, behind)
+		})
+
+		for _, file := range []string{"compare_behind.json", "compare_diverged.json"} {
+			t.Run("a branch that does not hold the commit, as "+file+" shows, gives a commit that is not on the branch", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, file, nil)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+				require.NoError(t, err)
+
+				behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+
+				require.NoError(t, err)
+				require.Equal(t, pipeline.CommitsBehind{OnBranch: false}, behind)
+			})
+		}
+
+		for _, file := range []string{"not_found.json", "compare_no_common_ancestor.json"} {
+			t.Run("a 404 of the compare, as "+file+" gives for a branch that GitHub does not hold or a commit with no common ancestor, gives a commit that is not on the branch and no error", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(compareURL, http.StatusNotFound, file, nil)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+				require.NoError(t, err)
+
+				behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+
+				require.NoError(t, err)
+				require.Equal(t, pipeline.CommitsBehind{OnBranch: false}, behind)
+			})
+		}
+
+		t.Run("a branch whose name holds a slash is compared as one branch", func(t *testing.T) {
+			releaseURL := "https://api.github.com/repos/octo-org/payments/compare/" + deployed + "...release%2F1.2?per_page=1"
+			gitHub := newFakeGitHub(t).answer(releaseURL, http.StatusOK, "compare_ahead.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			behind, err := client.CommitsBehind(context.Background(), deployed, "release/1.2")
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.CommitsBehind{Count: 4, OnBranch: true}, behind)
+			require.Equal(t, []string{releaseURL}, gitHub.requests)
+		})
+
+		t.Run("a refusal for the rate limit gives a RateLimitRefusal until the time of the reset that GitHub gives", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+
+			require.Equal(t, pipeline.CommitsBehind{}, behind)
+			refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+			require.True(t, limited)
+			require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+		})
+
+		t.Run("a token that GitHub refuses gives ErrTokenRefused", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusUnauthorized, "bad_credentials.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+
+			require.Equal(t, pipeline.CommitsBehind{}, behind)
+			require.ErrorIs(t, err, github.ErrTokenRefused)
+		})
+
+		t.Run("any other refusal gives the status code and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			_, err = client.CommitsBehind(context.Background(), deployed, "trunk")
+
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+	})
+
 	t.Run("open pull requests", func(t *testing.T) {
 		openURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&per_page=2&sort=updated&state=open"
 

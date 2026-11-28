@@ -143,6 +143,25 @@ func (c *Client) CommitsOfPush(ctx context.Context, before, after string) ([]pip
 	return commits, nil
 }
 
+func (c *Client) CommitsBehind(ctx context.Context, sha, branch string) (pipeline.CommitsBehind, error) {
+	onlyOneCommit := &gogithub.ListOptions{PerPage: 1}
+	comparison, _, err := c.rest.Repositories.CompareCommits(ctx, c.owner, c.name, sha, branch, onlyOneCommit)
+	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
+		// GitHub answers 404 for a branch that it does not hold, and when the commit and the branch have no common ancestor
+		return pipeline.CommitsBehind{OnBranch: false}, nil
+	}
+	if err != nil {
+		return pipeline.CommitsBehind{}, c.explain(err)
+	}
+
+	switch comparison.GetStatus() {
+	case "identical", "ahead":
+		return pipeline.CommitsBehind{Count: comparison.GetAheadBy(), OnBranch: true}, nil
+	default:
+		return pipeline.CommitsBehind{OnBranch: false}, nil
+	}
+}
+
 func (c *Client) commitAlone(ctx context.Context, sha string) ([]pipeline.Commit, error) {
 	commit, err := c.Commit(ctx, sha)
 	if err != nil {

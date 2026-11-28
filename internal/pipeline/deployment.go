@@ -5,6 +5,11 @@ import (
 	"time"
 )
 
+type CommitsBehind struct {
+	Count    int
+	OnBranch bool
+}
+
 type Deployment struct {
 	ID          int64
 	Environment string

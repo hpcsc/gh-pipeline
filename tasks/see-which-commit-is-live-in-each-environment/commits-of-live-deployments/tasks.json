@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the commits behind a branch from GitHub",
       "language": "Go",
       "testable": true,
@@ -62,7 +62,10 @@
         "internal/server/backfiller.go:268-272",
         "internal/server/backfiller_test.go:35-200"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/live_commits.go",
         "internal/server/backfiller.go",
@@ -82,7 +85,9 @@
         "internal/server/commits_view.go:201-239",
         "internal/server/commits_view_test.go:608-922"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/environments_view.go",
         "internal/server/templates/environments.html",
@@ -104,7 +109,10 @@
         "docs/server.md:1507-1660",
         "docs/server.md:1726-1742"
       ],
-      "depends_on": [3, 4],
+      "depends_on": [
+        3,
+        4
+      ],
       "affected_files": [
         "docs/server.md"
       ]
