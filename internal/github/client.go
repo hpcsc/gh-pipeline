@@ -429,7 +429,7 @@ func (c *Client) DeploymentsIfChanged(ctx context.Context, environment, etag str
 
 	var deployments []pipeline.Deployment
 	for _, deployment := range listed {
-		deployments = append(deployments, c.deployment(deployment))
+		deployments = append(deployments, pipelineDeployment(deployment))
 	}
 
 	return deployments, response.Header.Get("ETag"), nil
@@ -445,10 +445,7 @@ func (c *Client) DeploymentStatusIfChanged(ctx context.Context, deployment pipel
 		return deployment, false, response.Header.Get("ETag"), nil
 	}
 
-	deployment.Status = newestFirst[0].GetState()
-	deployment.StatusID = newestFirst[0].GetID()
-	deployment.StatusAt = newestFirst[0].GetCreatedAt().Time
-	return deployment, true, response.Header.Get("ETag"), nil
+	return deploymentWithStatus(deployment, newestFirst[0]), true, response.Header.Get("ETag"), nil
 }
 
 func (c *Client) RateLimit(ctx context.Context) (RateLimit, error) {
@@ -593,16 +590,6 @@ func (c *Client) commit(commit *gogithub.RepositoryCommit) pipeline.Commit {
 	}
 }
 
-func (c *Client) deployment(deployment *gogithub.Deployment) pipeline.Deployment {
-	return pipeline.Deployment{
-		ID:          deployment.GetID(),
-		Environment: deployment.GetEnvironment(),
-		SHA:         deployment.GetSHA(),
-		Ref:         strings.TrimPrefix(deployment.GetRef(), "refs/heads/"),
-		CreatedAt:   deployment.GetCreatedAt().Time,
-	}
-}
-
 func (c *Client) getIfChanged(ctx context.Context, path, etag string, answer any) (*gogithub.Response, error) {
 	request, err := c.rest.NewRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -695,6 +682,23 @@ func pipelinePullRequest(pullRequest *gogithub.PullRequest) (read pipeline.PullR
 		read.MergeCommitSHA = pullRequest.GetMergeCommitSHA()
 	}
 	return read, true
+}
+
+func pipelineDeployment(deployment *gogithub.Deployment) pipeline.Deployment {
+	return pipeline.Deployment{
+		ID:          deployment.GetID(),
+		Environment: deployment.GetEnvironment(),
+		SHA:         deployment.GetSHA(),
+		Ref:         strings.TrimPrefix(deployment.GetRef(), "refs/heads/"),
+		CreatedAt:   deployment.GetCreatedAt().Time,
+	}
+}
+
+func deploymentWithStatus(deployment pipeline.Deployment, status *gogithub.DeploymentStatus) pipeline.Deployment {
+	deployment.Status = status.GetState()
+	deployment.StatusID = status.GetID()
+	deployment.StatusAt = status.GetCreatedAt().Time
+	return deployment
 }
 
 func apiURLOf(host string) *url.URL {
