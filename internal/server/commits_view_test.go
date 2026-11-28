@@ -35,6 +35,13 @@ func TestCommitsView(t *testing.T) {
 		CommittedAt: time.Date(2026, 11, 20, 9, 14, 3, 0, time.UTC),
 		Parents:     []string{"1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"},
 	}
+	deployed := func(id int64, environment, sha, status string) pipeline.Deployment {
+		at := addRetry.CommittedAt.Add(time.Duration(id-1800) * time.Minute)
+		return pipeline.Deployment{ID: id, Environment: environment, SHA: sha, Ref: "main", CreatedAt: at, Status: status, StatusID: 52004000 + id, StatusAt: at.Add(2 * time.Minute)}
+	}
+	keepDeployments := func(t *testing.T, opened *store.Store, deployments ...pipeline.Deployment) {
+		require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, deployments))
+	}
 
 	t.Run("open", func(t *testing.T) {
 		t.Run("a viewer whose list from GitHub holds the repository gets the page of the repository, which names it", func(t *testing.T) {
@@ -245,6 +252,20 @@ func TestCommitsView(t *testing.T) {
 			require.NotContains(t, page.Body.String(), "The board holds no commit of this repository yet")
 			requireLogged(t, log, `level=ERROR msg="the board cannot read the commits of a repository" repository=octo-org/payments`)
 		})
+
+		for _, path := range []string{"/repositories/octo-org/payments", "/repositories/octo-org/payments/commits/" + addRetry.SHA} {
+			t.Run("the page "+path+" links to the list of repositories and to the environments page of the repository", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+
+				page := getAs(board, path, viewer).Body.String()
+
+				back := regexp.MustCompile(`(?s)<p class="back">.*?</p>`).FindString(page)
+				require.Equal(t, []string{"/", "https://board.example.com/repositories/octo-org/payments/environments"}, linkAddresses(back))
+				require.Equal(t, "All repositories · Environments of octo-org/payments", textOf(back))
+			})
+		}
 	})
 
 	t.Run("pushes", func(t *testing.T) {
@@ -468,6 +489,106 @@ func TestCommitsView(t *testing.T) {
 			requireInOrder(t, rows, "Change 51", "Change 02")
 			require.NotContains(t, rows, "Change 01")
 		})
+
+		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", CommittedAt: addRetry.CommittedAt.Add(2 * time.Hour), Parents: []string{addRetry.SHA}}
+		merge := pipeline.Commit{SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Subject: "Merge pull request #54 from octo-org/retry", CommittedAt: addRetry.CommittedAt.Add(3 * time.Hour), Parents: []string{logRetry.SHA}}
+		keepThreePushes := func(t *testing.T, opened *store.Store) {
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, merge, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433703, "CI", "push", "completed", "success")}, nil))
+		}
+
+		t.Run("a row whose commit is the live commit of one or two environments shows Live: and their names in the order of the environments, and a row that is live in no environment shows no chip", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepThreePushes(t, opened)
+			keepDeployments(t, opened, deployed(1804, "staging", merge.SHA, "success"), deployed(1803, "Production", merge.SHA, "success"), deployed(1802, "development", addRetry.SHA, "success"))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{"Live: Production, staging", "", "Live: development"}, liveChipsOf(partOf(t, page.Body.String(), "commits")))
+		})
+
+		t.Run("a row whose commit is the live commit of three or more environments shows Live in N environments, and the names of all of them in the title of the chip", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepThreePushes(t, opened)
+			keepDeployments(t, opened, deployed(1804, "staging", merge.SHA, "success"), deployed(1803, "production", merge.SHA, "success"), deployed(1802, "development", merge.SHA, "success"))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			rows := partOf(t, page.Body.String(), "commits")
+			require.Equal(t, []string{"Live in 3 environments", "", ""}, liveChipsOf(rows))
+			require.Contains(t, rows, `title="Live in development, production, staging"`)
+		})
+
+		t.Run("the commit of a newer deployment that is in progress or failed gets no chip, and the live commit of its environment keeps the chip", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepThreePushes(t, opened)
+			keepDeployments(t, opened,
+				deployed(1807, "staging", logRetry.SHA, "failure"), deployed(1806, "staging", addRetry.SHA, "success"),
+				deployed(1805, "production", merge.SHA, "in_progress"), deployed(1804, "production", addRetry.SHA, "success"),
+			)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{"", "", "Live: production, staging"}, liveChipsOf(partOf(t, page.Body.String(), "commits")))
+		})
+
+		t.Run("a deploy that makes a new live commit moves the chip at the next fetch of the list that each update swaps", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepThreePushes(t, opened)
+			keepDeployments(t, opened, deployed(1804, "production", addRetry.SHA, "success"))
+			before := getAs(board, "/repositories/octo-org/payments", viewer)
+			require.Equal(t, []string{"", "", "Live: production"}, liveChipsOf(partOf(t, before.Body.String(), "commits")))
+
+			keepDeployments(t, opened, deployed(1805, "production", merge.SHA, "success"))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+			require.Equal(t, []string{"Live: production", "", ""}, liveChipsOf(partOf(t, page.Body.String(), "commits")))
+		})
+
+		t.Run("in the local mode, the chips show as with a GitHub App", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{payments}))
+			keepThreePushes(t, opened)
+			keepDeployments(t, opened, deployed(1804, "production", merge.SHA, "success"))
+			config := localConfig(dataFolder, "127.0.0.1:8080")
+			config.Repositories = []github.Repository{payments}
+			board, err := newBoard(t, config)
+			require.NoError(t, err)
+
+			page := get(board, atLoopback+"/repositories/octo-org/payments")
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, []string{"Live: production", "", ""}, liveChipsOf(partOf(t, page.Body.String(), "commits")))
+		})
+
+		t.Run("a store that cannot read the deployments shows a message and writes the error to the log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			keepThreePushes(t, opened)
+			keepDeployments(t, opened, deployed(1804, "production", merge.SHA, "success"))
+			execute(t, asOperator(t, dataFolder), `UPDATE deployments SET status_at = 'the morning of the deploy'`)
+
+			page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read the deployments of this repository")
+			require.NotContains(t, page.Body.String(), "Merge pull request #54 from octo-org/retry")
+			requireLogged(t, log, `level=ERROR msg="the board cannot read the deployments of a repository" repository=octo-org/payments`)
+		})
 	})
 
 	t.Run("open pull requests", func(t *testing.T) {
@@ -574,6 +695,19 @@ func TestCommitsView(t *testing.T) {
 
 			require.Contains(t, page.Body.String(), "Show &lt;script&gt;alert(1)&lt;/script&gt; as text")
 			require.NotContains(t, page.Body.String(), "<script>")
+		})
+
+		t.Run("a row whose head commit is the live commit of an environment shows the chip", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{runOf(30433701, "CI", "pull_request", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundLedger, refundLedgerHead, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "success")}, nil))
+			keepDeployments(t, opened, deployed(1804, "preview-58", refundRetryHead.SHA, "success"))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{"Live: preview-58", ""}, liveChipsOf(partOf(t, page.Body.String(), "commits")))
 		})
 
 		failures := []struct {
@@ -2090,6 +2224,19 @@ func markedRows(page string) []string {
 		shortSHAs = append(shortSHAs, row[1])
 	}
 	return shortSHAs
+}
+
+func liveChipsOf(rows string) []string {
+	var chips []string
+	for _, row := range regexp.MustCompile(`(?s)<li.*?</li>`).FindAllString(rows, -1) {
+		chip := regexp.MustCompile(`>(Live[^<]*)<`).FindStringSubmatch(row)
+		if chip == nil {
+			chips = append(chips, "")
+			continue
+		}
+		chips = append(chips, chip[1])
+	}
+	return chips
 }
 
 func textOf(page string) string {

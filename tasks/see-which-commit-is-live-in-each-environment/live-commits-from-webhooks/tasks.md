@@ -205,15 +205,15 @@ and keep it; the variation is one push delivery that two keeps work, and a reade
 whose live commit is the commit of the row. The page links to the environments page of its repository.
 
 **Acceptance Criteria:**
-- [ ] A row whose commit is the live commit of one or two environments shows "Live: " and their names, in the order of
+- [x] A row whose commit is the live commit of one or two environments shows "Live: " and their names, in the order of
   `pipeline.Environments`, for example "Live: production" or "Live: production, staging".
-- [ ] A row whose commit is the live commit of three or more environments shows "Live in N environments", and the names
+- [x] A row whose commit is the live commit of three or more environments shows "Live in N environments", and the names
   of all of them in the title of the mark.
-- [ ] A commit of a newer deployment that is in progress or failed gets no mark.
-- [ ] The marks stand inside the list that each update swaps, so a deploy that makes a new live commit moves the mark
+- [x] A commit of a newer deployment that is in progress or failed gets no mark.
+- [x] The marks stand inside the list that each update swaps, so a deploy that makes a new live commit moves the mark
   with no reload.
-- [ ] The page of a repository and the page of a commit link to the environments page of the repository.
-- [ ] The marks show in the local mode as with a GitHub App.
+- [x] The page of a repository and the page of a commit link to the environments page of the repository.
+- [x] The marks show in the local mode as with a GitHub App.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go` — the live environments of each row, and the address of the environments page

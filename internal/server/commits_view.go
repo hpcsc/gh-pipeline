@@ -54,15 +54,16 @@ func newCommitsView(config Config, linksFrom *url.URL, viewers viewers, store *s
 
 func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
-		Viewer           viewerHeader
-		Scripts          []string
-		FullName         string
-		FollowPath       string
-		ShownPath        string
-		Message          string
-		Pushes           []pushRow
-		OpenPullRequests []pullRequestRow
-		Selected         *selectedCommit
+		Viewer              viewerHeader
+		Scripts             []string
+		FullName            string
+		EnvironmentsAddress string
+		FollowPath          string
+		ShownPath           string
+		Message             string
+		Pushes              []pushRow
+		OpenPullRequests    []pullRequestRow
+		Selected            *selectedCommit
 	}{
 		Viewer:  v.viewers.headerOf(r),
 		Scripts: []string{v.scripts.pathOf("htmx.min.js"), v.scripts.pathOf("htmx-ext-sse.min.js"), v.scripts.pathOf("board.js")},
@@ -85,6 +86,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.FullName = repository.FullName()
+	data.EnvironmentsAddress = v.addressOf(repository, "environments")
 	data.FollowPath = v.pathOf(repository, "updates")
 
 	now := time.Now()
@@ -99,6 +101,13 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		v.config.Log.Error("the board cannot read the pull requests of a repository", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the pull requests of this repository from its store."
+		v.render(w, http.StatusInternalServerError, data)
+		return
+	}
+	liveIn, err := v.liveEnvironmentsOf(r.Context(), repository)
+	if err != nil {
+		v.config.Log.Error("the board cannot read the deployments of a repository", "repository", repository.FullName(), "error", err)
+		data.Message = "The board cannot read the deployments of this repository from its store."
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
@@ -127,14 +136,14 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		data.ShownPath = v.pathOf(repository, "commits", selectedSHA)
 	}
 
-	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA)
+	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA, liveIn)
 	if err != nil {
 		v.config.Log.Error("the board cannot read the pull requests of a repository", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the pull requests of this repository from its store."
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
-	data.Pushes = v.pushRowsOf(repository, pushes, runs, selectedSHA)
+	data.Pushes = v.pushRowsOf(repository, pushes, runs, selectedSHA, liveIn)
 	data.OpenPullRequests = openPullRequests
 	v.render(w, http.StatusOK, data)
 }
@@ -166,11 +175,25 @@ func (v *commitsView) runsOf(ctx context.Context, repository github.Repository, 
 	return files.GiveUpstreamWorkflows(runs), files, nil
 }
 
-func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline.Push, runs map[string][]pipeline.Run, selectedSHA string) []pushRow {
+func (v *commitsView) liveEnvironmentsOf(ctx context.Context, repository github.Repository) (map[string][]string, error) {
+	deployments, err := v.store.Deployments(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	liveIn := map[string][]string{}
+	for _, environment := range pipeline.Environments(deployments) {
+		if environment.Live != nil {
+			liveIn[environment.Live.SHA] = append(liveIn[environment.Live.SHA], environment.Name)
+		}
+	}
+	return liveIn, nil
+}
+
+func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline.Push, runs map[string][]pipeline.Run, selectedSHA string, liveIn map[string][]string) []pushRow {
 	var rows []pushRow
 	for _, push := range pushes {
 		rows = append(rows, pushRow{
-			Pipeline:    newShownPipeline(pipeline.New(push.Newest, runs[push.Newest.SHA], nil), v.commitAddressOf(repository, push.Newest.SHA), push.Newest.SHA == selectedSHA),
+			Pipeline:    newShownPipeline(pipeline.New(push.Newest, runs[push.Newest.SHA], nil), v.commitAddressOf(repository, push.Newest.SHA), push.Newest.SHA == selectedSHA, liveIn[push.Newest.SHA]),
 			Subject:     push.Newest.Subject,
 			CommittedAt: push.Newest.CommittedAt.UTC().Format(shownTimeLayout),
 			OlderCount:  len(push.Older),
@@ -179,7 +202,7 @@ func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline
 	return rows
 }
 
-func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository github.Repository, pullRequests []pipeline.PullRequest, selectedSHA string) ([]pullRequestRow, error) {
+func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository github.Repository, pullRequests []pipeline.PullRequest, selectedSHA string, liveIn map[string][]string) ([]pullRequestRow, error) {
 	var rows []pullRequestRow
 	for _, pullRequest := range pullRequests {
 		if pullRequest.Merged() {
@@ -190,7 +213,7 @@ func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository gith
 			return nil, err
 		}
 		rows = append(rows, pullRequestRow{
-			Pipeline: newShownPipeline(pipeline.New(pipeline.Commit{SHA: pullRequest.HeadSHA}, runs, nil), v.commitAddressOf(repository, pullRequest.HeadSHA), pullRequest.HeadSHA == selectedSHA),
+			Pipeline: newShownPipeline(pipeline.New(pipeline.Commit{SHA: pullRequest.HeadSHA}, runs, nil), v.commitAddressOf(repository, pullRequest.HeadSHA), pullRequest.HeadSHA == selectedSHA, liveIn[pullRequest.HeadSHA]),
 			Number:   pullRequest.Number,
 			Title:    pullRequest.Title,
 		})
@@ -246,8 +269,8 @@ func (v *commitsView) pathOf(repository github.Repository, below ...string) stri
 	return (&url.URL{Path: "/"}).JoinPath(append([]string{"repositories", repository.Owner, repository.Name}, below...)...).String()
 }
 
-func (v *commitsView) addressOf(repository github.Repository) string {
-	return v.linksFrom.JoinPath("repositories", repository.Owner, repository.Name).String()
+func (v *commitsView) addressOf(repository github.Repository, below ...string) string {
+	return v.linksFrom.JoinPath(append([]string{"repositories", repository.Owner, repository.Name}, below...)...).String()
 }
 
 func (v *commitsView) render(w http.ResponseWriter, status int, data any) {
@@ -270,21 +293,31 @@ type pullRequestRow struct {
 }
 
 type shownPipeline struct {
-	ShortSHA     string
-	Runs         []shownRun
-	HasOtherRuns bool
-	Address      string
-	Selected     bool
+	ShortSHA         string
+	Runs             []shownRun
+	HasOtherRuns     bool
+	Address          string
+	Selected         bool
+	LiveChip         string
+	LiveEnvironments string
 }
 
-func newShownPipeline(p pipeline.Pipeline, address string, selected bool) shownPipeline {
-	return shownPipeline{
-		ShortSHA:     p.Commit.ShortSHA(),
-		Runs:         newShownRuns(p.Runs),
-		HasOtherRuns: len(p.OtherRuns) > 0,
-		Address:      address,
-		Selected:     selected,
+func newShownPipeline(p pipeline.Pipeline, address string, selected bool, liveIn []string) shownPipeline {
+	shown := shownPipeline{
+		ShortSHA:         p.Commit.ShortSHA(),
+		Runs:             newShownRuns(p.Runs),
+		HasOtherRuns:     len(p.OtherRuns) > 0,
+		Address:          address,
+		Selected:         selected,
+		LiveEnvironments: strings.Join(liveIn, ", "),
 	}
+	switch {
+	case len(liveIn) > 2:
+		shown.LiveChip = fmt.Sprintf("Live in %d environments", len(liveIn))
+	case len(liveIn) > 0:
+		shown.LiveChip = "Live: " + shown.LiveEnvironments
+	}
+	return shown
 }
 
 type shownState struct {

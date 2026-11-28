@@ -61,7 +61,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Mark each commit of the commit list that is live in an environment",
       "language": "Go",
       "testable": true,
