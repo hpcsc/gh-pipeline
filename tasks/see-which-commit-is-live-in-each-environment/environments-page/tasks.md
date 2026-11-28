@@ -164,18 +164,18 @@ deployments of the repository or of one environment, and the newest status of on
 caller branches on has its sentinel.
 
 **Acceptance Criteria:**
-- [ ] `Client.Environments` gives the name of each environment that GitHub lists for the repository, over every page of
+- [x] `Client.Environments` gives the name of each environment that GitHub lists for the repository, over every page of
   100. A 404 gives no environment and no error, because GitHub can answer 404 for a repository whose plan has no
   environments. A 403 gives an error with `ErrForbidden`.
-- [ ] `Client.DeploymentsIfChanged` gives the 100 newest deployments of the repository, or of one environment when the
+- [x] `Client.DeploymentsIfChanged` gives the 100 newest deployments of the repository, or of one environment when the
   call names one, newest first, with the ETag of the answer. With the ETag of the answer before, a 304 gives
   `ErrNotChanged` and no deployment. A 404 gives no deployment and no error. A 403 gives an error with `ErrForbidden`.
-- [ ] Each deployment holds its ID, environment, SHA, creation time and ref. A ref that starts with `refs/heads/` holds
+- [x] Each deployment holds its ID, environment, SHA, creation time and ref. A ref that starts with `refs/heads/` holds
   the branch name with no `refs/heads/`. Any other ref, for example a tag, stays as GitHub gives it.
-- [ ] `Client.DeploymentStatusIfChanged` gives the deployment with the newest status that GitHub lists for it: its
+- [x] `Client.DeploymentStatusIfChanged` gives the deployment with the newest status that GitHub lists for it: its
   state, its ID and its creation time, with the ETag of the answer. It asks GitHub for one status. A deployment with no
   status gives found = false. A 304 gives `ErrNotChanged`. A 404 gives an error with `ErrNotFound`.
-- [ ] Each read goes through `explain`, so a used-up rate limit gives a `RateLimitRefusal`, and a 401 gives
+- [x] Each read goes through `explain`, so a used-up rate limit gives a `RateLimitRefusal`, and a 401 gives
   `ErrTokenRefused`.
 
 **Affected Files/Modules:**

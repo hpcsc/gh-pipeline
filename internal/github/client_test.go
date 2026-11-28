@@ -1887,6 +1887,286 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	environmentsURL := "https://api.github.com/repos/octo-org/payments/environments?per_page=100"
+	deploymentsURL := "https://api.github.com/repos/octo-org/payments/deployments?per_page=100"
+	statusesURL := "https://api.github.com/repos/octo-org/payments/deployments/1803/statuses?per_page=1"
+	productionDeployment := pipeline.Deployment{
+		ID:          1803,
+		Environment: "production",
+		SHA:         "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d",
+		Ref:         "main",
+		CreatedAt:   time.Date(2026, 11, 20, 9, 31, 0, 0, time.UTC),
+	}
+
+	t.Run("environments", func(t *testing.T) {
+		t.Run("gives the name of each environment that GitHub lists for the repository, over every page of 100", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answerJSON(environmentsURL, map[string]any{
+					"total_count":  3,
+					"environments": []map[string]any{{"id": 161088068, "name": "production"}, {"id": 161088069, "name": "staging"}},
+				}, http.Header{"Link": {`<https://api.github.com/repositories/2020202/environments?page=2&per_page=100>; rel="next"`}}).
+				answerJSON("https://api.github.com/repos/octo-org/payments/environments?page=2&per_page=100", map[string]any{
+					"total_count":  3,
+					"environments": []map[string]any{{"id": 161088070, "name": "Production EU"}},
+				}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			environments, err := client.Environments(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, []string{"production", "staging", "Production EU"}, environments)
+		})
+
+		t.Run("a repository whose plan has no environments, which GitHub answers with 404, gives no environment and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(environmentsURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			environments, err := client.Environments(context.Background())
+
+			require.NoError(t, err)
+			require.Empty(t, environments)
+		})
+
+		t.Run("a 403 that is not a rate limit, such as a token with no permission to read the environments, gives ErrForbidden", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers[environmentsURL] = answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource not accessible by personal access token"}`)}
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			environments, err := client.Environments(context.Background())
+
+			require.Empty(t, environments)
+			require.ErrorIs(t, err, github.ErrForbidden)
+			require.ErrorContains(t, err, "Resource not accessible by personal access token")
+		})
+	})
+
+	t.Run("deployments if changed", func(t *testing.T) {
+		t.Run("gives the 100 newest deployments of the repository in one read, newest first, each with its ID, its environment, its SHA, its creation time and its ref, with the ETag of the answer", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(deploymentsURL, []map[string]any{
+				{"id": 1803, "environment": "production", "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", "ref": "main", "created_at": "2026-11-20T09:31:00Z"},
+				{"id": 1802, "environment": "staging", "sha": "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", "ref": "refs/heads/release/1.2", "created_at": "2026-11-20T09:12:00Z"},
+				{"id": 1801, "environment": "production", "sha": "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", "ref": "v1.4.0", "created_at": "2026-11-19T16:45:00Z"},
+			}, http.Header{
+				"Etag": {`W/"5d1f0a7c"`},
+				"Link": {`<https://api.github.com/repositories/2020202/deployments?page=2&per_page=100>; rel="next"`},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployments, etag, err := client.DeploymentsIfChanged(context.Background(), "", "")
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{
+				productionDeployment,
+				{ID: 1802, Environment: "staging", SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Ref: "release/1.2", CreatedAt: time.Date(2026, 11, 20, 9, 12, 0, 0, time.UTC)},
+				{ID: 1801, Environment: "production", SHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Ref: "v1.4.0", CreatedAt: time.Date(2026, 11, 19, 16, 45, 0, 0, time.UTC)},
+			}, deployments)
+			require.Equal(t, `W/"5d1f0a7c"`, etag)
+			require.Equal(t, []string{deploymentsURL}, gitHub.requests)
+			require.Empty(t, gitHub.headers[0].Values("If-None-Match"))
+		})
+
+		t.Run("gives the 100 newest deployments of the environment that the call names", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON("https://api.github.com/repos/octo-org/payments/deployments?environment=Production+EU&per_page=100", []map[string]any{
+				{"id": 1804, "environment": "Production EU", "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", "ref": "main", "created_at": "2026-11-20T09:40:00Z"},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployments, _, err := client.DeploymentsIfChanged(context.Background(), "Production EU", "")
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{
+				{ID: 1804, Environment: "Production EU", SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Ref: "main", CreatedAt: time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC)},
+			}, deployments)
+		})
+
+		t.Run("with the ETag of the answer before, a read sends it in If-None-Match and gives the new answer with its ETag", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(deploymentsURL, []map[string]any{
+				{"id": 1803, "environment": "production", "sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", "ref": "main", "created_at": "2026-11-20T09:31:00Z"},
+			}, http.Header{"Etag": {`W/"5d1f0a7c"`}})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployments, etag, err := client.DeploymentsIfChanged(context.Background(), "", `W/"0b7e44d2"`)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deployments)
+			require.Equal(t, `W/"5d1f0a7c"`, etag)
+			require.Equal(t, []string{`W/"0b7e44d2"`}, gitHub.headers[0].Values("If-None-Match"))
+		})
+
+		t.Run("with the ETag of an answer before that did not change, which GitHub answers with 304, a read gives ErrNotChanged and no deployment", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerNotChanged(deploymentsURL, `W/"5d1f0a7c"`)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployments, etag, err := client.DeploymentsIfChanged(context.Background(), "", `W/"5d1f0a7c"`)
+
+			require.ErrorIs(t, err, github.ErrNotChanged)
+			require.Empty(t, deployments)
+			require.Empty(t, etag)
+		})
+
+		t.Run("a read that GitHub answers with 404 gives no deployment and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(deploymentsURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployments, _, err := client.DeploymentsIfChanged(context.Background(), "", "")
+
+			require.NoError(t, err)
+			require.Empty(t, deployments)
+		})
+
+		t.Run("a 403 that is not a rate limit gives ErrForbidden", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers[deploymentsURL] = answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource not accessible by personal access token"}`)}
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployments, _, err := client.DeploymentsIfChanged(context.Background(), "", "")
+
+			require.Empty(t, deployments)
+			require.ErrorIs(t, err, github.ErrForbidden)
+		})
+	})
+
+	t.Run("deployment status if changed", func(t *testing.T) {
+		t.Run("gives the deployment with the newest status that GitHub lists for it, its state, its ID and its creation time, from a read of one status, with the ETag of the answer", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(statusesURL, []map[string]any{
+				{"id": 52004417, "state": "success", "created_at": "2026-11-20T09:36:12Z"},
+			}, http.Header{"Etag": {`W/"a3c90e15"`}})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployment, found, etag, err := client.DeploymentStatusIfChanged(context.Background(), productionDeployment, "")
+
+			require.NoError(t, err)
+			require.True(t, found)
+			withStatus := productionDeployment
+			withStatus.Status = "success"
+			withStatus.StatusID = 52004417
+			withStatus.StatusAt = time.Date(2026, 11, 20, 9, 36, 12, 0, time.UTC)
+			require.Equal(t, withStatus, deployment)
+			require.Equal(t, `W/"a3c90e15"`, etag)
+			require.Equal(t, []string{statusesURL}, gitHub.requests)
+			require.Empty(t, gitHub.headers[0].Values("If-None-Match"))
+		})
+
+		t.Run("a deployment with no status gives found = false and the deployment with no status", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(statusesURL, []map[string]any{}, http.Header{"Etag": {`W/"a3c90e15"`}})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployment, found, etag, err := client.DeploymentStatusIfChanged(context.Background(), productionDeployment, "")
+
+			require.NoError(t, err)
+			require.False(t, found)
+			require.Equal(t, productionDeployment, deployment)
+			require.Equal(t, `W/"a3c90e15"`, etag)
+		})
+
+		t.Run("with the ETag of the answer before, a read sends it in If-None-Match", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(statusesURL, []map[string]any{
+				{"id": 52004417, "state": "failure", "created_at": "2026-11-20T09:36:12Z"},
+			}, http.Header{"Etag": {`W/"a3c90e15"`}})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			deployment, found, _, err := client.DeploymentStatusIfChanged(context.Background(), productionDeployment, `W/"77b1d0c3"`)
+
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, "failure", deployment.Status)
+			require.Equal(t, []string{`W/"77b1d0c3"`}, gitHub.headers[0].Values("If-None-Match"))
+		})
+
+		t.Run("with the ETag of an answer before that did not change, which GitHub answers with 304, a read gives ErrNotChanged", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerNotChanged(statusesURL, `W/"a3c90e15"`)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			_, found, etag, err := client.DeploymentStatusIfChanged(context.Background(), productionDeployment, `W/"a3c90e15"`)
+
+			require.ErrorIs(t, err, github.ErrNotChanged)
+			require.False(t, found)
+			require.Empty(t, etag)
+		})
+
+		t.Run("a deployment that GitHub answers with 404 gives ErrNotFound", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(statusesURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			_, found, _, err := client.DeploymentStatusIfChanged(context.Background(), productionDeployment, "")
+
+			require.ErrorIs(t, err, github.ErrNotFound)
+			require.False(t, found)
+		})
+	})
+
+	t.Run("refusals of the reads of the deployments", func(t *testing.T) {
+		reads := []struct {
+			name string
+			url  string
+			read func(client *github.Client) (any, error)
+		}{
+			{
+				name: "the environments", url: environmentsURL,
+				read: func(client *github.Client) (any, error) {
+					return client.Environments(context.Background())
+				},
+			},
+			{
+				name: "the deployments", url: deploymentsURL,
+				read: func(client *github.Client) (any, error) {
+					deployments, _, err := client.DeploymentsIfChanged(context.Background(), "", "")
+					return deployments, err
+				},
+			},
+			{
+				name: "the status of a deployment", url: statusesURL,
+				read: func(client *github.Client) (any, error) {
+					deployment, _, _, err := client.DeploymentStatusIfChanged(context.Background(), productionDeployment, "")
+					return deployment, err
+				},
+			},
+		}
+		for _, read := range reads {
+			t.Run("a refusal of "+read.name+" for the rate limit gives a RateLimitRefusal until the time of the reset that GitHub gives", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusForbidden, "rate_limit.json", http.Header{
+					"X-Ratelimit-Limit":     {"5000"},
+					"X-Ratelimit-Remaining": {"0"},
+					"X-Ratelimit-Reset":     {"1795588200"},
+				})
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+				require.NoError(t, err)
+
+				value, err := read.read(client)
+
+				require.Empty(t, value)
+				refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+				require.True(t, limited)
+				require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+			})
+
+			t.Run("a token that GitHub refuses for "+read.name+" gives ErrTokenRefused", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answer(read.url, http.StatusUnauthorized, "bad_credentials.json", nil)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+				require.NoError(t, err)
+
+				value, err := read.read(client)
+
+				require.Empty(t, value)
+				require.ErrorIs(t, err, github.ErrTokenRefused)
+			})
+		}
+	})
+
 	t.Run("reads with the answer before", func(t *testing.T) {
 		reads := []struct {
 			name             string

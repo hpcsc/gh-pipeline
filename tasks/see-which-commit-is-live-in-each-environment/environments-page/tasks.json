@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Read the environments, the deployments and the newest status of a deployment from GitHub",
       "language": "Go",
       "testable": true,

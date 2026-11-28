@@ -376,6 +376,62 @@ func (c *Client) JobsIfChanged(ctx context.Context, runID int64, etag string) ([
 	return jobs, "", nil
 }
 
+func (c *Client) Environments(ctx context.Context) ([]string, error) {
+	var names []string
+	options := &gogithub.EnvironmentListOptions{ListOptions: gogithub.ListOptions{PerPage: 100}}
+	for environment, err := range c.rest.Repositories.ListEnvironmentsIter(ctx, c.owner, c.name, options) {
+		if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
+			// GitHub answers 404 for a repository whose plan has no environments
+			return nil, nil
+		}
+		if err != nil {
+			return nil, c.explain(err)
+		}
+		names = append(names, environment.GetName())
+	}
+
+	return names, nil
+}
+
+func (c *Client) DeploymentsIfChanged(ctx context.Context, environment, etag string) ([]pipeline.Deployment, string, error) {
+	query := url.Values{"per_page": {"100"}}
+	if environment != "" {
+		query.Set("environment", environment)
+	}
+
+	var listed []*gogithub.Deployment
+	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/deployments?%s", c.owner, c.name, query.Encode()), etag, &listed)
+	if errors.Is(err, ErrNotFound) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+
+	var deployments []pipeline.Deployment
+	for _, deployment := range listed {
+		deployments = append(deployments, c.deployment(deployment))
+	}
+
+	return deployments, response.Header.Get("ETag"), nil
+}
+
+func (c *Client) DeploymentStatusIfChanged(ctx context.Context, deployment pipeline.Deployment, etag string) (withStatus pipeline.Deployment, found bool, etagOfAnswer string, err error) {
+	var newestFirst []*gogithub.DeploymentStatus
+	response, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/deployments/%d/statuses?per_page=1", c.owner, c.name, deployment.ID), etag, &newestFirst)
+	if err != nil {
+		return pipeline.Deployment{}, false, "", err
+	}
+	if len(newestFirst) == 0 {
+		return deployment, false, response.Header.Get("ETag"), nil
+	}
+
+	deployment.Status = newestFirst[0].GetState()
+	deployment.StatusID = newestFirst[0].GetID()
+	deployment.StatusAt = newestFirst[0].GetCreatedAt().Time
+	return deployment, true, response.Header.Get("ETag"), nil
+}
+
 func (c *Client) RateLimit(ctx context.Context) (RateLimit, error) {
 	limits, _, err := c.rest.RateLimit.Get(ctx)
 	if err != nil {
@@ -515,6 +571,16 @@ func (c *Client) commit(commit *gogithub.RepositoryCommit) pipeline.Commit {
 		Author:      commit.GetCommit().GetAuthor().GetName(),
 		CommittedAt: commit.GetCommit().GetCommitter().GetDate().Time,
 		Parents:     parents,
+	}
+}
+
+func (c *Client) deployment(deployment *gogithub.Deployment) pipeline.Deployment {
+	return pipeline.Deployment{
+		ID:          deployment.GetID(),
+		Environment: deployment.GetEnvironment(),
+		SHA:         deployment.GetSHA(),
+		Ref:         strings.TrimPrefix(deployment.GetRef(), "refs/heads/"),
+		CreatedAt:   deployment.GetCreatedAt().Time,
 	}
 }
 
