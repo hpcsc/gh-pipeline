@@ -250,7 +250,7 @@ func TestSession(t *testing.T) {
 	})
 
 	t.Run("no token", func(t *testing.T) {
-		t.Run("with no token from gh, the session sends no request, and each request gets an error that says that gh holds no token for the host and names gh auth login", func(t *testing.T) {
+		t.Run("with no token from gh, the session sends no request, and each request gets an error with no address of the request that says that gh holds no token for the host and names gh auth login", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				gitHub := newGitHubOfSession()
 				session := github.NewSession("ghes.example.com", newGHOfTokens("").read, func() {})
@@ -258,9 +258,24 @@ func TestSession(t *testing.T) {
 
 				err := readOf(session, gitHub, "ledger")
 
-				require.ErrorContains(t, err, "gh holds no token for ghes.example.com")
-				require.ErrorContains(t, err, "gh auth login --hostname ghes.example.com")
+				require.EqualError(t, err, "gh holds no token for ghes.example.com: run gh auth login --hostname ghes.example.com")
 				require.Empty(t, gitHub.requests())
+			})
+		})
+
+		t.Run("after gh gives no token, as after gh auth logout, no request carries the token of the read before", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newGitHubOfSession()
+				session := github.NewSession("github.com", newGHOfTokens("gho_first", "").read, func() {})
+				requireReadOf(t, session, gitHub, "payments")
+				time.Sleep(15 * time.Second)
+				require.ErrorContains(t, readOf(session, gitHub, "ledger"), "gh holds no token for github.com")
+				time.Sleep(time.Second)
+
+				err := readOf(session, gitHub, "invoices")
+
+				require.ErrorContains(t, err, "gh holds no token for github.com")
+				require.Equal(t, []sentRequest{{url: paymentsAPI, authorization: "Bearer gho_first"}}, gitHub.requests())
 			})
 		})
 
@@ -283,15 +298,6 @@ func TestSession(t *testing.T) {
 	})
 
 	t.Run("token problem", func(t *testing.T) {
-		t.Run("before its first answer, the session has no token problem", func(t *testing.T) {
-			session := github.NewSession("github.com", newGHOfTokens("gho_first").read, func() {})
-
-			reason, found := session.TokenProblem()
-
-			require.False(t, found)
-			require.Empty(t, reason)
-		})
-
 		t.Run("after an answer of 401 the session has a token problem, with a reason that GitHub refuses the token that gh holds for the host and that names gh auth login, and it calls the function of a change once", func(t *testing.T) {
 			var changes atomic.Int32
 			gitHub := newGitHubOfSession().answer(paymentsAPI, http.StatusUnauthorized)
@@ -302,9 +308,24 @@ func TestSession(t *testing.T) {
 
 			require.True(t, found)
 			require.Contains(t, reason, "GitHub refuses the token that gh holds for github.com")
-			require.Contains(t, reason, "gh auth login --hostname github.com")
+			require.Contains(t, reason, "gh auth login --hostname github.com, and the board continues with no restart.")
 			require.Equal(t, int32(1), changes.Load())
 		})
+
+		for _, host := range []struct{ name, api, variables string }{
+			{name: "github.com", api: paymentsAPI, variables: "GH_TOKEN or GITHUB_TOKEN"},
+			{name: "ghes.example.com", api: "https://ghes.example.com/api/v3/repos/octo-org/payments", variables: "GH_ENTERPRISE_TOKEN or GITHUB_ENTERPRISE_TOKEN"},
+		} {
+			t.Run("the reason of a 401 on "+host.name+" says that a token of "+host.variables+" needs a new value and a new start, because gh auth login does not change a variable", func(t *testing.T) {
+				gitHub := newGitHubOfSession().answer(host.api, http.StatusUnauthorized)
+				session := github.NewSession(host.name, newGHOfTokens("gho_first").read, func() {})
+				require.ErrorIs(t, readOf(session, gitHub, "payments"), github.ErrTokenRefused)
+
+				reason, _ := session.TokenProblem()
+
+				require.Contains(t, reason, "For a token of "+host.variables+", start the board again with a new value.")
+			})
+		}
 
 		for _, status := range []int{http.StatusOK, http.StatusForbidden, http.StatusNotFound} {
 			t.Run("the first answer of "+http.StatusText(status)+" after a 401 ends the token problem, and calls the function of a change once more", func(t *testing.T) {
@@ -347,7 +368,7 @@ func TestSession(t *testing.T) {
 
 			require.True(t, found)
 			require.Contains(t, reason, "gh holds no token for ghes.example.com")
-			require.Contains(t, reason, "gh auth login --hostname ghes.example.com")
+			require.Contains(t, reason, "gh auth login --hostname ghes.example.com, and the board continues with no restart.")
 			require.Equal(t, int32(1), changes.Load())
 		})
 

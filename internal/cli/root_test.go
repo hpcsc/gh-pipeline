@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -934,8 +935,8 @@ func TestRun(t *testing.T) {
 		for _, start := range []struct {
 			name, repository, apiHost, path, hostAndToken string
 		}{
-			{name: "github.com", repository: "octo-org/payments", apiHost: "api.github.com", path: "/repos/octo-org/payments", hostAndToken: "api.github.com token gho_github_token"},
-			{name: "a GitHub Enterprise Server", repository: "ghe.example.com/octo-org/payments", apiHost: "ghe.example.com", path: "/api/v3/repos/octo-org/payments", hostAndToken: "ghe.example.com token ghe_enterprise_token"},
+			{name: "github.com", repository: "octo-org/payments", apiHost: "api.github.com", path: "/repos/octo-org/payments", hostAndToken: "api.github.com Bearer gho_github_token"},
+			{name: "a GitHub Enterprise Server", repository: "ghe.example.com/octo-org/payments", apiHost: "ghe.example.com", path: "/api/v3/repos/octo-org/payments", hostAndToken: "ghe.example.com Bearer ghe_enterprise_token"},
 		} {
 			t.Run("in the local mode, each request of the start for a repository on "+start.name+" goes only to its host, with the token that gh holds for that host", func(t *testing.T) {
 				useServeEnv(t, nil)
@@ -965,6 +966,44 @@ func TestRun(t *testing.T) {
 				require.Equal(t, []string{start.hostAndToken}, hostsAndTokens(gitHub.requests()))
 			})
 		}
+
+		for _, elsewhere := range []struct{ scheme, host string }{
+			{scheme: "https", host: "codeload.github.com"},
+			{scheme: "http", host: "downloads.example.invalid"},
+		} {
+			t.Run("in the local mode, a read of the start that GitHub sends on to "+elsewhere.scheme+"://"+elsewhere.host+" goes there through the connection of gh and carries no token there", func(t *testing.T) {
+				useServeEnv(t, nil)
+				gitHub := newFakeGitHub(t).
+					answer("api.github.com", "/repos/octo-org/payments", http.StatusFound, "", http.Header{"Location": {elsewhere.scheme + "://" + elsewhere.host + "/octo-org/payments"}}).
+					answer(elsewhere.host, "/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil)
+				useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--data", t.TempDir(), "--listen", freeAddress(t), "octo-org/payments")
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, []string{"api.github.com Bearer gho_github_token", elsewhere.host + " "}, hostsAndTokens(gitHub.requests())[:2])
+			})
+		}
+
+		t.Run("in the local mode, the token of gh appears in no line of the standard error, no page of the board and no file of the data folder after the backfill", func(t *testing.T) {
+			useServeEnv(t, nil)
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", "/repos/octo-org/payments/commits?sha=trunk", http.StatusOK, `[{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","commit":{"message":"Add a retry to the payment client"}}]`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/pulls", http.StatusOK, `[]`, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments")
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			dataFolder := t.TempDir()
+			listen := freeAddress(t)
+
+			code, stderr, pages := serveAndReadPages(t, `msg="the backfill of a repository finished"`, listen, []string{"/", "/repositories/octo-org/payments"}, "serve", "--data", dataFolder, "--listen", listen, "octo-org/payments")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, pages, "Add a retry to the payment client")
+			for _, shown := range []string{stderr, pages, filesIn(t, dataFolder)} {
+				require.NotContains(t, shown, "gho_github_token")
+			}
+		})
 
 		startRefusals := []struct {
 			name    string
@@ -1010,13 +1049,13 @@ func TestRun(t *testing.T) {
 				name:    "a host for which gh holds no token",
 				args:    []string{"ghe.example.com/octo-org/payments"},
 				use:     usePaymentsOnGitHub,
-				message: "the board cannot read octo-org/payments on ghe.example.com: gh has no token for ghe.example.com: run gh auth login --hostname ghe.example.com",
+				message: "the board cannot read the repository octo-org/payments on ghe.example.com: gh holds no token for ghe.example.com: run gh auth login --hostname ghe.example.com",
 			},
 			{
 				name:    "a host for which gh holds no token, for more than one name,",
 				args:    []string{"ghe.example.com/octo-org/payments", "ghe.example.com/octo-org/ledger"},
 				use:     usePaymentsOnGitHub,
-				message: "the board cannot read octo-org/payments, octo-org/ledger on ghe.example.com: gh has no token for ghe.example.com: run gh auth login --hostname ghe.example.com",
+				message: "the board cannot read the repository octo-org/payments on ghe.example.com: gh holds no token for ghe.example.com: run gh auth login --hostname ghe.example.com",
 			},
 		}
 		for _, refusal := range startRefusals {
@@ -1394,6 +1433,42 @@ func serveUntilLogged(t *testing.T, line string, args ...string) (int, string) {
 	stop()
 	code := <-exited
 	return code, stderr.String()
+}
+
+func serveAndReadPages(t *testing.T, line, listen string, paths []string, args ...string) (code int, stderr, pages string) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	logged := &lockedBuffer{}
+	exited := make(chan int, 1)
+	go func() {
+		exited <- cli.Run(ctx, append([]string{"gh-pipeline"}, args...), io.Discard, logged)
+	}()
+
+	require.Eventually(t, func() bool { return strings.Contains(logged.String(), line) }, 5*time.Second, 20*time.Millisecond)
+	var read strings.Builder
+	for _, path := range paths {
+		response, err := http.Get("http://" + listen + path)
+		require.NoError(t, err)
+		body, err := io.ReadAll(response.Body)
+		require.NoError(t, err)
+		_ = response.Body.Close()
+		read.Write(body)
+	}
+	stop()
+	return <-exited, logged.String(), read.String()
+}
+
+func filesIn(t *testing.T, folder string) string {
+	var contents strings.Builder
+	require.NoError(t, filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		contents.Write(content)
+		return err
+	}))
+	return contents.String()
 }
 
 func keepRunsCreatedDaysAgo(t *testing.T, dataFolder string, daysAgo ...float64) {

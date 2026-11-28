@@ -1017,6 +1017,29 @@ func TestBackfiller(t *testing.T) {
 			})
 		})
 
+		t.Run("in the local mode, after a new login of gh, the next pass of the poll reads with the new token, and the backfill that a refused read stopped runs again at once, with no restart", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const loggedOut = "gho_4Wd8LkPq2Zx7RtYc9VbN3mHs5JfGa1EoU6iT"
+				dataFolder := t.TempDir()
+				login := &ghLogin{token: loggedOut}
+				gitHub := refusingGitHub(gitHubOfLocalPayments(), loggedOut)
+				log := &runningLog{}
+				board := localBoardOfLogin(t, dataFolder, gitHub, login, log)
+				run(t, board)
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				require.Contains(t, log.String(), `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				require.NotContains(t, log.String(), "the backfill of a repository finished")
+
+				login.as(tokenOfTheSession)
+				time.Sleep(time.Minute)
+				synctest.Wait()
+
+				require.Contains(t, log.String(), `msg="the backfill of a repository finished" repository=octo-org/payments commits=1`)
+				require.Contains(t, gitHub.requests(), newestCommitRequest(paymentsOfOctoOrg, tokenOfTheSession))
+			})
+		})
+
 		t.Run("in the local mode, each request of the backfill goes to the API of the host of the Config through the HTTP client of the Config, and ends after 30 seconds with no answer", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				gitHub := newFakeGitHub()
@@ -1107,24 +1130,13 @@ const tokenOfTheSession = "gho_7Kq2mZr9TxWb4LcN8vYdE3pHs6JaUf1GtR5o"
 
 func localBackfillingBoard(t *testing.T, dataFolder string, gitHub http.RoundTripper, host string, log io.Writer, repositories ...github.Repository) *server.Server {
 	withSession := localConfig(dataFolder, "127.0.0.1:8080")
-	withSession.HTTPClient = &http.Client{Transport: ghSession{gitHub: gitHub, token: tokenOfTheSession}}
+	withSession.HTTPClient = &http.Client{Transport: gitHub}
 	withSession.Host = host
 	withSession.Log = slog.New(slog.NewTextHandler(log, nil))
 	withSession.Repositories = repositories
 	board, err := newBoard(t, withSession)
 	require.NoError(t, err)
 	return board
-}
-
-type ghSession struct {
-	gitHub http.RoundTripper
-	token  string
-}
-
-func (s ghSession) RoundTrip(r *http.Request) (*http.Response, error) {
-	withToken := r.Clone(r.Context())
-	withToken.Header.Set("Authorization", "Bearer "+s.token)
-	return s.gitHub.RoundTrip(withToken)
 }
 
 func credentialsWithAKeyThatParses(t *testing.T) string {

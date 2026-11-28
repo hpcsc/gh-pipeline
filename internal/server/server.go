@@ -46,6 +46,7 @@ type Config struct {
 	Poll          bool
 	Repositories  []github.Repository
 	Host          string
+	ReadToken     func(ctx context.Context, host string) string
 }
 
 func (c Config) oldestRunToKeep(now time.Time) time.Time {
@@ -172,6 +173,9 @@ func newInLocalMode(config Config) (*Server, error) {
 	if config.Host == "" {
 		return nil, errors.New("the board of the local mode needs the host of its repositories")
 	}
+	if config.ReadToken == nil {
+		return nil, errors.New("the board of the local mode needs the reader of the token that gh holds for its host")
+	}
 
 	s := &Server{config: config, routes: http.NewServeMux()}
 	if err := s.openStore(); err != nil {
@@ -182,13 +186,18 @@ func newInLocalMode(config Config) (*Server, error) {
 		return nil, err
 	}
 
-	viewer := newLocalViewer(config.Repositories)
+	var backfiller *backfiller
+	session := github.NewSession(config.Host, config.ReadToken, func() {
+		s.updates.sendToAll()
+		backfiller.signal()
+	})
+	viewer := newLocalViewer(config.Repositories, session)
 	s.updates = newUpdates(viewer)
 	s.handleViews(viewer, &url.URL{Path: "/"}, nil)
 	alwaysReady := func() bool { return true }
 	rateLimitStop := github.NewRateLimitStop(unusedShareOfTheLocalMode)
-	backfiller := newBackfiller(config, alwaysReady, newSessionClients(config, rateLimitStop, backfillCallTimeout), s.store)
-	clients := newSessionClients(config, rateLimitStop, gitHubCallTimeout)
+	backfiller = newBackfiller(config, alwaysReady, newSessionClients(config, session, rateLimitStop, backfillCallTimeout), s.store)
+	clients := newSessionClients(config, session, rateLimitStop, gitHubCallTimeout)
 	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfTheLocalMode)
 	s.jobs = []func(context.Context){
 		backfiller.run,

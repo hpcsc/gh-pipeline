@@ -65,6 +65,7 @@ func (in *signIn) header() viewerHeader {
 type viewerHeader struct {
 	Login          string
 	SignOutAddress string
+	TokenProblem   string
 }
 
 type signInKey struct{}

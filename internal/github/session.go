@@ -2,14 +2,16 @@ package github
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"sync"
 	"time"
 )
 
-const readTokenAgainAfter = 15 * time.Second
+const (
+	readTokenAgainAfter    = 15 * time.Second
+	continuesWithNoRestart = ", and the board continues with no restart."
+)
 
 type Session struct {
 	host                string
@@ -34,7 +36,7 @@ func (s *Session) Client(httpClient *http.Client, owner, name string) (*Client, 
 		base = http.DefaultTransport
 	}
 	withToken := *httpClient
-	withToken.Transport = apiOnlyTransport{base: base, toAPI: sessionTransport{base: base, session: s}, apiHost: apiURLOf(s.host).Host}
+	withToken.Transport = newAPIOnlyTransport(s.host, base, sessionTransport{base: base, session: s})
 	return NewClient(&withToken, s.host, owner, name)
 }
 
@@ -44,7 +46,7 @@ func (s *Session) TokenProblem() (reason string, found bool) {
 	return s.tokenProblem, s.tokenProblem != ""
 }
 
-func (s *Session) tokenFor(ctx context.Context) (string, error) {
+func (s *Session) readTokenWhenDue(ctx context.Context) (string, error) {
 	select {
 	case s.reading <- struct{}{}:
 	case <-ctx.Done():
@@ -65,7 +67,7 @@ func (s *Session) tokenFor(ctx context.Context) (string, error) {
 	}
 
 	if token == "" {
-		return "", errors.New(s.noTokenMessage())
+		return "", noTokenError{host: s.host}
 	}
 	return token, nil
 }
@@ -75,7 +77,7 @@ func (s *Session) keepToken(token string) {
 	s.token = token
 	s.readAt = time.Now()
 	s.readAgain = false
-	changed := token == "" && s.setTokenProblem(s.noTokenMessage())
+	changed := token == "" && s.setTokenProblem(noTokenError{host: s.host}.Error()+continuesWithNoRestart)
 	s.mu.Unlock()
 	if changed {
 		s.tokenProblemChanged()
@@ -91,7 +93,7 @@ func (s *Session) noteAnswer(token string, status int) {
 	var changed bool
 	if status == http.StatusUnauthorized {
 		s.readAgain = true
-		changed = s.setTokenProblem(fmt.Sprintf("GitHub refuses the token that gh holds for %s: run gh auth login --hostname %s", s.host, s.host))
+		changed = s.setTokenProblem(fmt.Sprintf("GitHub refuses the token that gh holds for %s: run gh auth login --hostname %s%s For a token of %s, start the board again with a new value.", s.host, s.host, continuesWithNoRestart, s.tokenVariables()))
 	} else {
 		changed = s.setTokenProblem("")
 	}
@@ -108,8 +110,21 @@ func (s *Session) setTokenProblem(reason string) (changed bool) {
 	return changed
 }
 
-func (s *Session) noTokenMessage() string {
-	return fmt.Sprintf("gh holds no token for %s: run gh auth login --hostname %s", s.host, s.host)
+func (s *Session) tokenVariables() string {
+	if s.host == "github.com" {
+		return "GH_TOKEN or GITHUB_TOKEN"
+	}
+	return "GH_ENTERPRISE_TOKEN or GITHUB_ENTERPRISE_TOKEN"
+}
+
+type noTokenError struct {
+	host string
+}
+
+var _ error = noTokenError{}
+
+func (e noTokenError) Error() string {
+	return fmt.Sprintf("gh holds no token for %s: run gh auth login --hostname %s", e.host, e.host)
 }
 
 type sessionTransport struct {
@@ -120,7 +135,7 @@ type sessionTransport struct {
 var _ http.RoundTripper = sessionTransport{}
 
 func (t sessionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	token, err := t.session.tokenFor(r.Context())
+	token, err := t.session.readTokenWhenDue(r.Context())
 	if err != nil {
 		if r.Body != nil {
 			_ = r.Body.Close()

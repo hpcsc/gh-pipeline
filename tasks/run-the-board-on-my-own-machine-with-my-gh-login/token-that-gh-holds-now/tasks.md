@@ -133,18 +133,18 @@ that the CLI gives as `Config.ReadToken`. While the session is refused, each pag
 each change of the session sends an update to the open pages.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, the backfill, the poll and the keeper read through one `Session` for `Config.Host`, made with
+- [x] In the local mode, the backfill, the poll and the keeper read through one `Session` for `Config.Host`, made with
   `Config.ReadToken`, and through the one `RateLimitStop` of one half. `Config.HTTPClient` carries no token.
-- [ ] While the session is refused, `/`, the page of each repository and the page of each commit say that GitHub refuses
+- [x] While the session is refused, `/`, the page of each repository and the page of each commit say that GitHub refuses
   the token that `gh` holds for the host, or that `gh` holds none. The message names `gh auth login --hostname <host>`,
   and says that the board goes on with no restart.
-- [ ] An open page shows the message within 60 seconds after the refusal, and shows its data again within 60 seconds
+- [x] An open page shows the message within 60 seconds after the refusal, and shows its data again within 60 seconds
   after a new login of `gh`, with no reload. The stream of updates stays open in between.
-- [ ] After a new login, the next pass of the poll reads with the new token, and the backfill of a repository that a
+- [x] After a new login, the next pass of the poll reads with the new token, and the backfill of a repository that a
   refused read marked runs again, with no restart.
-- [ ] The token appears in no log line, no page and no file of the data folder, after a backfill, a pass of the poll, a
+- [x] The token appears in no log line, no page and no file of the data folder, after a backfill, a pass of the poll, a
   refusal and a new login.
-- [ ] `gh-pipeline serve` gives the board a reader of the token of `gh` and an HTTP client with no token. The start reads
+- [x] `gh-pipeline serve` gives the board a reader of the token of `gh` and an HTTP client with no token. The start reads
   each named repository with the same reader.
 
 **Affected Files/Modules:**

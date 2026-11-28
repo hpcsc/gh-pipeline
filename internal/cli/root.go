@@ -218,10 +218,10 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		if config.Host, err = hostOfAll(named); err != nil {
 			return err
 		}
-		if config.HTTPClient, err = sessionHTTPClient(config.Host); err != nil {
-			return fmt.Errorf("the board cannot read %s on %s: %w", fullNamesOf(named), config.Host, err)
-		}
-		if config.Repositories, err = readRepositoriesOfLocalMode(ctx, config.HTTPClient, config.Host, named); err != nil {
+		config.HTTPClient = httpClientWithNoToken()
+		config.ReadToken = tokenOfGH
+		atStart := github.NewSession(config.Host, config.ReadToken, func() {})
+		if config.Repositories, err = readRepositoriesOfLocalMode(ctx, atStart, config.HTTPClient, config.Host, named); err != nil {
 			return err
 		}
 	}
@@ -260,10 +260,10 @@ func findRepository(selected string) (repository.Repository, error) {
 	return repo, nil
 }
 
-func readRepositoriesOfLocalMode(ctx context.Context, httpClient *http.Client, host string, named []repository.Repository) ([]github.Repository, error) {
+func readRepositoriesOfLocalMode(ctx context.Context, session *github.Session, httpClient *http.Client, host string, named []repository.Repository) ([]github.Repository, error) {
 	var repositories []github.Repository
 	for _, repo := range named {
-		read, err := readRepository(ctx, httpClient, host, repo)
+		read, err := readRepository(ctx, session, httpClient, host, repo)
 		if err != nil {
 			return nil, err
 		}
@@ -307,16 +307,8 @@ func hostOfAll(named []repository.Repository) (string, error) {
 	return host, nil
 }
 
-func fullNamesOf(named []repository.Repository) string {
-	var fullNames []string
-	for _, repo := range named {
-		fullNames = append(fullNames, repo.Owner+"/"+repo.Name)
-	}
-	return strings.Join(fullNames, ", ")
-}
-
-func readRepository(ctx context.Context, httpClient *http.Client, host string, repo repository.Repository) (github.Repository, error) {
-	client, err := github.NewClient(httpClient, host, repo.Owner, repo.Name)
+func readRepository(ctx context.Context, session *github.Session, httpClient *http.Client, host string, repo repository.Repository) (github.Repository, error) {
+	client, err := session.Client(httpClient, repo.Owner, repo.Name)
 	if err != nil {
 		return github.Repository{}, err
 	}

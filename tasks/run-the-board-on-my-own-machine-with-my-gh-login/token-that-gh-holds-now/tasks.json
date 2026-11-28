@@ -26,7 +26,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Show on each page of the local mode that GitHub refuses the token of gh, until a new login",
       "language": "Go",
       "testable": true,

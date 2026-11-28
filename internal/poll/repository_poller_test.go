@@ -1927,8 +1927,9 @@ func localPollingBoardOf(t *testing.T, dataFolder string, gitHub http.RoundTripp
 		Listen:       "127.0.0.1:8080",
 		KeepRunsDays: 90,
 		Log:          slog.New(slog.NewTextHandler(log, nil)),
-		HTTPClient:   &http.Client{Transport: ghSession{gitHub: gitHub, token: tokenOfTheSession}},
+		HTTPClient:   &http.Client{Transport: gitHub},
 		Host:         "github.com",
+		ReadToken:    func(context.Context, string) string { return tokenOfTheSession },
 		Repositories: repositories,
 	})
 	require.NoError(t, err)
@@ -1978,17 +1979,6 @@ func (g *gitHubOfOneLimit) countedBefore(end time.Time) int {
 		}
 	}
 	return counted
-}
-
-type ghSession struct {
-	gitHub http.RoundTripper
-	token  string
-}
-
-func (s ghSession) RoundTrip(r *http.Request) (*http.Response, error) {
-	withToken := r.Clone(r.Context())
-	withToken.Header.Set("Authorization", "Bearer "+s.token)
-	return s.gitHub.RoundTrip(withToken)
 }
 
 func credentialsWithAKeyThatParses(t *testing.T) string {

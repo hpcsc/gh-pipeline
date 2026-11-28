@@ -317,6 +317,17 @@ func TestServer(t *testing.T) {
 			require.Empty(t, fileNames(t, dataFolder))
 		})
 
+		t.Run("with no public address, a Config with no reader of the token of gh stops the start, and opens no store", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			withNoReader := localConfig(dataFolder, "127.0.0.1:8080")
+			withNoReader.ReadToken = nil
+
+			_, err := newBoard(t, withNoReader)
+
+			require.ErrorContains(t, err, "the board of the local mode needs the reader of the token that gh holds for its host")
+			require.Empty(t, fileNames(t, dataFolder))
+		})
+
 		t.Run("with no public address, a data folder that does not exist is created with mode 0700", func(t *testing.T) {
 			dataFolder := filepath.Join(t.TempDir(), "board", "data")
 
@@ -1049,7 +1060,11 @@ func config(dataFolder, publicAddress string) server.Config {
 }
 
 func localConfig(dataFolder, listen string) server.Config {
-	return server.Config{DataFolder: dataFolder, Listen: listen, KeepRunsDays: 90, Log: discardLog(), HTTPClient: newFakeGitHub().httpClient(), Host: "github.com"}
+	return server.Config{DataFolder: dataFolder, Listen: listen, KeepRunsDays: 90, Log: discardLog(), HTTPClient: newFakeGitHub().httpClient(), Host: "github.com", ReadToken: readsToken(tokenOfTheSession)}
+}
+
+func readsToken(token string) func(context.Context, string) string {
+	return func(context.Context, string) string { return token }
 }
 
 func discardLog() *slog.Logger {

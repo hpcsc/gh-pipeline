@@ -542,6 +542,9 @@ func (c *Client) explain(err error) error {
 	if refusal, limited := rateLimitRefusalOf(err); limited {
 		return refusal
 	}
+	if noToken, ok := errors.AsType[noTokenError](err); ok {
+		return noToken
+	}
 
 	refusal, ok := errors.AsType[*gogithub.ErrorResponse](err)
 	if !ok {

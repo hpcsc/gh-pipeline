@@ -13,21 +13,22 @@ var _ poll.Clients = (*sessionClients)(nil)
 type sessionClients struct {
 	httpClient   http.Client
 	host         string
+	session      *github.Session
 	byRepository map[github.Repository]*github.Client
 }
 
-func newSessionClients(config Config, rateLimitStop *github.RateLimitStop, timeout time.Duration) *sessionClients {
+func newSessionClients(config Config, session *github.Session, rateLimitStop *github.RateLimitStop, timeout time.Duration) *sessionClients {
 	httpClient := *config.HTTPClient
 	httpClient.Transport = rateLimitStop.Transport(httpClient.Transport)
 	httpClient.Timeout = timeout
-	return &sessionClients{httpClient: httpClient, host: config.Host, byRepository: map[github.Repository]*github.Client{}}
+	return &sessionClients{httpClient: httpClient, host: config.Host, session: session, byRepository: map[github.Repository]*github.Client{}}
 }
 
 func (s *sessionClients) ForRepository(repository github.Repository) (*github.Client, error) {
 	if client, found := s.byRepository[repository]; found {
 		return client, nil
 	}
-	client, err := github.NewClient(&s.httpClient, s.host, repository.Owner, repository.Name)
+	client, err := s.session.Client(&s.httpClient, repository.Owner, repository.Name)
 	if err != nil {
 		return nil, err
 	}

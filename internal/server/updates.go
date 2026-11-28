@@ -92,7 +92,20 @@ func (u *updates) serve(w http.ResponseWriter, r *http.Request) {
 func (u *updates) send(repositoryID int64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	for updated := range u.streams[repositoryID] {
+	u.sendTo(u.streams[repositoryID])
+}
+
+func (u *updates) sendToAll() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for _, streams := range u.streams {
+		u.sendTo(streams)
+	}
+}
+
+// caller must hold mu
+func (u *updates) sendTo(streams map[chan struct{}]bool) {
+	for updated := range streams {
 		select {
 		case updated <- struct{}{}:
 		default:

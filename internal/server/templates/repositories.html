@@ -32,7 +32,8 @@
 </header>
 <main>
 <h2>Repositories</h2>
-{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
+{{with .Viewer.TokenProblem}}<p class="message" role="alert">{{.}}</p>
+{{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
 {{else if .Repositories}}<ul>
 {{range .Repositories}}  <li><a href="{{.CommitsViewAddress}}">{{.FullName}}</a></li>
 {{end}}</ul>
