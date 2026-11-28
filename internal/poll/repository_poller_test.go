@@ -879,26 +879,28 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
-		t.Run("the pass keeps no listed deployment older than a newer deployment of its environment with the status success, as the backfill reads none, and reads the live commit of that newer deployment once", func(t *testing.T) {
+		upToDate := func(live pipeline.Deployment) pipeline.Deployment {
+			live.Behind = &pipeline.CommitsBehind{Count: 0, OnBranch: true}
+			return live
+		}
+
+		t.Run("a pass whose answer holds three new deployments of one environment with the status success keeps all three, oldest first, and the store holds each of them with its status", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				failedAfter := deploymentOf(41400, "production", "failure")
-				live := deploymentOf(41300, "production", "success")
-				olderSuccess := deploymentOf(41200, "Production", "success")
-				olderFailure := deploymentOf(41100, "production", "failure")
+				newest := deploymentOf(41300, "production", "success")
+				older := deploymentOf(41200, "Production", "success")
+				oldest := deploymentOf(41100, "production", "success")
 				staging := deploymentOf(41250, "staging", "failure")
 				gitHub := gitHubOfPolledPayments().
-					answerDeployments(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"deployments-1"`, failedAfter, live, staging, olderSuccess, olderFailure).
-					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, live.SHA).
-					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, live.SHA, live.Ref, "identical", 0)
+					answerDeployments(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"deployments-1"`, failedAfter, newest, staging, older, oldest).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, newest.SHA).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, newest.SHA, newest.Ref, "identical", 0)
 				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
 
 				run(t, board)
 
-				counted := live
-				counted.Behind = &pipeline.CommitsBehind{Count: 0, OnBranch: true}
-				requireDeployments(t, dataFolder, []pipeline.Deployment{failedAfter, counted, staging})
-				require.Len(t, requestsOf(gitHub, "/compare/"), 1)
+				requireDeployments(t, dataFolder, []pipeline.Deployment{failedAfter, upToDate(newest), staging, upToDate(older), upToDate(oldest)})
 			})
 		})
 

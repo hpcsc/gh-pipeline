@@ -231,11 +231,11 @@ success of its environment, because the poll does not know the matrix values of 
 deploy job.
 
 **Acceptance Criteria:**
-- [ ] A pass whose answer holds three new deployments of one environment with the status `success` keeps all three,
+- [x] A pass whose answer holds three new deployments of one environment with the status `success` keeps all three,
   oldest first, and the store holds each of them with its status.
-- [ ] The pass still reads the newest status of each new deployment of the answer before it keeps any, so a refused read
+- [x] The pass still reads the newest status of each new deployment of the answer before it keeps any, so a refused read
   or a store error in the middle leaves the newer ones to the next pass.
-- [ ] For an environment of which the store holds no deployment, the pass keeps only the 10 newest listed deployments of
+- [x] For an environment of which the store holds no deployment, the pass keeps only the 10 newest listed deployments of
   that environment, as before.
 
 **Affected Files/Modules:**

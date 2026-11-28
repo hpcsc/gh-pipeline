@@ -73,7 +73,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Keep each new deployment of a pass of the poll",
       "language": "Go",
       "testable": true,

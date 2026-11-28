@@ -610,7 +610,7 @@ func (p *RepositoryPoller) pollNewDeployments(ctx context.Context, client *githu
 		newestFirst = append(newestFirst, withStatus)
 		statusETags[deployment.ID] = statusETag
 	}
-	for _, deployment := range p.deploymentsToKeep(newestFirst) {
+	for _, deployment := range slices.Backward(newestFirst) {
 		readErr, err := p.keeper.KeepDeployment(ctx, github.DeploymentChange{Repository: repository, Deployment: deployment})
 		if err != nil {
 			return nil, err
@@ -620,23 +620,6 @@ func (p *RepositoryPoller) pollNewDeployments(ctx context.Context, client *githu
 	}
 	before.deploymentsETag = etag
 	return nil, nil
-}
-
-func (p *RepositoryPoller) deploymentsToKeep(newestFirst []pipeline.Deployment) []pipeline.Deployment {
-	succeeded := map[string]bool{}
-	var oldestFirst []pipeline.Deployment
-	for _, deployment := range newestFirst {
-		environment := deployment.EnvironmentKey()
-		if succeeded[environment] {
-			continue
-		}
-		oldestFirst = append(oldestFirst, deployment)
-		if state, _ := deployment.State(); state == pipeline.Success {
-			succeeded[environment] = true
-		}
-	}
-	slices.Reverse(oldestFirst)
-	return oldestFirst
 }
 
 func (p *RepositoryPoller) newDeployments(newestFirst, held []pipeline.Deployment) []pipeline.Deployment {
