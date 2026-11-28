@@ -524,6 +524,45 @@ func TestCommitsView(t *testing.T) {
 			require.Contains(t, rows, `title="Live in development, production, staging"`)
 		})
 
+		t.Run("the chip of a push whose commit is live in one or two rows of the environments page names each of those rows by its environment and its matrix values", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepThreePushes(t, opened)
+			keepDeployments(t, opened,
+				deployed(1804, "workers", logRetry.SHA, "success"),
+				byDeployJob(deployed(1803, "workers", addRetry.SHA, "success")),
+				deployed(1802, "staging", merge.SHA, "success"),
+				byDeployJob(deployed(1801, "workers", merge.SHA, "success")),
+			)
+			keepDeployJob(t, opened, payments, 1803, "Deploy emails to workers")
+			keepDeployJob(t, opened, payments, 1801, "Deploy invoices to workers")
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{"Live: staging, workers · invoices", "Live: workers", "Live: workers · emails"}, liveChipsOf(partOf(t, page.Body.String(), "commits")))
+		})
+
+		t.Run("the chip of a push whose commit is live in three or more rows of the environments page shows Live in N environments, where N counts those rows, and its title names each of them", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepThreePushes(t, opened)
+			keepDeployments(t, opened,
+				byDeployJob(deployed(1803, "workers", merge.SHA, "success")),
+				deployed(1802, "workers", merge.SHA, "success"),
+				byDeployJob(deployed(1801, "workers", merge.SHA, "success")),
+			)
+			keepDeployJob(t, opened, payments, 1803, "Deploy invoices to workers")
+			keepDeployJob(t, opened, payments, 1801, "Deploy emails to workers")
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			rows := partOf(t, page.Body.String(), "commits")
+			require.Equal(t, []string{"Live in 3 environments", "", ""}, liveChipsOf(rows))
+			require.Contains(t, rows, `title="Live in workers, workers · emails, workers · invoices"`)
+		})
+
 		t.Run("the commit of a newer deployment that is in progress or failed gets no chip, and the live commit of its environment keeps the chip", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)

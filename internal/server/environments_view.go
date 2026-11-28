@@ -91,7 +91,7 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 
 	var rows []environmentRow
 	for _, environment := range pipeline.Environments(deployments) {
-		row := environmentRow{Name: environment.Name}
+		row := environmentRow{Name: environment.NameWithMatrixValues()}
 		if live := environment.Live; live != nil {
 			address, err := v.addressOfDeployedCommit(ctx, repository, live.SHA)
 			if err != nil {

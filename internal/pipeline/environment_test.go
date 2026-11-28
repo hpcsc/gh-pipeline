@@ -357,4 +357,14 @@ func TestEnvironment(t *testing.T) {
 			require.Empty(t, pipeline.Environments(nil))
 		})
 	})
+
+	t.Run("name with matrix values", func(t *testing.T) {
+		t.Run("a row with matrix values is named by its environment, a middle dot and its matrix values as the name rule gives them", func(t *testing.T) {
+			require.Equal(t, "workers · invoices, eu", pipeline.Environment{Name: "workers", MatrixValues: "invoices, eu"}.NameWithMatrixValues())
+		})
+
+		t.Run("a row with no matrix values is named by its environment alone", func(t *testing.T) {
+			require.Equal(t, "workers", pipeline.Environment{Name: "workers"}.NameWithMatrixValues())
+		})
+	})
 }

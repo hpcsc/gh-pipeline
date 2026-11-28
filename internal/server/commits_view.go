@@ -183,7 +183,7 @@ func (v *commitsView) liveEnvironmentsOf(ctx context.Context, repository github.
 	liveIn := map[string][]string{}
 	for _, environment := range pipeline.Environments(deployments) {
 		if environment.Live != nil {
-			liveIn[environment.Live.SHA] = append(liveIn[environment.Live.SHA], environment.Name)
+			liveIn[environment.Live.SHA] = append(liveIn[environment.Live.SHA], environment.NameWithMatrixValues())
 		}
 	}
 	return liveIn, nil

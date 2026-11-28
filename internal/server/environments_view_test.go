@@ -14,6 +14,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
+	"github.com/hpcsc/gh-pipeline/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -135,6 +136,83 @@ func TestEnvironmentsView(t *testing.T) {
 				"qa 9e8d7c6 Release 1.2 with the payment retry 2026-11-20 09:36 UTC",
 				"staging 3f2a1c9 Add a retry to the payment client 2026-11-20 08:36 UTC",
 			)
+		})
+
+		t.Run("each set of matrix values of a deploy job has its own row, named by the environment and the matrix values, with the short SHA, the subject, the time, the branch and the count of its own live commit, and its own newer deploy", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+			keepDeployments(t, dataFolder, payments,
+				byDeployJob(deployed(1804, "workers", refundRetryHead.SHA, "in_progress", morning.Add(3*time.Hour))),
+				byDeployJob(deployed(1803, "workers", releaseFix, "failure", morning.Add(2*time.Hour))),
+				byDeployJob(deployed(1802, "workers", releaseFix, "success", morning.Add(time.Hour))),
+				byDeployJob(deployed(1801, "workers", addRetry.SHA, "success", morning)),
+			)
+			keepDeployJob(t, opened, payments, 1804, "Deploy invoices to workers")
+			keepDeployJob(t, opened, payments, 1803, "Deploy emails to workers")
+			keepDeployJob(t, opened, payments, 1802, "Deploy invoices to workers")
+			keepDeployJob(t, opened, payments, 1801, "Deploy emails to workers")
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, 1802, pipeline.Commit{SHA: releaseFix, Subject: "Release 1.2 with the payment retry"}, nil, nil)
+			require.NoError(t, err)
+			require.True(t, kept)
+			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1801, pipeline.CommitsBehind{Count: 1, OnBranch: true}))
+			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1802, pipeline.CommitsBehind{Count: 0, OnBranch: true}))
+
+			page := getAs(board, environmentsPath, viewer)
+
+			requireInOrder(t, textOf(partOf(t, page.Body.String(), "environments")),
+				"workers · emails 3f2a1c9 Add a retry to the payment client 2026-11-20 09:36 UTC main 1 commit behind Failed 9e8d7c6",
+				"workers · invoices 9e8d7c6 Release 1.2 with the payment retry 2026-11-20 10:36 UTC main Up to date In progress 4a5b6c7",
+			)
+		})
+
+		t.Run("a row with no matrix values shows the name of the environment alone, also beside a row of matrix values of the same environment, and comes before it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments,
+				byDeployJob(deployed(1802, "workers", releaseFix, "success", morning)),
+				deployed(1801, "workers", addRetry.SHA, "success", morning.Add(-time.Hour)),
+			)
+			keepDeployJob(t, storeIn(t, dataFolder), payments, 1802, "Deploy invoices to workers")
+
+			page := getAs(board, environmentsPath, viewer)
+
+			requireInOrder(t, textOf(partOf(t, page.Body.String(), "environments")),
+				"workers 3f2a1c9 2026-11-20 08:36 UTC main –",
+				"workers · invoices 9e8d7c6 2026-11-20 09:36 UTC main –",
+			)
+		})
+
+		t.Run("a row with more than one matrix value shows them as the name rule gives them", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, byDeployJob(deployed(1801, "workers", releaseFix, "success", morning)))
+			keepDeployJob(t, storeIn(t, dataFolder), payments, 1801, "regions (invoices, eu)")
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "workers · invoices, eu 9e8d7c6 2026-11-20 09:36 UTC main –")
+		})
+
+		t.Run("the page with rows of matrix values reads nothing from GitHub other than the list of the viewer", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			keepDeployments(t, dataFolder, payments, byDeployJob(deployed(1801, "workers", releaseFix, "success", morning)))
+			keepDeployJob(t, opened, payments, 1801, "Deploy invoices to workers")
+			viewer := signIn(t, board, "a1b2c3")
+			before := len(gitHub.requests())
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "workers · invoices 9e8d7c6")
+			require.Equal(t, []string{
+				"GET https://api.github.com/user/installations?per_page=100",
+				"GET https://api.github.com/user/installations/51234567/repositories?per_page=100",
+			}, gitHub.requests()[before:])
 		})
 
 		t.Run("a live commit that the store does not hold shows its short SHA with no subject", func(t *testing.T) {
@@ -472,4 +550,20 @@ func TestEnvironmentsView(t *testing.T) {
 			require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
 		})
 	})
+}
+
+func byDeployJob(deployment pipeline.Deployment) pipeline.Deployment {
+	deployment.JobID = 86201400 + deployment.ID
+	return deployment
+}
+
+func keepDeployJob(t *testing.T, opened *store.Store, repository github.Repository, deploymentID int64, jobName string) {
+	t.Helper()
+	deployFile := github.WorkflowFile{
+		BlobSHA: "6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b",
+		Content: "name: Deploy\non: push\njobs:\n  workers:\n    name: Deploy ${{ matrix.service }} to workers\n    strategy:\n      matrix:\n        service: [emails, invoices]\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n" +
+			"  regions:\n    strategy:\n      matrix:\n        service: [invoices]\n        region: [eu]\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n",
+	}
+	job := github.JobChange{RunID: 30434040, RunAttempt: 1, Job: pipeline.Job{ID: 86201400 + deploymentID, Name: jobName, Status: "completed", Conclusion: "success"}}
+	require.NoError(t, opened.KeepDeployJob(context.Background(), repository.ID, deploymentID, job, ".github/workflows/deploy.yml", deployFile))
 }

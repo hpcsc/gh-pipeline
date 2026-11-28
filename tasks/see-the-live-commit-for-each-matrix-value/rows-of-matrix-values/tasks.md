@@ -145,16 +145,16 @@ values. The environments page names each row with it, and the Live chips of the 
 commit is live with it.
 
 **Acceptance Criteria:**
-- [ ] The environments page shows the rows `workers · emails` and `workers · invoices`, each with the short SHA, the
+- [x] The environments page shows the rows `workers · emails` and `workers · invoices`, each with the short SHA, the
   subject, the time, the branch and the count of its own live commit, and its own newer deploy.
-- [ ] A row with no matrix values shows the name of the environment alone, also beside rows of matrix values of the same
+- [x] A row with no matrix values shows the name of the environment alone, also beside rows of matrix values of the same
   environment.
-- [ ] A row with more than one matrix value shows them as the name rule gives them, for example `workers · invoices,
+- [x] A row with more than one matrix value shows them as the name rule gives them, for example `workers · invoices,
   eu`.
-- [ ] The Live chip of a commit that is live in one or two rows names them, for example "Live: workers · invoices".
+- [x] The Live chip of a commit that is live in one or two rows names them, for example "Live: workers · invoices".
   A commit that is live in three or more rows shows "Live in N environments", where N counts the rows, and the title of
   the chip names each row.
-- [ ] The page reads nothing from GitHub.
+- [x] The page reads nothing from GitHub.
 
 **Affected Files/Modules:**
 - `internal/server/environments_view.go` — `environmentRowName`, and the name of each row

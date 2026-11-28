@@ -24,7 +24,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Name the matrix values of each row on the environments page and in the Live chips",
       "language": "Go",
       "testable": true,

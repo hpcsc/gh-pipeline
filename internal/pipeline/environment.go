@@ -30,6 +30,13 @@ func Environments(deployments []Deployment) []Environment {
 	return environments
 }
 
+func (e Environment) NameWithMatrixValues() string {
+	if e.MatrixValues == "" {
+		return e.Name
+	}
+	return e.Name + " · " + e.MatrixValues
+}
+
 func environmentsOf(ofOneEnvironment []Deployment) []Environment {
 	read := slices.DeleteFunc(slices.Clone(ofOneEnvironment), func(d Deployment) bool { return d.JobToRead })
 	if len(read) == 0 {
