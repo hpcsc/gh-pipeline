@@ -283,15 +283,15 @@ a dump test and headless Chrome".
 store keeps for deployments, and what the reads cost.
 
 **Acceptance Criteria:**
-- [ ] "The Store" names the columns of the commits behind, the version 5 of the tables, and the rule that the store
+- [x] "The Store" names the columns of the commits behind, the version 5 of the tables, and the rule that the store
   keeps each commit that a deployment of the store names, with its runs.
-- [ ] "Old Runs and Deliveries" tells that the deletion keeps each run of a commit that a deployment of the store
+- [x] "Old Runs and Deliveries" tells that the deletion keeps each run of a commit that a deployment of the store
   names.
-- [ ] "The Backfill" and "The Calls to GitHub" tell the reads of each live commit, with no bound by the days to keep
+- [x] "The Backfill" and "The Calls to GitHub" tell the reads of each live commit, with no bound by the days to keep
   runs, and their calls, with an example.
-- [ ] The environments page tells the branch, the count words, and that each live commit that the store keeps opens in
+- [x] The environments page tells the branch, the count words, and that each live commit that the store keeps opens in
   the commits view. "The Page of a Commit" tells the page of a commit that the store keeps only for a deployment.
-- [ ] The section of the head commits of pull requests tells that a commit that a deployment names stays after its
+- [x] The section of the head commits of pull requests tells that a commit that a deployment names stays after its
   pull request closes. A search of the file for `deploy`, `head commit` and `days to keep runs` finds no statement that
   this change made false.
 

@@ -97,7 +97,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document the commits of the live deployments, their runs and their cost",
       "language": "Markdown",
       "testable": false,
