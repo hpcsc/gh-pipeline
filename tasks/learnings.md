@@ -198,10 +198,10 @@
 - Apply when: Assessing the certainty of a task of gh-pipeline that adds a table, a query, a method or a version of the tables of store.Store over modernc.org/sqlite
 ## A test of internal/server runs the board in testing/synctest, on an in-memory listener
 - Type: pattern
-- Recorded: 2026-11-26
-- Observed: task 2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again; changed on 2026-11-28 by 7f2cdf5 (Run the tests of the board jobs on a fake clock)
-- Learning: Each leaf test of TestWorker, TestBackfiller, TestRedeliverer, TestDeleter, TestUpdates and the tests of internal/poll runs in synctest.Test, so time.Sleep, time.After and the waits of schedule.Loop move with no real wait, and a test can check work 'every hour' or a second pass of the poll. The tests serve the board with Server.Serve(ctx, listener) on a listener of in-memory net.Pipe connections, because a goroutine that waits on a real TCP accept is not durably blocked and stops the fake clock. A goroutine that waits on a sync.Mutex is not durably blocked either: the lock of the backfiller is a channel for this reason, and a sync.Mutex held across a store write or a call to GitHub can freeze the bubble. After a time.Sleep in a test, call synctest.Wait before the assertion. Three tests still use real time (100 ms each), because the setup holds a sync.Mutex across its call to GitHub. Shared fixtures are dated from fakeClockStart (2000-01-01 00:00 UTC, where synctest starts).
-- Apply when: Writing or changing a test of internal/server or internal/poll that waits for a schedule, a timeout or a second pass, or code of the board that holds a lock or waits on a timer
+- Recorded: 2026-11-28
+- Observed: see-which-commit-is-live-in-each-environment-environments-page
+- Learning: Each leaf test of TestWorker, TestBackfiller, TestRedeliverer, TestDeleter, TestUpdates and the tests of internal/poll runs in synctest.Test, so time.Sleep, time.After and the waits of schedule.Loop move with no real wait, and a test can check work 'every hour' or a second pass of the poll. The tests serve the board with Server.Serve(ctx, listener) on a listener of in-memory net.Pipe connections, because a goroutine that waits on a real TCP accept is not durably blocked and stops the fake clock. A goroutine that waits on a sync.Mutex is not durably blocked either: the lock of the backfiller is a channel for this reason, and a sync.Mutex held across a store write or a call to GitHub can freeze the bubble. After a time.Sleep in a test, call synctest.Wait before the assertion. A store write that waits for the write lock of SQLite sleeps on the fake clock, so synctest.Wait can return before it: a test reads a write of a background job with assert.Eventually, as requireRuns does, and not once (the poll-mode test of the installations failed 4 times in 200 under -race until it waited; fixed in 44d71af). Three tests still use real time (100 ms each), because the setup holds a sync.Mutex across its call to GitHub. Shared fixtures are dated from fakeClockStart (2000-01-01 00:00 UTC, where synctest starts).
+- Apply when: Writing or changing a test of internal/server or internal/poll that waits for a schedule, a timeout or a second pass, that reads what a background job of the board wrote to the store, or code of the board that holds a lock or waits on a timer
 ## A store transaction that reads before it writes ignores busy_timeout
 - Type: recurring-finding
 - Recorded: 2026-11-26
@@ -786,3 +786,38 @@
 - Observed: task 3 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
 - Learning: token-that-gh-holds-now called the task low certainty because go-gh reads its config once in a process and gh after a logout was not checked live. The task went green on the first try with a clean lint: a shell script at GH_PATH (useGH in internal/cli/root_test.go) prints one token for each run and records its arguments, and auth.IsEnterprise gives the variables of go-gh. The live behaviour of gh is a check for the person, not a reason to call the code low certainty.
 - Apply when: Assessing the certainty of a task of gh-pipeline that runs gh or reads the token of gh, such as a reader of the token, gh auth token, or the variables GH_TOKEN and GH_ENTERPRISE_TOKEN
+
+## A view whose column fails on one row kills the rows.Err mutant of a store read
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 3 — see-which-commit-is-live-in-each-environment-environments-page
+- Learning: SQLite can fail between two rows of one query: rename the table, then create a view with its name whose column is CASE WHEN id = <a later row> THEN json('not json') ELSE <column> END. The query returns the first row and fails on the next, so rows.Err gives the error, and a test kills the ERROR_REMOVE mutant of rows.Err (store.Deployments, see-which-commit-is-live-in-each-environment). Earlier runs accepted that row with the reason that no test can make SQLite fail between two rows, and that reason is false.
+- Apply when: Closing a clerk mutants row on rows.Err of a read of internal/store, or on a Scan that a later step fails anyway; put the columns that a later step parses first in the select, so that a failed Scan of a later column reaches the caller
+
+## A backfill read for each item of a GitHub list needs a bound and an order
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 4 — see-which-commit-is-live-in-each-environment-environments-page
+- Learning: The plan of environments-page read the deployments of every environment that GitHub lists, at 1 call and up to 10 status calls each, and the audit reproduced a backfill that never ends: a repository with about 2,000 environments (one for each pull request) used all calls above the stop at one half each hour and started again. The fix reads at most 50 environments, those of the 100 newest deployments first, and logs read and left_out. Every other part of the backfill already had a fixed bound.
+- Apply when: Decomposing a story of gh-pipeline whose backfill, poll or keeper reads GitHub once for each item of a list that GitHub gives with no size bound, such as environments, branches, deployments or check runs; write the bound, the order and the log line as criteria
+
+## GitHub matches environment names with no regard to case
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 1 — see-which-commit-is-live-in-each-environment-environments-page
+- Learning: GitHub treats Production and production as one environment, and a deployment record keeps the spelling that its creator gave. pipeline.Environments groups and sorts by Deployment.environmentKey (strings.ToLower), and a row takes the name of its newest deployment; the plan grouped by the exact name and gave two rows, and the audit raised it. The store keeps and trims deployments by the exact spelling, and the backfill reads each spelling, because nobody checked whether the environment= filter of the deployments API ignores case.
+- Apply when: Grouping, keying, deduplicating or matching by the name of an environment in gh-pipeline, such as the rows of the environments page, the live deployment of each matrix value (US-014), a poll of the deployments of an environment, or a store column or index of environment names
+
+## A new page or table of the board makes the lists of docs/server.md short
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 6 — see-which-commit-is-live-in-each-environment-environments-page
+- Learning: docs/server.md has sentences outside the section of a feature that list every page or every table: which pages show the token problem of gh, which pages follow the updates, and what a repository takes with it when it leaves the store or during its backfill. The docs task of environments-page changed the sections it named, and audit round 2 found four such lists that left out the environments page or the deployments. The precedent lens of the audit gives no lens docs/server.md (277 lines over the shared budget), so no lens reads those lists.
+- Apply when: Writing or planning the docs task of a story of gh-pipeline that adds a page, a table of the store or a part that a repository takes with it; search docs/server.md for 'the page of each', 'takes its commits' and 'keeps no commits' before the commit
+
+## A helper of the fake GitHub of internal/server is a method in setup_test.go
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 4 — see-which-commit-is-live-in-each-environment-environments-page
+- Learning: The plan of environments-page built the answers of new reads with fakeGitHub.answer to keep setup_test.go out of the change, the build wrote a free helper answerDeploymentsOf in backfiller_test.go, and the audit moved it to setup_test.go as the method fakeGitHub.answerDeployments with the request helpers beside it. No commit of the run touched setup_test.go, so clerk fixup mark refused the fix and it needed git commit --fixup=<sha> by hand. A helper that answers a GitHub read always answers it; a test that needs a 404 asks for it with answer(), not with a nil argument.
+- Apply when: Planning or building tests of internal/server for a new read of github.Client whose answers more than two tests need, such as the reads of the deployments or a new list of the poll; put setup_test.go in the affected files of that task
