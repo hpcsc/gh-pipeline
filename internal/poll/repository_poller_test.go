@@ -1,16 +1,37 @@
 //go:build unit
 
-package server_test
+package poll_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
 	"fmt"
+	"hash"
 	"io"
+	"log/slog"
+	"maps"
+	"math"
+	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -18,6 +39,8 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
+	"github.com/hpcsc/gh-pipeline/internal/store"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1633,4 +1656,639 @@ func completed(job pipeline.Job) pipeline.Job {
 func withoutJobs(run pipeline.Run) pipeline.Run {
 	run.Jobs = nil
 	return run
+}
+
+const tokenOfOctoOrg = "ghs_16C7e42F292c6912E7710c838347Ae178B4a"
+
+var privateKeyOfTheApp = sync.OnceValue(func() string {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+})
+
+func backfillingBoard(t *testing.T, dataFolder string, gitHub *http.Client, log io.Writer, keepRunsDays int) *server.Server {
+	writeCredentials(t, dataFolder, credentialsWithAKeyThatParses(t), 0o600)
+	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: keepRunsDays, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub})
+	require.NoError(t, err)
+	return board
+}
+
+func pollingBoard(t *testing.T, dataFolder string, gitHub *http.Client, log io.Writer) *server.Server {
+	writeCredentials(t, dataFolder, credentialsWithAKeyThatParses(t), 0o600)
+	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub, Poll: true})
+	require.NoError(t, err)
+	return board
+}
+
+func credentialsWithAKeyThatParses(t *testing.T) string {
+	var credentials map[string]any
+	require.NoError(t, json.Unmarshal([]byte(wholeCredentials), &credentials))
+	credentials["private_key"] = privateKeyOfTheApp()
+	return mustJSON(credentials)
+}
+
+func ciRunAt(id int64, createdAt time.Time) pipeline.Run {
+	return pipeline.Run{
+		ID:           id,
+		WorkflowName: "CI",
+		WorkflowPath: ".github/workflows/ci.yml",
+		Event:        "push",
+		Actor:        "mona",
+		Status:       "completed",
+		Conclusion:   "success",
+		Attempt:      1,
+		URL:          fmt.Sprintf("https://github.com/octo-org/payments/actions/runs/%d", id),
+		CreatedAt:    createdAt,
+		StartedAt:    createdAt.Add(2 * time.Second),
+		EndedAt:      createdAt.Add(6 * time.Minute),
+		Jobs: []pipeline.Job{
+			{ID: id*10 + 1, Name: "build", Status: "completed", Conclusion: "success", StartedAt: createdAt.Add(5 * time.Second), EndedAt: createdAt.Add(5 * time.Minute)},
+		},
+	}
+}
+
+func deployRunAt(id int64, createdAt time.Time) pipeline.Run {
+	return pipeline.Run{
+		ID:           id,
+		WorkflowName: "Deploy",
+		WorkflowPath: ".github/workflows/deploy.yml",
+		Event:        "push",
+		Actor:        "octocat",
+		Status:       "in_progress",
+		Attempt:      2,
+		URL:          fmt.Sprintf("https://github.com/octo-org/payments/actions/runs/%d", id),
+		CreatedAt:    createdAt,
+		StartedAt:    createdAt.Add(10 * time.Minute),
+		Jobs: []pipeline.Job{
+			{ID: id*10 + 1, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: createdAt.Add(11 * time.Minute), EndedAt: createdAt.Add(12 * time.Minute)},
+			{ID: id*10 + 2, Name: "production", Status: "in_progress", StartedAt: createdAt.Add(13 * time.Minute)},
+		},
+	}
+}
+
+type holdingGitHub struct {
+	gitHub  *fakeGitHub
+	held    string
+	arrived chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (h *holdingGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
+	hold := false
+	if strings.Contains(r.URL.String(), h.held) {
+		h.once.Do(func() { hold = true })
+	}
+	if hold {
+		close(h.arrived)
+		select {
+		case <-h.release:
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+	}
+	return h.gitHub.RoundTrip(r)
+}
+
+func requireLogged(t *testing.T, log *runningLog, line string) {
+	assert.Eventually(t, func() bool { return strings.Contains(log.String(), line) }, 5*time.Second, 10*time.Millisecond)
+	require.Contains(t, log.String(), line)
+}
+
+func commitsIn(t *testing.T, opened *store.Store, repository github.Repository) []pipeline.Commit {
+	commits, err := opened.Commits(context.Background(), repository.ID, math.MaxInt)
+	require.NoError(t, err)
+	return commits
+}
+
+func runsIn(t *testing.T, opened *store.Store, repository github.Repository, sha string) []pipeline.Run {
+	runs, err := opened.Runs(context.Background(), repository.ID, sha)
+	require.NoError(t, err)
+	return runs
+}
+
+func workflowFilesIn(t *testing.T, opened *store.Store, repository github.Repository, sha string) github.WorkflowFiles {
+	files, err := opened.WorkflowFiles(context.Background(), repository.ID, sha)
+	require.NoError(t, err)
+	return files
+}
+
+func pullRequestsIn(t *testing.T, opened *store.Store, repository github.Repository) []pipeline.PullRequest {
+	pullRequests, err := opened.PullRequests(context.Background(), repository.ID)
+	require.NoError(t, err)
+	return pullRequests
+}
+
+func installRepositories(t *testing.T, opened *store.Store, repositories ...github.Repository) {
+	id := fmt.Sprintf("installed-%d", repositories[0].ID)
+	require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: id, Event: "installation", Payload: []byte(`{}`)}, time.Now()))
+	require.NoError(t, opened.MarkWorkedWith(context.Background(), id, github.InstallationChange{InstallationID: repositories[0].InstallationID, Account: repositories[0].Owner, Added: repositories}))
+}
+
+const webhookSecretOfTheApp = "c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0"
+
+func asOperator(t *testing.T, dataFolder string) *sql.DB {
+	db, err := sql.Open("sqlite", filepath.Join(dataFolder, "board.db")+"?_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func postDelivery(board http.Handler, id, event, payload string, headers map[string]string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, "/webhooks", strings.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	if id != "" {
+		request.Header.Set("X-GitHub-Delivery", id)
+	}
+	if event != "" {
+		request.Header.Set("X-GitHub-Event", event)
+	}
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	response := httptest.NewRecorder()
+	board.ServeHTTP(response, request)
+	return response
+}
+
+func signedWith(secret, payload string) map[string]string {
+	return map[string]string{"X-Hub-Signature-256": "sha256=" + signatureOf(sha256.New, secret, payload)}
+}
+
+func signatureOf(algorithm func() hash.Hash, secret, payload string) string {
+	mac := hmac.New(algorithm, []byte(secret))
+	mac.Write([]byte(payload))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func newBoard(t *testing.T, config server.Config) (*server.Server, error) {
+	board, err := server.New(config)
+	if err == nil {
+		t.Cleanup(func() { _ = board.Close() })
+	}
+	return board, err
+}
+
+func within[T any](t *testing.T, result <-chan T) T {
+	select {
+	case value := <-result:
+		return value
+	case <-time.After(5 * time.Second):
+		t.Fatal("no result within 5 seconds")
+		var none T
+		return none
+	}
+}
+
+const wholeCredentials = `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":"octo-org","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"c3a1e5f7b9d2c4e6a8f0b1c3d5e7f9a2b4c6d8e0","private_key":"private key of the test App"}`
+
+func writeCredentials(t *testing.T, dataFolder, content string, mode os.FileMode) {
+	path := filepath.Join(dataFolder, "app.json")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	require.NoError(t, os.Chmod(path, mode))
+}
+
+func get(board *server.Server, target string) *httptest.ResponseRecorder {
+	response := httptest.NewRecorder()
+	board.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
+	return response
+}
+
+func stateCookie(t *testing.T, response *httptest.ResponseRecorder) *http.Cookie {
+	cookies := response.Result().Cookies()
+	require.Len(t, cookies, 1)
+	return cookies[0]
+}
+
+func sendToGitHub(t *testing.T, board *server.Server, page string) (string, *http.Cookie) {
+	target := "/signin"
+	if page != "" {
+		target += "?" + url.Values{"page": {page}}.Encode()
+	}
+	response := get(board, target)
+	require.Equal(t, http.StatusSeeOther, response.Code)
+	return authorizeState(t, response), stateCookie(t, response)
+}
+
+func authorizeState(t *testing.T, response *httptest.ResponseRecorder) string {
+	authorize, err := url.Parse(response.Header().Get("Location"))
+	require.NoError(t, err)
+	return authorize.Query().Get("state")
+}
+
+func returnToSignIn(board *server.Server, query url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodGet, "/signin/done?"+query.Encode(), nil)
+	for _, cookie := range cookies {
+		if cookie != nil {
+			request.AddCookie(cookie)
+		}
+	}
+	response := httptest.NewRecorder()
+	board.ServeHTTP(response, request)
+	return response
+}
+
+func signIn(t *testing.T, board *server.Server, code string) *http.Cookie {
+	state, cookie := sendToGitHub(t, board, "")
+	response := returnToSignIn(board, url.Values{"code": {code}, "state": {state}}, cookie)
+	require.Equal(t, http.StatusSeeOther, response.Code, response.Body.String())
+	return cookieNamed(t, response, "gh_pipeline_signin")
+}
+
+func cookieNamed(t *testing.T, response *httptest.ResponseRecorder, name string) *http.Cookie {
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == name {
+			return cookie
+		}
+	}
+	require.Fail(t, "the response sets no cookie "+name)
+	return nil
+}
+
+func updatesAfter(stream *streamRecorder, after time.Time) []time.Time {
+	var times []time.Time
+	for _, line := range stream.lines() {
+		if strings.HasPrefix(line.text, "event: update") && !line.at.Before(after) {
+			times = append(times, line.at)
+		}
+	}
+	return times
+}
+
+func waitOneSecondAfterTheFirstUpdate(t *testing.T, streams ...*streamRecorder) {
+	for _, stream := range streams {
+		require.Eventually(t, func() bool { return len(stream.events()) > 0 }, 5*time.Second, 10*time.Millisecond)
+	}
+	time.Sleep(1100 * time.Millisecond)
+}
+
+func requireUpdateWithin(t *testing.T, stream *streamRecorder, after time.Time, longest time.Duration) {
+	require.Eventually(t, func() bool { return len(updatesAfter(stream, after)) > 0 }, 5*time.Second, 10*time.Millisecond)
+	require.LessOrEqual(t, updatesAfter(stream, after)[0].Sub(after), longest)
+}
+
+const serverWriteTimeout = 60 * time.Second
+
+type streamLine struct {
+	at   time.Time
+	text string
+}
+
+type streamRecorder struct {
+	header http.Header
+	cancel context.CancelFunc
+	done   chan struct{}
+
+	reading chan struct{}
+	waiting chan struct{}
+
+	mu            sync.Mutex
+	code          int
+	written       []streamLine
+	closed        bool
+	readsAgain    bool
+	writeDeadline time.Time
+}
+
+func openStream(board *server.Server, path string, signIn *http.Cookie) *streamRecorder {
+	return openStreamWith(board, path, signIn, nil)
+}
+
+func openStreamWith(board *server.Server, path string, signIn *http.Cookie, reading chan struct{}) *streamRecorder {
+	ctx, cancel := context.WithCancel(context.Background())
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	request.Header.Set("Accept", "text/event-stream")
+	request.AddCookie(signIn)
+	stream := &streamRecorder{header: http.Header{}, cancel: cancel, done: make(chan struct{}), reading: reading, waiting: make(chan struct{}, 1), writeDeadline: time.Now().Add(serverWriteTimeout)}
+	go func() {
+		defer close(stream.done)
+		board.ServeHTTP(stream, request)
+	}()
+	return stream
+}
+
+func (s *streamRecorder) Header() http.Header {
+	return s.header
+}
+
+func (s *streamRecorder) WriteHeader(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.code == 0 {
+		s.code = code
+	}
+}
+
+func (s *streamRecorder) Write(text []byte) (int, error) {
+	if s.reading != nil {
+		select {
+		case s.waiting <- struct{}{}:
+		default:
+		}
+		<-s.reading
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0, errors.New("the page closed the stream")
+	}
+	if !time.Now().Before(s.writeDeadline) {
+		return 0, os.ErrDeadlineExceeded
+	}
+	if s.code == 0 {
+		s.code = http.StatusOK
+	}
+	s.written = append(s.written, streamLine{at: time.Now(), text: string(text)})
+	return len(text), nil
+}
+
+func (s *streamRecorder) SetWriteDeadline(deadline time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writeDeadline = deadline
+	return nil
+}
+
+func (s *streamRecorder) FlushError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("the page closed the stream")
+	}
+	return nil
+}
+
+func (s *streamRecorder) stop() {
+	s.readAgain()
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.cancel()
+}
+
+func (s *streamRecorder) readAgain() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reading != nil && !s.readsAgain {
+		close(s.reading)
+		s.readsAgain = true
+	}
+}
+
+func (s *streamRecorder) lines() []streamLine {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]streamLine(nil), s.written...)
+}
+
+func (s *streamRecorder) events() []string {
+	var events []string
+	for _, line := range s.lines() {
+		if strings.HasPrefix(line.text, "event:") {
+			events = append(events, line.text)
+		}
+	}
+	return events
+}
+
+func (s *streamRecorder) close(t *testing.T) {
+	s.stop()
+	select {
+	case <-s.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream did not end after its request ended")
+	}
+}
+
+var (
+	paymentsOfOctoOrg = github.Repository{ID: 718302541, InstallationID: 52817394, Owner: "octo-org", Name: "payments"}
+	ledgerOfOctoOrg   = github.Repository{ID: 718302588, InstallationID: 52817394, Owner: "octo-org", Name: "ledger"}
+	invoicesOfOctoOrg = github.Repository{ID: 718302612, InstallationID: 52817394, Owner: "octo-org", Name: "invoices"}
+)
+
+type runningLog struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (l *runningLog) Write(line []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.Write(line)
+}
+
+func (l *runningLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.text.String()
+}
+
+func execute(t *testing.T, operator *sql.DB, statement string) {
+	_, err := operator.Exec(statement)
+	require.NoError(t, err)
+}
+
+func run(t *testing.T, board *server.Server) {
+	t.Cleanup(runUntilStopped(t, board))
+}
+
+func runUntilStopped(t *testing.T, board *server.Server) func() {
+	ctx, stop := context.WithCancel(context.Background())
+	stopped := make(chan error, 1)
+	go func() { stopped <- board.Serve(ctx, newMemoryListener()) }()
+	return func() {
+		stop()
+		require.NoError(t, within(t, stopped))
+	}
+}
+
+type memoryListener struct {
+	connections chan net.Conn
+	closed      chan struct{}
+	close       sync.Once
+}
+
+func newMemoryListener() *memoryListener {
+	return &memoryListener{connections: make(chan net.Conn), closed: make(chan struct{})}
+}
+
+func (l *memoryListener) Accept() (net.Conn, error) {
+	select {
+	case connection := <-l.connections:
+		return connection, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *memoryListener) Close() error {
+	l.close.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *memoryListener) Addr() net.Addr {
+	return memoryAddress{}
+}
+
+type memoryAddress struct{}
+
+func (memoryAddress) Network() string { return "memory" }
+
+func (memoryAddress) String() string { return "memory" }
+
+func recordedPayload(t *testing.T, file string) string {
+	payload, err := os.ReadFile(filepath.Join("..", "github", "testdata", file))
+	require.NoError(t, err)
+	return string(payload)
+}
+
+func postRecorded(t *testing.T, board *server.Server, id, event, file string) {
+	payload := recordedPayload(t, file)
+	requireAccepted(t, postDelivery(board, id, event, payload, signedWith(webhookSecretOfTheApp, payload)))
+}
+
+func requireAccepted(t *testing.T, response interface{ Result() *http.Response }) {
+	require.Equal(t, http.StatusAccepted, response.Result().StatusCode)
+}
+
+func requireRepositories(t *testing.T, dataFolder string, expected []github.Repository) {
+	opened := storeIn(t, dataFolder)
+	assert.Eventually(t, func() bool {
+		repositories, err := opened.Repositories(context.Background())
+		return err == nil && assert.ObjectsAreEqual(expected, repositories)
+	}, 5*time.Second, 10*time.Millisecond)
+	repositories, err := opened.Repositories(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, expected, repositories)
+}
+
+func requireNoDeliveryToWork(t *testing.T, dataFolder string) {
+	opened := storeIn(t, dataFolder)
+	assert.Eventually(t, func() bool {
+		_, found, err := opened.DeliveryToWork(context.Background())
+		return err == nil && !found
+	}, 5*time.Second, 10*time.Millisecond)
+	delivery, found, err := opened.DeliveryToWork(context.Background())
+	require.NoError(t, err)
+	require.False(t, found, "the store has the delivery %s to work", delivery.ID)
+}
+
+// testing/synctest starts the fake clock of each bubble at this time
+var fakeClockStart = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+var addRetryToPayments = pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client", Author: "Mona Lisa", CommittedAt: fakeClockStart.Add(-38 * time.Hour)}
+
+func boardWithCommit(t *testing.T, dataFolder string, gitHub *fakeGitHub, log io.Writer) *server.Server {
+	board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+	holdCommit(t, dataFolder)
+	return board
+}
+
+func holdCommit(t *testing.T, dataFolder string) {
+	opened := storeIn(t, dataFolder)
+	installRepositories(t, opened, paymentsOfOctoOrg)
+	require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, nil, nil))
+	require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, []string{addRetryToPayments.SHA}))
+}
+
+func gitHubOfPayments() *fakeGitHub {
+	return newFakeGitHub().
+		answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+		answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusOK, `{"total_count":1,"installations":[{"id":52817394}]}`).
+		answer("GET https://api.github.com/user/installations/52817394/repositories?per_page=100 Bearer ghu_octocat", http.StatusOK, `{"total_count":1,"repositories":[{"id":718302541,"name":"payments","full_name":"octo-org/payments","owner":{"login":"octo-org"}}]}`).
+		answerInstallationToken(52817394, tokenOfOctoOrg).
+		answerRateLimit(tokenOfOctoOrg, 5000, 5000, time.Now().Add(time.Hour)).
+		answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642)
+}
+
+func postRunWith(t *testing.T, board *server.Server, id, file string, fields map[string]any) {
+	body := runPayload(t, file, fields)
+	requireAccepted(t, postDelivery(board, id, "workflow_run", body, signedWith(webhookSecretOfTheApp, body)))
+}
+
+func runPayload(t *testing.T, file string, fields map[string]any) string {
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal([]byte(recordedPayload(t, file)), &payload))
+	maps.Copy(payload["workflow_run"].(map[string]any), fields)
+	return mustJSON(payload)
+}
+
+func requirePullRequests(t *testing.T, dataFolder string, expected []pipeline.PullRequest) {
+	opened := storeIn(t, dataFolder)
+	assert.Eventually(t, func() bool {
+		pullRequests, err := opened.PullRequests(context.Background(), paymentsOfOctoOrg.ID)
+		return err == nil && assert.ObjectsAreEqual(expected, pullRequests)
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, expected, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+}
+
+func requestsOf(gitHub *fakeGitHub, part string) []string {
+	var found []string
+	for _, request := range gitHub.requests() {
+		if strings.Contains(request, part) {
+			found = append(found, request)
+		}
+	}
+	return found
+}
+
+func recordedCI(createdAt time.Time) pipeline.Run {
+	return pipeline.Run{
+		ID:           30433642,
+		WorkflowName: "CI",
+		WorkflowPath: ".github/workflows/ci.yml",
+		Event:        "push",
+		Actor:        "mona",
+		Status:       "queued",
+		Attempt:      1,
+		URL:          "https://github.com/octo-org/payments/actions/runs/30433642",
+		CreatedAt:    createdAt,
+		StartedAt:    time.Date(2026, 11, 26, 10, 2, 11, 0, time.UTC),
+	}
+}
+
+func completedBuild() pipeline.Job {
+	return pipeline.Job{
+		ID:         86200950,
+		Name:       "build",
+		Status:     "completed",
+		Conclusion: "success",
+		StartedAt:  time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC),
+		EndedAt:    time.Date(2026, 11, 26, 10, 8, 41, 0, time.UTC),
+	}
+}
+
+func requireRuns(t *testing.T, dataFolder string, expected []pipeline.Run) {
+	opened := storeIn(t, dataFolder)
+	assert.Eventually(t, func() bool {
+		runs, err := opened.Runs(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA)
+		return err == nil && assert.ObjectsAreEqual(expected, runs)
+	}, 5*time.Second, 10*time.Millisecond)
+	runs, err := opened.Runs(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA)
+	require.NoError(t, err)
+	require.Equal(t, expected, runs)
+}
+
+func requireCommits(t *testing.T, dataFolder string, expected []pipeline.Commit) {
+	opened := storeIn(t, dataFolder)
+	assert.Eventually(t, func() bool {
+		commits, err := opened.Commits(context.Background(), paymentsOfOctoOrg.ID, math.MaxInt)
+		return err == nil && assert.ObjectsAreEqual(expected, commits)
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Equal(t, expected, commitsIn(t, opened, paymentsOfOctoOrg))
+}
+
+func rowsIn(t *testing.T, dataFolder, table string) int {
+	var rows int
+	require.NoError(t, asOperator(t, dataFolder).QueryRow(`SELECT count(*) FROM `+table).Scan(&rows))
+	return rows
+}
+
+func storeIn(t *testing.T, dataFolder string) *store.Store {
+	opened, err := store.Open(context.Background(), filepath.Join(dataFolder, "board.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = opened.Close() })
+	return opened
 }

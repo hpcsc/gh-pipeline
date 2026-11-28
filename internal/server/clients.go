@@ -5,7 +5,10 @@ import (
 	"net/http"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/poll"
 )
+
+var _ poll.Clients = (*clients)(nil)
 
 type clients struct {
 	setup        *setup
@@ -19,7 +22,7 @@ func newClients(config Config, setup *setup) *clients {
 	return &clients{setup: setup, httpClient: httpClient, byRepository: map[github.Repository]*github.Client{}}
 }
 
-func (c *clients) forRepository(repository github.Repository) (*github.Client, error) {
+func (c *clients) ForRepository(repository github.Repository) (*github.Client, error) {
 	if client, found := c.byRepository[repository]; found {
 		return client, nil
 	}
@@ -35,7 +38,7 @@ func (c *clients) forRepository(repository github.Repository) (*github.Client, e
 	return client, nil
 }
 
-func (c *clients) callsCountedSoFar(installationID int64) int {
+func (c *clients) CallsCountedSoFar(installationID int64) int {
 	counted := 0
 	for repository, client := range c.byRepository {
 		if repository.InstallationID == installationID {

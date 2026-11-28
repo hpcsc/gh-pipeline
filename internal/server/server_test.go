@@ -15,8 +15,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/stretchr/testify/require"
@@ -346,6 +348,33 @@ func TestServer(t *testing.T) {
 
 			requireLogged(t, log, `level=INFO msg="the server deleted old runs and deliveries" runs=1 deliveries=0`)
 			require.Equal(t, []pipeline.Run{ciRunAt(30433642, now.Add(-89*24*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+		})
+
+		t.Run("a board in the poll mode keeps at start each installation that GitHub lists for the App, and each new run of a commit that the store holds", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				ci := ciRunAt(30433642, fakeClockStart.Add(-time.Hour))
+				dotfiles := github.Repository{ID: 402918377, InstallationID: 61029384, Owner: "octocat", Name: "dotfiles"}
+				gitHub := gitHubOfPayments().
+					answerInstallationsOfTheApp(
+						installationOfTheApp{id: 52817394, account: "octo-org", token: tokenOfOctoOrg, repositories: []github.Repository{paymentsOfOctoOrg}},
+						installationOfTheApp{id: 61029384, account: "octocat", token: "ghs_29D4f61B3a8c7E5d9F0b2A4c6E8d0F1a3B5c", repositories: []github.Repository{dotfiles}},
+					).
+					answerNewestCommit(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
+					answerPolledPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"open-1"`).
+					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, github.RunOfCommit{HeadSHA: addRetryToPayments.SHA, Run: ci}).
+					answerRunsInProgress(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"in-progress-1"`).
+					answerJobsOf(paymentsOfOctoOrg, tokenOfOctoOrg, ci, `W/"jobs-of-ci"`).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, ci.WorkflowPath, github.WorkflowFile{BlobSHA: "5b1d3c7e9f2a4b6c8d0e1f3a5b7c9d2e4f6a8b0c", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"})
+				board := pollingBoard(t, dataFolder, gitHub.httpClient(), io.Discard)
+				holdCommit(t, dataFolder)
+
+				run(t, board)
+				synctest.Wait()
+
+				requireRuns(t, dataFolder, []pipeline.Run{ci})
+				require.Equal(t, map[int64]string{52817394: "octo-org", 61029384: "octocat"}, installationsIn(t, dataFolder))
+			})
 		})
 	})
 

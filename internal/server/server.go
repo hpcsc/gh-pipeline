@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/poll"
 	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
@@ -119,9 +120,12 @@ func New(config Config) (*Server, error) {
 	s.backfiller = newBackfiller(config, setup, s.store)
 	s.loops = []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
 	if config.Poll {
+		installationsClient := *config.HTTPClient
+		installationsClient.Timeout = gitHubCallTimeout
+		clients := newClients(config, setup)
 		s.loops = append(s.loops,
-			schedule.New(installationsPollEvery, newInstallationPoller(config, setup, s.store, s.backfiller).poll),
-			schedule.NewWithWaitFromWork(newRepositoryPoller(config, setup, s.store, s.backfiller, s.updates).poll),
+			schedule.New(poll.InstallationsEvery, poll.NewInstallationPoller(config.Log, setup.gitHubApp, s.store, &installationsClient, s.backfiller.signal).Poll),
+			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.gitHubApp, s.store, clients, newKeeper(config, clients, s.store, s.backfiller, s.updates)).Poll),
 		)
 	} else {
 		s.loops = append(s.loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))

@@ -123,7 +123,7 @@ func (w *worker) skipUnreadable(ctx context.Context, deliveryID string, err erro
 }
 
 func (w *worker) keepRun(ctx context.Context, deliveryID string, change github.RunChange) error {
-	readErr, err := w.keeper.keepRun(ctx, change)
+	readErr, err := w.keeper.KeepRun(ctx, change)
 	if readErr != nil {
 		w.config.Log.Warn("the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
 	}
@@ -134,14 +134,14 @@ func (w *worker) keepRun(ctx context.Context, deliveryID string, change github.R
 }
 
 func (w *worker) keepJob(ctx context.Context, deliveryID string, change github.JobChange) error {
-	if err := w.keeper.keepJob(ctx, change); err != nil {
+	if err := w.keeper.KeepJob(ctx, change); err != nil {
 		return err
 	}
 	return w.store.MarkWorked(ctx, deliveryID)
 }
 
 func (w *worker) keepPush(ctx context.Context, deliveryID string, change github.PushChange) error {
-	readErr, err := w.keeper.keepPush(ctx, change)
+	readErr, err := w.keeper.KeepPush(ctx, change)
 	if readErr != nil {
 		w.config.Log.Warn("the worker cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
 	}
@@ -152,7 +152,7 @@ func (w *worker) keepPush(ctx context.Context, deliveryID string, change github.
 }
 
 func (w *worker) keepPullRequest(ctx context.Context, deliveryID string, change github.PullRequestChange) error {
-	readErr, err := w.keeper.keepPullRequest(ctx, change)
+	readErr, err := w.keeper.KeepPullRequest(ctx, change)
 	if readErr != nil {
 		w.config.Log.Warn("the worker cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
 	}

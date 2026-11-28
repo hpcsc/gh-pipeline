@@ -6,8 +6,11 @@ import (
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/poll"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
+
+var _ poll.Keeper = (*keeper)(nil)
 
 type keeper struct {
 	config     Config
@@ -27,7 +30,7 @@ func newKeeper(config Config, clients *clients, store *store.Store, backfiller *
 	}
 }
 
-func (k *keeper) keepRun(ctx context.Context, change github.RunChange) (readErr, err error) {
+func (k *keeper) KeepRun(ctx context.Context, change github.RunChange) (readErr, err error) {
 	if change.Run.CreatedAt.Before(k.config.oldestRunToKeep(time.Now())) {
 		return nil, nil
 	}
@@ -85,7 +88,7 @@ func (k *keeper) mustReadFromGitHub(ctx context.Context, change github.RunChange
 }
 
 func (k *keeper) readFromGitHub(ctx context.Context, change github.RunChange, held github.WorkflowFiles) (pipeline.Run, github.WorkflowFiles, error) {
-	client, err := k.clients.forRepository(change.Repository)
+	client, err := k.clients.ForRepository(change.Repository)
 	if err != nil {
 		return pipeline.Run{}, nil, err
 	}
@@ -103,7 +106,7 @@ func (k *keeper) readFromGitHub(ctx context.Context, change github.RunChange, he
 	return run, read, nil
 }
 
-func (k *keeper) keepJob(ctx context.Context, change github.JobChange) error {
+func (k *keeper) KeepJob(ctx context.Context, change github.JobChange) error {
 	repositoryID, runHeld, err := k.store.KeepJob(ctx, change.RunID, change.RunAttempt, change.Job)
 	if err != nil {
 		return err
@@ -114,7 +117,7 @@ func (k *keeper) keepJob(ctx context.Context, change github.JobChange) error {
 	return nil
 }
 
-func (k *keeper) keepPush(ctx context.Context, change github.PushChange) (readErr, err error) {
+func (k *keeper) KeepPush(ctx context.Context, change github.PushChange) (readErr, err error) {
 	repositoryHeld, err := k.store.HoldsRepository(ctx, change.Repository.ID)
 	if err != nil {
 		return nil, err
@@ -130,7 +133,7 @@ func (k *keeper) keepPush(ctx context.Context, change github.PushChange) (readEr
 	var commits []pipeline.Commit
 	var newestRuns []pipeline.Run
 	var newestFiles github.WorkflowFiles
-	client, readErr := k.clients.forRepository(change.Repository)
+	client, readErr := k.clients.ForRepository(change.Repository)
 	if readErr == nil {
 		commits, readErr = client.CommitsOfPush(ctx, change.Before, change.After)
 	}
@@ -168,7 +171,7 @@ func (k *keeper) readRunsOf(ctx context.Context, client *github.Client, sha stri
 	return runs, files, nil
 }
 
-func (k *keeper) keepPullRequest(ctx context.Context, change github.PullRequestChange) (readErr, err error) {
+func (k *keeper) KeepPullRequest(ctx context.Context, change github.PullRequestChange) (readErr, err error) {
 	repositoryHeld, err := k.store.HoldsRepository(ctx, change.Repository.ID)
 	if err != nil {
 		return nil, err
@@ -226,7 +229,7 @@ func (k *keeper) closePullRequest(ctx context.Context, change github.PullRequest
 }
 
 func (k *keeper) readHeadCommit(ctx context.Context, change github.PullRequestChange) (pipeline.Commit, []pipeline.Run, github.WorkflowFiles, error) {
-	client, err := k.clients.forRepository(change.Repository)
+	client, err := k.clients.ForRepository(change.Repository)
 	if err != nil {
 		return pipeline.Commit{}, nil, nil, err
 	}

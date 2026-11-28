@@ -1,9 +1,10 @@
-package server
+package poll
 
 import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
 	"slices"
 	"time"
@@ -22,26 +23,37 @@ const (
 	readFailedForAPullRequestKeep = "the poll cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill"
 )
 
-type repositoryPoller struct {
-	config        Config
-	setup         *setup
+type Keeper interface {
+	KeepRun(ctx context.Context, change github.RunChange) (readErr, err error)
+	KeepJob(ctx context.Context, change github.JobChange) error
+	KeepPush(ctx context.Context, change github.PushChange) (readErr, err error)
+	KeepPullRequest(ctx context.Context, change github.PullRequestChange) (readErr, err error)
+}
+
+type Clients interface {
+	ForRepository(repository github.Repository) (*github.Client, error)
+	CallsCountedSoFar(installationID int64) int
+}
+
+type RepositoryPoller struct {
+	log           *slog.Logger
+	gitHubApp     func() (github.App, bool)
 	store         *store.Store
-	clients       *clients
-	keeper        *keeper
+	clients       Clients
+	keeper        Keeper
 	answersBefore map[int64]*answersBefore
 	unreadable    map[int64]bool
 	gone          map[int64]bool
 	installations map[int64]*polledInstallation
 }
 
-func newRepositoryPoller(config Config, setup *setup, store *store.Store, backfiller *backfiller, updates *updates) *repositoryPoller {
-	clients := newClients(config, setup)
-	return &repositoryPoller{
-		config:        config,
-		setup:         setup,
+func NewRepositoryPoller(log *slog.Logger, gitHubApp func() (github.App, bool), store *store.Store, clients Clients, keeper Keeper) *RepositoryPoller {
+	return &RepositoryPoller{
+		log:           log,
+		gitHubApp:     gitHubApp,
 		store:         store,
 		clients:       clients,
-		keeper:        newKeeper(config, clients, store, backfiller, updates),
+		keeper:        keeper,
 		answersBefore: map[int64]*answersBefore{},
 		unreadable:    map[int64]bool{},
 		gone:          map[int64]bool{},
@@ -49,12 +61,12 @@ func newRepositoryPoller(config Config, setup *setup, store *store.Store, backfi
 	}
 }
 
-func (p *repositoryPoller) poll(ctx context.Context) time.Duration {
+func (p *RepositoryPoller) Poll(ctx context.Context) time.Duration {
 	return max(shortestWaitBetweenPasses, p.pass(ctx))
 }
 
-func (p *repositoryPoller) pass(ctx context.Context) time.Duration {
-	if _, ended := p.setup.gitHubApp(); !ended {
+func (p *RepositoryPoller) pass(ctx context.Context) time.Duration {
+	if _, ended := p.gitHubApp(); !ended {
 		return 0
 	}
 	repositories, err := p.store.Repositories(ctx)
@@ -80,14 +92,14 @@ func (p *repositoryPoller) pass(ctx context.Context) time.Duration {
 		}
 		if refusal != nil {
 			usedUp[repository.InstallationID] = refusal
-			p.config.Log.Warn("GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives", "installation", repository.InstallationID, "repository", repository.FullName(), "until", refusal.Until)
+			p.log.Warn("GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives", "installation", repository.InstallationID, "repository", repository.FullName(), "until", refusal.Until)
 		}
 	}
 
 	waits := map[int64]time.Duration{}
 	for installationID, client := range read {
 		installation := p.installations[installationID]
-		countedSoFar := p.clients.callsCountedSoFar(installationID) - installation.callsOfFirstReads
+		countedSoFar := p.clients.CallsCountedSoFar(installationID) - installation.callsOfFirstReads
 		if refusal := usedUp[installationID]; refusal != nil {
 			waits[installationID] = installation.pace.EndPassWithLimitUsedUp(time.Now(), countedSoFar, refusal)
 			continue
@@ -101,7 +113,7 @@ func (p *repositoryPoller) pass(ctx context.Context) time.Duration {
 	return p.untilNextPass(end, repositories)
 }
 
-func (p *repositoryPoller) untilNextPass(now time.Time, repositories []github.Repository) time.Duration {
+func (p *RepositoryPoller) untilNextPass(now time.Time, repositories []github.Repository) time.Duration {
 	var soonest time.Duration
 	for n, repository := range repositories {
 		untilItsPass := p.installationOf(repository.InstallationID).nextPassAt.Sub(now)
@@ -112,13 +124,13 @@ func (p *repositoryPoller) untilNextPass(now time.Time, repositories []github.Re
 	return soonest
 }
 
-func (p *repositoryPoller) pollRepository(ctx context.Context, repository github.Repository) (client *github.Client, refusal *github.RateLimitRefusal, err error) {
+func (p *RepositoryPoller) pollRepository(ctx context.Context, repository github.Repository) (client *github.Client, refusal *github.RateLimitRefusal, err error) {
 	before, found := p.answersBefore[repository.ID]
 	if !found {
 		before = &answersBefore{}
 		p.answersBefore[repository.ID] = before
 	}
-	client, readErr := p.clients.forRepository(repository)
+	client, readErr := p.clients.ForRepository(repository)
 	if readErr == nil {
 		readErr, err = p.pollChanges(ctx, client, repository, before)
 		if !found {
@@ -136,7 +148,7 @@ func (p *repositoryPoller) pollRepository(ctx context.Context, repository github
 	}
 	if readErr != nil {
 		if !p.unreadable[repository.ID] {
-			p.config.Log.Warn("the poll cannot read a repository from GitHub, and reads it again in the next pass", "repository", repository.FullName(), "error", readErr)
+			p.log.Warn("the poll cannot read a repository from GitHub, and reads it again in the next pass", "repository", repository.FullName(), "error", readErr)
 		}
 		p.unreadable[repository.ID] = true
 		return client, nil, nil
@@ -145,11 +157,11 @@ func (p *repositoryPoller) pollRepository(ctx context.Context, repository github
 	return client, nil, nil
 }
 
-func (p *repositoryPoller) endPass(ctx context.Context, installationID int64, installation *polledInstallation, client *github.Client, countedSoFar int) time.Duration {
+func (p *RepositoryPoller) endPass(ctx context.Context, installationID int64, installation *polledInstallation, client *github.Client, countedSoFar int) time.Duration {
 	limit, err := client.RateLimit(ctx)
 	if err != nil {
 		if ctx.Err() == nil && !installation.rateLimitUnreadable {
-			p.config.Log.Warn("the poll cannot read the rate limit of an installation from GitHub, and waits as long as after the pass before", "installation", installationID, "error", err)
+			p.log.Warn("the poll cannot read the rate limit of an installation from GitHub, and waits as long as after the pass before", "installation", installationID, "error", err)
 		}
 		installation.rateLimitUnreadable = true
 		return installation.pace.EndPassWithUnknownLimit(time.Now(), countedSoFar)
@@ -158,12 +170,12 @@ func (p *repositoryPoller) endPass(ctx context.Context, installationID int64, in
 
 	wait := installation.pace.EndPass(time.Now(), countedSoFar, limit)
 	if wait > longestWaitWithNoLogLine {
-		p.config.Log.Warn("the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show", "installation", installationID, "calls_left", limit.Remaining, "reset", limit.Reset, "wait", wait.Round(time.Second))
+		p.log.Warn("the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show", "installation", installationID, "calls_left", limit.Remaining, "reset", limit.Reset, "wait", wait.Round(time.Second))
 	}
 	return wait
 }
 
-func (p *repositoryPoller) installationOf(installationID int64) *polledInstallation {
+func (p *RepositoryPoller) installationOf(installationID int64) *polledInstallation {
 	installation, found := p.installations[installationID]
 	if !found {
 		installation = &polledInstallation{pace: github.NewPace(unusedShareOfTheRateLimit)}
@@ -172,7 +184,7 @@ func (p *repositoryPoller) installationOf(installationID int64) *polledInstallat
 	return installation
 }
 
-func (p *repositoryPoller) pollChanges(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+func (p *RepositoryPoller) pollChanges(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
 	for _, pollChange := range []func(context.Context, *github.Client, github.Repository, *answersBefore) (error, error){
 		p.pollPush,
 		p.pollOpenPullRequests,
@@ -187,7 +199,7 @@ func (p *repositoryPoller) pollChanges(ctx context.Context, client *github.Clien
 	return nil, nil
 }
 
-func (p *repositoryPoller) pollPush(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+func (p *RepositoryPoller) pollPush(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
 	newest, readErr := client.NewestCommitIfChanged(ctx, before.newestCommitSHA)
 	if errors.Is(readErr, github.ErrNotChanged) {
 		return nil, nil
@@ -203,7 +215,7 @@ func (p *repositoryPoller) pollPush(ctx context.Context, client *github.Client, 
 		return nil, err
 	}
 	if newest != pushedFrom {
-		readErr, err := p.keeper.keepPush(ctx, github.PushChange{Repository: repository, Before: pushedFrom, After: newest})
+		readErr, err := p.keeper.KeepPush(ctx, github.PushChange{Repository: repository, Before: pushedFrom, After: newest})
 		if err != nil {
 			return nil, err
 		}
@@ -213,7 +225,7 @@ func (p *repositoryPoller) pollPush(ctx context.Context, client *github.Client, 
 	return nil, nil
 }
 
-func (p *repositoryPoller) newestHeldCommit(ctx context.Context, repository github.Repository) (string, error) {
+func (p *RepositoryPoller) newestHeldCommit(ctx context.Context, repository github.Repository) (string, error) {
 	newest, err := p.store.Commits(ctx, repository.ID, 1)
 	if err != nil || len(newest) == 0 {
 		return "", err
@@ -221,7 +233,7 @@ func (p *repositoryPoller) newestHeldCommit(ctx context.Context, repository gith
 	return newest[0].SHA, nil
 }
 
-func (p *repositoryPoller) pollOpenPullRequests(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+func (p *RepositoryPoller) pollOpenPullRequests(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
 	listed, etag, readErr := client.OpenPullRequestsIfChanged(ctx, before.openPullRequestsETag)
 	changed := !errors.Is(readErr, github.ErrNotChanged)
 	if changed && readErr != nil {
@@ -237,7 +249,7 @@ func (p *repositoryPoller) pollOpenPullRequests(ctx context.Context, client *git
 	var kept []pipeline.PullRequest
 	for _, pullRequest := range listed {
 		if !slices.Contains(held, pullRequest) {
-			readErr, err := p.keeper.keepPullRequest(ctx, github.PullRequestChange{Repository: repository, PullRequest: pullRequest})
+			readErr, err := p.keeper.KeepPullRequest(ctx, github.PullRequestChange{Repository: repository, PullRequest: pullRequest})
 			if err != nil {
 				return nil, err
 			}
@@ -255,7 +267,7 @@ func (p *repositoryPoller) pollOpenPullRequests(ctx context.Context, client *git
 	return nil, nil
 }
 
-func (p *repositoryPoller) pollPullRequestsLeftOut(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+func (p *RepositoryPoller) pollPullRequestsLeftOut(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
 	held, err := p.store.PullRequests(ctx, repository.ID)
 	if err != nil {
 		return nil, err
@@ -279,7 +291,7 @@ func (p *repositoryPoller) pollPullRequestsLeftOut(ctx context.Context, client *
 				continue
 			}
 		}
-		readErr, err := p.keeper.keepPullRequest(ctx, left)
+		readErr, err := p.keeper.KeepPullRequest(ctx, left)
 		if err != nil {
 			return nil, err
 		}
@@ -288,7 +300,7 @@ func (p *repositoryPoller) pollPullRequestsLeftOut(ctx context.Context, client *
 	return nil, nil
 }
 
-func (p *repositoryPoller) pollClosedPullRequests(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+func (p *RepositoryPoller) pollClosedPullRequests(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
 	closed, etag, readErr := client.ClosedPullRequestsIfChanged(ctx, before.closedPullRequestsETag)
 	if errors.Is(readErr, github.ErrNotChanged) {
 		return nil, nil
@@ -306,7 +318,7 @@ func (p *repositoryPoller) pollClosedPullRequests(ctx context.Context, client *g
 		if unchanged || (!pullRequest.Merged() && heldAt < 0) {
 			continue
 		}
-		if _, err := p.keeper.keepPullRequest(ctx, github.PullRequestChange{Repository: repository, PullRequest: pullRequest, Closed: true}); err != nil {
+		if _, err := p.keeper.KeepPullRequest(ctx, github.PullRequestChange{Repository: repository, PullRequest: pullRequest, Closed: true}); err != nil {
 			return nil, err
 		}
 	}
@@ -314,7 +326,7 @@ func (p *repositoryPoller) pollClosedPullRequests(ctx context.Context, client *g
 	return nil, nil
 }
 
-func (p *repositoryPoller) pollRuns(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
+func (p *RepositoryPoller) pollRuns(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore) (readErr, err error) {
 	notCompleted, err := p.store.RunsNotCompleted(ctx, repository.ID)
 	if err != nil {
 		return nil, err
@@ -348,7 +360,7 @@ func (p *repositoryPoller) pollRuns(ctx context.Context, client *github.Client, 
 			continue
 		}
 		kept[run.Run.ID] = true
-		readErr, err := p.keeper.keepRun(ctx, github.RunChange{Repository: repository, RunOfCommit: run})
+		readErr, err := p.keeper.KeepRun(ctx, github.RunChange{Repository: repository, RunOfCommit: run})
 		if err != nil {
 			return nil, err
 		}
@@ -365,7 +377,7 @@ func (p *repositoryPoller) pollRuns(ctx context.Context, client *github.Client, 
 			read, etag, readErr := client.RunIfChanged(ctx, run.Run.ID, etags.run)
 			if errors.Is(readErr, github.ErrNotFound) {
 				p.gone[run.Run.ID] = true
-				p.config.Log.Info("GitHub no longer gives a run that the store holds as not completed, and the poll reads it no more", "repository", repository.FullName(), "run", run.Run.ID)
+				p.log.Info("GitHub no longer gives a run that the store holds as not completed, and the poll reads it no more", "repository", repository.FullName(), "run", run.Run.ID)
 				continue
 			}
 			if !errors.Is(readErr, github.ErrNotChanged) {
@@ -382,7 +394,7 @@ func (p *repositoryPoller) pollRuns(ctx context.Context, client *github.Client, 
 		if !changedSinceBefore {
 			continue
 		}
-		readErr, err := p.keeper.keepRun(ctx, github.RunChange{Repository: repository, RunOfCommit: listedRun})
+		readErr, err := p.keeper.KeepRun(ctx, github.RunChange{Repository: repository, RunOfCommit: listedRun})
 		if err != nil {
 			return nil, err
 		}
@@ -401,7 +413,7 @@ func (p *repositoryPoller) pollRuns(ctx context.Context, client *github.Client, 
 	return nil, nil
 }
 
-func (p *repositoryPoller) pollJobs(ctx context.Context, client *github.Client, repository github.Repository, run github.RunOfCommit, etags *runETags) (readErr, err error) {
+func (p *RepositoryPoller) pollJobs(ctx context.Context, client *github.Client, repository github.Repository, run github.RunOfCommit, etags *runETags) (readErr, err error) {
 	jobs, etag, readErr := client.JobsIfChanged(ctx, run.Run.ID, etags.jobs)
 	if errors.Is(readErr, github.ErrNotChanged) {
 		return nil, nil
@@ -417,7 +429,7 @@ func (p *repositoryPoller) pollJobs(ctx context.Context, client *github.Client, 
 		if held[job.Job.ID] == job.Job {
 			continue
 		}
-		if err := p.keeper.keepJob(ctx, job); err != nil {
+		if err := p.keeper.KeepJob(ctx, job); err != nil {
 			return nil, err
 		}
 	}
@@ -425,7 +437,7 @@ func (p *repositoryPoller) pollJobs(ctx context.Context, client *github.Client, 
 	return nil, nil
 }
 
-func (p *repositoryPoller) heldJobs(ctx context.Context, repository github.Repository, headSHA string) (map[int64]pipeline.Job, error) {
+func (p *RepositoryPoller) heldJobs(ctx context.Context, repository github.Repository, headSHA string) (map[int64]pipeline.Job, error) {
 	runs, err := p.store.Runs(ctx, repository.ID, headSHA)
 	if err != nil {
 		return nil, err
@@ -439,13 +451,13 @@ func (p *repositoryPoller) heldJobs(ctx context.Context, repository github.Repos
 	return held, nil
 }
 
-func (p *repositoryPoller) logReadFailedForKeep(repository github.Repository, message string, readErr error) {
+func (p *RepositoryPoller) logReadFailedForKeep(repository github.Repository, message string, readErr error) {
 	if readErr != nil {
-		p.config.Log.Warn(message, "repository", repository.FullName(), "error", readErr)
+		p.log.Warn(message, "repository", repository.FullName(), "error", readErr)
 	}
 }
 
-func (p *repositoryPoller) byID(runs []github.RunOfCommit) map[int64]github.RunOfCommit {
+func (p *RepositoryPoller) byID(runs []github.RunOfCommit) map[int64]github.RunOfCommit {
 	byID := map[int64]github.RunOfCommit{}
 	for _, run := range runs {
 		if _, found := byID[run.Run.ID]; !found {
@@ -455,9 +467,9 @@ func (p *repositoryPoller) byID(runs []github.RunOfCommit) map[int64]github.RunO
 	return byID
 }
 
-func (p *repositoryPoller) logStoreError(ctx context.Context, err error) {
+func (p *RepositoryPoller) logStoreError(ctx context.Context, err error) {
 	if ctx.Err() == nil {
-		p.config.Log.Error("the poll cannot use the store, ends the pass, and tries again in the next pass", "error", err)
+		p.log.Error("the poll cannot use the store, ends the pass, and tries again in the next pass", "error", err)
 	}
 }
 

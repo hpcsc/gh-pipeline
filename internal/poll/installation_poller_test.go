@@ -1,6 +1,6 @@
 //go:build unit
 
-package server_test
+package poll_test
 
 import (
 	"context"
