@@ -109,7 +109,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Read the deploy jobs in the keep of a deployment status",
       "language": "Go",
       "testable": true,

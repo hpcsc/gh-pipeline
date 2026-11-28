@@ -20,7 +20,7 @@ const (
 	readFailedForARunKeep         = "the poll cannot read the jobs or the workflow file of a run from GitHub, keeps the run as GitHub gives it, and marks the repository to backfill"
 	readFailedForAPushKeep        = "the poll cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill"
 	readFailedForAPullRequestKeep = "the poll cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill"
-	readFailedForADeploymentKeep  = "the poll cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment, and marks the repository to backfill"
+	readFailedForADeploymentKeep  = "the poll cannot read a deploy job, or the commit, the runs or the commits behind of a live deployment, from GitHub, keeps the deployment, and marks the repository to backfill"
 	readFailedForABranchKeep      = "the poll cannot read the commits behind of a live deployment of a branch whose newest commit changed from GitHub, keeps the commits behind before the change, and marks the repository to backfill"
 
 	deploymentsToReadOfANewEnvironment = 10

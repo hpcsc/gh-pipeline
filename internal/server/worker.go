@@ -191,7 +191,7 @@ func (w *worker) keepPullRequest(ctx context.Context, deliveryID string, change 
 func (w *worker) keepDeployment(ctx context.Context, deliveryID string, change github.DeploymentChange) error {
 	readErr, err := w.keeper.KeepDeployment(ctx, change)
 	if readErr != nil {
-		w.config.Log.Warn("the worker cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment as the delivery gives it, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
+		w.config.Log.Warn("the worker cannot read a deploy job, or the commit, the runs or the commits behind of a live deployment, from GitHub, keeps the deployment as the delivery gives it, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
 	}
 	if err != nil {
 		return err

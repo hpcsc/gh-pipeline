@@ -345,18 +345,18 @@ calls it for a `deployment_status` delivery, and the poll calls it through `poll
 mode.
 
 **Acceptance Criteria:**
-- [ ] A `deployment_status` delivery whose job the store holds reads no job from GitHub, and the store keeps the
+- [x] A `deployment_status` delivery whose job the store holds reads no job from GitHub, and the store keeps the
   deployment with its deploy job.
-- [ ] A delivery whose job the store does not hold makes the worker read the job, the run and the workflow file, the
+- [x] A delivery whose job the store does not hold makes the worker read the job, the run and the workflow file, the
   store keeps them, and the open pages of the repository get one more update after the reads.
-- [ ] The open pages get the first update before any read of GitHub, also of the deploy job.
-- [ ] The keep reads the deploy jobs before the live commits.
-- [ ] When GitHub refuses the read of a deploy job, the store keeps the deployment as the delivery gives it, the log
+- [x] The open pages get the first update before any read of GitHub, also of the deploy job.
+- [x] The keep reads the deploy jobs before the live commits.
+- [x] When GitHub refuses the read of a deploy job, the store keeps the deployment as the delivery gives it, the log
   names the repository, the delivery and the cause, the keeper marks the repository to backfill, and the delivery
   counts as worked.
-- [ ] When the store refuses the mark to backfill after that refusal, the worker tries the delivery again, and the
+- [x] When the store refuses the mark to backfill after that refusal, the worker tries the delivery again, and the
   repository is marked when the store works again.
-- [ ] The expected deployments of the group `deployment_status` hold the deploy job of the recorded payload as read,
+- [x] The expected deployments of the group `deployment_status` hold the deploy job of the recorded payload as read,
   with `JobToRead` false.
 
 **Affected Files/Modules:**

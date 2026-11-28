@@ -84,7 +84,7 @@ func TestRepositoryPoller(t *testing.T) {
 	statusOfPayments := func(deploymentID int64) string {
 		return fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/deployments/%d/statuses?per_page=1", deploymentID)
 	}
-	keepDeploymentLine := `msg="the poll cannot read the commit, the runs or the commits behind of a live deployment from GitHub, keeps the deployment, and marks the repository to backfill"`
+	keepDeploymentLine := `msg="the poll cannot read a deploy job, or the commit, the runs or the commits behind of a live deployment, from GitHub, keeps the deployment, and marks the repository to backfill"`
 	deploymentOf := func(id int64, environment, status string) pipeline.Deployment {
 		deployment := pipeline.Deployment{ID: id, Environment: environment, SHA: addRetryToPayments.SHA, Ref: "main", CreatedAt: createdAt, Subject: addRetryToPayments.Subject}
 		if status != "" {

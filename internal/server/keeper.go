@@ -18,6 +18,7 @@ type keeper struct {
 	clients     repositoryClients
 	backfiller  *backfiller
 	updates     *updates
+	deployJobs  *deployJobs
 	liveCommits *liveCommits
 }
 
@@ -28,6 +29,7 @@ func newKeeper(config Config, clients repositoryClients, store *store.Store, bac
 		clients:     clients,
 		backfiller:  backfiller,
 		updates:     updates,
+		deployJobs:  newDeployJobs(config, store),
 		liveCommits: newLiveCommits(config, store),
 	}
 }
@@ -259,21 +261,13 @@ func (k *keeper) KeepDeployment(ctx context.Context, change github.DeploymentCha
 	}
 	k.updates.send(change.Repository.ID)
 
-	toRead, err := k.liveCommits.toRead(ctx, change.Repository)
-	if err != nil {
-		return nil, err
-	}
-	if len(toRead) == 0 {
-		return nil, nil
-	}
-	client, readErr := k.clients.ForRepository(change.Repository)
-	if readErr == nil {
-		_, readErr, err = k.liveCommits.keep(ctx, client, change.Repository.ID, toRead)
-	}
+	read, readErr, err := k.readForKeptDeployment(ctx, change.Repository)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	k.updates.send(change.Repository.ID)
+	if read {
+		k.updates.send(change.Repository.ID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -281,6 +275,35 @@ func (k *keeper) KeepDeployment(ctx context.Context, change github.DeploymentCha
 		return readErr, k.backfiller.markToBackfill(ctx, change.Repository.ID)
 	}
 	return nil, nil
+}
+
+func (k *keeper) readForKeptDeployment(ctx context.Context, repository github.Repository) (read bool, readErr, err error) {
+	jobsToRead, err := k.deployJobs.toRead(ctx, repository)
+	if err != nil {
+		return false, nil, err
+	}
+	if len(jobsToRead) > 0 {
+		client, readErr := k.clients.ForRepository(repository)
+		if readErr == nil {
+			readErr, err = k.deployJobs.keep(ctx, client, repository.ID, jobsToRead)
+		}
+		if readErr != nil || err != nil {
+			return true, readErr, err
+		}
+	}
+
+	liveToRead, err := k.liveCommits.toRead(ctx, repository)
+	if err != nil {
+		return len(jobsToRead) > 0, nil, err
+	}
+	if len(liveToRead) == 0 {
+		return len(jobsToRead) > 0, nil, nil
+	}
+	client, readErr := k.clients.ForRepository(repository)
+	if readErr == nil {
+		_, readErr, err = k.liveCommits.keep(ctx, client, repository.ID, liveToRead)
+	}
+	return true, readErr, err
 }
 
 func (k *keeper) KeepCommitsBehind(ctx context.Context, change github.BranchChange) (readErr, err error) {
