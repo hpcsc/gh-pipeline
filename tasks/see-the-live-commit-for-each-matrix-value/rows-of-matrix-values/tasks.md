@@ -268,14 +268,14 @@ matrix values, how the board finds the deploy job and its matrix values, and wha
 them.
 
 **Acceptance Criteria:**
-- [ ] "The Environments Page" of `docs/server.md` tells the rows of matrix values, their names and their order, that a
+- [x] "The Environments Page" of `docs/server.md` tells the rows of matrix values, their names and their order, that a
   deployment whose deploy job is to read shows in no row, and when a deployment with the status `inactive` is live in
   its row.
-- [ ] "The Page of a Repository" tells that the Live chips name the rows of matrix values, and that N counts the rows.
-- [ ] "The Backfill" tells that it reads the newest status of each of the 10 newest deployments of each environment, and
+- [x] "The Page of a Repository" tells that the Live chips name the rows of matrix values, and that N counts the rows.
+- [x] "The Backfill" tells that it reads the newest status of each of the 10 newest deployments of each environment, and
   "The Calls to GitHub" gives the new counts, with one compare for each SHA and branch.
-- [ ] "The Poll of the Repositories" tells that a pass keeps each new deployment, oldest first.
-- [ ] `docs/design.md` names the reads of a job and of a run in "The Data From GitHub", the link from a deployment to its
+- [x] "The Poll of the Repositories" tells that a pass keeps each new deployment, oldest first.
+- [x] `docs/design.md` names the reads of a job and of a run in "The Data From GitHub", the link from a deployment to its
   deploy job by the `log_url` of its status in "How gh-pipeline Finds Each Link", the live commit of each environment
   and matrix value in the link "Environment to commit", and the deploy job in the table `deployments` of "The Store".
 

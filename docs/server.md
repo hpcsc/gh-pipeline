@@ -543,7 +543,8 @@ The store keeps no matrix value. At each read of the deployments, it gives each 
 name rule of [The Graph](#the-graph) reads from the name of its deploy job in the workflow file of its run: the same
 rule that finds the YAML key and the matrix values of a job on the page of a commit. A job of no matrix, a job that no
 YAML job of the file matches, a deploy job with no file and a deployment with no deploy job have no matrix values. The
-read parses each workflow file once. No page shows the matrix values or the name of a deploy job.
+read parses each workflow file once. The environments page and the Live chips show the matrix values in the name of
+each row, as [The Environments Page](#the-environments-page) tells. No page shows the name of a deploy job.
 
 In the local mode, each start makes the store hold exactly the repositories that it names, as
 [The Repositories of the Local Mode](#the-repositories-of-the-local-mode) tells, with `installation_id` 0. A repository
@@ -802,10 +803,11 @@ number of commits that the backfill reads. An older commit stays in the store, a
   no icon, and neither do the runs downstream of them. A commit with only other runs shows "Only other runs on this
   SHA", and a commit with no run shows "No runs".
 - "+N in push" when N older commits came in the same push.
-- The Live chip, when the newest commit of the push is the live commit of an environment, as
-  [The Environments Page](#the-environments-page) tells. For one or two environments, the chip reads "Live: " and their
-  names in the order of the environments page, for example "Live: production" or "Live: production, staging". For
-  three or more, it reads "Live in N environments", and its title names all of them. The browser shows the title when
+- The Live chip, when the newest commit of the push is the live commit of a row of the environments page, as
+  [The Environments Page](#the-environments-page) tells. For one or two rows, the chip reads "Live: " and the names of
+  the rows in the order of the environments page, for example "Live: production", "Live: production, staging" or
+  "Live: workers · invoices". For three or more rows, it reads "Live in N environments", where N counts the rows, so
+  three matrix values of one environment count as 3, and its title names each row. The browser shows the title when
   the pointer is on the chip. The commit of a newer deployment that is in progress or failed gets no chip. A live commit
   that is an older commit of a push has no row, so it shows no chip. The header of the selected commit shows no chip.
 
@@ -1082,9 +1084,9 @@ no graph, and the list.
 
 The page `/repositories/{owner}/{name}/environments`, for example
 `https://board.example.com/repositories/octo-org/payments/environments`, shows the live commit of each environment of one
-repository. A deployment is the record that GitHub keeps of one deploy of a commit to an environment, for example by a
-job of GitHub Actions that names an environment. The page shows each deployment that the store holds, also one that a
-tool other than GitHub Actions created.
+repository, and of each matrix value of a deploy job to it. A deployment is the record that GitHub keeps of one deploy
+of a commit to an environment, for example by a job of GitHub Actions that names an environment. The page shows each
+deployment that the store holds, also one that a tool other than GitHub Actions created.
 
 The same viewers can open the page as the page of its repository, as
 [The Page of a Repository](#the-page-of-a-repository) tells. With a public address, only a signed-in viewer whose list
@@ -1094,17 +1096,52 @@ page. In the local mode, the page of a repository that the start names answers e
 with no sign-in. In each mode, the page asks the browser to keep no copy of it. The page links to the list of
 repositories and to the page of its repository. The page of a repository and the page of a commit link to it.
 
-The page has one row for each environment that a deployment in the store names, sorted by name with no regard to case.
-GitHub matches the names of environments with no regard to case, so deployments whose environment names differ only in
-case, for example `Production` and `production`, have one row, with the name of the newest of them. Each row shows:
+The page has one row for each environment and set of matrix values that the deployments in the store name: the row of
+a deployment is its environment and the matrix values of its deploy job. The deploy job of a deployment and its matrix
+values are the job and the values that [The Store](#the-store) tells: GitHub Actions writes one deployment for each
+value of a matrix job, so
+`Deploy ${{ matrix.service }} to workers` with the values `emails` and `invoices` gives the rows `workers · emails` and
+`workers · invoices`. The rows key by the environment and the matrix values, not by the YAML key or the name of the
+job:
 
-- The name of the environment.
-- The live commit. The live deployment of an environment is its newest deployment, by deployment ID, whose newest
-  status is `success`. An older deployment does not count, also when GitHub keeps its status `success`, as it does for
-  a production environment. A deployment with the status `inactive`, or with no status, is never the live deployment.
-  The row shows the short SHA of the commit of the live deployment, its subject when the store holds the commit, and the
-  time of the deploy: the time of the status `success`, in UTC. A row with no live deployment says "No successful
-  deploy found".
+- A deployment with no matrix values counts in the row of its environment, also when the environment has rows of
+  matrix values. A job of no matrix, a job of a tool other than GitHub Actions and a deploy job that GitHub did not give
+  have no matrix values. So two jobs of no matrix that deploy to one environment share the row of the environment.
+- Two deployments with the same matrix values share one row, also from two jobs. The matrix values match with regard
+  to case, so `API` and `api` are two rows.
+- A deployment whose deploy job is to read counts in no row, until the board reads its deploy job, as
+  [The Store](#the-store) tells. An environment whose deployments all have their deploy job to read has no row. Its
+  status `success` still counts for the rule of the status `inactive` below, as a success outside each row, so each
+  row keeps its live commit until the board knows the row of the new deployment.
+- The trim of the store keeps the 100 newest deployments of an environment, and the newest deployment with the status
+  `success` or `inactive` of each of the 100 newest deploy job names of the environment, as [The Store](#the-store)
+  tells. So a matrix value that deploys less often than the other values of its environment keeps its live commit, and
+  a matrix value whose deploy job name is not among the 100 newest names of its environment loses its row after the
+  trim, when none of its deployments is among the 100 newest. A backfill reads the 10 newest deployments of each
+  environment, as [The Backfill](#the-backfill) tells, so a matrix value whose deployments are all older than them gets
+  no row from a backfill. Its next deploy gives it one.
+
+The rows are sorted by the name of the environment with no regard to case, then the row with no matrix values first,
+then by the matrix values with no regard to case. GitHub matches the names of environments with no regard to case, so
+deployments whose environment names differ only in case, for example `Production` and `production`, count in the rows
+of one environment, and each of those rows has the name of the newest deployment of the environment. Each row shows:
+
+- The name of the row: the name of the environment, then ` · ` and the matrix values as the name rule of
+  [The Graph](#the-graph) gives them, for example `workers · invoices` or `workers · invoices, eu`. A row with no matrix
+  values shows the name of the environment alone. The page has no column of its own for the matrix values.
+- The live commit. The live deployment of a row is its newest deployment, by deployment ID, whose newest status is
+  `success`. An older deployment does not count, also when GitHub keeps its status `success`, as it does for a
+  production environment. A deployment with no status is never the live deployment. A deployment with the status
+  `inactive` is the live deployment of its row when it is the newest deployment of the row with the status `success`
+  or `inactive`, and another row of its environment, or a deployment of it whose deploy job is to read, holds the
+  status `success`. GitHub writes
+  `inactive` on the earlier successful deployments of an environment that is not a production one when a new
+  deployment of the environment succeeds, also on the deployments of the other matrix values, so without this rule the
+  success of one matrix value takes the live commit from each other row. In an environment of one row, a deployment
+  with the status `inactive` is never the live deployment. The row shows the short SHA of the commit of the live
+  deployment, its subject when the store holds the commit, and the time of the deploy: the time of the newest status of
+  the live deployment, in UTC, which is the time of the status `inactive` for a live deployment that has it. A row with
+  no live deployment says "No successful deploy found".
 - The branch that the live commit was deployed from: the ref of the live deployment with no `refs/heads/`, or a tag or
   a SHA as GitHub gives it. Beside it, the commits behind: "Up to date" when the live commit is the newest commit of the
   branch, "1 commit behind" or "N commits behind" with the number of commits that the branch holds after the live
@@ -1116,8 +1153,8 @@ case, for example `Production` and `production`, have one row, with the name of 
   `refs/pull/58/merge`, and a full SHA. A tag that GitHub gives as a short name, for example `v1.2.0`, and a short SHA
   look like a branch to the board, so the row shows the count of the commits that the tag or the commit holds after
   the live commit, for example "Up to date" for a short SHA of the live commit.
-- The newer deploy: the newest deployment after the live deployment, or the newest deployment when the environment has
-  no live deployment, when it is in progress or failed. "In progress" stands for the statuses `queued`, `pending`,
+- The newer deploy: the newest deployment of the row after its live deployment, or the newest deployment of the row
+  when the row has no live deployment, when it is in progress or failed. "In progress" stands for the statuses `queued`, `pending`,
   `waiting` and `in_progress`, and "Failed" for `failure` and `error`, each with the short SHA of that deployment. A
   newest deployment with the status `inactive`, or with no status, shows no newer deploy.
 
@@ -1396,7 +1433,8 @@ level=WARN msg="the worker cannot read the commits of a push from GitHub, keeps 
 After a push to any branch, also a push that creates or deletes the branch, the worker reads again the commits behind
 of each live deployment of that branch. A push to the default branch first keeps its commits, as the text above tells.
 For each live deployment whose ref is the branch, the worker reads the compare of its commit with the branch, as the
-backfill does, and the store keeps the new count. Then the server sends an update to each open page of the
+backfill does, once for each commit, so the rows of matrix values that deploy one commit cost one compare. The store
+keeps the new count of each live deployment. Then the server sends an update to each open page of the
 repository. So with webhooks, the count on [The Environments Page](#the-environments-page) follows each push to the
 branch. After a push that deletes the branch, GitHub answers the compare with 404, and the row shows "Not on the
 branch".
@@ -1636,12 +1674,14 @@ The reads of the deployments and of the branches follow these rules:
   newest listed deployments of that environment are new. So the poll does not read again an older deployment that the
   store does not hold, for example one that the trim of the store removed.
 - The poll reads the newest status of each new deployment of one answer before it keeps any of them, so a refused read
-  keeps none of the answer, and the next pass reads them again. Then it keeps them oldest first, so a store error or a
-  stop during the keeps leaves the newer ones new for the next pass. It keeps no deployment of the answer that is older
-  than a newer one of the same environment with the status `success`, so the keeps read no live commit that a newer
-  deployment of the same answer replaces. A new deployment
-  that becomes live gets the reads of a new live commit, as [A Deployment Status](#a-deployment-status) tells, and
-  these reads count in the pass.
+  keeps none of the answer, and the next pass reads them again. Then it keeps each of them, oldest first, so a store
+  error or a stop during the keeps leaves the newer ones new for the next pass. It keeps also a deployment that is
+  older than a newer one of the same environment with the status `success`, because the poll does not know the matrix
+  values of a deployment before the keep reads its deploy job, and the older deployment can be the live deployment of
+  another matrix value. A new deployment that becomes live in its row when the poll keeps it gets the reads of a new
+  live commit, as [A Deployment Status](#a-deployment-status) tells, and these reads count in the pass. So an answer
+  with more than one new deployment of one row with the status `success` reads the commits behind of each of them, in
+  its own keep.
 - Each keep of a deployment, of a new deployment or of a new status, first reads the deploy job of each deployment of
   the repository whose deploy job is to read, at most 50, and then the live commits, as
   [A Deployment Status](#a-deployment-status) tells. These reads count in the pass too.
@@ -1903,12 +1943,15 @@ name, for example an environment that someone deleted on GitHub, and then the en
 repository, 100 in each call. It reads the deployments of at most 50 of those environments, in that order, so a
 repository with many environments, for example one for each pull request, does not use up the rate limit. The log names
 the number of environments that it left out. For each environment, it reads the 100 newest deployments, and then the
-newest status of each,
-newest first, until it reads a deployment with the status `success`, and at most 10 deployments. The store keeps each
-deployment that the backfill read a status of, with that status, and each deployment with no status among them. A
-deployment whose statuses GitHub answers with 404 is not kept, and the backfill goes on. An environment with no
-`success` among its 10 newest deployments has no live deployment, and the store trims the deployments of each
-environment, as [The Store](#the-store) tells.
+newest status of each of the 10 newest, newest first, also after a deployment with the status `success`: each matrix
+value of a deploy job has its own live deployment, as [The Environments Page](#the-environments-page) tells. An
+environment with fewer deployments reads the status of each. The store keeps each deployment that the backfill read a
+status of, with that status, and each deployment with no status among them. A deployment whose statuses GitHub answers
+with 404 is not kept, and the backfill goes on. A row has no live deployment after the backfill when none of the 10
+newest deployments of its environment can be live in it by the rule of
+[The Environments Page](#the-environments-page): the status `success`, or the status `inactive` while another row of
+the environment holds a success. A matrix value whose deployments are all older than those 10 gets no row from the
+backfill, and the store trims the deployments of each environment, as [The Store](#the-store) tells.
 
 GitHub answers 403 to a token that cannot read the environments or the deployments, for example a token whose
 permissions leave them out. A 403 of the list of environments gives no environment from that list: the backfill takes
@@ -1964,7 +2007,9 @@ commits behind:
   page shows no count for it, which asks GitHub for one commit,
   because the count needs only the status of the compare and the number of commits that the branch holds after the
   commit. A compare that GitHub answers with 404, for a branch that it no longer holds or for a commit with no common
-  ancestor with the branch, gives a commit that is not on the branch. The store keeps the commits behind.
+  ancestor with the branch, gives a commit that is not on the branch. The backfill reads one compare for each commit
+  and ref, so the live deployments of the matrix values that deploy one commit from one branch cost one compare. The
+  store keeps the commits behind of each of them.
 
 A live deployment with commits behind is not read again, so the backfill reads each live deployment once: also after a
 backfill that a mark starts again. A live deployment that leaves the store during the reads, because the store trims
@@ -2017,7 +2062,7 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 | The environments | 1 for each 100 environments that GitHub lists, and 1 for a repository with none |
 | The 100 newest deployments of the repository | 1 |
 | The 100 newest deployments of each environment | 1 for each environment that GitHub lists or that the 100 newest deployments of the repository name, at most 50 |
-| The newest status of each deployment | 1 for each deployment that the backfill reads, newest first until the first with the status `success`, and at most 10 for each environment |
+| The newest status of each deployment | 1 for each of the 10 newest deployments of each environment, newest first, and 1 for each deployment of an environment with fewer |
 | The deploy job of each deployment | 1 for each deployment whose deploy job is to read, at most 50. None for a deployment whose job the store holds as a job of a run that it keeps with its workflow file. |
 | The run of each deploy job | 1 for each run of a deploy job whose workflow file the store does not hold, once for each run |
 | The workflow file of the run of each deploy job | 1 for each run that the backfill reads for a deploy job |
@@ -2025,26 +2070,31 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 | The runs of each live commit | 1 for each live deployment with no commits behind whose commit the store does not hold or holds with no run, and 1 more for each 100 runs of its commit after the first 100 |
 | The jobs of each run of a live commit | 1 for each run that the backfill reads for a live commit, also a run that GitHub created before the days to keep runs, and 1 more for each 100 jobs of a run after the first 100 |
 | The workflow files of each live commit | 1 for each workflow path of the runs that the backfill reads for a live commit |
-| The commits behind of each live deployment | 1 for each live deployment with no commits behind, at most 50 |
+| The commits behind of each live deployment | 1 for each commit and ref of the live deployments with no commits behind, of at most 50 live deployments |
 
 For example, a repository with 4 runs from 4 workflow files on each of its last 50 commits, with no open pull request
 and no deployment, costs about 3 + 50 + 200 + 200 + 2 + 2 = 457 calls: 3 for the token, the default branch and the
 commits, 50 for the runs, 200 for the jobs, 200 for the workflow files, 2 for the pull requests and 2 for the
 environments and the deployments. With 50 open pull requests whose head commits are not commits of the default branch,
 each with 4 runs from 4 workflow files on its head commit, the backfill costs 50 + 50 + 200 + 200 = 500 more calls,
-about 957 in all. A repository with the 3 environments `staging`, `production` and `docs`, whose newest deployments
-succeeded, costs 3 + 3 = 6 more calls for the deployments: 1 for the newest deployments of each environment, and 1
-for the newest status of each. Their live commits cost more calls, once for each live deployment. When the live
+about 957 in all. A repository with the 3 environments `staging`, `production` and `docs`, each with 10 deployments or
+more, costs 3 + 30 = 33 more calls for the deployments: 1 for the newest deployments of each environment, and 1 for the
+newest status of each of its 10 newest deployments. The most that the statuses of one backfill cost is 500 calls: 10
+for each of 50 environments. The live commits cost more calls, once for each commit of the live deployments. When the live
 commits of `staging` and `docs` are among the last 50 commits, the store holds them with their runs, so each costs 1
 call for its commits behind. When `production` runs a commit of the branch `release/1.2` with 4 runs from 4 workflow
 files, its live commit costs 1 + 1 + 4 + 4 + 1 = 11 calls: the commit, its runs, the jobs of each run, the workflow
 files and the commits behind. So the 3 live commits cost 13 calls. Before the live commits, the deploy jobs cost calls
 only for a deployment whose job the store does not hold. The deploy jobs of `staging` and `docs` are jobs of runs of
-the last 50 commits, which the store holds with their workflow files, so they cost none. The deploy job of `production`
-is a job of a run of `release/1.2`, so it costs 1 + 1 + 1 = 3 calls: the job, its run and the workflow file of the run.
-The most that the deploy jobs of one backfill cost is 150 calls: 50 deploy jobs, each of a run of its own. The most
-that the live commits of one backfill cost is 50 times the cost of one live commit that the store does not hold: about
-550 calls when each has 4 runs from 4 workflow files. A live commit with many runs, for
+the last 50 commits, which the store holds with their workflow files, so they cost none. The deploy jobs of
+`production` are jobs of runs of `release/1.2`, so each costs 1 + 1 + 1 = 3 calls: the job, its run and the workflow
+file of the run. Its 10 deployments cost 30 calls when each comes from a run of its own. The most that the deploy jobs
+of one backfill cost is 150 calls: 50 deploy jobs, each of a run of its own. The most that the live commits of one
+backfill cost is 50 times the cost of one live commit that the store does not hold: about 550 calls when each has 4
+runs from 4 workflow files. The live deployments of the matrix values that deploy one commit from one branch cost the
+calls of one live commit, because the store holds the commit with its runs after the first of them and the backfill
+reads one compare for each commit and ref: for the rows `workers · emails` and `workers · invoices` of a commit of
+`release/1.2`, 11 calls, not 22. A live commit with many runs, for
 example many `workflow_dispatch` runs on one SHA, costs 1 call for
 each 100 runs and 1 call for the jobs of each run, because the backfill reads its runs with no bound by the days to keep
 runs. The store
@@ -2071,7 +2121,7 @@ and their runs:
 | The runs of the newest commit | 1, and 1 more for each 100 runs after the first 100. None when the store held the newest commit. |
 | The jobs of each run of the newest commit | 1 for each run, and 1 more for each 100 jobs of a run after the first 100 |
 | The workflow files of the newest commit | 1 for each workflow path of its runs |
-| The commits behind of each live deployment of the branch | 1 for each live deployment of the branch of the push whose commits behind the board read, at most 50. Also for a push to another branch, and for a push that deletes a branch. |
+| The commits behind of each live deployment of the branch | 1 for each commit of the live deployments of the branch of the push whose commits behind the board read, of at most 50 live deployments. Also for a push to another branch, and for a push that deletes a branch. |
 
 A pull request that opens, opens again or gets a new head commit costs these calls, through the same installation token:
 
@@ -2157,11 +2207,14 @@ calls of a `deployment_status` delivery, in the table above: 11 calls for a comm
 runs from 4 workflow files that the store does not
 hold, or 1 call for its commits behind when the store holds the commit with its runs. So a deploy of the newest
 commit of the default branch costs about 4 calls, and a deploy of a commit of `release/1.2` about 17, with 3 for its
-deploy job, because the store holds no run of that commit. The first
-deploy from a branch that the poll did not read before costs 2 more calls in the next pass: the first read of the
-branch, and the compare of each live deployment of it. A push to the branch of a live deployment costs 1 call for the
-read of the branch, and 1 call for the compare of each live deployment of that branch whose commits behind the board
-read, at most 50. A push to the default branch also costs the calls of a push, in the table above.
+deploy job, because the store holds no run of that commit. A deploy of one commit to the rows of 3 matrix values gives
+3 new deployments, and the poll keeps each of them in its own keep: 1 call for the newest status of each, and 1 call
+for the commits behind of each that becomes live in its row, after the reads of the commit and its runs by the first
+of them. The first deploy from a branch that the poll did not read before costs 2 more calls in the next pass: the
+first read of the branch, and the compare of each commit of the live deployments of it. A push to the branch of a live
+deployment costs 1 call for the read of the branch, and 1 call for the compare of each commit of the live deployments
+of that branch whose commits behind the board read, of at most 50 live deployments. A push to the default branch also
+costs the calls of a push, in the table above.
 
 After each pass, the read of the rate limit of each installation costs no call, because GitHub counts no call for
 `GET /rate_limit`. The poll holds its calls within the rate limit of each installation, as

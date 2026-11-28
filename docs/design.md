@@ -40,7 +40,9 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | Data | REST endpoint | Webhook |
 | --- | --- | --- |
 | The runs of a commit | `GET /repos/{owner}/{repo}/actions/runs?head_sha={sha}` | `workflow_run` |
+| A run, by its ID | `GET /repos/{owner}/{repo}/actions/runs/{run_id}` | `workflow_run` |
 | The jobs of a run | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs` | `workflow_job` |
+| A job, by its ID, for example the deploy job of a deployment | `GET /repos/{owner}/{repo}/actions/jobs/{job_id}` | `workflow_job` |
 | The jobs of an earlier attempt | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs` | `workflow_job` |
 | A workflow file at a commit | `GET /repos/{owner}/{repo}/contents/{path}?ref={sha}` | None |
 | The commits of a push | `GET /repos/{owner}/{repo}/compare/{before}...{after}` | `push` |
@@ -69,7 +71,8 @@ GitHub records some links. gh-pipeline derives the others from the workflow YAML
 | Job to environment | `environment` in the workflow file. See [the environment of a reusable workflow](#the-environment-of-a-reusable-workflow). | From YAML |
 | Run to run | The rule in [the upstream run](#the-upstream-run). | Derived |
 | Push to commits | The `push` webhook lists the commits of the push. Only the newest commit gets runs. | Recorded |
-| Environment to commit | The last deployment to the environment with the status `success`. | Recorded |
+| Deployment to job | The `log_url` of the newest status of the deployment, or its `target_url` when the `log_url` is empty, names the deploy job by the path `/<owner>/<name>/actions/runs/<run ID>/job/<job ID>`. | Recorded |
+| Environment and matrix values to commit | The newest deployment with the status `success` of the environment and of the matrix values of its deploy job, which the rule of [the YAML key of a job](#the-yaml-key-of-a-job) reads from the name of the job. A deployment with the status `inactive` counts too, when another set of matrix values of the environment holds a deployment with the status `success`, because GitHub writes `inactive` on the earlier successful deployments of the environment. A deployment with no matrix values counts for the environment alone. | From YAML |
 
 The CLI has no `push` webhook. It puts a commit with no runs under the next newer commit that has runs, and marks
 that link as derived.
@@ -303,7 +306,9 @@ a failed delivery again. The receiver still keeps a signed delivery, so a delive
   can then take more than 60 seconds to show.
 - The poll reads the deployments of each repository. A deployment of the 100 newest is new when its ID is greater than
   the ID of each deployment that the store holds for its environment, or, for an environment of which the store holds
-  none, when it is among the 10 newest of it. The poll reads the newest status of each new deployment, and then follows
+  none, when it is among the 10 newest of it. The poll reads the newest status of each new deployment, keeps each of
+  them, oldest first, also one older than a newer success of its environment, because each matrix value of a deploy
+  job has its own live deployment, and then follows
   the newest status of each deployment that has not ended, with an ETag of its own: one with no status, or with the
   status `queued`, `pending`, `waiting` or `in_progress`. For each branch of a live deployment, it reads the SHA of the
   newest commit, and a new SHA reads again the commits behind of each live deployment of that branch, as a push
@@ -354,7 +359,9 @@ address, `gh-pipeline serve` starts the local mode:
 ### The Store
 
 The store keeps only what GitHub sent. `pipeline` derives every link each time a page asks for a commit. Then a
-change to a rule applies to old data too.
+change to a rule applies to old data too. In the same way, the store keeps the name of the deploy job of a deployment
+and the workflow file of its run, and no matrix value: each read of the deployments gives each deployment its matrix
+values, with the rule that finds the YAML key of a job.
 
 The store keeps the newest state of each run, job and deployment. It is not a log of events, for three reasons:
 
@@ -377,7 +384,7 @@ decisions, so an event log is then a good record for them.
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
 | `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, `display_title`, actor |
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, times |
-| `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; and of the commits behind the branch, `commits_behind` and `on_branch` |
+| `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
 
 The database is SQLite in WAL mode, through `modernc.org/sqlite`. That driver needs no cgo, so the release

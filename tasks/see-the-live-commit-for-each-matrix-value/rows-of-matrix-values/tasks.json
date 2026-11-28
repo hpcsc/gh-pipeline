@@ -91,7 +91,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document the rows of matrix values",
       "language": "Markdown",
       "testable": false,
