@@ -30,6 +30,9 @@
   .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .subject { display: block; color: var(--muted); font-size: 13px; }
   .none { color: var(--muted); }
+  .branch { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
+  .behind { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; color: #9a6700; background: #fff8c5; }
+  .behind.up-to-date { color: #1a7f37; background: #dafbe1; }
   .newer { padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
   .newer.in-progress { color: #9a6700; }
   .newer.failure { color: var(--alert); }
@@ -56,12 +59,14 @@
 <section id="environments">
 <h3>Environments</h3>
 {{if .Environments}}<div class="table-box"><table>
-<thead><tr><th scope="col">Environment</th><th scope="col">Live commit</th><th scope="col">Deployed</th><th scope="col">Newer deploy</th></tr></thead>
+<thead><tr><th scope="col">Environment</th><th scope="col">Live commit</th><th scope="col">Deployed</th><th scope="col">Branch</th><th scope="col">Newer deploy</th></tr></thead>
 <tbody>
 {{range .Environments}}<tr>
   <th scope="row">{{.Name}}</th>
   {{with .Live}}<td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a>{{with .Subject}}<span class="subject">{{.}}</span>{{end}}</td>
-  <td class="when">{{.DeployedAt}}</td>{{else}}<td class="none">No successful deploy found</td>
+  <td class="when">{{.DeployedAt}}</td>
+  <td><span class="branch">{{.Ref}}</span>{{if .Behind}} <span class="behind{{if .UpToDate}} up-to-date{{end}}">{{.Behind}}</span>{{end}}</td>{{else}}<td class="none">No successful deploy found</td>
+  <td class="none">–</td>
   <td class="none">–</td>{{end}}
   <td class="newer-deploy">{{with .Newer}}<span class="newer {{if .Failed}}failure{{else}}in-progress{{end}}">{{if .Failed}}Failed{{else}}In progress{{end}}</span> <a class="sha" href="{{.Address}}">{{.ShortSHA}}</a>{{else}}<span class="none">–</span>{{end}}</td>
 </tr>

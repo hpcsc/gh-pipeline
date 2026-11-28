@@ -74,7 +74,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Show the branch and the commits behind of each live commit, and open each live commit in the commits view",
       "language": "Go",
       "testable": true,

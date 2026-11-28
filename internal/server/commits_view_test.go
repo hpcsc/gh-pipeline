@@ -680,6 +680,30 @@ func TestCommitsView(t *testing.T) {
 			require.NotContains(t, page.Body.String(), "GitHub has no workflow run for this commit")
 		})
 
+		t.Run("the page of a commit that the store keeps only for a deployment opens with its runs, also a run created before the days to keep runs, and its graph with the start point Push, and selects no row", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			release := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Release 1.2", Author: "Grace Hopper", CommittedAt: time.Now().Add(-200 * 24 * time.Hour)}
+			released := runOf(30433650, "Deploy", "push", "completed", "success")
+			released.CreatedAt, released.StartedAt, released.EndedAt = release.CommittedAt, release.CommittedAt.Add(5*time.Second), release.CommittedAt.Add(4*time.Minute)
+			released.Jobs = []pipeline.Job{{ID: 86201101, Name: "production", Status: "completed", Conclusion: "success", StartedAt: released.StartedAt, EndedAt: released.EndedAt}}
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{{ID: 1806, Environment: "production", SHA: release.SHA, Ref: "release/1.2", CreatedAt: released.EndedAt, Status: "success", StatusID: 52005806, StatusAt: released.EndedAt}}))
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, 1806, release, []pipeline.Run{released}, nil)
+			require.NoError(t, err)
+			require.True(t, kept)
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+release.SHA, viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			text := textOf(page.Body.String())
+			require.Contains(t, text, release.SHA+" Release 1.2 Grace Hopper")
+			require.Contains(t, text, "1 run 1 job")
+			require.Empty(t, markedRows(page.Body.String()))
+			require.Equal(t, "Push 9e8d7c6 Release 1.2 ✓ Deploy 3m 55s ✓ production 3m 55s", visibleTextOf(graphOf(page.Body.String())))
+		})
+
 		t.Run("the header shows the overall state, the number of runs and of jobs, and the time from the first queued run to the last end of a run or a job", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)

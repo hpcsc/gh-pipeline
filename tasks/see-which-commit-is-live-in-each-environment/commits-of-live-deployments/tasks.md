@@ -243,14 +243,14 @@ variation is a read of runs with no age bound, which only a live deployment with
 live commit that the store keeps opens in the commits view with its runs.
 
 **Acceptance Criteria:**
-- [ ] The row names the branch of the live deployment. It shows "Up to date" for a count of 0 on the branch, "1 commit
+- [x] The row names the branch of the live deployment. It shows "Up to date" for a count of 0 on the branch, "1 commit
   behind" or "N commits behind" for a count above 0, and "Not on the branch" for a commit that the branch does not
   hold. It shows no count when the board read none.
-- [ ] The row shows the subject of each live commit that the store keeps.
-- [ ] The short SHA of each live commit that the store keeps links to the page of that commit on the board.
-- [ ] The page of a commit that the store keeps only for a deployment shows its runs and its graph, with the start
+- [x] The row shows the subject of each live commit that the store keeps.
+- [x] The short SHA of each live commit that the store keeps links to the page of that commit on the board.
+- [x] The page of a commit that the store keeps only for a deployment shows its runs and its graph, with the start
   point "Push", and selects no row of the commit list. Its runs created before the days to keep runs show too.
-- [ ] A live commit that the store does not keep, for example after a refused read, still links to the commit on
+- [x] A live commit that the store does not keep, for example after a refused read, still links to the commit on
   GitHub.
 
 **Affected Files/Modules:**

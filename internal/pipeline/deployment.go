@@ -10,6 +10,10 @@ type CommitsBehind struct {
 	OnBranch bool
 }
 
+func (b CommitsBehind) UpToDate() bool {
+	return b.OnBranch && b.Count == 0
+}
+
 type Deployment struct {
 	ID          int64
 	Environment string
@@ -40,6 +44,22 @@ func (d Deployment) State() (State, bool) {
 
 func (d Deployment) Commit() Commit {
 	return Commit{SHA: d.SHA, Subject: d.Subject}
+}
+
+func (d Deployment) CommitsBehindBranch() (CommitsBehind, bool) {
+	if d.Behind == nil || !d.fromBranch() {
+		return CommitsBehind{}, false
+	}
+	return *d.Behind, true
+}
+
+func (d Deployment) fromBranch() bool {
+	// the client of GitHub takes refs/heads/ out of the ref of a branch, so a ref that keeps refs/ names a tag or a pull request
+	if d.Ref == "" || strings.HasPrefix(d.Ref, "refs/") {
+		return false
+	}
+	fullSHA := len(d.Ref) == 40 && strings.Trim(d.Ref, "0123456789abcdef") == ""
+	return !fullSHA
 }
 
 func (d Deployment) environmentKey() string {

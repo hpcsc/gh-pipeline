@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -96,7 +97,11 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 			if err != nil {
 				return nil, err
 			}
-			row.Live = &shownLiveCommit{ShortSHA: live.Commit().ShortSHA(), Subject: live.Subject, Address: address, DeployedAt: live.StatusAt.UTC().Format(shownTimeLayout)}
+			row.Live = &shownLiveCommit{ShortSHA: live.Commit().ShortSHA(), Subject: live.Subject, Address: address, DeployedAt: live.StatusAt.UTC().Format(shownTimeLayout), Ref: live.Ref}
+			if behind, found := live.CommitsBehindBranch(); found {
+				row.Live.Behind = v.wordsOf(behind)
+				row.Live.UpToDate = behind.UpToDate()
+			}
 		}
 		if newer := environment.Newer; newer != nil {
 			address, err := v.addressOfDeployedCommit(ctx, repository, newer.SHA)
@@ -127,6 +132,19 @@ func (v *environmentsView) addressOfDeployedCommit(ctx context.Context, reposito
 	return (&url.URL{Scheme: "https", Host: host}).JoinPath(repository.Owner, repository.Name, "commit", sha).String(), nil
 }
 
+func (v *environmentsView) wordsOf(behind pipeline.CommitsBehind) string {
+	switch {
+	case !behind.OnBranch:
+		return "Not on the branch"
+	case behind.UpToDate():
+		return "Up to date"
+	case behind.Count == 1:
+		return "1 commit behind"
+	default:
+		return fmt.Sprintf("%d commits behind", behind.Count)
+	}
+}
+
 func (v *environmentsView) render(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Security-Policy", boardScriptsPolicy)
 	w.WriteHeader(status)
@@ -144,6 +162,9 @@ type shownLiveCommit struct {
 	Subject    string
 	Address    string
 	DeployedAt string
+	Ref        string
+	Behind     string
+	UpToDate   bool
 }
 
 type shownNewerDeployment struct {

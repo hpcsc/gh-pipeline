@@ -111,15 +111,19 @@ func TestEnvironmentsView(t *testing.T) {
 	})
 
 	t.Run("rows", func(t *testing.T) {
-		t.Run("each environment has one row, in the order of its name with no regard to case, with the short SHA and the subject of its live commit and the time of its status success in UTC", func(t *testing.T) {
+		t.Run("each environment has one row, in the order of its name with no regard to case, with the short SHA and the subject of its live commit, also a commit that the store keeps only for its deployment, and the time of its status success in UTC", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
 			keepDeployments(t, dataFolder, payments,
+				deployed(1804, "qa", releaseFix, "success", morning),
 				deployed(1803, "staging", addRetry.SHA, "success", morning.Add(-time.Hour)),
 				deployed(1802, "Production", addRetry.SHA, "success", morning),
 				deployed(1801, "dev", addRetry.SHA, "success", morning.In(time.FixedZone("AEDT", 11*60*60)).Add(-2*time.Hour)),
 			)
+			kept, err := storeIn(t, dataFolder).KeepDeployedCommit(context.Background(), payments.ID, 1804, pipeline.Commit{SHA: releaseFix, Subject: "Release 1.2 with the payment retry"}, nil, nil)
+			require.NoError(t, err)
+			require.True(t, kept)
 
 			page := getAs(board, environmentsPath, viewer)
 
@@ -128,6 +132,7 @@ func TestEnvironmentsView(t *testing.T) {
 			requireInOrder(t, rows,
 				"dev 3f2a1c9 Add a retry to the payment client 2026-11-20 07:36 UTC",
 				"Production 3f2a1c9 Add a retry to the payment client 2026-11-20 09:36 UTC",
+				"qa 9e8d7c6 Release 1.2 with the payment retry 2026-11-20 09:36 UTC",
 				"staging 3f2a1c9 Add a retry to the payment client 2026-11-20 08:36 UTC",
 			)
 		})
@@ -139,7 +144,68 @@ func TestEnvironmentsView(t *testing.T) {
 
 			page := getAs(board, environmentsPath, viewer)
 
-			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC –")
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC main –")
+		})
+
+		t.Run("each row names the branch of its live deployment, with Up to date, 1 commit behind, N commits behind or Not on the branch, and with no count when the board read none", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ofBranch := func(id int64, environment, branch string) pipeline.Deployment {
+				live := deployed(id, environment, releaseFix, "success", morning)
+				live.Ref = branch
+				return live
+			}
+			keepDeployments(t, dataFolder, payments,
+				ofBranch(1805, "eu", "main"),
+				ofBranch(1804, "qa", "release/1.2"),
+				ofBranch(1803, "staging", "trunk"),
+				ofBranch(1802, "uat", "hotfix/refund"),
+				ofBranch(1801, "us", "main"),
+			)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1805, pipeline.CommitsBehind{Count: 0, OnBranch: true}))
+			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1804, pipeline.CommitsBehind{Count: 1, OnBranch: true}))
+			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1803, pipeline.CommitsBehind{Count: 12, OnBranch: true}))
+			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1802, pipeline.CommitsBehind{OnBranch: false}))
+
+			page := getAs(board, environmentsPath, viewer)
+
+			requireInOrder(t, textOf(partOf(t, page.Body.String(), "environments")),
+				"eu 9e8d7c6 2026-11-20 09:36 UTC main Up to date –",
+				"qa 9e8d7c6 2026-11-20 09:36 UTC release/1.2 1 commit behind –",
+				"staging 9e8d7c6 2026-11-20 09:36 UTC trunk 12 commits behind –",
+				"uat 9e8d7c6 2026-11-20 09:36 UTC hotfix/refund Not on the branch –",
+				"us 9e8d7c6 2026-11-20 09:36 UTC main –",
+			)
+		})
+
+		t.Run("a row whose live deployment has a ref that is not a branch, such as a tag, a pull request or a SHA, shows the ref with no count", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ofRef := func(id int64, environment, ref string) pipeline.Deployment {
+				live := deployed(id, environment, releaseFix, "success", morning)
+				live.Ref = ref
+				return live
+			}
+			keepDeployments(t, dataFolder, payments,
+				ofRef(1803, "preview", "refs/pull/58/merge"),
+				ofRef(1802, "production", "refs/tags/v1.2.0"),
+				ofRef(1801, "staging", releaseFix),
+			)
+			opened := storeIn(t, dataFolder)
+			for _, id := range []int64{1801, 1802, 1803} {
+				require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, id, pipeline.CommitsBehind{Count: 0, OnBranch: true}))
+			}
+
+			page := getAs(board, environmentsPath, viewer)
+
+			rows := textOf(partOf(t, page.Body.String(), "environments"))
+			requireInOrder(t, rows,
+				"preview 9e8d7c6 2026-11-20 09:36 UTC refs/pull/58/merge –",
+				"production 9e8d7c6 2026-11-20 09:36 UTC refs/tags/v1.2.0 –",
+				"staging 9e8d7c6 2026-11-20 09:36 UTC "+releaseFix+" –",
+			)
+			require.NotContains(t, rows, "Up to date")
 		})
 
 		t.Run("a row with no live deployment says that no successful deploy was found", func(t *testing.T) {
@@ -149,7 +215,7 @@ func TestEnvironmentsView(t *testing.T) {
 
 			page := getAs(board, environmentsPath, viewer)
 
-			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production No successful deploy found – –")
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production No successful deploy found – – –")
 		})
 
 		for _, newer := range []struct {
@@ -170,7 +236,7 @@ func TestEnvironmentsView(t *testing.T) {
 
 				page := getAs(board, environmentsPath, viewer)
 
-				require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC "+newer.shown+" 4a5b6c7")
+				require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC main "+newer.shown+" 4a5b6c7")
 			})
 		}
 
@@ -181,7 +247,7 @@ func TestEnvironmentsView(t *testing.T) {
 
 			page := getAs(board, environmentsPath, viewer)
 
-			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production No successful deploy found – Failed 4a5b6c7")
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production No successful deploy found – – Failed 4a5b6c7")
 		})
 
 		t.Run("a repository with no deployment in the store shows that the board holds no deployment of it", func(t *testing.T) {
@@ -239,15 +305,24 @@ func TestEnvironmentsView(t *testing.T) {
 	})
 
 	t.Run("links", func(t *testing.T) {
-		t.Run("the short SHA of a live commit that the store holds links to the page of that commit on the board", func(t *testing.T) {
+		t.Run("the short SHA of a live commit that the store holds, as a commit of the default branch or only for its deployment, links to the page of that commit on the board", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
-			keepDeployments(t, dataFolder, payments, deployed(1803, "production", addRetry.SHA, "success", morning))
+			keepDeployments(t, dataFolder, payments,
+				deployed(1804, "staging", releaseFix, "success", morning),
+				deployed(1803, "production", addRetry.SHA, "success", morning),
+			)
+			kept, err := storeIn(t, dataFolder).KeepDeployedCommit(context.Background(), payments.ID, 1804, pipeline.Commit{SHA: releaseFix, Subject: "Release 1.2 with the payment retry"}, nil, nil)
+			require.NoError(t, err)
+			require.True(t, kept)
 
 			page := getAs(board, environmentsPath, viewer)
 
-			require.Equal(t, []string{"https://board.example.com/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, page.Body.String(), "environments")))
+			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/commits/" + addRetry.SHA,
+				"https://board.example.com/repositories/octo-org/payments/commits/" + releaseFix,
+			}, linkAddresses(partOf(t, page.Body.String(), "environments")))
 		})
 
 		t.Run("the short SHA of a newer deployment whose commit the store holds as the head commit of a pull request links to the page of that commit on the board, and a live commit that the store does not hold links to the commit on github.com", func(t *testing.T) {
@@ -320,7 +395,7 @@ func TestEnvironmentsView(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, page.Code)
 			body := page.Body.String()
-			require.Contains(t, textOf(partOf(t, body, "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC In progress 3f2a1c9")
+			require.Contains(t, textOf(partOf(t, body, "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC main In progress 3f2a1c9")
 			require.Equal(t, []string{"https://github.com/octo-org/payments/commit/" + releaseFix, "/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, body, "environments")))
 			require.Contains(t, linkAddresses(body), "/repositories/octo-org/payments")
 		})
@@ -369,7 +444,7 @@ func TestEnvironmentsView(t *testing.T) {
 
 			fetched := getAs(board, followOf(t, page).fetch, viewer).Body.String()
 
-			require.Contains(t, textOf(partOf(t, fetched, "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC In progress 4a5b6c7")
+			require.Contains(t, textOf(partOf(t, fetched, "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC main In progress 4a5b6c7")
 		})
 
 		t.Run("a page with a message follows no updates", func(t *testing.T) {
