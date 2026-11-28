@@ -24,7 +24,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep exactly the repositories of the local mode in the store",
       "language": "Go",
       "testable": true,

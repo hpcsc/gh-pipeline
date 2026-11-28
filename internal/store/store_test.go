@@ -944,6 +944,181 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("replace repositories", func(t *testing.T) {
+		localPayments := github.Repository{ID: payments.ID, Owner: "octo-org", Name: "payments"}
+		localDotfiles := github.Repository{ID: dotfiles.ID, Owner: "octocat", Name: "dotfiles"}
+
+		t.Run("keeps each given repository with its ID, its owner and its name, under no installation", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+
+			err := opened.ReplaceRepositories(context.Background(), []github.Repository{localDotfiles, localPayments})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{localPayments, localDotfiles}, repositoriesIn(t, opened))
+			require.Empty(t, installationsIn(t, path))
+		})
+
+		t.Run("a given repository with an installation is kept under no installation", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+
+			err := opened.ReplaceRepositories(context.Background(), []github.Repository{payments})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{localPayments}, repositoriesIn(t, opened))
+		})
+
+		t.Run("a repository that the store holds and that the list gives under another owner and name takes them, and keeps its commits, runs, jobs, workflow files, pull requests and backfill", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{localPayments}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
+			require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+			renamed := github.Repository{ID: payments.ID, Owner: "octo-finance", Name: "billing"}
+
+			err := opened.ReplaceRepositories(context.Background(), []github.Repository{renamed})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{renamed}, repositoriesIn(t, opened))
+			require.Equal(t, map[string]int{"commits": 2, "runs": 1, "jobs": 2}, rowsOfCommits(t, path))
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
+			require.Empty(t, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("each repository of the store that the list does not give leaves it with its commits, runs, jobs, workflow files, pull requests and backfill, and those of a given repository stay", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			localLedger := github.Repository{ID: ledger.ID, Owner: "octo-org", Name: "ledger"}
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{localPayments, localLedger, localDotfiles}))
+			dotfilesRun := ciRun()
+			dotfilesRun.ID = 30433900
+			dotfilesRun.Jobs = []pipeline.Job{{ID: 86201300, Name: "lint", Status: "queued"}}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			require.NoError(t, opened.KeepCommit(context.Background(), dotfiles.ID, retryCommit, []pipeline.Run{dotfilesRun}, github.WorkflowFiles{ciWorkflowPath: ciWorkflowFile}))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
+			dotfilesPullRequest := pipeline.PullRequest{Number: 7, Title: "Add the zsh aliases", URL: "https://github.com/octocat/dotfiles/pull/7", MergeCommitSHA: retryCommit.SHA}
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), dotfiles.ID, []pipeline.PullRequest{dotfilesPullRequest}))
+			require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+			require.NoError(t, opened.MarkBackfilled(context.Background(), dotfiles.ID, []string{retryCommit.SHA}))
+
+			err := opened.ReplaceRepositories(context.Background(), []github.Repository{localDotfiles})
+
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{localDotfiles}, repositoriesIn(t, opened))
+			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 1}, rowsOfCommits(t, path))
+			require.Equal(t, []pipeline.Run{dotfilesRun}, runsIn(t, opened, dotfiles.ID, retryCommit.SHA))
+			require.Equal(t, 1, rowsIn(t, path, "workflow_files"))
+			require.Equal(t, []pipeline.PullRequest{dotfilesPullRequest}, pullRequestsIn(t, opened, dotfiles.ID))
+			require.Equal(t, 1, rowsIn(t, path, "pull_requests"))
+			require.Equal(t, 1, rowsIn(t, path, "backfills"))
+			require.Empty(t, repositoriesToBackfillIn(t, opened))
+		})
+
+		t.Run("a list with no repository removes every repository of the store", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{localPayments, localDotfiles}))
+
+			err := opened.ReplaceRepositories(context.Background(), nil)
+
+			require.NoError(t, err)
+			require.Empty(t, repositoriesIn(t, opened))
+		})
+
+		installationSeeds := map[string]func(t *testing.T, opened *store.Store){
+			"an installation with its repositories and their commits": func(t *testing.T, opened *store.Store) {
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			},
+			"a suspended installation with no repository": func(t *testing.T, opened *store.Store) {
+				_, err := opened.ReplaceInstallations(context.Background(), []github.Installation{{ID: 61029384, Account: "octocat", Suspended: true}})
+				require.NoError(t, err)
+			},
+		}
+		for name, seed := range installationSeeds {
+			t.Run("a store that holds "+name+" refuses the replace with ErrHoldsInstallation, and keeps its installations, repositories and commits", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				seed(t, opened)
+				repositoriesBefore, installationsBefore, commitsBefore := repositoriesIn(t, opened), installationsIn(t, path), rowsIn(t, path, "commits")
+
+				err := opened.ReplaceRepositories(context.Background(), []github.Repository{localDotfiles})
+
+				require.ErrorIs(t, err, store.ErrHoldsInstallation)
+				require.ErrorContains(t, err, "the server cannot keep the repositories of the local mode")
+				require.Equal(t, repositoriesBefore, repositoriesIn(t, opened))
+				require.Equal(t, installationsBefore, installationsIn(t, path))
+				require.Equal(t, commitsBefore, rowsIn(t, path, "commits"))
+			})
+		}
+
+		t.Run("an installation that another connection keeps while the replace waits for the write lock stops the replace with ErrHoldsInstallation, and the store keeps its repositories", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			localLedger := github.Repository{ID: ledger.ID, Owner: "octo-org", Name: "ledger"}
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{localLedger}))
+			holdWriteLock(t, path, 300*time.Millisecond)
+
+			err := opened.ReplaceRepositories(context.Background(), []github.Repository{localPayments})
+
+			require.ErrorIs(t, err, store.ErrHoldsInstallation)
+			require.Equal(t, []github.Repository{localLedger}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{61029384: "octocat"}, installationsIn(t, path))
+		})
+
+		t.Run("a read of the installations that the store refuses gives an error that names the write, and the store keeps its repositories", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{localPayments}))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE installations RENAME TO installations_aside`)
+			require.NoError(t, err)
+
+			err = opened.ReplaceRepositories(context.Background(), []github.Repository{localDotfiles})
+
+			require.ErrorContains(t, err, "the server cannot keep the repositories of the local mode")
+			require.NotErrorIs(t, err, store.ErrHoldsInstallation)
+			require.Equal(t, []github.Repository{localPayments}, repositoriesIn(t, opened))
+		})
+
+		writeRefusals := map[string]string{
+			"the insert of a repository": `CREATE TRIGGER refuse BEFORE INSERT ON repositories BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+			"the update of a repository": `CREATE TRIGGER refuse BEFORE UPDATE ON repositories BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+			"the delete of a repository": `CREATE TRIGGER refuse BEFORE DELETE ON repositories BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+		}
+		for name, trigger := range writeRefusals {
+			t.Run(name+" that the store refuses gives an error that names the write, and the store keeps its repositories and their commits as they were", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				localLedger := github.Repository{ID: ledger.ID, Owner: "octo-org", Name: "ledger"}
+				require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{localPayments, localLedger}))
+				require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, nil, nil))
+				_, err := asOperator(t, path).Exec(trigger)
+				require.NoError(t, err)
+				renamed := github.Repository{ID: payments.ID, Owner: "octo-finance", Name: "billing"}
+
+				err = opened.ReplaceRepositories(context.Background(), []github.Repository{renamed, localDotfiles})
+
+				require.ErrorContains(t, err, "the server cannot keep the repositories of the local mode")
+				require.Equal(t, []github.Repository{localLedger, localPayments}, repositoriesIn(t, opened))
+				require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, ledger.ID))
+			})
+		}
+
+		t.Run("a repository that the store holds with an installation that is not a number gives an error that names the write, and the store keeps its repositories as they were", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			_, err := asOperator(t, path).Exec(`INSERT INTO repositories (id, installation_id, owner, name) VALUES (718302588, 'octo-org', 'octo-org', 'ledger')`)
+			require.NoError(t, err)
+
+			err = opened.ReplaceRepositories(context.Background(), []github.Repository{localPayments})
+
+			require.ErrorContains(t, err, "the server cannot keep the repositories of the local mode")
+			require.Equal(t, 1, rowsIn(t, path, "repositories"))
+		})
+	})
+
 	t.Run("keep commit", func(t *testing.T) {
 		t.Run("keeps a commit of a repository with its runs and their jobs, and gives them back as the client gave them, with the path of the workflow file of each run and without the upstream workflows", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))

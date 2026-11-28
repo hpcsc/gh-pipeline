@@ -118,14 +118,14 @@ errors with `Client.explain`.
 `store.Store.HoldsInstallations` tells whether the store holds an installation of a GitHub App.
 
 **Acceptance Criteria:**
-- [ ] `ReplaceRepositories` keeps each given repository with its ID, its owner and its name, under no installation, in
+- [x] `ReplaceRepositories` keeps each given repository with its ID, its owner and its name, under no installation, in
   one locked write.
-- [ ] A repository that the store holds and that the list gives keeps its commits, runs, jobs, workflow files, pull
+- [x] A repository that the store holds and that the list gives keeps its commits, runs, jobs, workflow files, pull
   requests and backfill, also when the list gives it another owner or name.
-- [ ] Each repository of the store that the list does not give leaves the store, with its commits, runs, jobs, workflow
+- [x] Each repository of the store that the list does not give leaves the store, with its commits, runs, jobs, workflow
   files, pull requests and backfill. A list with no repository removes every repository of the store.
-- [ ] A write that fails changes nothing in the store, and its error names the write.
-- [ ] `HoldsInstallations` is true when the store holds an installation, and false for a store with no installation.
+- [x] A write that fails changes nothing in the store, and its error names the write.
+- [x] `HoldsInstallations` is true when the store holds an installation, and false for a store with no installation.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — `Store.ReplaceRepositories` and `Store.HoldsInstallations`

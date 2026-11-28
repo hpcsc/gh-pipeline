@@ -25,6 +25,8 @@ const repositoriesByName = `SELECT id, installation_id, owner, name FROM reposit
 
 const version = 3
 
+var ErrHoldsInstallation = errors.New("the store holds an installation of a GitHub App")
+
 var backfillTables = []string{"workflow_files", "pull_requests", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
@@ -219,6 +221,45 @@ func (s *Store) ReplaceInstallations(ctx context.Context, listed []github.Instal
 		return nil, fmt.Errorf("the server cannot keep the installations of the App: %w", err)
 	}
 	return changes, nil
+}
+
+func (s *Store) ReplaceRepositories(ctx context.Context, listed []github.Repository) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		var holdsInstallation bool
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM installations)`).Scan(&holdsInstallation); err != nil {
+			return err
+		}
+		if holdsInstallation {
+			return ErrHoldsInstallation
+		}
+
+		held, err := s.repositories(ctx, conn, repositoriesByName)
+		if err != nil {
+			return err
+		}
+
+		listedIDs := map[int64]bool{}
+		var statements []statement
+		for _, repository := range listed {
+			listedIDs[repository.ID] = true
+			statements = append(statements, s.repositoryStatement(0, repository))
+		}
+		for _, repository := range held {
+			if !listedIDs[repository.ID] {
+				statements = append(statements, s.deleteRepositoryStatement(repository.ID))
+			}
+		}
+		for _, statement := range statements {
+			if _, err := conn.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the repositories of the local mode: %w", err)
+	}
+	return nil
 }
 
 func (s *Store) Repositories(ctx context.Context) ([]github.Repository, error) {
