@@ -390,14 +390,14 @@ and marks the repository to backfill after a refusal; the variation is one more 
 costs, and what the trim keeps.
 
 **Acceptance Criteria:**
-- [ ] "The Store" names the deploy job that the store keeps for each deployment, and that the trim keeps the newest
+- [x] "The Store" names the deploy job that the store keeps for each deployment, and that the trim keeps the newest
   deployment of each deploy job name with the status `success` or `inactive`.
-- [ ] "A Deployment Status", "The Poll of the Repositories" and "The Backfill" tell when the board reads the deploy job,
+- [x] "A Deployment Status", "The Poll of the Repositories" and "The Backfill" tell when the board reads the deploy job,
   that it reads it before the live commits, the bound of 50 with its log line, and what a 404 and a refusal do.
-- [ ] "The Calls to GitHub" gives the calls of the deploy jobs: none for a job that the store holds, 1 for the job, and
+- [x] "The Calls to GitHub" gives the calls of the deploy jobs: none for a job that the store holds, 1 for the job, and
   2 for the run and the workflow file of a run whose file the store does not hold.
-- [ ] The text that tells what the first start after a step of the tables backfills names tables version 6.
-- [ ] A search of `docs/server.md` for "the page of each", "takes its commits", "keeps no commits" and "comes into the
+- [x] The text that tells what the first start after a step of the tables backfills names tables version 6.
+- [x] A search of `docs/server.md` for "the page of each", "takes its commits", "keeps no commits" and "comes into the
   store only" finds no list that the deploy job makes short.
 
 **Affected Files/Modules:**
