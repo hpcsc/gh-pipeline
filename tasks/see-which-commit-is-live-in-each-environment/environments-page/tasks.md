@@ -208,20 +208,20 @@ newest status, and gives the deployments of a repository newest first, each with
 store holds the commit. The tables of the store get version 4.
 
 **Acceptance Criteria:**
-- [ ] `Store.KeepDeployments` keeps each deployment that it gets, for a repository that the store holds. For a
+- [x] `Store.KeepDeployments` keeps each deployment that it gets, for a repository that the store holds. For a
   repository that the store does not hold, it keeps nothing and gives no error. The check of the repository is inside
   the write lock of the keep.
-- [ ] A deployment that the store holds takes the status of the keep only when the ID of that status is greater than the
+- [x] A deployment that the store holds takes the status of the keep only when the ID of that status is greater than the
   ID of the held status, or when the store held no status. An older status, or the same status again, changes nothing.
-- [ ] After each keep, the store holds at most the 100 newest deployments of each environment of the keep, by ID.
-- [ ] `Store.Deployments` gives the deployments of a repository, newest first by ID, each with its status. A deployment
+- [x] After each keep, the store holds at most the 100 newest deployments of each environment of the keep, by ID.
+- [x] `Store.Deployments` gives the deployments of a repository, newest first by ID, each with its status. A deployment
   whose commit the store holds, as a commit of the default branch or as the head commit of a pull request, gives the
   subject of that commit, and any other gives no subject.
-- [ ] A repository that leaves the store takes its deployments with it.
-- [ ] A store of version 3 or older opens with no deployment, keeps its installations, repositories and deliveries, and
+- [x] A repository that leaves the store takes its deployments with it.
+- [x] A store of version 3 or older opens with no deployment, keeps its installations, repositories and deliveries, and
   gives every repository to backfill, because `deployments` is one of the tables that the backfill fills. A store of a
   newer version stops the open as before.
-- [ ] A store error of each method gives an error that names the repository.
+- [x] A store error of each method gives an error that names the repository.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the table `deployments`, `version` 4, `KeepDeployments`, `Deployments`

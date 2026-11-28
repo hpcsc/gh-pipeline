@@ -50,7 +50,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the deployments of each repository in the store",
       "language": "Go",
       "testable": true,

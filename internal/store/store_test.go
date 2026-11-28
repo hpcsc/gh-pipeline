@@ -34,7 +34,7 @@ func TestStore(t *testing.T) {
 			}, modesInFolderOf(t, path))
 		})
 
-		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs, jobs, pull requests, workflow files and backfills", func(t *testing.T) {
+		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs, jobs, pull requests, workflow files, deployments and backfills", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 
 			openStore(t, path)
@@ -48,16 +48,17 @@ func TestStore(t *testing.T) {
 				tables = append(tables, table)
 			}
 			require.NoError(t, rows.Err())
-			require.Equal(t, []string{"backfills", "commits", "deliveries", "installations", "jobs", "pull_requests", "repositories", "runs", "workflow_files"}, tables)
+			require.Equal(t, []string{"backfills", "commits", "deliveries", "deployments", "installations", "jobs", "pull_requests", "repositories", "runs", "workflow_files"}, tables)
 		})
 
-		t.Run("a store of the current version keeps every row at open, also its commits, runs, workflow files, pull requests and backfills", func(t *testing.T) {
+		t.Run("a store of the current version keeps every row at open, also its commits, runs, workflow files, pull requests, deployments and backfills", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			first, err := store.Open(context.Background(), path)
 			require.NoError(t, err)
 			installRepositories(t, first, payments, ledger)
 			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
 			require.NoError(t, first.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{ciRun()}, nil))
+			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
 			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
 			require.NoError(t, first.Close())
 
@@ -71,6 +72,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, refundRetryHead.SHA))
+			require.Equal(t, []pipeline.Deployment{withSubject(productionDeployment, retryCommit.Subject)}, deploymentsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{ledger}, repositoriesToBackfillIn(t, opened))
 		})
 
@@ -87,7 +89,7 @@ func TestStore(t *testing.T) {
 			}, keptDeliveries(t, path))
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 3, versionOf(t, path))
+			require.Equal(t, 4, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1, before the pull requests, opens with its installations, repositories and deliveries as they were, no commit, run, job, pull request or backfill, and every repository to backfill", func(t *testing.T) {
@@ -104,7 +106,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 3, versionOf(t, path))
+			require.Equal(t, 4, versionOf(t, path))
 		})
 
 		t.Run("a store of an earlier version that holds pull requests opens with none, because the rebuild drops the table of pull requests too", func(t *testing.T) {
@@ -121,7 +123,7 @@ func TestStore(t *testing.T) {
 
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
-			require.Equal(t, 3, versionOf(t, path))
+			require.Equal(t, 4, versionOf(t, path))
 		})
 
 		t.Run("a store of version 2, before the workflow files, opens with no workflow file, its installations and repositories as they were, and every repository to backfill", func(t *testing.T) {
@@ -141,7 +143,30 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
 			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 3, versionOf(t, path))
+			require.Equal(t, 4, versionOf(t, path))
+		})
+
+		t.Run("a store of version 3, before the deployments, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, because the rebuild drops the table of deployments too", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments, ledger)
+			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, stagingDeployment}))
+			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+			require.NoError(t, first.Close())
+			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 3`)
+			require.NoError(t, err)
+
+			opened := openStore(t, path)
+
+			require.Equal(t, 0, rowsIn(t, path, "deployments"))
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+			require.Len(t, keptDeliveries(t, path), 1)
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
+			require.Equal(t, 4, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1 keeps a pull request with its head commit and its runs after the open", func(t *testing.T) {
@@ -3295,6 +3320,249 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("keep deployments", func(t *testing.T) {
+		t.Run("keeps each deployment of a repository with its ID, its environment, its SHA, its ref, its creation time and its status", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, stagingDeployment})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{stagingDeployment, productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment that the store holds takes a status whose ID is greater than the ID of the held status", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withStatus(productionDeployment, "in_progress", 52004410)}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a status whose ID is lower than the ID of the held status changes nothing, also when the keep comes later", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withStatus(productionDeployment, "in_progress", 52004410)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a status with the ID of the held status changes nothing", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withStatus(productionDeployment, "failure", productionDeployment.StatusID)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a deployment that the store holds with no status takes the status of the keep", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withNoStatus(productionDeployment)}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a keep with no status leaves the status that the store holds", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withNoStatus(productionDeployment)})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("after a keep, the store holds at most the 100 newest deployments, by ID, of each environment of the keep", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			deployments := []pipeline.Deployment{stagingDeployment}
+			for id := int64(2001); id <= 2101; id++ {
+				deployments = append(deployments, pipeline.Deployment{ID: id, Environment: "production", SHA: retryCommit.SHA, Ref: "main", CreatedAt: productionDeployment.CreatedAt})
+			}
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, deployments)
+
+			require.NoError(t, err)
+			var expected []int64
+			for id := int64(2101); id >= 2002; id-- {
+				expected = append(expected, id)
+			}
+			expected = append(expected, stagingDeployment.ID)
+			require.Equal(t, expected, deploymentIDsOf(deploymentsIn(t, opened, payments.ID)))
+		})
+
+		t.Run("the 100 newest deployments of an environment are counted in each repository on its own", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			var ledgerDeployments []pipeline.Deployment
+			for id := int64(2001); id <= 2100; id++ {
+				ledgerDeployments = append(ledgerDeployments, pipeline.Deployment{ID: id, Environment: "production", SHA: mergeCommit.SHA, Ref: "main", CreatedAt: productionDeployment.CreatedAt})
+			}
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, ledgerDeployments))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment})
+
+			require.NoError(t, err)
+			require.Len(t, deploymentsIn(t, opened, ledger.ID), 100)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deploymentsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a repository that the store does not hold keeps nothing and gives no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, ledger)
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment})
+
+			require.NoError(t, err)
+			require.Equal(t, 0, rowsIn(t, path, "deployments"))
+		})
+
+		failedKeeps := map[string]string{
+			"a deployment that the store refuses": `CREATE TRIGGER refuse BEFORE INSERT ON deployments WHEN NEW.id = 1803 BEGIN SELECT RAISE(ABORT, 'the store refuses the deployment'); END`,
+			"a trim that the store refuses":       `CREATE TRIGGER refuse BEFORE DELETE ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses the delete'); END`,
+		}
+		for failed, trigger := range failedKeeps {
+			t.Run(failed+" gives an error that names the repository, and the store keeps nothing of the keep", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				_, err := asOperator(t, path).Exec(trigger)
+				require.NoError(t, err)
+				deployments := []pipeline.Deployment{productionDeployment, stagingDeployment}
+				for id := int64(2001); id <= 2100; id++ {
+					deployments = append(deployments, pipeline.Deployment{ID: id, Environment: "staging", SHA: retryCommit.SHA, Ref: "main", CreatedAt: productionDeployment.CreatedAt})
+				}
+
+				err = opened.KeepDeployments(context.Background(), payments.ID, deployments)
+
+				require.ErrorContains(t, err, "the server cannot keep the deployments of the repository 718302541")
+				require.Equal(t, 0, rowsIn(t, path, "deployments"))
+			})
+		}
+
+		t.Run("a store that cannot read whether it holds the repository gives an error that names the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE repositories RENAME TO repositories_aside`)
+			require.NoError(t, err)
+
+			err = opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment})
+
+			require.ErrorContains(t, err, "the server cannot keep the deployments of the repository 718302541")
+		})
+	})
+
+	t.Run("deployments", func(t *testing.T) {
+		t.Run("gives the deployments of a repository newest first by ID, each with the subject of its commit when the store holds the commit as a commit of the default branch or as the head commit of a pull request", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
+			ofReleaseBranch := pipeline.Deployment{ID: 1801, Environment: "production", SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Ref: "release/1.2", CreatedAt: time.Date(2026, 11, 19, 16, 45, 0, 0, time.UTC)}
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{ofReleaseBranch, stagingDeployment, productionDeployment}))
+
+			deployments, err := opened.Deployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{
+				withSubject(stagingDeployment, refundRetryHead.Subject),
+				withSubject(productionDeployment, retryCommit.Subject),
+				ofReleaseBranch,
+			}, deployments)
+		})
+
+		t.Run("gives only the deployments of that repository, and no subject from a commit that the store holds only for another repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, nil, nil))
+			ofLedger := pipeline.Deployment{ID: 1901, Environment: "production", SHA: retryCommit.SHA, Ref: "main", CreatedAt: time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC)}
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{ofLedger}))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+
+			deployments, err := opened.Deployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{productionDeployment}, deployments)
+		})
+
+		t.Run("a repository that leaves the store takes its deployments with it, and the deployments of another repository stay", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			ofLedger := pipeline.Deployment{ID: 1901, Environment: "production", SHA: mergeCommit.SHA, Ref: "main", CreatedAt: time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC)}
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{ofLedger}))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, stagingDeployment}))
+			keepDeliveries(t, opened, "leave")
+
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "leave", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Removed: []github.Repository{payments}}))
+
+			require.Equal(t, 1, rowsIn(t, path, "deployments"))
+			require.Empty(t, deploymentsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Deployment{ofLedger}, deploymentsIn(t, opened, ledger.ID))
+		})
+
+		t.Run("a store that cannot read its deployments gives an error that names the repository, and no deployments", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE deployments RENAME TO deployments_aside`)
+			require.NoError(t, err)
+
+			deployments, err := opened.Deployments(context.Background(), payments.ID)
+
+			require.Nil(t, deployments)
+			require.ErrorContains(t, err, "the server cannot read the deployments of the repository 718302541")
+		})
+
+		t.Run("a store that fails on a later row of its deployments gives an error that names the repository, and no deployments", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, stagingDeployment}))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE deployments RENAME TO deployments_aside;
+				CREATE VIEW deployments AS SELECT repository_id, id, CASE WHEN id = 1802 THEN json('the store cannot read this row') ELSE environment END AS environment,
+					sha, ref, created_at, status, status_id, status_at FROM deployments_aside`)
+			require.NoError(t, err)
+
+			deployments, err := opened.Deployments(context.Background(), payments.ID)
+
+			require.Nil(t, deployments)
+			require.ErrorContains(t, err, "the server cannot read the deployments of the repository 718302541")
+		})
+
+		for _, column := range []string{"created_at", "status_at", "status_id"} {
+			t.Run("a deployment whose "+column+" the store cannot read gives an error that names the repository, and no deployments", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+				_, err := asOperator(t, path).Exec(`UPDATE deployments SET ` + column + ` = 'the morning of the deploy'`)
+				require.NoError(t, err)
+
+				deployments, err := opened.Deployments(context.Background(), payments.ID)
+
+				require.Nil(t, deployments)
+				require.ErrorContains(t, err, "the server cannot read the deployments of the repository 718302541")
+			})
+		}
+	})
+
 	t.Run("delete deliveries received before", func(t *testing.T) {
 		t.Run("deletes each delivery received before the time, worked or not, and the deliveries received at the time or after it stay", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
@@ -3451,6 +3719,61 @@ const ciWorkflowPath = ".github/workflows/ci.yml"
 var ciWorkflowFile = github.WorkflowFile{
 	BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b",
 	Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n",
+}
+
+var productionDeployment = pipeline.Deployment{
+	ID:          1802,
+	Environment: "production",
+	SHA:         retryCommit.SHA,
+	Ref:         "main",
+	CreatedAt:   time.Date(2026, 11, 20, 9, 31, 0, 0, time.UTC),
+	Status:      "success",
+	StatusID:    52004417,
+	StatusAt:    time.Date(2026, 11, 20, 9, 36, 12, 0, time.UTC),
+}
+
+var stagingDeployment = pipeline.Deployment{
+	ID:          1803,
+	Environment: "staging",
+	SHA:         refundRetryHead.SHA,
+	Ref:         "refund-retry",
+	CreatedAt:   time.Date(2026, 11, 21, 4, 50, 0, 0, time.UTC),
+	Status:      "in_progress",
+	StatusID:    52004420,
+	StatusAt:    time.Date(2026, 11, 21, 4, 51, 3, 0, time.UTC),
+}
+
+func withSubject(deployment pipeline.Deployment, subject string) pipeline.Deployment {
+	deployment.Subject = subject
+	return deployment
+}
+
+func withStatus(deployment pipeline.Deployment, status string, statusID int64) pipeline.Deployment {
+	deployment.Status = status
+	deployment.StatusID = statusID
+	deployment.StatusAt = deployment.CreatedAt.Add(time.Minute)
+	return deployment
+}
+
+func withNoStatus(deployment pipeline.Deployment) pipeline.Deployment {
+	deployment.Status = ""
+	deployment.StatusID = 0
+	deployment.StatusAt = time.Time{}
+	return deployment
+}
+
+func deploymentsIn(t *testing.T, opened *store.Store, repositoryID int64) []pipeline.Deployment {
+	deployments, err := opened.Deployments(context.Background(), repositoryID)
+	require.NoError(t, err)
+	return deployments
+}
+
+func deploymentIDsOf(deployments []pipeline.Deployment) []int64 {
+	var ids []int64
+	for _, deployment := range deployments {
+		ids = append(ids, deployment.ID)
+	}
+	return ids
 }
 
 func refundRetryAtRetryCommit() pipeline.PullRequest {

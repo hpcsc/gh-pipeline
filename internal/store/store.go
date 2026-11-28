@@ -23,11 +23,11 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 3
+const version = 4
 
 var ErrHoldsInstallation = errors.New("the store holds an installation of a GitHub App")
 
-var backfillTables = []string{"workflow_files", "pull_requests", "jobs", "runs", "commits", "backfills"}
+var backfillTables = []string{"deployments", "workflow_files", "pull_requests", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -109,6 +109,19 @@ var schema = []string{
 		merge_commit_sha TEXT NOT NULL,
 		PRIMARY KEY (repository_id, number)
 	)`,
+	`CREATE TABLE IF NOT EXISTS deployments (
+		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+		id INTEGER NOT NULL,
+		environment TEXT NOT NULL,
+		sha TEXT NOT NULL,
+		ref TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		status TEXT NOT NULL,
+		status_id INTEGER NOT NULL,
+		status_at TEXT NOT NULL,
+		PRIMARY KEY (repository_id, id)
+	)`,
+	`CREATE INDEX IF NOT EXISTS deployments_of_environment ON deployments (repository_id, environment, id)`,
 	`CREATE TABLE IF NOT EXISTS backfills (
 		repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
 		finished_at TEXT NOT NULL
@@ -857,6 +870,85 @@ func (s *Store) pullRequests(ctx context.Context, repositoryID int64) ([]pipelin
 		pullRequests = append(pullRequests, pullRequest)
 	}
 	return pullRequests, rows.Err()
+}
+
+func (s *Store) KeepDeployments(ctx context.Context, repositoryID int64, deployments []pipeline.Deployment) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		var held bool
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM repositories WHERE id = ?)`, repositoryID).Scan(&held); err != nil {
+			return err
+		}
+		if !held {
+			return nil
+		}
+
+		environments := map[string]bool{}
+		for _, deployment := range deployments {
+			environments[deployment.Environment] = true
+			_, err := conn.ExecContext(ctx,
+				`INSERT INTO deployments (repository_id, id, environment, sha, ref, created_at, status, status_id, status_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT (repository_id, id) DO UPDATE SET status = excluded.status, status_id = excluded.status_id, status_at = excluded.status_at
+					WHERE excluded.status_id > deployments.status_id`,
+				repositoryID, deployment.ID, deployment.Environment, deployment.SHA, deployment.Ref, s.timeText(deployment.CreatedAt), deployment.Status, deployment.StatusID, s.timeText(deployment.StatusAt),
+			)
+			if err != nil {
+				return err
+			}
+		}
+		for environment := range environments {
+			_, err := conn.ExecContext(ctx,
+				`DELETE FROM deployments WHERE repository_id = ?1 AND environment = ?2
+					AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)`,
+				repositoryID, environment,
+			)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the deployments of the repository %d: %w", repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) Deployments(ctx context.Context, repositoryID int64) ([]pipeline.Deployment, error) {
+	deployments, err := s.deployments(ctx, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the deployments of the repository %d: %w", repositoryID, err)
+	}
+	return deployments, nil
+}
+
+func (s *Store) deployments(ctx context.Context, repositoryID int64) ([]pipeline.Deployment, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT deployments.created_at, deployments.status_at, deployments.id, deployments.environment, deployments.sha, deployments.ref, deployments.status, deployments.status_id, coalesce(commits.subject, '')
+			FROM deployments LEFT JOIN commits ON commits.repository_id = deployments.repository_id AND commits.sha = deployments.sha
+			WHERE deployments.repository_id = ? ORDER BY deployments.id DESC`,
+		repositoryID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var deployments []pipeline.Deployment
+	for rows.Next() {
+		var deployment pipeline.Deployment
+		var createdAt, statusAt string
+		if err := rows.Scan(&createdAt, &statusAt, &deployment.ID, &deployment.Environment, &deployment.SHA, &deployment.Ref, &deployment.Status, &deployment.StatusID, &deployment.Subject); err != nil {
+			return nil, err
+		}
+		if deployment.CreatedAt, err = s.timeOf(createdAt); err != nil {
+			return nil, err
+		}
+		if deployment.StatusAt, err = s.timeOf(statusAt); err != nil {
+			return nil, err
+		}
+		deployments = append(deployments, deployment)
+	}
+	return deployments, rows.Err()
 }
 
 func (s *Store) DeletePullRequest(ctx context.Context, repositoryID int64, number int) error {
