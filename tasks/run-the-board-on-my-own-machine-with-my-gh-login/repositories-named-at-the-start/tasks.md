@@ -156,16 +156,16 @@ the board serves a page. A store that holds an installation of a GitHub App stop
 `app.json` does.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, after `server.New`, the store holds exactly the repositories of `Config.Repositories`. A
+- [x] In the local mode, after `server.New`, the store holds exactly the repositories of `Config.Repositories`. A
   repository that an earlier start of the local mode named, and that this start does not name, leaves the store with its
   data.
-- [ ] In the local mode, a store that holds an installation of a GitHub App stops the start with
+- [x] In the local mode, a store that holds an installation of a GitHub App stops the start with
   `server.ErrNeedsPublicAddress`. The message names the store, and says that a board with a GitHub App needs its address.
   The store changes nothing, and the start closes it.
-- [ ] A store that the replace cannot write stops the start with a message that names the store, and the start closes
+- [x] A store that the replace cannot write stops the start with a message that names the store, and the start closes
   it.
-- [ ] The log line of the start names the repositories that the board shows.
-- [ ] A board with an address does not read or change the repositories of its store at the start.
+- [x] The log line of the start names the repositories that the board shows.
+- [x] A board with an address does not read or change the repositories of its store at the start.
 
 **Affected Files/Modules:**
 - `internal/server/server.go` — the guard and the replace at the start of the local mode

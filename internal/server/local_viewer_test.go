@@ -83,10 +83,10 @@ func TestLocalViewer(t *testing.T) {
 			})
 		})
 
-		t.Run("the page and the stream of a repository that the start does not give answer 404 with the message that the board has no repository with this name, also when the store holds the repository", func(t *testing.T) {
+		t.Run("the page and the stream of a repository that the start does not give answer 404 with the message that the board has no repository with this name, also when an earlier start gave the repository", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
-				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				require.NoError(t, storeIn(t, dataFolder).ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
 				board := localBoard(t, dataFolder, api)
 
 				page := get(board, atLoopback+"/repositories/octo-org/payments")
@@ -158,7 +158,7 @@ func localBoard(t *testing.T, dataFolder string, repositories ...github.Reposito
 
 func localBoardWithCommit(t *testing.T, dataFolder string) *server.Server {
 	opened := storeIn(t, dataFolder)
-	installRepositories(t, opened, paymentsOfOctoOrg)
+	require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
 	require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, []pipeline.Run{ciRunAt(30433642, time.Now().Add(-time.Hour))}, nil))
 	return localBoard(t, dataFolder, paymentsOfOctoOrg)
 }

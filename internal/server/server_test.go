@@ -315,6 +315,89 @@ func TestServer(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, os.ModeDir|0o700, info.Mode())
 		})
+
+		localPayments := github.Repository{ID: paymentsOfOctoOrg.ID, Owner: "octo-org", Name: "payments"}
+		localLedger := github.Repository{ID: 718302588, Owner: "octo-org", Name: "ledger"}
+		localDotfiles := github.Repository{ID: 402918377, Owner: "octocat", Name: "dotfiles"}
+
+		t.Run("with no public address, the store holds exactly the repositories of the config after the start, and a repository that an earlier start gave and this start does not give leaves the store with its commits", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			opened := storeIn(t, dataFolder)
+			addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{localPayments, localLedger}))
+			require.NoError(t, opened.KeepCommit(context.Background(), localPayments.ID, addRetry, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), localLedger.ID, addRetry, nil, nil))
+			withRepositories := localConfig(dataFolder, "127.0.0.1:8080")
+			withRepositories.Repositories = []github.Repository{localDotfiles, localPayments}
+
+			_, err := newBoard(t, withRepositories)
+
+			require.NoError(t, err)
+			repositories, err := opened.Repositories(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{localPayments, localDotfiles}, repositories)
+			require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, localPayments))
+			require.Empty(t, commitsIn(t, opened, localLedger))
+		})
+
+		t.Run("with no public address, a store that holds an installation of a GitHub App stops the start with an error of the address of the board that names the store, changes nothing in it and leaves it closed", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, paymentsOfOctoOrg)
+			require.NoError(t, opened.Close())
+			withRepositories := localConfig(dataFolder, "127.0.0.1:8080")
+			withRepositories.Repositories = []github.Repository{localDotfiles}
+
+			_, err := newBoard(t, withRepositories)
+
+			require.ErrorIs(t, err, server.ErrNeedsPublicAddress)
+			require.ErrorContains(t, err, "the store "+filepath.Join(dataFolder, "board.db")+" holds an installation of a GitHub App, and a board with a GitHub App needs its address")
+			require.Equal(t, []string{"board.db"}, fileNames(t, dataFolder))
+			repositories, err := storeIn(t, dataFolder).Repositories(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositories)
+		})
+
+		storeRefusals := map[string]struct {
+			statement string
+			message   string
+		}{
+			"the read of its installations": {statement: `ALTER TABLE installations RENAME TO installations_aside`, message: "the server cannot keep the repositories of the local mode"},
+			"the keep of its repositories":  {statement: `CREATE TRIGGER refuse BEFORE INSERT ON repositories BEGIN SELECT RAISE(ABORT, 'refused'); END`, message: "the server cannot keep the repositories of the local mode"},
+		}
+		for name, refusal := range storeRefusals {
+			t.Run("with no public address, a store that refuses "+name+" stops the start with a message that names the store, and leaves it closed", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				require.NoError(t, storeIn(t, dataFolder).Close())
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, refusal.statement)
+				require.NoError(t, operator.Close())
+				withRepositories := localConfig(dataFolder, "127.0.0.1:8080")
+				withRepositories.Repositories = []github.Repository{localPayments}
+
+				_, err := newBoard(t, withRepositories)
+
+				require.ErrorContains(t, err, "the store "+filepath.Join(dataFolder, "board.db"))
+				require.ErrorContains(t, err, refusal.message)
+				require.NotErrorIs(t, err, server.ErrNeedsPublicAddress)
+				require.Equal(t, []string{"board.db"}, fileNames(t, dataFolder))
+			})
+		}
+
+		t.Run("with a public address, the start neither reads nor changes the repositories of the store, also when the config names other repositories", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, paymentsOfOctoOrg)
+			withRepositories := config(dataFolder, "https://board.example.com")
+			withRepositories.Repositories = []github.Repository{localDotfiles}
+
+			_, err := newBoard(t, withRepositories)
+
+			require.NoError(t, err)
+			repositories, err := opened.Repositories(context.Background())
+			require.NoError(t, err)
+			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositories)
+		})
 	})
 
 	t.Run("run", func(t *testing.T) {
@@ -454,12 +537,30 @@ func TestServer(t *testing.T) {
 			require.NotContains(t, log.String(), "public_address")
 		})
 
+		t.Run("a board in the local mode writes to its log each repository that it shows, as owner/name", func(t *testing.T) {
+			var log bytes.Buffer
+			withLog := localConfig(t.TempDir(), freeAddress(t))
+			withLog.Log = slog.New(slog.NewTextHandler(&log, nil))
+			withLog.Repositories = []github.Repository{
+				{ID: 402918377, Owner: "octocat", Name: "dotfiles"},
+				{ID: paymentsOfOctoOrg.ID, Owner: "octo-org", Name: "payments"},
+			}
+			board, err := newBoard(t, withLog)
+			require.NoError(t, err)
+			ctx, stop := context.WithCancel(context.Background())
+			stop()
+
+			require.NoError(t, board.Run(ctx))
+
+			require.Contains(t, log.String(), `repositories="octocat/dotfiles, octo-org/payments"`)
+		})
+
 		t.Run("a board in the local mode, also with Poll, deletes each run older than the days to keep runs at start and every hour, and sends no request to GitHub: no backfill, no redelivery and no poll", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
 				dataFolder := t.TempDir()
 				opened := storeIn(t, dataFolder)
-				installRepositories(t, opened, paymentsOfOctoOrg)
+				require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
 				require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetry, []pipeline.Run{ciRunAt(30433600, time.Now().Add(-91*24*time.Hour)), ciRunAt(30433642, time.Now().Add(-89*24*time.Hour))}, nil))
 				gitHub := newFakeGitHub()
 				log := &runningLog{}

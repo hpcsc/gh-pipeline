@@ -45,7 +45,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the repositories of the local mode in its store at the start, never in the store of a board with a GitHub App",
       "language": "Go",
       "testable": true,

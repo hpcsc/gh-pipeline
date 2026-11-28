@@ -159,6 +159,10 @@ func newInLocalMode(config Config) (*Server, error) {
 	if err := s.openStore(); err != nil {
 		return nil, err
 	}
+	if err := s.replaceRepositoriesOfLocalMode(); err != nil {
+		_ = s.store.Close()
+		return nil, err
+	}
 
 	viewer := newLocalViewer(config.Repositories)
 	s.updates = newUpdates(viewer)
@@ -212,7 +216,11 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 func (s *Server) logListening(listener net.Listener) {
 	address := listener.Addr().String()
 	if s.config.inLocalMode() {
-		s.config.Log.Info("the board listens", "mode", "local", "address", address, "address_to_open", "http://"+address)
+		var shown []string
+		for _, repository := range s.config.Repositories {
+			shown = append(shown, repository.FullName())
+		}
+		s.config.Log.Info("the board listens", "mode", "local", "address", address, "address_to_open", "http://"+address, "repositories", strings.Join(shown, ", "))
 		return
 	}
 
@@ -290,12 +298,27 @@ func (s *Server) openStore() error {
 		return err
 	}
 
-	opened, err := store.Open(context.Background(), filepath.Join(s.config.DataFolder, "board.db"))
+	opened, err := store.Open(context.Background(), s.storePath())
 	if err != nil {
 		return err
 	}
 	s.store = opened
 	return nil
+}
+
+func (s *Server) replaceRepositoriesOfLocalMode() error {
+	err := s.store.ReplaceRepositories(context.Background(), s.config.Repositories)
+	if errors.Is(err, store.ErrHoldsInstallation) {
+		return fmt.Errorf("the store %s holds an installation of a GitHub App, and %w", s.storePath(), ErrNeedsPublicAddress)
+	}
+	if err != nil {
+		return fmt.Errorf("the board cannot start with the store %s: %w", s.storePath(), err)
+	}
+	return nil
+}
+
+func (s *Server) storePath() string {
+	return filepath.Join(s.config.DataFolder, "board.db")
 }
 
 func (s *Server) prepareDataFolder() error {
