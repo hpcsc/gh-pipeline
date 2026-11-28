@@ -638,3 +638,31 @@
 - Observed: task 5 — run-a-board-with-no-public-address-changes-from-polls
 - Learning: A keep that marks a repository to backfill can mark it before the backfill loop runs its first pass at start, so the backfill can run, and log its stop, twice. A test that counts 'the backfill of a repository stopped' was flaky under load. Count the log line of the keep that marked the repository, and require only that the stop line shows.
 - Apply when: Writing a test of internal/server that checks how often the poll, the worker or the backfill marks a repository to backfill
+
+## A pace of polls by a rate limit leaves out the calls of the first read of each repository
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 3 — run-a-board-with-no-public-address-polls-within-the-rate-limit
+- Learning: A rule that sizes the next wait from the calls of the last pass (T x N / M) waits minutes after a start, because the first read of a repository asks with no ETag and counts every list. The audit found two weaker forms: leaving out the first pass of an installation, which a pass that a used-up limit or a store error ends early uses up. repositoryPoller adds the calls of the first read of each repository to its installation and leaves them out of the count; a first read that fails stops early, and the next pass counts the rest.
+- Apply when: Planning or building a poll of gh-pipeline that waits by a rate limit, such as the local mode of US-019 with the token of gh, a poll of deployments, or a change to github.Pace or the count of the calls of a pass
+
+## Each installation of the poll waits for its own next pass
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 3 — run-a-board-with-no-public-address-polls-within-the-rate-limit
+- Learning: The plan of polls-within-the-rate-limit made the poll wait the longest wait of all installations before one pass of every repository, and the audit showed that one installation with a used-up limit then stops the boards of every other installation for up to an hour. Each installation now has its own time for its next pass (polledInstallation.nextPassAt); a pass reads only the installations whose time came, and the loop waits until the first of those times, at least 15 seconds.
+- Apply when: Decomposing or designing a poll, a backfill or another job of gh-pipeline that reads the repositories of more than one installation or token and waits by a limit of each, such as the local mode with several hosts
+
+## clerk fixup cannot fold a new file or a new message into a task commit
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: run-a-board-with-no-public-address-polls-within-the-rate-limit
+- Learning: clerk fixup mark refuses a file that no commit of the run touches, such as a new type that a design check asks for, and clerk fixup replay folds only fixup! commits, not amend! commits. Make the commit by hand: git commit --fixup=<sha> for files, and for a message GIT_EDITOR="/bin/cp -f <file>" git commit --fixup=reword:<sha> with a file whose first line is 'amend! <old subject>' (git refuses -F with --fixup); then GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base> and check that the tree did not change.
+- Apply when: Folding design-check or audit fixes that add a new file, or rewording the message of a task commit that is not HEAD, in an implement run of gh-pipeline
+
+## clerk finish of the last task refuses an exported method of an interface that only the standard library calls
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 4 — run-a-board-with-no-public-address-polls-within-the-rate-limit
+- Learning: At the last task, clerk finish refuses each exported name that nothing outside its package uses, also RoundTrip of an unexported http.RoundTripper (callCounter in internal/github), so a docs-only last task was refused for Go code of an earlier task. Answer it with clerk design note RoundTrip naming the interface; the note then gets its own design check.
+- Apply when: Adding to gh-pipeline an unexported type that implements a standard interface, such as an http.RoundTripper or an error, in a run whose last task changes no Go
