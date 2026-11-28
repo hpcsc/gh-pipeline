@@ -44,8 +44,12 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | The jobs of an earlier attempt | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs` | `workflow_job` |
 | A workflow file at a commit | `GET /repos/{owner}/{repo}/contents/{path}?ref={sha}` | None |
 | The commits of a push | `GET /repos/{owner}/{repo}/compare/{before}...{after}` | `push` |
-| The deployments to an environment | `GET /repos/{owner}/{repo}/deployments?environment={name}`, then its `statuses` | `deployment_status` |
-| The commits behind the branch of a deploy | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | None |
+| The environments of a repository | `GET /repos/{owner}/{repo}/environments` | `deployment_status`, which names the environment of its deployment |
+| The 100 newest deployments of a repository | `GET /repos/{owner}/{repo}/deployments` | `deployment_status` |
+| The deployments to an environment | `GET /repos/{owner}/{repo}/deployments?environment={name}` | `deployment_status` |
+| The newest status of a deployment | `GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses?per_page=1` | `deployment_status` |
+| The newest commit of a branch | `GET /repos/{owner}/{repo}/commits/heads/{branch}`, as a SHA | `push` |
+| The commits behind the branch of a deploy | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | `push`, which moves the branch |
 | The open pull requests | `GET /repos/{owner}/{repo}/pulls` | `pull_request` |
 
 The CLI uses only the REST API. For one commit with 6 runs, it makes about 15 calls. That is far below the limit
@@ -275,13 +279,17 @@ a failed delivery again. The receiver still keeps a signed delivery, so a delive
   the newest commit of the default branch, with the SHA that it read before; the 100 open pull requests that GitHub
   updated last; the newest 100 runs, and the runs in progress, which hold a run that someone runs again; for each run
   that the store holds as not completed, the jobs of its last attempt, and the run itself when neither list holds it;
-  each open pull request of the store that the open list leaves out, alone, one time; and the 100 closed pull requests
-  that GitHub updated last. Each list asks with the ETag of the answer before. When nothing changed, GitHub answers 304,
+  each open pull request of the store that the open list leaves out, alone, one time; the 100 closed pull requests
+  that GitHub updated last; the SHA of the newest commit of each branch of a live deployment, with the SHA that it read
+  before; the newest status of each deployment that has not ended; and the 100 newest deployments. Each list asks with
+  the ETag of the answer before. When nothing changed, GitHub answers 304,
   and a 304 answer does not count against the rate limit. The first pass after a start asks with no ETag, so it gets
   what changed while the board was stopped.
 - When an answer changed, the poll keeps the change as the worker keeps the change of a delivery: a push from the
-  newest commit that the store holds, a pull request that opens, changes, closes or merges, and each run and job at the
-  newer state. The new state of a run not completed waits for the keep of its jobs. A refused read that a change needs
+  newest commit that the store holds, a pull request that opens, changes, closes or merges, each run and job at the
+  newer state, a new deployment and a new status, with the reads of a new live commit, and a new count of the commits
+  behind of the live deployments of a branch whose newest commit changed. The new state of a run not completed waits for
+  the keep of its jobs. A refused read that a change needs
   marks the repository to backfill, as for a delivery. Every page gets the same updates as with webhooks, within 60
   seconds while a pass ends within 44 seconds and the poll waits 15 seconds between two passes.
 - The poll stays within the rate limit of each installation, which all its repositories share. After each pass, it reads
@@ -293,7 +301,15 @@ a failed delivery again. The receiver still keeps a signed delivery, so a delive
   for a pass that finds more changes. A refusal for a used-up limit stops the reads of that installation until the time
   that GitHub gives, and the other installations go on. A wait of more than 45 seconds goes to the log, because a change
   can then take more than 60 seconds to show.
-- The poll reads no deployment. The deployments come with the environments view, the first page that shows them.
+- The poll reads the deployments of each repository. A deployment of the 100 newest is new when its ID is greater than
+  the ID of each deployment that the store holds for its environment, or, for an environment of which the store holds
+  none, when it is among the 10 newest of it. The poll reads the newest status of each new deployment, and then follows
+  the newest status of each deployment that has not ended, with an ETag of its own: one with no status, or with the
+  status `queued`, `pending`, `waiting` or `in_progress`. For each branch of a live deployment, it reads the SHA of the
+  newest commit, and a new SHA reads again the commits behind of each live deployment of that branch, as a push
+  delivery does. A pass follows at most 50 deployments not ended and reads at most 50 branches, the newest first. The
+  poll reads no later status of a deployment that ended, for example `inactive` after `success`, so in poll mode and
+  in local mode such a status does not show, where with webhooks it does.
 - The backfill and the repair of stuck runs work in the same way with webhooks, in poll mode and in local mode.
 
 ### Local Mode
@@ -361,7 +377,7 @@ decisions, so an event log is then a good record for them.
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
 | `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, `display_title`, actor |
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, times |
-| `deployments` | deployment ID | The environment, the SHA, the ref, the job, the last status, times |
+| `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; and of the commits behind the branch, `commits_behind` and `on_branch` |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
 
 The database is SQLite in WAL mode, through `modernc.org/sqlite`. That driver needs no cgo, so the release

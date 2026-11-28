@@ -93,7 +93,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document the poll of the deployments and of the branches, and its cost",
       "language": "Markdown",
       "testable": false,

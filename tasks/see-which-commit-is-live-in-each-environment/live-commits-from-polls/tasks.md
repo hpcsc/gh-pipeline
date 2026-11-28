@@ -269,20 +269,20 @@ that counts as a change once.
 it costs, and how fast a change shows.
 
 **Acceptance Criteria:**
-- [ ] The table of the reads in "The Poll of the Repositories" lists the 100 newest deployments, the newest status of
+- [x] The table of the reads in "The Poll of the Repositories" lists the 100 newest deployments, the newest status of
   each new deployment and of each deployment that has not ended, and the newest commit of each branch of a live
   deployment, each with what it asks with and what the poll then does.
-- [ ] No sentence of `docs/server.md` or `docs/design.md` says that the poll reads no deployment. "Poll Mode" in
+- [x] No sentence of `docs/server.md` or `docs/design.md` says that the poll reads no deployment. "Poll Mode" in
   `docs/design.md` tells the reads of the deployments and of the branches.
-- [ ] "The Calls to GitHub" gives the reads of a pass for these, the calls of a deploy with the reads of a new live
+- [x] "The Calls to GitHub" gives the reads of a pass for these, the calls of a deploy with the reads of a new live
   commit (its commit, its runs with their jobs and workflow files, and its compare), the calls of a push to the branch
   of a live deployment, and the example of 20 repositories with the new count of reads.
-- [ ] "The Reads of the Local Mode" and "The Wait Between Two Passes" tell that these reads count as the other reads of
+- [x] "The Reads of the Local Mode" and "The Wait Between Two Passes" tell that these reads count as the other reads of
   a pass.
-- [ ] `docs/design.md` lists, in "The Data From GitHub", the list of the environments, the 100 newest deployments of a
+- [x] `docs/design.md` lists, in "The Data From GitHub", the list of the environments, the 100 newest deployments of a
   repository, the newest status of a deployment, and the newest commit of a branch, with the `deployment_status` and
   `push` webhooks that change them. Its row of the table `deployments` names the columns that the store holds.
-- [ ] The environments page in `docs/server.md` says that a row changes with no reload in each mode. A search of both
+- [x] The environments page in `docs/server.md` says that a row changes with no reload in each mode. A search of both
   files for `deploy` finds no statement that this change made false.
 
 **Affected Files/Modules:**
