@@ -810,10 +810,9 @@
 ## A new page or table of the board makes the lists of docs/server.md short
 - Type: recurring-finding
 - Recorded: 2026-11-28
-- Observed: task 6 — see-which-commit-is-live-in-each-environment-environments-page
-- Learning: docs/server.md has sentences outside the section of a feature that list every page or every table: which pages show the token problem of gh, which pages follow the updates, and what a repository takes with it when it leaves the store or during its backfill. The docs task of environments-page changed the sections it named, and audit round 2 found four such lists that left out the environments page or the deployments. The precedent lens of the audit gives no lens docs/server.md (277 lines over the shared budget), so no lens reads those lists.
-- Apply when: Writing or planning the docs task of a story of gh-pipeline that adds a page, a table of the store or a part that a repository takes with it; search docs/server.md for 'the page of each', 'takes its commits' and 'keeps no commits' before the commit
-
+- Observed: task 4 — see-which-commit-is-live-in-each-environment-live-commits-from-webhooks
+- Learning: docs/server.md has sentences outside the section of a feature that list every page, every table or every source: which pages show the token problem of gh, which pages follow the updates, what a repository takes with it when it leaves the store or during its backfill, and where a commit comes into the store ('a commit comes into the store only from', in The Work of a Delivery). The docs task of environments-page changed the sections it named, and audit round 2 found four such lists that left out the environments page or the deployments; live-commits-from-webhooks left the list of commit sources without the commit of a live deployment. The precedent lens of the audit gives no lens docs/server.md (277 lines over the shared budget), so no lens reads those lists.
+- Apply when: Writing or planning the docs task of a story of gh-pipeline that adds a page, a table of the store, a part that a repository takes with it, or a new path that keeps commits; search docs/server.md for 'the page of each', 'takes its commits', 'keeps no commits' and 'comes into the store only' before the commit
 ## A helper of the fake GitHub of internal/server is a method in setup_test.go
 - Type: pattern
 - Recorded: 2026-11-28
@@ -848,3 +847,38 @@
 - Observed: task 2 — see-which-commit-is-live-in-each-environment-commits-of-live-deployments
 - Learning: holdWriteLockWith (internal/store) takes the write lock with a statement and commits after a wait; inside synctest.Test both that wait and the busy wait of SQLite sleep on the fake clock, so the test takes about 10 ms instead of the real wait, and it still fails when the check moves outside writeLocked (checked by hand on KeepDeployedCommit). The audit raises a store test that waits 300 ms of real time under the rule no-real-clock.
 - Apply when: Writing a test of internal/store that another connection changes rows while a keep waits for the write lock, such as a guard inside writeLocked
+
+## Each delivery kind of the worker needs a test of a store error at the mark to backfill
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 1,2 — see-which-commit-is-live-in-each-environment-live-commits-from-webhooks
+- Learning: worker_test.go holds, for each delivery kind that reads GitHub, a test that GitHub refuses a read, a trigger refuse_backfills makes the mark to backfill fail, the worker tries the delivery again, and the repository is marked when the store works again (workflow_run, push, pull_request). live-commits-from-webhooks left it out for deployment_status and for the read of commits behind after a push, and the audit raised both as medium: a keep that drops the error of markToBackfill passes the suite, and the KILLED row that removes the call does not pin the error.
+- Apply when: Planning or building a new delivery kind, or a new read of GitHub in a keep, of the worker or the poll of internal/server that marks a repository to backfill after a refusal
+
+## A mutant that leaves a delivery unworked times out in the tests of the worker
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 1,2 — see-which-commit-is-live-in-each-environment-live-commits-from-webhooks
+- Learning: A mutant of worker.work or of a keep method of the worker that returns nil without MarkWorked, or that turns a store error into nil, makes workDeliveries take the same delivery again at once for ever; the goroutine never blocks, the fake clock of testing/synctest stops, and clerk mutants reports TIMED OUT, also with --id. Accept such a row with that reason rather than running it again.
+- Apply when: Closing TIMED OUT rows of clerk mutants on internal/server/worker.go, after a change to worker.work or to a keep method of the worker
+
+## In internal/server, mark is taken: a label on a row of the commit list is a chip
+- Type: convention
+- Recorded: 2026-11-28
+- Observed: task 3 — see-which-commit-is-live-in-each-environment-live-commits-from-webhooks
+- Learning: The word mark already names markToBackfill, Store.MarkWorked and the marked row of the selected commit (markedRows, aria-current). The plan of live-commits-from-webhooks named the Live label of a row a live mark (LiveMark), and the audit raised it under one word for one concept; the code now says LiveChip, as the CSS class chip does, and docs/server.md says Live chip.
+- Apply when: Naming a field, a helper, a test or a docs word for a label, a badge or a tag on a row of a page of internal/server, or planning such a word in a design.yaml
+
+## A keeper method of internal/server is named for what the store keeps
+- Type: convention
+- Recorded: 2026-11-28
+- Observed: task 2 — see-which-commit-is-live-in-each-environment-live-commits-from-webhooks
+- Learning: KeepRun, KeepJob, KeepPush, KeepPullRequest and KeepDeployment take a github.*Change and name the thing that the store keeps, not the change type. The plan named the keep of a push to a branch KeepBranchChange, and the audit raised it, because the method keeps the commits behind of live deployments; it is now KeepCommitsBehind(ctx, github.BranchChange).
+- Apply when: Naming a new method of keeper or of poll.Keeper in internal/server or internal/poll, or planning one in a design.yaml
+
+## Prove that a keep sends its update before a read of GitHub with holdingGitHub
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 1 — see-which-commit-is-live-in-each-environment-live-commits-from-webhooks
+- Learning: To show that the open pages get an update before the reads of GitHub, serve the board on a holdingGitHub that holds one read of the path (for example /commits/<sha>), wait for its arrived channel, and require the update on the stream while the read waits; then close release and require one more update after it. TestWorker/deployment_status does this for KeepDeployment.
+- Apply when: Testing that a keep of the worker or the poll of internal/server sends an update before, or after, its reads of GitHub, such as KeepDeployment in the poll mode
