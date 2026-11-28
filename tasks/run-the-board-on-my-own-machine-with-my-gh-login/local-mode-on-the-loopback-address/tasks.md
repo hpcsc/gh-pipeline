@@ -276,22 +276,22 @@ variation is a rule on the `Host` header, which no rule of the board reads today
 local mode, on `127.0.0.1:8080` and with its data in the cache folder of the account, unless the flags name others.
 
 **Acceptance Criteria:**
-- [ ] `gh-pipeline serve` with no arguments, no flags and no `GH_PIPELINE_*` variable starts the board in the local
+- [x] `gh-pipeline serve` with no arguments, no flags and no `GH_PIPELINE_*` variable starts the board in the local
   mode, on `127.0.0.1:8080`, with its data in the folder `gh-pipeline` of `os.UserCacheDir`, which it creates with mode
   `0700`. The standard error holds the log line that names the local mode and the address to open.
-- [ ] In the local mode, `--data` or `GH_PIPELINE_DATA` names another data folder. A cache folder that the account does
+- [x] In the local mode, `--data` or `GH_PIPELINE_DATA` names another data folder. A cache folder that the account does
   not have stops the start with a message that says to give `--data` or to set `GH_PIPELINE_DATA`.
-- [ ] With no `--listen` and no `GH_PIPELINE_LISTEN`, the board listens on `127.0.0.1:8080` in the local mode and on
+- [x] With no `--listen` and no `GH_PIPELINE_LISTEN`, the board listens on `127.0.0.1:8080` in the local mode and on
   `:8080` with a public address. An empty `GH_PIPELINE_LISTEN` still stops the start with its message.
-- [ ] A start of the local mode on a listen address that another machine can reach prints the message of
+- [x] A start of the local mode on a listen address that another machine can reach prints the message of
   `server.ErrListenNotLoopback` and says to give `--listen` with a loopback address, or to give the board an address
   with `--public-address`. The command exits with 1.
-- [ ] A start of the local mode whose data folder holds `app.json` prints the message of `server.ErrNeedsPublicAddress`
+- [x] A start of the local mode whose data folder holds `app.json` prints the message of `server.ErrNeedsPublicAddress`
   and says to give `--public-address` or to set `GH_PIPELINE_PUBLIC_ADDRESS`. The command exits with 1.
-- [ ] A start with a public address and no data folder still stops with the message that names `--data` and
+- [x] A start with a public address and no data folder still stops with the message that names `--data` and
   `GH_PIPELINE_DATA`. No start stops any more because it has no public address.
-- [ ] `--poll` with no public address starts the local mode, as with no `--poll`.
-- [ ] `gh-pipeline serve --help` says that serve with no public address starts the local mode on this machine, and
+- [x] `--poll` with no public address starts the local mode, as with no `--poll`.
+- [x] `gh-pipeline serve --help` says that serve with no public address starts the local mode on this machine, and
   gives the default listen address and the default data folder of each mode.
 
 **Affected Files/Modules:**

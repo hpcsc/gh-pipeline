@@ -103,7 +103,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Start the local mode from gh-pipeline serve with no address",
       "language": "Go",
       "testable": true,

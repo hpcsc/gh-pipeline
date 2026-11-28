@@ -7,7 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -57,15 +59,21 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 	}
 }
 
+const (
+	localListen  = "127.0.0.1:8080"
+	publicListen = ":8080"
+)
+
 func newServeCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "serve",
-		Usage: "start the board, the server that shows the pipelines of the repositories of a team",
+		Usage: "start the board, the server that shows the pipelines of repositories; with no public address, the board starts in the local mode, for the person at this machine, with no GitHub App and no sign-in",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
-				Name:    "data",
-				Usage:   "the folder that holds the credentials of the GitHub App of the board",
-				Sources: cli.EnvVars("GH_PIPELINE_DATA"),
+				Name:        "data",
+				Usage:       "the folder that holds the store of the board, and with a public address the credentials of its GitHub App",
+				DefaultText: "the folder gh-pipeline in the cache folder of the account in the local mode, and none with a public address",
+				Sources:     cli.EnvVars("GH_PIPELINE_DATA"),
 			},
 			&cli.StringFlag{
 				Name:    "public-address",
@@ -73,10 +81,10 @@ func newServeCommand() *cli.Command {
 				Sources: cli.EnvVars("GH_PIPELINE_PUBLIC_ADDRESS"),
 			},
 			&cli.StringFlag{
-				Name:    "listen",
-				Usage:   "the address on which the server answers HTTP",
-				Value:   ":8080",
-				Sources: cli.EnvVars("GH_PIPELINE_LISTEN"),
+				Name:        "listen",
+				Usage:       "the address on which the server answers HTTP; in the local mode, a loopback address",
+				DefaultText: localListen + " in the local mode, and " + publicListen + " with a public address",
+				Sources:     cli.EnvVars("GH_PIPELINE_LISTEN"),
 			},
 			&cli.IntFlag{
 				Name:    "keep-runs-days",
@@ -173,14 +181,25 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		HTTPClient:    &http.Client{},
 		Poll:          cmd.Bool("poll"),
 	}
-	if config.DataFolder == "" {
+	defaultListen := publicListen
+	if config.PublicAddress == "" {
+		defaultListen = localListen
+	}
+	if !cmd.IsSet("listen") {
+		config.Listen = defaultListen
+	}
+	if config.DataFolder == "" && config.PublicAddress != "" {
 		return errors.New("gh-pipeline serve needs a data folder: give --data or set GH_PIPELINE_DATA")
 	}
-	if config.PublicAddress == "" {
-		return errors.New("gh-pipeline serve needs a public address: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS")
+	if config.DataFolder == "" {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return fmt.Errorf("gh-pipeline serve finds no cache folder of the account for the data of the board: give --data or set GH_PIPELINE_DATA: %w", err)
+		}
+		config.DataFolder = filepath.Join(cache, "gh-pipeline")
 	}
 	if config.Listen == "" {
-		return errors.New("gh-pipeline serve needs a listen address: give --listen or set GH_PIPELINE_LISTEN, or unset GH_PIPELINE_LISTEN for :8080")
+		return fmt.Errorf("gh-pipeline serve needs a listen address: give --listen or set GH_PIPELINE_LISTEN, or unset GH_PIPELINE_LISTEN for %s", defaultListen)
 	}
 
 	board, err := server.New(config)
@@ -189,6 +208,12 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 	}
 	if errors.Is(err, server.ErrNoWebhookSecret) {
 		return fmt.Errorf(`%w: start the board in the poll mode with --poll or GH_PIPELINE_POLL=true, or give the App a webhook as "After a Restart" in docs/server.md tells`, err)
+	}
+	if errors.Is(err, server.ErrListenNotLoopback) {
+		return fmt.Errorf("%w: give --listen with a loopback address, or give the board an address with --public-address", err)
+	}
+	if errors.Is(err, server.ErrNeedsPublicAddress) {
+		return fmt.Errorf("%w: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS", err)
 	}
 	if err != nil {
 		return err

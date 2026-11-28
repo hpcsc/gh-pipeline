@@ -749,19 +749,23 @@ func TestRun(t *testing.T) {
 			require.DirExists(t, dataFolder)
 		})
 
-		t.Run("--help lists each flag with its environment variable, :8080 as the default listen address, and 90 as the default days to keep runs", func(t *testing.T) {
+		t.Run("--help says that serve with no public address starts the local mode, and lists each flag with its environment variable, the default listen address and data folder of each mode, and 90 as the default days to keep runs", func(t *testing.T) {
 			useServeEnv(t, nil)
 
 			code, stdout, stderr := run(t, "serve", "--help")
 
 			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, "with no public address, the board starts in the local mode, for the person at this machine")
 			require.Contains(t, stdout, "--data string")
+			require.Contains(t, stdout, "the folder that holds the store of the board, and with a public address the credentials of its GitHub App")
+			require.Contains(t, stdout, "(default: the folder gh-pipeline in the cache folder of the account in the local mode, and none with a public address)")
 			require.Contains(t, stdout, "$GH_PIPELINE_DATA")
 			require.Contains(t, stdout, "--public-address string")
 			require.Contains(t, stdout, "$GH_PIPELINE_PUBLIC_ADDRESS")
 			require.Contains(t, stdout, "the browsers of the team reach the board")
 			require.Contains(t, stdout, `--listen string`)
-			require.Contains(t, stdout, `(default: ":8080")`)
+			require.Contains(t, stdout, "the address on which the server answers HTTP; in the local mode, a loopback address")
+			require.Contains(t, stdout, "(default: 127.0.0.1:8080 in the local mode, and :8080 with a public address)")
 			require.Contains(t, stdout, "$GH_PIPELINE_LISTEN")
 			require.Contains(t, stdout, "--keep-runs-days int")
 			require.Contains(t, stdout, "the number of days that the board keeps a run")
@@ -771,6 +775,74 @@ func TestRun(t *testing.T) {
 			require.Contains(t, stdout, "learn of changes by polls of GitHub, not from webhooks")
 			require.Contains(t, stdout, "$GH_PIPELINE_POLL")
 		})
+
+		t.Run("with no arguments, no flags and no GH_PIPELINE_* variable, serve creates its data folder gh-pipeline in the cache folder of the account with mode 0700, and listens on 127.0.0.1:8080, which the test holds, so the start stops with that address", func(t *testing.T) {
+			useServeEnv(t, nil)
+			if taken, err := net.Listen("tcp", "127.0.0.1:8080"); err == nil {
+				t.Cleanup(func() { _ = taken.Close() })
+			}
+			started, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			t.Cleanup(stop)
+			var stderr bytes.Buffer
+
+			code := cli.Run(started, []string{"gh-pipeline", "serve"}, io.Discard, &stderr)
+
+			require.Equal(t, 1, code)
+			require.Contains(t, stderr.String(), "the server cannot listen on 127.0.0.1:8080")
+			info, err := os.Stat(defaultDataFolder(t))
+			require.NoError(t, err)
+			require.Equal(t, os.ModeDir|0o700, info.Mode())
+		})
+
+		t.Run("with no public address, serve writes to the standard error the log line that names the local mode and the address to open", func(t *testing.T) {
+			useServeEnv(t, nil)
+			listen := freeAddress(t)
+
+			code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--listen", listen)
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stderr, `msg="the board listens" mode=local address=`+listen+` address_to_open=http://`+listen)
+			require.FileExists(t, filepath.Join(defaultDataFolder(t), "board.db"))
+		})
+
+		for _, source := range []struct {
+			name string
+			args func(dataFolder string) []string
+			env  func(dataFolder string) map[string]string
+		}{
+			{name: "--data", args: func(dataFolder string) []string { return []string{"--data", dataFolder} }, env: func(string) map[string]string { return nil }},
+			{name: "GH_PIPELINE_DATA", args: func(string) []string { return nil }, env: func(dataFolder string) map[string]string { return map[string]string{"GH_PIPELINE_DATA": dataFolder} }},
+		} {
+			t.Run("in the local mode, "+source.name+" names another data folder, and the board creates no folder in the cache folder", func(t *testing.T) {
+				dataFolder := filepath.Join(t.TempDir(), "data")
+				useServeEnv(t, source.env(dataFolder))
+
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--listen", freeAddress(t)}, source.args(dataFolder)...)...)
+
+				require.Equal(t, 0, code, stderr)
+				require.FileExists(t, filepath.Join(dataFolder, "board.db"))
+				require.NoDirExists(t, defaultDataFolder(t))
+			})
+		}
+
+		for _, poll := range []struct {
+			name string
+			args []string
+			env  map[string]string
+		}{
+			{name: "--poll", args: []string{"--poll"}},
+			{name: "GH_PIPELINE_POLL=true", env: map[string]string{"GH_PIPELINE_POLL": "true"}},
+		} {
+			t.Run(poll.name+" with no public address starts the board in the local mode, as with no poll", func(t *testing.T) {
+				useServeEnv(t, poll.env)
+
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--listen", freeAddress(t)}, poll.args...)...)
+
+				require.Equal(t, 0, code, stderr)
+				require.Contains(t, stderr, "mode=local")
+				require.NotContains(t, stderr, "learns_of_changes")
+			})
+		}
 
 		modes := []struct {
 			name    string
@@ -846,16 +918,39 @@ func TestRun(t *testing.T) {
 				},
 			},
 			{
-				name: "no public address",
-				refuse: func(*testing.T) ([]string, string) {
-					return []string{"--data", "data"}, "gh-pipeline serve needs a public address: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS"
-				},
-			},
-			{
 				name: "an empty GH_PIPELINE_LISTEN",
 				refuse: func(t *testing.T) ([]string, string) {
 					t.Setenv("GH_PIPELINE_LISTEN", "")
 					return []string{"--data", "data", "--public-address", "https://board.example.com"}, "gh-pipeline serve needs a listen address: give --listen or set GH_PIPELINE_LISTEN, or unset GH_PIPELINE_LISTEN for :8080"
+				},
+			},
+			{
+				name: "an empty GH_PIPELINE_LISTEN in the local mode",
+				refuse: func(t *testing.T) ([]string, string) {
+					t.Setenv("GH_PIPELINE_LISTEN", "")
+					return nil, "gh-pipeline serve needs a listen address: give --listen or set GH_PIPELINE_LISTEN, or unset GH_PIPELINE_LISTEN for 127.0.0.1:8080"
+				},
+			},
+			{
+				name: "a listen address that another machine can reach, in the local mode,",
+				refuse: func(*testing.T) ([]string, string) {
+					return []string{"--listen", ":8080"}, `the board cannot listen on ":8080" in the local mode: the pages of the local mode need no sign-in, so only a loopback address, such as 127.0.0.1:8080, can answer them: give --listen with a loopback address, or give the board an address with --public-address`
+				},
+			},
+			{
+				name: "a data folder that holds the credentials file of a GitHub App, in the local mode,",
+				refuse: func(t *testing.T) ([]string, string) {
+					dataFolder := t.TempDir()
+					require.NoError(t, os.WriteFile(filepath.Join(dataFolder, "app.json"), []byte(credentialsFileWithNoWebhookSecret), 0o600))
+					return []string{"--data", dataFolder}, "the data folder holds the credentials file " + filepath.Join(dataFolder, "app.json") + " of a GitHub App, and a board with a GitHub App needs its address: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS"
+				},
+			},
+			{
+				name: "an account with no cache folder, in the local mode with no data folder,",
+				refuse: func(t *testing.T) ([]string, string) {
+					t.Setenv("HOME", "")
+					t.Setenv("XDG_CACHE_HOME", "")
+					return nil, "gh-pipeline serve finds no cache folder of the account for the data of the board: give --data or set GH_PIPELINE_DATA"
 				},
 			},
 			{
@@ -1060,9 +1155,18 @@ func useServeEnv(t *testing.T, env map[string]string) {
 		t.Setenv(name, "")
 		require.NoError(t, os.Unsetenv(name))
 	}
+	account := t.TempDir()
+	t.Setenv("HOME", account)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(account, "cache"))
 	for name, value := range env {
 		t.Setenv(name, value)
 	}
+}
+
+func defaultDataFolder(t *testing.T) string {
+	cache, err := os.UserCacheDir()
+	require.NoError(t, err)
+	return filepath.Join(cache, "gh-pipeline")
 }
 
 func freeAddress(t *testing.T) string {
