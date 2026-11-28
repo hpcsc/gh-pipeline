@@ -66,7 +66,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Name the repositories of the local mode at the start of serve",
       "language": "Go",
       "testable": true,

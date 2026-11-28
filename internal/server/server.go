@@ -49,8 +49,28 @@ func (c Config) oldestRunToKeep(now time.Time) time.Time {
 	return now.Add(-time.Duration(c.KeepRunsDays) * 24 * time.Hour)
 }
 
-func (c Config) inLocalMode() bool {
+func (c Config) InLocalMode() bool {
 	return c.PublicAddress == ""
+}
+
+func (c Config) CheckLocalMode() error {
+	credentialsFile := newCredentialsFile(c.DataFolder)
+	found, err := credentialsFile.exists()
+	if err != nil {
+		return err
+	}
+	if found {
+		return fmt.Errorf("the data folder holds the credentials file %s of a GitHub App, and %w", credentialsFile.path, ErrNeedsPublicAddress)
+	}
+	if !c.listensOnLoopback() {
+		return fmt.Errorf("the board cannot listen on %q in the local mode: %w", c.Listen, ErrListenNotLoopback)
+	}
+	return nil
+}
+
+func (c Config) listensOnLoopback() bool {
+	host, _, err := net.SplitHostPort(c.Listen)
+	return err == nil && addressHost(host).isLoopback()
 }
 
 func (c Config) publicAddress() (*url.URL, error) {
@@ -86,7 +106,7 @@ func New(config Config) (*Server, error) {
 	if config.KeepRunsDays < 1 || config.KeepRunsDays > maxKeepRunsDays {
 		return nil, fmt.Errorf("%w, not %d", ErrKeepRunsDays, config.KeepRunsDays)
 	}
-	if config.inLocalMode() {
+	if config.InLocalMode() {
 		return newInLocalMode(config)
 	}
 	return newWithGitHubApp(config)
@@ -143,19 +163,11 @@ func newWithGitHubApp(config Config) (*Server, error) {
 }
 
 func newInLocalMode(config Config) (*Server, error) {
-	s := &Server{config: config, routes: http.NewServeMux()}
-	credentialsFile := newCredentialsFile(config.DataFolder)
-	found, err := credentialsFile.exists()
-	if err != nil {
+	if err := config.CheckLocalMode(); err != nil {
 		return nil, err
 	}
-	if found {
-		return nil, fmt.Errorf("the data folder holds the credentials file %s of a GitHub App, and %w", credentialsFile.path, ErrNeedsPublicAddress)
-	}
-	if !s.listensOnLoopback() {
-		return nil, fmt.Errorf("the board cannot listen on %q in the local mode: %w", config.Listen, ErrListenNotLoopback)
-	}
 
+	s := &Server{config: config, routes: http.NewServeMux()}
 	if err := s.openStore(); err != nil {
 		return nil, err
 	}
@@ -215,7 +227,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 
 func (s *Server) logListening(listener net.Listener) {
 	address := listener.Addr().String()
-	if s.config.inLocalMode() {
+	if s.config.InLocalMode() {
 		var shown []string
 		for _, repository := range s.config.Repositories {
 			shown = append(shown, repository.FullName())
@@ -240,7 +252,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", contentPolicy)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	switch {
-	case s.config.inLocalMode():
+	case s.config.InLocalMode():
 		if !hostOfHeader(r.Host).isLoopback() {
 			http.Error(w, fmt.Sprintf("The board of the local mode answers only at a loopback address, such as 127.0.0.1:8080, and not at the host %q.", r.Host), http.StatusForbidden)
 			return
@@ -286,11 +298,6 @@ func (s *Server) needsSignIn(r *http.Request) bool {
 	default:
 		return true
 	}
-}
-
-func (s *Server) listensOnLoopback() bool {
-	host, _, err := net.SplitHostPort(s.config.Listen)
-	return err == nil && addressHost(host).isLoopback()
 }
 
 func (s *Server) openStore() error {

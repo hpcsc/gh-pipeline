@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,8 +67,9 @@ const (
 
 func newServeCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "serve",
-		Usage: "start the board, the server that shows the pipelines of repositories; with no public address, the board starts in the local mode, for the person at this machine, with no GitHub App and no sign-in",
+		Name:      "serve",
+		Usage:     "start the board, the server that shows the pipelines of repositories; with no public address, the board starts in the local mode, for the person at this machine, with no GitHub App and no sign-in, and shows the repositories that the arguments name, and with no repository, the repository of -R, GH_REPO or the local clone",
+		ArgsUsage: "[[HOST/]OWNER/REPO...]",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:        "data",
@@ -181,14 +183,18 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 		HTTPClient:    &http.Client{},
 		Poll:          cmd.Bool("poll"),
 	}
+	names := cmd.Args().Slice()
+	if !config.InLocalMode() && len(names) > 0 {
+		return fmt.Errorf("a board with a GitHub App shows the repositories of the installations of its App, and not %s: remove the names, or start the board with no public address", strings.Join(names, ", "))
+	}
 	defaultListen := publicListen
-	if config.PublicAddress == "" {
+	if config.InLocalMode() {
 		defaultListen = localListen
 	}
 	if !cmd.IsSet("listen") {
 		config.Listen = defaultListen
 	}
-	if config.DataFolder == "" && config.PublicAddress != "" {
+	if config.DataFolder == "" && !config.InLocalMode() {
 		return errors.New("gh-pipeline serve needs a data folder: give --data or set GH_PIPELINE_DATA")
 	}
 	if config.DataFolder == "" {
@@ -201,24 +207,37 @@ func serve(ctx context.Context, cmd *cli.Command) error {
 	if config.Listen == "" {
 		return fmt.Errorf("gh-pipeline serve needs a listen address: give --listen or set GH_PIPELINE_LISTEN, or unset GH_PIPELINE_LISTEN for %s", defaultListen)
 	}
+	if config.InLocalMode() {
+		if err := config.CheckLocalMode(); err != nil {
+			return explainRefusedStart(err)
+		}
+		repositories, err := readRepositoriesOfLocalMode(ctx, names, cmd.String("repo"))
+		if err != nil {
+			return err
+		}
+		config.Repositories = repositories
+	}
 
 	board, err := server.New(config)
-	if errors.Is(err, server.ErrKeepRunsDays) {
-		return fmt.Errorf("%w: give --keep-runs-days or set GH_PIPELINE_KEEP_RUNS_DAYS to a number in that range, or unset GH_PIPELINE_KEEP_RUNS_DAYS for 90", err)
-	}
-	if errors.Is(err, server.ErrNoWebhookSecret) {
-		return fmt.Errorf(`%w: start the board in the poll mode with --poll or GH_PIPELINE_POLL=true, or give the App a webhook as "After a Restart" in docs/server.md tells`, err)
-	}
-	if errors.Is(err, server.ErrListenNotLoopback) {
-		return fmt.Errorf("%w: give --listen with a loopback address, or give the board an address with --public-address", err)
-	}
-	if errors.Is(err, server.ErrNeedsPublicAddress) {
-		return fmt.Errorf("%w: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS", err)
-	}
 	if err != nil {
-		return err
+		return explainRefusedStart(err)
 	}
 	return errors.Join(board.Run(ctx), board.Close())
+}
+
+func explainRefusedStart(err error) error {
+	switch {
+	case errors.Is(err, server.ErrKeepRunsDays):
+		return fmt.Errorf("%w: give --keep-runs-days or set GH_PIPELINE_KEEP_RUNS_DAYS to a number in that range, or unset GH_PIPELINE_KEEP_RUNS_DAYS for 90", err)
+	case errors.Is(err, server.ErrNoWebhookSecret):
+		return fmt.Errorf(`%w: start the board in the poll mode with --poll or GH_PIPELINE_POLL=true, or give the App a webhook as "After a Restart" in docs/server.md tells`, err)
+	case errors.Is(err, server.ErrListenNotLoopback):
+		return fmt.Errorf("%w: give --listen with a loopback address, or give the board an address with --public-address", err)
+	case errors.Is(err, server.ErrNeedsPublicAddress):
+		return fmt.Errorf("%w: give --public-address or set GH_PIPELINE_PUBLIC_ADDRESS", err)
+	default:
+		return err
+	}
 }
 
 func findRepository(selected string) (repository.Repository, error) {
@@ -231,6 +250,95 @@ func findRepository(selected string) (repository.Repository, error) {
 		return repository.Repository{}, fmt.Errorf("run the command in a local clone of a GitHub repository, or select the repository with -R [HOST/]OWNER/REPO: %w", err)
 	}
 	return repo, nil
+}
+
+func readRepositoriesOfLocalMode(ctx context.Context, names []string, selected string) ([]github.Repository, error) {
+	named, err := namedRepositories(names, selected)
+	if err != nil {
+		return nil, err
+	}
+	host, err := hostOfAll(named)
+	if err != nil {
+		return nil, err
+	}
+
+	httpClient, err := sessionHTTPClient(host)
+	if err != nil {
+		return nil, fmt.Errorf("the board cannot read %s on %s: %w", fullNamesOf(named), host, err)
+	}
+
+	var repositories []github.Repository
+	for _, repo := range named {
+		read, err := readRepository(ctx, httpClient, host, repo)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(repositories, func(kept github.Repository) bool { return kept.ID == read.ID }) {
+			repositories = append(repositories, read)
+		}
+	}
+	return repositories, nil
+}
+
+func namedRepositories(names []string, selected string) ([]repository.Repository, error) {
+	if len(names) == 0 && selected == "" {
+		repo, err := repository.Current()
+		if err != nil {
+			return nil, fmt.Errorf("run gh-pipeline serve in a local clone of a GitHub repository, or name the repositories of the board as [HOST/]OWNER/REPO: %w", err)
+		}
+		return []repository.Repository{repo}, nil
+	}
+	if len(names) == 0 {
+		names = []string{selected}
+	}
+
+	var named []repository.Repository
+	for _, name := range names {
+		repo, err := repository.Parse(name)
+		if err != nil {
+			return nil, fmt.Errorf("the repository %q is not in the form [HOST/]OWNER/REPO: %w", name, err)
+		}
+		named = append(named, repo)
+	}
+	return named, nil
+}
+
+func hostOfAll(named []repository.Repository) (string, error) {
+	host := auth.NormalizeHostname(named[0].Host)
+	for _, repo := range named[1:] {
+		if other := auth.NormalizeHostname(repo.Host); other != host {
+			return "", fmt.Errorf("%s/%s is on %s and %s/%s is on %s, and one board of the local mode shows the repositories of one host: start one board for each host, each with its own --listen and --data", named[0].Owner, named[0].Name, host, repo.Owner, repo.Name, other)
+		}
+	}
+	return host, nil
+}
+
+func fullNamesOf(named []repository.Repository) string {
+	var fullNames []string
+	for _, repo := range named {
+		fullNames = append(fullNames, repo.Owner+"/"+repo.Name)
+	}
+	return strings.Join(fullNames, ", ")
+}
+
+func readRepository(ctx context.Context, httpClient *http.Client, host string, repo repository.Repository) (github.Repository, error) {
+	client, err := github.NewClient(httpClient, host, repo.Owner, repo.Name)
+	if err != nil {
+		return github.Repository{}, err
+	}
+
+	read, err := client.Repository(ctx)
+	switch {
+	case errors.Is(err, github.ErrNotFound):
+		return github.Repository{}, fmt.Errorf("%w: run gh auth login --hostname %s with an account that can read it", err, host)
+	case errors.Is(err, github.ErrForbidden):
+		return github.Repository{}, fmt.Errorf("the board cannot read the repository %s/%s on %s: %w: run gh auth login --hostname %s with an account that can read it", repo.Owner, repo.Name, host, err, host)
+	case errors.Is(err, github.ErrTokenRefused):
+		return github.Repository{}, fmt.Errorf("the board cannot read the repository %s/%s on %s: %w: run gh auth login --hostname %s", repo.Owner, repo.Name, host, err, host)
+	case err != nil:
+		return github.Repository{}, fmt.Errorf("the board cannot read the repository %s/%s on %s: %w", repo.Owner, repo.Name, host, err)
+	}
+	return read, nil
 }
 
 func newestCommitOfDefaultBranch(ctx context.Context, client *github.Client) (pipeline.Commit, error) {

@@ -749,13 +749,15 @@ func TestRun(t *testing.T) {
 			require.DirExists(t, dataFolder)
 		})
 
-		t.Run("--help says that serve with no public address starts the local mode, and lists each flag with its environment variable, the default listen address and data folder of each mode, and 90 as the default days to keep runs", func(t *testing.T) {
+		t.Run("--help says that serve with no public address starts the local mode for the repositories of its arguments, and lists each flag with its environment variable, the default listen address and data folder of each mode, and 90 as the default days to keep runs", func(t *testing.T) {
 			useServeEnv(t, nil)
 
 			code, stdout, stderr := run(t, "serve", "--help")
 
 			require.Equal(t, 0, code, stderr)
 			require.Contains(t, stdout, "with no public address, the board starts in the local mode, for the person at this machine")
+			require.Contains(t, stdout, "gh-pipeline serve [options] [[HOST/]OWNER/REPO...]")
+			require.Contains(t, stdout, "shows the repositories that the arguments name, and with no repository, the repository of -R, GH_REPO or the local clone")
 			require.Contains(t, stdout, "--data string")
 			require.Contains(t, stdout, "the folder that holds the store of the board, and with a public address the credentials of its GitHub App")
 			require.Contains(t, stdout, "(default: the folder gh-pipeline in the cache folder of the account in the local mode, and none with a public address)")
@@ -776,8 +778,10 @@ func TestRun(t *testing.T) {
 			require.Contains(t, stdout, "$GH_PIPELINE_POLL")
 		})
 
-		t.Run("with no arguments, no flags and no GH_PIPELINE_* variable, serve creates its data folder gh-pipeline in the cache folder of the account with mode 0700, and listens on 127.0.0.1:8080, which the test holds, so the start stops with that address", func(t *testing.T) {
+		t.Run("with no arguments, no flags and no GH_PIPELINE_* variable, in a local clone, serve creates its data folder gh-pipeline in the cache folder of the account with mode 0700, and listens on 127.0.0.1:8080, which the test holds, so the start stops with that address", func(t *testing.T) {
 			useServeEnv(t, nil)
+			usePaymentsOnGitHub(t)
+			useLocalClone(t, "https://github.com/octo-org/payments.git")
 			if taken, err := net.Listen("tcp", "127.0.0.1:8080"); err == nil {
 				t.Cleanup(func() { _ = taken.Close() })
 			}
@@ -794,14 +798,15 @@ func TestRun(t *testing.T) {
 			require.Equal(t, os.ModeDir|0o700, info.Mode())
 		})
 
-		t.Run("with no public address, serve writes to the standard error the log line that names the local mode and the address to open", func(t *testing.T) {
+		t.Run("with no public address, serve writes to the standard error the log line that names the local mode, the address to open and the repositories", func(t *testing.T) {
 			useServeEnv(t, nil)
+			usePaymentsOnGitHub(t)
 			listen := freeAddress(t)
 
-			code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--listen", listen)
+			code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--listen", listen, "octo-org/payments")
 
 			require.Equal(t, 0, code, stderr)
-			require.Contains(t, stderr, `msg="the board listens" mode=local address=`+listen+` address_to_open=http://`+listen)
+			require.Contains(t, stderr, `msg="the board listens" mode=local address=`+listen+` address_to_open=http://`+listen+` repositories=octo-org/payments`)
 			require.FileExists(t, filepath.Join(defaultDataFolder(t), "board.db"))
 		})
 
@@ -816,8 +821,9 @@ func TestRun(t *testing.T) {
 			t.Run("in the local mode, "+source.name+" names another data folder, and the board creates no folder in the cache folder", func(t *testing.T) {
 				dataFolder := filepath.Join(t.TempDir(), "data")
 				useServeEnv(t, source.env(dataFolder))
+				usePaymentsOnGitHub(t)
 
-				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--listen", freeAddress(t)}, source.args(dataFolder)...)...)
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--listen", freeAddress(t), "octo-org/payments"}, source.args(dataFolder)...)...)
 
 				require.Equal(t, 0, code, stderr)
 				require.FileExists(t, filepath.Join(dataFolder, "board.db"))
@@ -835,14 +841,271 @@ func TestRun(t *testing.T) {
 		} {
 			t.Run(poll.name+" with no public address starts the board in the local mode, as with no poll", func(t *testing.T) {
 				useServeEnv(t, poll.env)
+				usePaymentsOnGitHub(t)
 
-				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--listen", freeAddress(t)}, poll.args...)...)
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--listen", freeAddress(t), "octo-org/payments"}, poll.args...)...)
 
 				require.Equal(t, 0, code, stderr)
 				require.Contains(t, stderr, "mode=local")
 				require.NotContains(t, stderr, "learns_of_changes")
 			})
 		}
+
+		payments := github.Repository{ID: 123456789, Owner: "octo-org", Name: "payments"}
+		dotfilesBody := `{"id":402918377,"name":"dotfiles","full_name":"octocat/dotfiles","owner":{"login":"octocat"}}`
+
+		t.Run("in the local mode, the board shows each repository that the arguments name, with the ID, the owner and the name that GitHub gives it", func(t *testing.T) {
+			useServeEnv(t, nil)
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", "/repos/OctoCat/DotFiles", http.StatusOK, dotfilesBody, nil)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			dataFolder := t.TempDir()
+
+			code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--data", dataFolder, "--listen", freeAddress(t), "octo-org/payments", "OctoCat/DotFiles")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stderr, `repositories="octo-org/payments, octocat/dotfiles"`)
+			require.Equal(t, []github.Repository{payments, {ID: 402918377, Owner: "octocat", Name: "dotfiles"}}, repositoriesInStore(t, dataFolder))
+		})
+
+		t.Run("in the local mode, two names of one repository, such as its old and its new name, show it once", func(t *testing.T) {
+			useServeEnv(t, nil)
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", "/repos/octo-org/payments-old", http.StatusOK, readBody(t, "repository.json"), nil)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			dataFolder := t.TempDir()
+
+			code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--data", dataFolder, "--listen", freeAddress(t), "octo-org/payments-old", "octo-org/payments", "github.com/octo-org/payments")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stderr, `repositories=octo-org/payments`+"\n")
+			require.Equal(t, []github.Repository{payments}, repositoriesInStore(t, dataFolder))
+		})
+
+		for _, source := range []struct {
+			name string
+			args []string
+			use  func(t *testing.T)
+		}{
+			{name: "-R", args: []string{"-R", "octo-org/payments"}, use: func(t *testing.T) { t.Chdir(t.TempDir()) }},
+			{name: "GH_REPO", use: func(t *testing.T) { t.Setenv("GH_REPO", "octo-org/payments"); t.Chdir(t.TempDir()) }},
+			{name: "the local clone", use: func(t *testing.T) { useLocalClone(t, "https://github.com/octo-org/payments.git") }},
+		} {
+			t.Run("in the local mode with no argument, the board shows the repository of "+source.name, func(t *testing.T) {
+				useServeEnv(t, nil)
+				usePaymentsOnGitHub(t)
+				source.use(t)
+				dataFolder := t.TempDir()
+
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--data", dataFolder, "--listen", freeAddress(t)}, source.args...)...)
+
+				require.Equal(t, 0, code, stderr)
+				require.Contains(t, stderr, `repositories=octo-org/payments`+"\n")
+				require.Equal(t, []github.Repository{payments}, repositoriesInStore(t, dataFolder))
+			})
+		}
+
+		for _, source := range []struct {
+			name string
+			args []string
+			env  map[string]string
+		}{
+			{name: "-R", args: []string{"-R", "octo-org/ledger"}},
+			{name: "GH_REPO", env: map[string]string{"GH_REPO": "octo-org/ledger"}},
+		} {
+			t.Run("in the local mode, the repositories of the arguments win over the repository of "+source.name, func(t *testing.T) {
+				useServeEnv(t, nil)
+				usePaymentsOnGitHub(t)
+				for name, value := range source.env {
+					t.Setenv(name, value)
+				}
+				dataFolder := t.TempDir()
+
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append(append([]string{"serve", "--data", dataFolder, "--listen", freeAddress(t)}, source.args...), "octo-org/payments")...)
+
+				require.Equal(t, 0, code, stderr)
+				require.Contains(t, stderr, `repositories=octo-org/payments`+"\n")
+				require.Equal(t, []github.Repository{payments}, repositoriesInStore(t, dataFolder))
+			})
+		}
+
+		for _, start := range []struct {
+			name, repository, apiHost, path, hostAndToken string
+		}{
+			{name: "github.com", repository: "octo-org/payments", apiHost: "api.github.com", path: "/repos/octo-org/payments", hostAndToken: "api.github.com token gho_github_token"},
+			{name: "a GitHub Enterprise Server", repository: "ghe.example.com/octo-org/payments", apiHost: "ghe.example.com", path: "/api/v3/repos/octo-org/payments", hostAndToken: "ghe.example.com token ghe_enterprise_token"},
+		} {
+			t.Run("in the local mode, each request of the start for a repository on "+start.name+" goes only to its host, with the token that gh holds for that host", func(t *testing.T) {
+				useServeEnv(t, nil)
+				gitHub := newFakeGitHub(t).answer(start.apiHost, start.path, http.StatusOK, readBody(t, "repository.json"), nil)
+				useSession(t, map[string]string{"GH_TOKEN": "gho_github_token", "GH_ENTERPRISE_TOKEN": "ghe_enterprise_token"})
+
+				code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--data", t.TempDir(), "--listen", freeAddress(t), start.repository)
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, []string{start.hostAndToken}, hostsAndTokens(gitHub.requests()))
+			})
+		}
+
+		startRefusals := []struct {
+			name    string
+			args    []string
+			use     func(t *testing.T) *fakeGitHub
+			message string
+		}{
+			{
+				name: "outside a local clone and with no name",
+				use: func(t *testing.T) *fakeGitHub {
+					t.Chdir(t.TempDir())
+					return usePaymentsOnGitHub(t)
+				},
+				message: "run gh-pipeline serve in a local clone of a GitHub repository, or name the repositories of the board as [HOST/]OWNER/REPO",
+			},
+			{
+				name:    "a name that is not in the form [HOST/]OWNER/REPO",
+				args:    []string{"octo-org/payments", "payments"},
+				use:     usePaymentsOnGitHub,
+				message: `the repository "payments" is not in the form [HOST/]OWNER/REPO`,
+			},
+			{
+				name: "names on two hosts",
+				args: []string{"octo-org/payments", "octocat/dotfiles", "ghe.example.com/octo-labs/ledger"},
+				use: func(t *testing.T) *fakeGitHub {
+					gitHub := usePaymentsOnGitHub(t)
+					t.Setenv("GH_ENTERPRISE_TOKEN", "ghe_enterprise_token")
+					return gitHub
+				},
+				message: "octo-org/payments is on github.com and octo-labs/ledger is on ghe.example.com, and one board of the local mode shows the repositories of one host",
+			},
+			{
+				name: "a host that is not a host name",
+				args: []string{"ghe example.com/octo-org/payments"},
+				use: func(t *testing.T) *fakeGitHub {
+					gitHub := usePaymentsOnGitHub(t)
+					t.Setenv("GH_ENTERPRISE_TOKEN", "ghe_enterprise_token")
+					return gitHub
+				},
+				message: "make a client for the REST API of ghe example.com",
+			},
+			{
+				name:    "a host for which gh holds no token",
+				args:    []string{"ghe.example.com/octo-org/payments"},
+				use:     usePaymentsOnGitHub,
+				message: "the board cannot read octo-org/payments on ghe.example.com: gh has no token for ghe.example.com: run gh auth login --hostname ghe.example.com",
+			},
+			{
+				name:    "a host for which gh holds no token, for more than one name,",
+				args:    []string{"ghe.example.com/octo-org/payments", "ghe.example.com/octo-org/ledger"},
+				use:     usePaymentsOnGitHub,
+				message: "the board cannot read octo-org/payments, octo-org/ledger on ghe.example.com: gh has no token for ghe.example.com: run gh auth login --hostname ghe.example.com",
+			},
+		}
+		for _, refusal := range startRefusals {
+			t.Run(refusal.name+" stops the start with a message that says why, reads nothing from GitHub, starts no board and exits with 1", func(t *testing.T) {
+				useServeEnv(t, nil)
+				gitHub := refusal.use(t)
+				dataFolder := filepath.Join(t.TempDir(), "data")
+
+				code, stdout, stderr := run(t, append([]string{"serve", "--data", dataFolder, "--listen", heldAddress(t)}, refusal.args...)...)
+
+				require.Equal(t, 1, code)
+				require.Empty(t, stdout)
+				require.Contains(t, stderr, refusal.message)
+				require.Empty(t, gitHub.requests())
+				require.NoDirExists(t, dataFolder)
+			})
+		}
+
+		readRefusals := []struct {
+			name    string
+			status  int
+			body    string
+			header  http.Header
+			message string
+			login   bool
+		}{
+			{
+				name:    "a repository that does not exist or that the token cannot read",
+				status:  http.StatusNotFound,
+				body:    `{"message":"Not Found","status":"404"}`,
+				message: "the repository octo-org/ledger on github.com does not exist, or the token cannot read it: run gh auth login --hostname github.com",
+				login:   true,
+			},
+			{
+				name:    "a token that GitHub refuses",
+				status:  http.StatusUnauthorized,
+				body:    `{"message":"Bad credentials","status":"401"}`,
+				message: "the board cannot read the repository octo-org/ledger on github.com: github.com refused the token: Bad credentials: run gh auth login --hostname github.com",
+				login:   true,
+			},
+			{
+				name:    "a token that the policy of the organization refuses, such as SAML single sign-on,",
+				status:  http.StatusForbidden,
+				body:    `{"message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.","status":"403"}`,
+				message: "the board cannot read the repository octo-org/ledger on github.com: github.com answered 403: Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.: run gh auth login --hostname github.com with an account that can read it",
+				login:   true,
+			},
+			{
+				name:    "a rate limit",
+				status:  http.StatusForbidden,
+				body:    `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`,
+				header:  http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}},
+				message: "the board cannot read the repository octo-org/ledger on github.com: the token used up a rate limit of GitHub, which resets at",
+			},
+			{
+				name:    "any other refusal",
+				status:  http.StatusInternalServerError,
+				body:    `{"message":"Server Error","status":"500"}`,
+				message: "the board cannot read the repository octo-org/ledger on github.com: github.com answered 500: Server Error",
+			},
+		}
+		for _, refusal := range readRefusals {
+			t.Run("in the local mode, "+refusal.name+" stops the start with a message that names the repository and the cause, starts no board and exits with 1", func(t *testing.T) {
+				useServeEnv(t, nil)
+				usePaymentsOnGitHub(t).answer("api.github.com", "/repos/octo-org/ledger", refusal.status, refusal.body, refusal.header)
+				dataFolder := filepath.Join(t.TempDir(), "data")
+
+				code, stdout, stderr := run(t, "serve", "--data", dataFolder, "--listen", heldAddress(t), "octo-org/payments", "octo-org/ledger")
+
+				require.Equal(t, 1, code)
+				require.Empty(t, stdout)
+				require.Contains(t, stderr, refusal.message)
+				require.Equal(t, refusal.login, strings.Contains(stderr, "gh auth login"))
+				require.NoDirExists(t, dataFolder)
+			})
+		}
+
+		t.Run("in the local mode, a GitHub that the start cannot reach stops the start with a message that names the repository and the error of the connection, and exits with 1", func(t *testing.T) {
+			useServeEnv(t, nil)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			dataFolder := filepath.Join(t.TempDir(), "data")
+
+			code, stdout, stderr := run(t, "serve", "--data", dataFolder, "--listen", heldAddress(t), "octo-org/payments")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the board cannot read the repository octo-org/payments on github.com: ")
+			require.Contains(t, stderr, "api.github.com/repos/octo-org/payments")
+			require.NotContains(t, stderr, "gh auth login")
+			require.NoDirExists(t, dataFolder)
+		})
+
+		t.Run("a start with a public address and a repository name stops with a message that a board with a GitHub App shows the repositories of the installations of its App, reads nothing from GitHub and exits with 1", func(t *testing.T) {
+			useServeEnv(t, nil)
+			gitHub := usePaymentsOnGitHub(t)
+			dataFolder := filepath.Join(t.TempDir(), "data")
+
+			code, stdout, stderr := run(t, "serve", "--data", dataFolder, "--public-address", "https://board.example.com", "--listen", heldAddress(t), "octo-org/payments")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "a board with a GitHub App shows the repositories of the installations of its App")
+			require.Contains(t, stderr, "octo-org/payments")
+			require.Empty(t, gitHub.requests())
+			require.NoDirExists(t, dataFolder)
+		})
 
 		modes := []struct {
 			name    string
@@ -1163,10 +1426,32 @@ func useServeEnv(t *testing.T, env map[string]string) {
 	}
 }
 
+func usePaymentsOnGitHub(t *testing.T) *fakeGitHub {
+	gitHub := newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil)
+	useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+	return gitHub
+}
+
+func repositoriesInStore(t *testing.T, dataFolder string) []github.Repository {
+	opened, err := store.Open(context.Background(), filepath.Join(dataFolder, "board.db"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, opened.Close()) }()
+	repositories, err := opened.Repositories(context.Background())
+	require.NoError(t, err)
+	return repositories
+}
+
 func defaultDataFolder(t *testing.T) string {
 	cache, err := os.UserCacheDir()
 	require.NoError(t, err)
 	return filepath.Join(cache, "gh-pipeline")
+}
+
+func heldAddress(t *testing.T) string {
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = held.Close() })
+	return held.Addr().String()
 }
 
 func freeAddress(t *testing.T) string {

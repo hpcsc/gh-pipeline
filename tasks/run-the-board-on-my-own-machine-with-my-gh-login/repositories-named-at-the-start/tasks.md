@@ -194,27 +194,27 @@ name, it shows the repository that the CLI reads. It reads each repository once 
 host, and does not start when it cannot.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, `gh-pipeline serve` takes each argument as a repository in the form `[HOST/]OWNER/REPO`, as `-R`
+- [x] In the local mode, `gh-pipeline serve` takes each argument as a repository in the form `[HOST/]OWNER/REPO`, as `-R`
   does, and the board shows each of them, once.
-- [ ] With no argument, the board shows the repository of `-R` or `GH_REPO`, else the repository of the clone in the
+- [x] With no argument, the board shows the repository of `-R` or `GH_REPO`, else the repository of the clone in the
   current folder, as the CLI does. Outside a clone and with no name, the start stops with a message that says to run it
   in a clone or to name the repositories.
-- [ ] The start reads each named repository with `Client.Repository`, with the token that `gh` holds for its host, and
+- [x] The start reads each named repository with `Client.Repository`, with the token that `gh` holds for its host, and
   gives the board the ID and the name that GitHub gives. Two names of one repository, for example its old and its new
   name, show it once.
-- [ ] When `gh` holds no token for the host, the start stops, reads nothing from GitHub, and the message names the
+- [x] When `gh` holds no token for the host, the start stops, reads nothing from GitHub, and the message names the
   repository and says to run `gh auth login --hostname <host>`.
-- [ ] When the token cannot read a repository, or GitHub refuses the token, the start stops, and the message names the
+- [x] When the token cannot read a repository, or GitHub refuses the token, the start stops, and the message names the
   repository and the host, and says to run `gh auth login --hostname <host>`. A rate limit or a GitHub that the command
   cannot reach stops the start with a message that names the repository and the cause.
-- [ ] Names on two hosts stop the start with a message that names both hosts and says that one board of the local mode
+- [x] Names on two hosts stop the start with a message that names both hosts and says that one board of the local mode
   shows the repositories of one host.
-- [ ] A name that does not parse stops the start with a message that names it.
-- [ ] A start with a public address and a repository name stops with a message that says that a board with a GitHub App
+- [x] A name that does not parse stops the start with a message that names it.
+- [x] A start with a public address and a repository name stops with a message that says that a board with a GitHub App
   shows the repositories of the installations of its App.
-- [ ] Each request of the start goes only to the host of the repositories, with the token of that host, as the session
+- [x] Each request of the start goes only to the host of the repositories, with the token of that host, as the session
   tests of the CLI check.
-- [ ] `gh-pipeline serve --help` shows the arguments.
+- [x] `gh-pipeline serve --help` shows the arguments.
 
 **Affected Files/Modules:**
 - `internal/cli/root.go` — the arguments of serve, the read of each named repository, and the messages of its refusals

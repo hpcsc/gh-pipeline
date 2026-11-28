@@ -310,18 +310,47 @@ func TestClient(t *testing.T) {
 			refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
 			require.True(t, limited)
 			require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+			require.NotErrorIs(t, err, github.ErrForbidden)
 		})
 
-		t.Run("a token that GitHub refuses gives the status code and the message of GitHub", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/payments", http.StatusUnauthorized, "bad_credentials.json", nil)
+		t.Run("a 403 that is not a rate limit, such as a token that SAML single sign-on of the organization refuses, gives ErrForbidden, with an error that names the host and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers["https://api.github.com/repos/octo-org/payments"] = answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.","documentation_url":"https://docs.github.com/articles/authenticating-to-a-github-organization-with-saml-single-sign-on/"}`)}
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
 			require.NoError(t, err)
 
 			repository, err := client.Repository(context.Background())
 
 			require.Equal(t, github.Repository{}, repository)
+			require.ErrorIs(t, err, github.ErrForbidden)
+			require.NotErrorIs(t, err, github.ErrTokenRefused)
+			require.EqualError(t, err, "github.com answered 403: Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.")
+		})
+
+		t.Run("a token that GitHub refuses gives ErrTokenRefused, with an error that names the host and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/repos/octo-org/payments", http.StatusUnauthorized, "bad_credentials.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "ghe.example.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.Equal(t, github.Repository{}, repository)
+			require.ErrorIs(t, err, github.ErrTokenRefused)
 			require.NotErrorIs(t, err, github.ErrNotFound)
-			require.ErrorContains(t, err, "github.com answered 401: Bad credentials")
+			require.EqualError(t, err, "ghe.example.com refused the token: Bad credentials")
+		})
+
+		t.Run("any other refusal gives the status code and the message of GitHub, and no ErrTokenRefused or ErrForbidden", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/payments", http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.Equal(t, github.Repository{}, repository)
+			require.NotErrorIs(t, err, github.ErrTokenRefused)
+			require.NotErrorIs(t, err, github.ErrForbidden)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
 		})
 	})
 

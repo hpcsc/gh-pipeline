@@ -15,9 +15,11 @@ import (
 )
 
 var (
-	ErrUnknownRef = errors.New("names no commit")
-	ErrNotChanged = errors.New("GitHub answered that nothing changed since the answer before")
-	ErrNotFound   = errors.New("does not exist")
+	ErrUnknownRef   = errors.New("names no commit")
+	ErrNotChanged   = errors.New("GitHub answered that nothing changed since the answer before")
+	ErrNotFound     = errors.New("does not exist")
+	ErrTokenRefused = errors.New("refused the token")
+	ErrForbidden    = errors.New("answered 403")
 )
 
 type Client struct {
@@ -556,6 +558,12 @@ func (c *Client) explain(err error) error {
 	message := refusal.Message
 	if message == "" {
 		message = http.StatusText(refusal.Response.StatusCode)
+	}
+	switch refusal.Response.StatusCode {
+	case http.StatusUnauthorized:
+		return fmt.Errorf("%s %w: %s", c.host, ErrTokenRefused, message)
+	case http.StatusForbidden:
+		return fmt.Errorf("%s %w: %s", c.host, ErrForbidden, message)
 	}
 	return fmt.Errorf("%s answered %d: %s", c.host, refusal.Response.StatusCode, message)
 }
