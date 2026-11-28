@@ -15,11 +15,10 @@
 
 ## Plan a read of github.Client and its errors as one task
 - Type: pattern
-- Recorded: 2026-11-25
-- Observed: task 1,2,4 — list-every-run-and-job-of-a-commit-in-the-terminal-commit-of-a-ref
-- Learning: Every read and every error mapping of github.Client lands in internal/github/client.go and client_test.go, and the CLI tests of every command land in internal/cli/root_test.go. A breakdown that puts a read and its errors in two tasks makes both touch the same files, so an audit fix there can fold only into the last task that touched them (clerk fixup mark came back ambiguous twice).
-- Apply when: Decomposing a story that adds a read to github.Client or a command to internal/cli
-
+- Recorded: 2026-11-28
+- Observed: task 1 — run-the-board-on-my-own-machine-with-my-gh-login-repositories-named-at-the-start
+- Learning: Every read and every error mapping of github.Client lands in internal/github/client.go and client_test.go, and the CLI tests of every command land in internal/cli/root_test.go. A breakdown that puts a read and its errors in two tasks makes both touch the same files, so an audit fix there can fold only into the last task that touched them (clerk fixup mark came back ambiguous twice). Give each refusal that a caller branches on its sentinel in that task: Client.Repository gave a 401 and a 403 as text, so the CLI task of the named repositories had to add ErrTokenRefused and ErrForbidden to client.go, and its affected files did not list internal/github.
+- Apply when: Decomposing a story that adds a read to github.Client or a command to internal/cli, above all a message that gives different advice for each refusal of GitHub
 ## Name the GitHub edge cases of a derived link as criteria
 - Type: pattern
 - Recorded: 2026-11-25
@@ -397,11 +396,10 @@
 
 ## A worker check outside the write lock must not lead to a keep that can insert
 - Type: recurring-finding
-- Recorded: 2026-11-26
-- Observed: task 4 — see-the-board-change-while-runs-work-runs-from-webhooks
-- Learning: The worker reads the store to decide whether to read GitHub, and GitHub reads cannot happen inside the write lock. When the check said the commit was not held, the worker still called Store.KeepRun, and a backfill that kept the commit in between made KeepRun insert the run with no jobs and no workflow file (audit, medium runtime, round 3). On the path where the check refuses, call no keep that can insert.
-- Apply when: Writing worker code of internal/server that reads the store, then reads GitHub, then writes, such as a push or pull_request delivery that keeps commits that the store did not hold
-
+- Recorded: 2026-11-28
+- Observed: task 2 — run-the-board-on-my-own-machine-with-my-gh-login-repositories-named-at-the-start
+- Learning: The worker reads the store to decide whether to read GitHub, and GitHub reads cannot happen inside the write lock. When the check said the commit was not held, the worker still called Store.KeepRun, and a backfill that kept the commit in between made KeepRun insert the run with no jobs and no workflow file (audit, medium runtime, round 3). On the path where the check refuses, call no keep that can insert. The same shape came back at the start of the local mode: a separate read of the installations before ReplaceRepositories let an installation that another process kept in between lose its repositories (143 of 3000 starts in an audit test). A check that needs no GitHub goes inside the writeLocked transaction of the write it guards, as ReplaceRepositories now does with store.ErrHoldsInstallation; a test that holds the write lock with an uncommitted row (holdWriteLock) proves it.
+- Apply when: Writing code of gh-pipeline that reads the store to decide on a write in another call, in the worker, the backfill or the start of the board, such as a push or pull_request delivery that keeps commits that the store did not hold, or a guard before a replace of the store
 ## The rank of a run delivery is not pipeline.Run.State
 - Type: constraint
 - Recorded: 2026-11-26
@@ -656,10 +654,9 @@
 ## clerk fixup cannot fold a new file or a new message into a task commit
 - Type: constraint
 - Recorded: 2026-11-28
-- Observed: run-a-board-with-no-public-address-polls-within-the-rate-limit
-- Learning: clerk fixup mark refuses a file that no commit of the run touches, such as a new type that a design check asks for, and clerk fixup replay folds only fixup! commits, not amend! commits. Make the commit by hand: git commit --fixup=<sha> for files, and for a message GIT_EDITOR="/bin/cp -f <file>" git commit --fixup=reword:<sha> with a file whose first line is 'amend! <old subject>' (git refuses -F with --fixup); then GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base> and check that the tree did not change.
-- Apply when: Folding design-check or audit fixes that add a new file, or rewording the message of a task commit that is not HEAD, in an implement run of gh-pipeline
-
+- Observed: run-the-board-on-my-own-machine-with-my-gh-login-repositories-named-at-the-start
+- Learning: clerk fixup mark refuses a file that no commit of the run touches, such as a new type that a design check asks for, and clerk fixup replay folds only fixup! commits, not amend! commits. Make the commit by hand: git commit --fixup=<sha> for files, and for a message GIT_EDITOR="/bin/cp -f <file>" git commit --fixup=reword:<sha> with a file whose first line is 'amend! <old subject>' (git refuses -F with --fixup); then GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base> and check that the tree did not change. An audit fix that removes a method or changes a rule leaves false each task message that names it (HoldsInstallations in the named repositories); git commit-tree -S <tree> -p <new parent> -F <message> for each commit of the run, with the author and committer of the old commit, then git update-ref of the branch, rewrites the messages and keeps every tree.
+- Apply when: Folding design-check or audit fixes that add a new file, or rewording the message of a task commit that is not HEAD, in an implement run of gh-pipeline, above all after audit fixes that remove or rename a name that a task message names
 ## clerk finish of the last task refuses an exported method of an interface that only the standard library calls
 - Type: constraint
 - Recorded: 2026-11-28
@@ -687,3 +684,24 @@
 - Observed: task 5 — run-the-board-on-my-own-machine-with-my-gh-login-local-mode-on-the-loopback-address
 - Learning: The local mode of serve listens on 127.0.0.1:8080 by default; root_test.go checks that default by a net.Listen on 127.0.0.1:8080 first, with its error ignored, and expects exit 1 with 'the server cannot listen on 127.0.0.1:8080', so the test gives the same result whether the port is free or another process holds it, and never runs a board on a fixed port. useServeEnv also points HOME and XDG_CACHE_HOME at a temporary folder, so no serve test writes to the cache folder of the account.
 - Apply when: Writing a test of internal/cli for a default of gh-pipeline serve that is a fixed port or a folder of the account, such as the listen address or the data folder of the local mode
+
+## A token that cannot read a repository gets a 404 or a 403 that is not a rate limit
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 4 — run-the-board-on-my-own-machine-with-my-gh-login-repositories-named-at-the-start
+- Learning: GitHub answers 404 for a repository that the token cannot see, and 403 with no rate-limit headers when a policy of the organization refuses the token: SAML single sign-on, an IP allow list, or a fine-grained token with no grant. github.Client.explain gives ErrNotFound for the 404, ErrForbidden for that 403 and ErrTokenRefused for a 401; the breakdown of the named repositories listed only the 404 for 'the token cannot read a repository', and the match-request step found the 403 gap.
+- Apply when: Planning a criterion, a message or an error branch of gh-pipeline for a token that cannot read a repository, such as a refusal at the start of serve, a page that tells of a refused token, or a mapping in github.Client.explain
+
+## The checks of serve that need no GitHub run before serve reads GitHub
+- Type: convention
+- Recorded: 2026-11-28
+- Observed: task 4 — run-the-board-on-my-own-machine-with-my-gh-login-repositories-named-at-the-start
+- Learning: In the local mode, serve calls server.Config.CheckLocalMode (app.json in the data folder, a listen address that is not a loopback address) before it reads the repositories from GitHub, and server.New calls it again. The audit found that a read before those checks gave an operator who forgot the address a message about gh and not the message that the board needs its address (medium, runtime).
+- Apply when: Adding a read of GitHub or of the token of gh to the start of gh-pipeline serve, or a new refusal of server.New in the local mode
+
+## A serve test that expects the start to stop listens on an address that the test holds
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 4 — run-the-board-on-my-own-machine-with-my-gh-login-repositories-named-at-the-start
+- Learning: run in internal/cli/root_test.go calls cli.Run with a context that never ends, so a mutant that lets serve start the board makes the test wait until the time limit of clerk mutants: 15 rows came back TIMED OUT. The refusal tests of serve pass heldAddress(t), so such a mutant fails at once with 'cannot listen' and leaves the data folder that the test checks with NoDirExists.
+- Apply when: Writing a test of internal/cli that expects gh-pipeline serve to stop before the board starts, or closing TIMED OUT rows of clerk mutants on serve
