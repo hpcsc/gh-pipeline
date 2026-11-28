@@ -38,6 +38,7 @@ type backfiller struct {
 	ready       func() bool
 	clients     repositoryClients
 	store       *store.Store
+	deployJobs  *deployJobs
 	liveCommits *liveCommits
 	loop        *schedule.Loop
 
@@ -47,7 +48,7 @@ type backfiller struct {
 }
 
 func newBackfiller(config Config, ready func() bool, clients repositoryClients, store *store.Store) *backfiller {
-	b := &backfiller{config: config, ready: ready, clients: clients, store: store, liveCommits: newLiveCommits(config, store), mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
+	b := &backfiller{config: config, ready: ready, clients: clients, store: store, deployJobs: newDeployJobs(config, store), liveCommits: newLiveCommits(config, store), mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
 	b.loop = schedule.New(time.Hour, b.backfillEach)
 	return b
 }
@@ -227,11 +228,20 @@ func (b *backfiller) keep(ctx context.Context, repository github.Repository) (ke
 		return kept, err
 	}
 
-	toRead, err := b.liveCommits.toRead(ctx, repository)
+	jobsToRead, err := b.deployJobs.toRead(ctx, repository)
 	if err != nil {
 		return kept, err
 	}
-	liveRuns, readErr, err := b.liveCommits.keep(ctx, client, repository.ID, toRead)
+	readErr, err := b.deployJobs.keep(ctx, client, repository.ID, jobsToRead)
+	if err := cmp.Or(err, readErr); err != nil {
+		return kept, err
+	}
+
+	liveToRead, err := b.liveCommits.toRead(ctx, repository)
+	if err != nil {
+		return kept, err
+	}
+	liveRuns, readErr, err := b.liveCommits.keep(ctx, client, repository.ID, liveToRead)
 	kept.runs += liveRuns
 	if err := cmp.Or(err, readErr); err != nil {
 		return kept, err

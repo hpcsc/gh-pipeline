@@ -284,23 +284,23 @@ keep; and keeps each deploy job with `Store.KeepDeployJob`. The backfill calls i
 live commits.
 
 **Acceptance Criteria:**
-- [ ] After the deployments, the backfill reads the deploy job of each deployment whose job the store does not hold:
+- [x] After the deployments, the backfill reads the deploy job of each deployment whose job the store does not hold:
   the job, the run, and the workflow file at the head SHA of the run. The store keeps them, and the deployment gives the
   matrix values of its job.
-- [ ] A deployment whose job the store holds as a job of a backfilled run costs no read.
-- [ ] Two deployments of one run read the run and the workflow file once. A run whose workflow file the deploy job of
+- [x] A deployment whose job the store holds as a job of a backfilled run costs no read.
+- [x] Two deployments of one run read the run and the workflow file once. A run whose workflow file the deploy job of
   another deployment holds costs only the read of the job.
-- [ ] A job that GitHub answers with 404 keeps the deploy job as read with no name. A run or a workflow file that GitHub
+- [x] A job that GitHub answers with 404 keeps the deploy job as read with no name. A run or a workflow file that GitHub
   answers with 404 keeps the job with no file. In each case the backfill goes on and finishes.
-- [ ] A refused read of a job, a run or a file stops the backfill, as each refused read does, and the repository needs a
+- [x] A refused read of a job, a run or a file stops the backfill, as each refused read does, and the repository needs a
   backfill again. In the local mode, these reads stop at one half of the rate limit of the token, as the other reads
   of the backfill do.
-- [ ] The backfill reads the deploy jobs of at most 50 deployments, the newest first, and logs once
+- [x] The backfill reads the deploy jobs of at most 50 deployments, the newest first, and logs once
   `msg="the board reads the deploy jobs of only some deployments of a repository: the newest first"` with the
   repository, read=50 and left_out.
-- [ ] A deployment that leaves the store while the backfill reads its job keeps nothing, and the backfill finishes.
-- [ ] A store that refuses the keep of a deploy job stops the backfill, and the repository needs a backfill again.
-- [ ] The deploy jobs come before the live commits: a test sees the request of the job before the request of the
+- [x] A deployment that leaves the store while the backfill reads its job keeps nothing, and the backfill finishes.
+- [x] A store that refuses the keep of a deploy job stops the backfill, and the repository needs a backfill again.
+- [x] The deploy jobs come before the live commits: a test sees the request of the job before the request of the
   commit of the live deployment.
 
 **Affected Files/Modules:**

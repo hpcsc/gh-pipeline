@@ -82,7 +82,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Read the deploy jobs of the deployments in the backfill",
       "language": "Go",
       "testable": true,

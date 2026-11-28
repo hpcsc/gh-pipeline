@@ -1155,7 +1155,7 @@ func (f *fakeGitHub) answerJobs(repository github.Repository, token string, runI
 
 func (f *fakeGitHub) answerWorkflowFile(repository github.Repository, token, sha, path string, file github.WorkflowFile) *fakeGitHub {
 	return f.answer(
-		fmt.Sprintf("GET https://api.github.com/repos/%s/contents/%s?ref=%s Bearer %s", repository.FullName(), path, sha, token),
+		workflowFileRequest(repository, token, sha, path),
 		http.StatusOK,
 		mustJSON(map[string]any{"type": "file", "path": path, "sha": file.BlobSHA, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(file.Content))}),
 	)
@@ -1177,7 +1177,11 @@ func (f *fakeGitHub) answerDeployments(repository github.Repository, token strin
 		ofEnvironment[deployment.Environment] = append(ofEnvironment[deployment.Environment], deployment)
 		statuses := []map[string]any{}
 		if deployment.Status != "" {
-			statuses = append(statuses, map[string]any{"id": deployment.StatusID, "state": deployment.Status, "created_at": deployment.StatusAt.Format(time.RFC3339)})
+			status := map[string]any{"id": deployment.StatusID, "state": deployment.Status, "created_at": deployment.StatusAt.Format(time.RFC3339)}
+			if deployment.JobID != 0 {
+				status["log_url"] = fmt.Sprintf("https://github.com/%s/actions/runs/30435000/job/%d", repository.FullName(), deployment.JobID)
+			}
+			statuses = append(statuses, status)
 		}
 		f.answer(deploymentStatusRequest(repository, token, deployment.ID), http.StatusOK, mustJSON(statuses))
 	}
@@ -1185,6 +1189,14 @@ func (f *fakeGitHub) answerDeployments(repository github.Repository, token strin
 		f.answer(deploymentsRequest(repository, token, name), http.StatusOK, deploymentsJSON(deployments...))
 	}
 	return f
+}
+
+func (f *fakeGitHub) answerJob(repository github.Repository, token string, job github.JobChange) *fakeGitHub {
+	return f.answer(jobRequest(repository, token, job.Job.ID), http.StatusOK, mustJSON(jobJSON(job.RunID, job.RunAttempt, job.Job)))
+}
+
+func (f *fakeGitHub) answerRun(repository github.Repository, token string, run github.RunOfCommit) *fakeGitHub {
+	return f.answer(runRequest(repository, token, run.Run.ID), http.StatusOK, mustJSON(runJSON(run)))
 }
 
 func (f *fakeGitHub) answerCommitsBehind(repository github.Repository, token, sha, branch, status string, aheadBy int) *fakeGitHub {
@@ -1391,6 +1403,18 @@ func runsInProgressRequest(repository github.Repository, token string) string {
 
 func jobsRequest(repository github.Repository, token string, runID int64) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d/jobs?filter=latest&per_page=100 Bearer %s", repository.FullName(), runID, token)
+}
+
+func jobRequest(repository github.Repository, token string, jobID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/jobs/%d Bearer %s", repository.FullName(), jobID, token)
+}
+
+func runRequest(repository github.Repository, token string, runID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d Bearer %s", repository.FullName(), runID, token)
+}
+
+func workflowFileRequest(repository github.Repository, token, sha, path string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/contents/%s?ref=%s Bearer %s", repository.FullName(), path, sha, token)
 }
 
 func environmentsRequest(repository github.Repository, token string) string {

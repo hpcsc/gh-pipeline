@@ -1090,6 +1090,344 @@ func TestBackfiller(t *testing.T) {
 			})
 		})
 
+		workersPath := ".github/workflows/workers.yml"
+		workersFile := github.WorkflowFile{
+			BlobSHA: "4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f",
+			Content: "name: Workers\non: push\njobs:\n  workers:\n    name: Deploy ${{ matrix.service }} to workers\n    strategy:\n      matrix:\n        service: [invoices, payouts]\n    runs-on: ubuntu-latest\n    environment: workers\n    steps:\n      - run: ./deploy\n",
+		}
+		workersRun := github.RunOfCommit{HeadSHA: addRetry.SHA, Run: pipeline.Run{
+			ID: 30435001, WorkflowName: "Workers", WorkflowPath: workersPath, Event: "push", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1,
+			URL: "https://github.com/octo-org/payments/actions/runs/30435001", CreatedAt: yesterday, StartedAt: yesterday.Add(time.Minute), EndedAt: yesterday.Add(5 * time.Minute),
+		}}
+		deployJobOf := func(jobID int64, service string) github.JobChange {
+			return github.JobChange{RunID: workersRun.Run.ID, RunAttempt: 1, Job: pipeline.Job{ID: jobID, Name: "Deploy " + service + " to workers", Status: "completed", Conclusion: "success", StartedAt: yesterday.Add(time.Minute), EndedAt: yesterday.Add(4 * time.Minute)}}
+		}
+		toWorkers := func(id, jobID int64, status string) pipeline.Deployment {
+			deployed := deployment(id, "workers", status)
+			deployed.JobID = jobID
+			return deployed
+		}
+		withMatrixValues := func(deployed pipeline.Deployment, matrixValues string) pipeline.Deployment {
+			deployed.MatrixValues = matrixValues
+			return deployed
+		}
+		gitHubWithDeployJobs := func(newestFirst ...pipeline.Deployment) *fakeGitHub {
+			return gitHubWithDeployments([]string{"workers"}, newestFirst...).
+				answerRun(paymentsOfOctoOrg, tokenOfOctoOrg, workersRun).
+				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, workersPath, workersFile)
+		}
+		jobOf := func(jobID int64) string {
+			return strings.TrimSuffix(jobRequest(paymentsOfOctoOrg, tokenOfOctoOrg, jobID), " Bearer "+tokenOfOctoOrg)
+		}
+		runOfWorkers := strings.TrimSuffix(runRequest(paymentsOfOctoOrg, tokenOfOctoOrg, workersRun.Run.ID), " Bearer "+tokenOfOctoOrg)
+		fileOfWorkers := strings.TrimSuffix(workflowFileRequest(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, workersPath), " Bearer "+tokenOfOctoOrg)
+
+		t.Run("after the deployments, the backfill reads the deploy job of each deployment whose job the store does not hold, the run of the job and the workflow file at the head SHA of the run, the store keeps them, and the deployment gives the matrix values of its job", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				live := toWorkers(1810, 86210001, "success")
+				gitHub := gitHubWithDeployJobs(live).answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices"))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=1`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, withSubjectOfAddRetry(withMatrixValues(upToDate(live), "invoices")), deploymentsIn(t, opened, paymentsOfOctoOrg))
+				path, file, found, err := opened.WorkflowFileOfRun(context.Background(), paymentsOfOctoOrg.ID, workersRun.Run.ID)
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Equal(t, workersPath, path)
+				require.Equal(t, workersFile, file)
+				requests := gitHub.requests()
+				require.Equal(t, 1, requestCount(gitHub, jobOf(86210001)))
+				require.Equal(t, 1, requestCount(gitHub, runOfWorkers))
+				require.Equal(t, 1, requestCount(gitHub, fileOfWorkers))
+				require.Less(t, slices.Index(requests, "GET https://api.github.com/repos/octo-org/payments/deployments/1810/statuses?per_page=1"), slices.Index(requests, jobOf(86210001)))
+			})
+		})
+
+		t.Run("a deployment whose job the store holds as a job of a run that the backfill kept, with its workflow file, costs no read of its deploy job", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				live := toWorkers(1810, 86210001, "success")
+				withJobs := workersRun.Run
+				withJobs.Jobs = []pipeline.Job{deployJobOf(86210001, "invoices").Job}
+				gitHub := gitHubWithDeployJobs(live).answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, withJobs)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments`)
+				require.Equal(t, withSubjectOfAddRetry(withMatrixValues(upToDate(live), "invoices")), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Zero(t, requestCount(gitHub, jobOf(86210001)))
+				require.Zero(t, requestCount(gitHub, runOfWorkers))
+			})
+		})
+
+		t.Run("two deployments of one run read the run and its workflow file once, because the second takes the file that the deploy job of the first holds", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				inProgress := toWorkers(1811, 86210002, "in_progress")
+				live := toWorkers(1810, 86210001, "success")
+				gitHub := gitHubWithDeployJobs(inProgress, live).
+					answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices")).
+					answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210002, "payouts"))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=2`)
+				require.Equal(t, withSubjectOfAddRetry(withMatrixValues(inProgress, "payouts"), withMatrixValues(upToDate(live), "invoices")), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, 1, requestCount(gitHub, jobOf(86210001)))
+				require.Equal(t, 1, requestCount(gitHub, jobOf(86210002)))
+				require.Equal(t, 1, requestCount(gitHub, runOfWorkers))
+				require.Equal(t, 1, requestCount(gitHub, fileOfWorkers))
+				require.Equal(t, 1, rowsIn(t, dataFolder, "workflow_files"))
+			})
+		})
+
+		t.Run("a deploy job of a run whose workflow file the store holds from the runs that the backfill kept costs only the read of the job", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				live := toWorkers(1810, 86210001, "success")
+				gitHub := gitHubWithDeployJobs(live).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, workersRun.Run).
+					answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices"))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments`)
+				require.Equal(t, withSubjectOfAddRetry(withMatrixValues(upToDate(live), "invoices")), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, 1, requestCount(gitHub, jobOf(86210001)))
+				require.Zero(t, requestCount(gitHub, runOfWorkers))
+				require.Equal(t, 1, requestCount(gitHub, fileOfWorkers))
+			})
+		})
+
+		t.Run("a store that cannot read the workflow file of the run of a deploy job stops the backfill with a log line that names the run, and the deploy job stays to read", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				live := toWorkers(1810, 86210001, "success")
+				gitHub := gitHubWithDeployJobs(live).answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices"))
+				held := &holdingGitHub{gitHub: gitHub, held: "/actions/jobs/86210001", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, held.arrived)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `ALTER TABLE runs RENAME TO runs_aside`)
+
+				close(held.release)
+
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=1 error="the server cannot read the workflow file of the run 30435001 of the repository 718302541`)
+				execute(t, operator, `ALTER TABLE runs_aside RENAME TO runs`)
+				toRead := live
+				toRead.JobToRead = true
+				require.Equal(t, withSubjectOfAddRetry(toRead), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
+		})
+
+		for _, notGiven := range []struct {
+			name    string
+			request string
+		}{
+			{name: "a run", request: runRequest(paymentsOfOctoOrg, tokenOfOctoOrg, workersRun.Run.ID)},
+			{name: "a workflow file", request: workflowFileRequest(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, workersPath)},
+		} {
+			t.Run("two deployments of "+notGiven.name+" that GitHub answers with 404 read the run and the workflow file once, keep their deploy jobs as read with no matrix values, and the backfill finishes", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					inProgress := toWorkers(1811, 86210002, "in_progress")
+					live := toWorkers(1810, 86210001, "success")
+					gitHub := gitHubWithDeployJobs(inProgress, live).
+						answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices")).
+						answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210002, "payouts")).
+						answer(notGiven.request, http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
+					board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+					requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=2`)
+					require.Equal(t, withSubjectOfAddRetry(inProgress, upToDate(live)), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+					require.Equal(t, 1, requestCount(gitHub, runOfWorkers))
+					require.LessOrEqual(t, requestCount(gitHub, fileOfWorkers), 1)
+				})
+			})
+		}
+
+		t.Run("a deploy job that GitHub answers with 404 is kept as read with no name and no matrix values, costs no read of a run, and the backfill finishes", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				live := toWorkers(1810, 86210001, "success")
+				gitHub := gitHubWithDeployJobs(live)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=1`)
+				require.Equal(t, withSubjectOfAddRetry(upToDate(live)), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, 1, requestCount(gitHub, jobOf(86210001)))
+				require.Zero(t, requestCount(gitHub, runOfWorkers))
+			})
+		})
+
+		refusedDeployJobReads := []struct {
+			read    string
+			request string
+		}{
+			{read: "a deploy job", request: jobRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 86210001)},
+			{read: "the run of a deploy job", request: runRequest(paymentsOfOctoOrg, tokenOfOctoOrg, workersRun.Run.ID)},
+			{read: "the workflow file of the run of a deploy job", request: workflowFileRequest(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, workersPath)},
+		}
+		for _, refused := range refusedDeployJobReads {
+			t.Run("a refusal of "+refused.read+" stops the backfill, the deploy job stays to read, and the repository needs a backfill again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					live := toWorkers(1810, 86210001, "success")
+					gitHub := gitHubWithDeployJobs(live).
+						answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices")).
+						answer(refused.request, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+					board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+					requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=1 error="github.com answered 500: Server Error"`)
+					require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+					toRead := live
+					toRead.JobToRead = true
+					require.Equal(t, withSubjectOfAddRetry(toRead), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				})
+			})
+		}
+
+		t.Run("the backfill reads the deploy jobs of at most 50 deployments, the newest first, and logs how many it left out", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubWithDeployments(nil)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				var queued []pipeline.Deployment
+				for n := int64(0); n <= 50; n++ {
+					queued = append(queued, toWorkers(1900+n, 86230000+n, "queued"))
+				}
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, queued))
+				require.NoError(t, opened.MarkToBackfill(context.Background(), paymentsOfOctoOrg.ID))
+
+				time.Sleep(time.Hour)
+				synctest.Wait()
+
+				requireLogged(t, log, `level=WARN msg="the board reads the deploy jobs of only some deployments of a repository: the newest first" repository=octo-org/payments read=50 left_out=1`)
+				require.Equal(t, 1, strings.Count(log.String(), "the board reads the deploy jobs of only some deployments"))
+				requests := strings.Join(gitHub.requests(), "\n")
+				require.Equal(t, 50, strings.Count(requests, "/actions/jobs/"))
+				require.NotContains(t, requests, jobOf(86230000))
+				require.Contains(t, requests, jobOf(86230001))
+				require.Contains(t, requests, jobOf(86230050))
+			})
+		})
+
+		t.Run("a deployment that leaves the store while the backfill reads its deploy job keeps nothing, and the backfill finishes", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubWithDeployJobs(toWorkers(1810, 86210001, "success")).answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices"))
+				held := &holdingGitHub{gitHub: gitHub, held: "/actions/jobs/86210001", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, held.arrived)
+				execute(t, asOperator(t, dataFolder), `DELETE FROM deployments WHERE id = 1810`)
+
+				close(held.release)
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments`)
+				require.Equal(t, 0, rowsIn(t, dataFolder, "deployments"))
+				require.Equal(t, 0, rowsIn(t, dataFolder, "workflow_files"))
+			})
+		})
+
+		t.Run("a deployment that leaves the store while the backfill reads its deploy job leaves the workflow file of its run to a later deployment of the same run, which reads the run no more", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				live := toWorkers(1810, 86210001, "success")
+				gitHub := gitHubWithDeployJobs(toWorkers(1811, 86210002, "in_progress"), live).
+					answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices")).
+					answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210002, "payouts"))
+				held := &holdingGitHub{gitHub: gitHub, held: "/actions/jobs/86210002", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, held.arrived)
+				execute(t, asOperator(t, dataFolder), `DELETE FROM deployments WHERE id = 1811`)
+
+				close(held.release)
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments`)
+				require.Equal(t, withSubjectOfAddRetry(withMatrixValues(upToDate(live), "invoices")), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, 1, requestCount(gitHub, runOfWorkers))
+				require.Equal(t, 1, requestCount(gitHub, fileOfWorkers))
+			})
+		})
+
+		t.Run("a store that refuses the keep of a deploy job stops the backfill with a log line that names the cause, and the repository needs a backfill again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubWithDeployJobs(toWorkers(1810, 86210001, "success")).answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices"))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse BEFORE UPDATE OF job_name ON deployments BEGIN SELECT RAISE(ABORT, 'the store refuses the deploy job'); END`)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=1 error="the server cannot keep the deploy job of the deployment 1810 of the repository 718302541`)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
+		})
+
+		t.Run("the backfill reads the deploy jobs before the live commits", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				live := ofRelease(1806, "workers")
+				live.JobID = 86210001
+				gitHub := answerReleaseCommit(gitHubWithDeployJobs(live), ciRunAt(30434001, yesterday)).answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices"))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments`)
+				requests := gitHub.requests()
+				require.Contains(t, requests, commitOfRelease)
+				require.Less(t, slices.Index(requests, jobOf(86210001)), slices.Index(requests, commitOfRelease))
+				require.Equal(t, "invoices", deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg)[0].MatrixValues)
+			})
+		})
+
 		t.Run("a repository that joins the store gets its backfill: the default branch, its last 50 commits, and the runs of each commit with their jobs, and the log names it with the number of commits and runs that it kept", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
