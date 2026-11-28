@@ -370,16 +370,16 @@ a dump test and headless Chrome".
 deployment, what the backfill reads and what it costs.
 
 **Acceptance Criteria:**
-- [ ] A section tells the page `/repositories/{owner}/{name}/environments`: who can open it, each part of a row, the
+- [x] A section tells the page `/repositories/{owner}/{name}/environments`: who can open it, each part of a row, the
   rule of the live deployment and of the newer deployment, the subject and the links by what the store holds, and the
   message of a repository with no deployment. It says that the page shows what the backfill read.
-- [ ] "The Store" lists the table `deployments` and its columns, and tells that the tables of version 4 rebuild the
+- [x] "The Store" lists the table `deployments` and its columns, and tells that the tables of version 4 rebuild the
   tables of the backfill of an older store, so each repository gets a new backfill at the first start.
-- [ ] "The Backfill" tells the reads of the deployments, the bound of 10 statuses for each environment, the 100 newest
+- [x] "The Backfill" tells the reads of the deployments, the bound of 10 statuses for each environment, the 100 newest
   deployments that the store keeps of each environment, the end of the part of the deployments after a 403, and the
   count of deployments in its log lines.
-- [ ] "The Calls to GitHub" gives the calls of the deployments in a backfill, with an example.
-- [ ] No sentence of `docs/server.md` says any more that no page of the board shows the deployments. A search of the
+- [x] "The Calls to GitHub" gives the calls of the deployments in a backfill, with an example.
+- [x] No sentence of `docs/server.md` says any more that no page of the board shows the deployments. A search of the
   file for `deploy` finds no statement that this change made false.
 
 **Affected Files/Modules:**

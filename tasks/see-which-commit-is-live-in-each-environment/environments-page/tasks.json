@@ -128,7 +128,7 @@
     },
     {
       "n": 6,
-      "done": false,
+      "done": true,
       "title": "Document the environments page, the deployments in the store and their backfill",
       "language": "Markdown",
       "testable": false,

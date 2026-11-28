@@ -252,8 +252,9 @@ token from `gh` again at these times, and at no other time:
 
 Requests at the same time wait for one read. With no token from `gh`, the board sends no request to GitHub.
 
-While GitHub refuses the token, or `gh` holds no token for the host, `/`, the page of each repository and the page of
-each commit show the reason above their data, and the data stays as the store holds it:
+While GitHub refuses the token, or `gh` holds no token for the host, `/`, the page of each repository, the page of
+each commit and the environments page of each repository show the reason above their data, and the data stays as the
+store holds it:
 
 | Cause | The message on each page |
 | --- | --- |
@@ -446,7 +447,7 @@ delivery:
 | File | Holds |
 | --- | --- |
 | `app.json` | With a public address, the credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
-| `board.db` | The store: the installations of the App and their repositories, from the deliveries of webhooks or from the reads of the installations in the poll mode, or in the local mode the repositories that the start names; the commits, runs, jobs, workflow files and pull requests that the backfill of each repository, the worker and, in the poll mode and the local mode, the poll keep; and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db` | The store: the installations of the App and their repositories, from the deliveries of webhooks or from the reads of the installations in the poll mode, or in the local mode the repositories that the start names; the commits, runs, jobs, workflow files and pull requests that the backfill of each repository, the worker and, in the poll mode and the local mode, the poll keep; the deployments that the backfill keeps; and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
 The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
@@ -457,7 +458,8 @@ In the local mode, the data folder holds no credentials file: a data folder with
 [The Local Mode](#the-local-mode) tells. With no data folder named, the data folder is the folder `gh-pipeline` in the
 cache folder of the account. The store of the local mode holds the repositories that the start names and no
 installation. The local mode writes no delivery to it. Its backfill and its poll keep the commits, runs, jobs, workflow
-files and pull requests of those repositories, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
+files and pull requests of those repositories, and its backfill keeps their deployments, as
+[The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
 
 ### The Credentials File
 
@@ -483,6 +485,7 @@ these tables:
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `started_at` and `ended_at` |
 | `workflow_files` | `repository_id`, `path` and `blob_sha`, the SHA that GitHub gives the content of the file | `content`, the content of the workflow file as GitHub gives it |
 | `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
+| `deployments` | `repository_id` and `id`, the deployment ID | `environment`, the name of the environment of the deployment; `sha`, the commit that it deployed; `ref`, the branch of the deploy with no `refs/heads/`, or a tag or a SHA as GitHub gives it; `created_at` in UTC; and of the newest status that the board read of the deployment `status`, its state as GitHub gives it, `status_id`, its ID, and `status_at`, its time in UTC. A deployment of which the board read no status has an empty `status` and the `status_id` 0 |
 | `backfills` | `repository_id` | `finished_at`, the time in UTC when the backfill of the repository finished |
 
 A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. The
@@ -491,8 +494,17 @@ time in the order that it kept them. The head commit of a pull request is not a 
 backfill or a push to the default branch kept it as a commit of the default branch too. The store gives the pull requests of a repository by number,
 newest first. The store keeps each workflow file once for its repository, path and blob SHA: the runs of many commits
 with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs of those
-runs, its workflow files, its pull requests and its backfill with it. The store keeps a delivery for 14 days, and a run
+runs, its workflow files, its pull requests, its deployments and its backfill with it. The store keeps a delivery for 14 days, and a run
 for the days to keep runs, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells.
+
+The store gives the deployments of a repository newest first by ID, each with the subject of the commit that the store
+holds for its SHA in that repository, as a commit of the default branch or as the head commit of a pull request. A
+deployment that the store holds takes the status of a keep only when the ID of that status is greater than the ID of the
+status that it holds, or when it holds no status, so an older status never replaces a newer one. After each keep, the
+store holds at most the 100 newest deployments, by ID, of each environment of the keep, and deletes the older ones. The
+store deletes no deployment by its age: an environment that someone deletes on GitHub keeps its deployments, and its row
+on [The Environments Page](#the-environments-page), until its repository leaves the store or the store rebuilds its
+tables.
 
 In the local mode, each start makes the store hold exactly the repositories that it names, as
 [The Repositories of the Local Mode](#the-repositories-of-the-local-mode) tells, with `installation_id` 0. A repository
@@ -507,10 +519,12 @@ the version of the tables that the server makes:
 
 - A store of the same version keeps all of its rows.
 - A store that an earlier version of the server made drops and creates again the tables that the backfill fills:
-  `commits`, `runs`, `jobs`, `workflow_files`, `pull_requests` and `backfills`. The store keeps its installations,
-  repositories and deliveries, and the backfill reads each repository again, as [The Backfill](#the-backfill) tells. The
-  server makes this change in one step, so an error during the change leaves the store as it was, and the start stops
-  with a message that names the file.
+  `commits`, `runs`, `jobs`, `workflow_files`, `pull_requests`, `deployments` and `backfills`. The store keeps its
+  installations, repositories and deliveries, and the backfill reads each repository again, as
+  [The Backfill](#the-backfill) tells. The server makes this change in one step, so an error during the change leaves the
+  store as it was, and the start stops with a message that names the file. The tables of version 4 are the first with
+  `deployments`, so the first start of a server with them on a store of version 3 or older backfills each repository
+  again, at the cost that [The Calls to GitHub](#the-calls-to-github) gives.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -530,7 +544,7 @@ link to its log, and the setup page shows a signed-in viewer the App and its ins
 sign-ins do not stay: after a restart, each viewer signs in again.
 
 The store stays: the installations, the repositories, the commits, runs, jobs and workflow files, the pull requests, the
-backfills that finished, and the deliveries. A repository whose backfill finished is not read again, unless the worker
+deployments, the backfills that finished, and the deliveries. A repository whose backfill finished is not read again, unless the worker
 or the poll marked it to backfill, as [A New Run](#a-new-run) and [The Poll of the Repositories](#the-poll-of-the-repositories)
 tell. The first start of a server that makes a newer version of the
 tables reads every repository again, as [The Store](#the-store) tells. With a GitHub App, at start the worker works each
@@ -817,7 +831,8 @@ The rule has these limits:
 
 ### Updates With No Reload
 
-An open page of a repository or of a commit follows the updates of its repository. After the worker, or in the poll
+An open page of a repository, of a commit or of the environments of a repository follows the updates of its
+repository. After the worker, or in the poll
 mode and the local mode the poll, keeps the change of a run, a job, a push or a pull request of the repository, the
 server sends an update to each open page of that repository. In the poll mode and in the local mode, a change shows
 after the next pass of the poll that reads the repository: a pass of 20 repositories whose reads take a second each
@@ -827,7 +842,8 @@ carries no data. On each update, the page fetches the page of the commit that it
 when it shows no commit, with the rules of the page. Then it changes five parts: the message of a problem with the token
 of `gh`, which only the local mode shows, the list of pushes and open pull requests, the header of the selected commit,
 the graph, and the other runs on the SHA. It also takes from the fetched page the address that it fetches on the next
-update.
+update. The environments page fetches its own address and changes its own parts, as
+[The Environments Page](#the-environments-page) tells.
 
 - The selected commit stays the commit that the page shows, and its row stays marked. A new push shows at the top of
   the list. A page that shows no commit shows the newest push, selected, when the first push comes.
@@ -994,6 +1010,59 @@ graph. Under the graph, the list "Other runs on this SHA" shows each of them, an
 
 A commit with no other run shows no list. A commit with only other runs shows that GitHub has no workflow run for it,
 no graph, and the list.
+
+## The Environments Page
+
+The page `/repositories/{owner}/{name}/environments`, for example
+`https://board.example.com/repositories/octo-org/payments/environments`, shows the live commit of each environment of one
+repository. A deployment is the record that GitHub keeps of one deploy of a commit to an environment, for example by a
+job of GitHub Actions that names an environment. The page shows each deployment that the store holds, also one that a
+tool other than GitHub Actions created.
+
+The same viewers can open the page as the page of its repository, as
+[The Page of a Repository](#the-page-of-a-repository) tells. With a public address, only a signed-in viewer whose list
+from GitHub holds the repository can open it, and any other viewer gets the answer 404 with no data of the repository,
+also when the store holds deployments of it. A browser with no sign-in goes to /signin, which keeps the path of the
+page. In the local mode, the page of a repository that the start names answers each request to the loopback address,
+with no sign-in. In each mode, the page asks the browser to keep no copy of it. The page links to the list of
+repositories and to the page of its repository. The page of a repository has no link to it: open it by its address.
+
+The page has one row for each environment that a deployment in the store names, sorted by name with no regard to case.
+GitHub matches the names of environments with no regard to case, so deployments whose environment names differ only in
+case, for example `Production` and `production`, have one row, with the name of the newest of them. Each row shows:
+
+- The name of the environment.
+- The live commit. The live deployment of an environment is its newest deployment, by deployment ID, whose newest
+  status is `success`. An older deployment does not count, also when GitHub keeps its status `success`, as it does for
+  a production environment. A deployment with the status `inactive`, or with no status, is never the live deployment.
+  The row shows the short SHA of the commit of the live deployment, its subject when the store holds the commit, and the
+  time of the deploy: the time of the status `success`, in UTC. A row with no live deployment says "No successful
+  deploy found".
+- The newer deploy: the newest deployment after the live deployment, or the newest deployment when the environment has
+  no live deployment, when it is in progress or failed. "In progress" stands for the statuses `queued`, `pending`,
+  `waiting` and `in_progress`, and "Failed" for `failure` and `error`, each with the short SHA of that deployment. A
+  newest deployment with the status `inactive`, or with no status, shows no newer deploy.
+
+Each short SHA links to the page of its commit on the board, as [The Page of a Commit](#the-page-of-a-commit) tells,
+when the store holds the commit: a commit of the default branch or the head commit of a pull request. Any other short
+SHA, for example of a commit of a release branch or of an old deploy, links to the commit on GitHub: on github.com with a
+public address, or on the host of the local mode. A live commit that the store does not hold shows no subject. The page
+reads no commit from GitHub.
+
+A repository with no deployment in the store shows that the board holds no deployment of it. When the store gives an
+error, the page shows a message and answers 500, and the log names the repository and the cause:
+
+```
+level=ERROR msg="the board cannot read the deployments of a repository" repository=octo-org/payments error="the server cannot read the deployments of the repository 718302541: database is locked"
+```
+
+The rows show the deployments that the backfill read, as [The Backfill](#the-backfill) tells. No webhook and no poll
+reads a deployment, so a deploy after the backfill of the repository, and a new status of a deployment that the store
+holds, change no row. The page follows the updates of its repository, as
+[Updates With No Reload](#updates-with-no-reload) tells. On each update, it fetches its own address and changes three
+parts: the message of a problem with the token of `gh`, which only the local mode shows, the table of the environments,
+and the address that it fetches on the next update. So a push that brings a live commit to the store gives its row the
+subject and the link to the board.
 
 ## Webhooks
 
@@ -1302,8 +1371,8 @@ store keeps the listed set:
   its name. A repository that the operator renames, or moves to another account on which the App is installed, keeps
   its commits, runs and pull requests.
 - Each repository that GitHub no longer lists leaves the store, and so does each installation that GitHub no longer
-  lists, with its repositories. A repository that leaves takes its commits, runs, jobs, workflow files, pull requests
-  and backfill with it, as after an installation delivery.
+  lists, with its repositories. A repository that leaves takes its commits, runs, jobs, workflow files, pull requests,
+  deployments and backfill with it, as after an installation delivery.
 - A suspended installation keeps the repositories that the store holds for it, because GitHub lists no repositories of
   a suspended installation.
 
@@ -1358,7 +1427,8 @@ A pass reads one repository at a time, with one request at a time, in this order
 A run is not completed when its status is not `completed`. The poll keeps the new state of such a run only after it
 kept the jobs of the run. So a run that ends between two passes shows its end and the end of each of its jobs, also when
 it is no longer among the newest 100 runs, and a run whose jobs the poll cannot read stays not completed until a pass
-reads them. The poll reads no deployment, because no page of the board shows them.
+reads them. The poll reads no deployment: [The Environments Page](#the-environments-page) shows the deployments that
+the backfill read.
 
 In the poll mode and in the local mode, an open pull request that the store holds stays when it is no longer among
 the 100 that GitHub updated last: the poll reads it alone once, and the list of the closed pull requests tells when it closes. A backfill keeps only
@@ -1508,7 +1578,8 @@ level=WARN msg="the poll cannot read the rate limit of the token from GitHub, an
 
 The backfill of a repository is the read of the last 50 commits of its default branch, of its open and merged pull
 requests, and of the runs of each of those commits and of the head commit of each open pull request, with their jobs and
-their workflow files. [The Page of a Repository](#the-page-of-a-repository) shows them. No page shows the state of a
+their workflow files, and of its deployments. [The Page of a Repository](#the-page-of-a-repository) shows the commits
+and the pull requests, and [The Environments Page](#the-environments-page) shows the deployments. No page shows the state of a
 backfill: the log of the server tells the backfill of each repository.
 
 With a GitHub App, the server reads a repository through an installation token of the App: a token that GitHub gives
@@ -1568,6 +1639,32 @@ the pull requests that this backfill read and those that deliveries changed duri
 that stopped kept others. An empty repository, a commit with no runs and a repository with no pull request finish their
 backfill too.
 
+Then the backfill reads the deployments. It takes the environments that the 100 newest deployments of the repository
+name, for example an environment that someone deleted on GitHub, and then the environments that GitHub lists for the
+repository, 100 in each call. It reads the deployments of at most 50 of those environments, in that order, so a
+repository with many environments, for example one for each pull request, does not use up the rate limit. The log names
+the number of environments that it left out. For each environment, it reads the 100 newest deployments, and then the
+newest status of each,
+newest first, until it reads a deployment with the status `success`, and at most 10 deployments. The store keeps each
+deployment that the backfill read a status of, with that status, and each deployment with no status among them. A
+deployment whose statuses GitHub answers with 404 is not kept, and the backfill goes on. An environment with no
+`success` among its 10 newest deployments has no live deployment, and the store keeps at most the 100 newest deployments
+of each environment, as [The Store](#the-store) tells.
+
+GitHub answers 403 to a token that cannot read the environments or the deployments, for example a token whose
+permissions leave them out. A 403 of the list of environments gives no environment from that list: the backfill takes
+the environments that the deployments name, and the log tells it. A 403 of a read of the deployments or of a status ends
+the part of the deployments: the deployments that the store kept before it stay, the log tells it, and the backfill
+finishes. A 404 of the list of environments, or of the deployments of the repository or of an environment, gives no
+environment or no deployment, and logs nothing, because GitHub can answer 404 for a repository whose plan has no
+environments:
+
+```
+level=WARN msg="the backfill reads the deployments of only some environments of a repository: first those of its newest deployments, then those that GitHub lists" repository=octo-org/payments read=50 left_out=12
+level=WARN msg="the backfill cannot read the environments of a repository, and takes the environments that its deployments name" repository=octo-org/payments error="github.com answered 403: Resource not accessible by integration"
+level=WARN msg="the backfill cannot read the deployments of a repository, and reads no more of them" repository=octo-org/payments error="github.com answered 403: Resource not accessible by integration"
+```
+
 The backfill reads a repository once, unless the worker or the poll marks it to backfill. After the backfill, each push
 to the default branch brings its commits, as [A Push](#a-push) tells, the open pull requests follow their webhooks, as
 [A Pull Request](#a-pull-request) tells, and the runs and the jobs of the commits follow their webhooks, as
@@ -1575,18 +1672,18 @@ to the default branch brings its commits, as [A Push](#a-push) tells, the open p
 poll bring the same changes, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. The store keeps the last attempt of each run, with
 the workflow file at its commit. A repository that leaves the store and joins it again during its backfill is not marked
 backfilled, and gets a new backfill of all its commits. A repository that leaves the store during its backfill keeps no
-commits, runs or pull requests in the store, and the log tells it:
+commits, runs, pull requests or deployments in the store, and the log tells it:
 
 ```
 level=INFO msg="the backfill of a repository ended, because the repository left the store" repository=octo-org/ledger
 ```
 
-The log names each repository whose backfill finished, with the number of commits, runs and open pull requests that
-it kept. The runs include the runs of the head commits of the open pull requests that are not commits of the default
-branch:
+The log names each repository whose backfill finished, with the number of commits, runs, open pull requests and
+deployments that it kept. The runs include the runs of the head commits of the open pull requests that are not commits
+of the default branch. Each count counts a row once, after the store kept it:
 
 ```
-level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=50 runs=260 open_pull_requests=12
+level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=50 runs=260 open_pull_requests=12 deployments=4
 ```
 
 ### The Calls to GitHub
@@ -1605,16 +1702,23 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 | The merged pull requests | 1, for the 100 closed pull requests that GitHub updated last |
 | The jobs of each run | 1 for each run that the backfill keeps, of a commit or of a head commit, and 1 more for each 100 jobs of a run after the first 100 |
 | The workflow files of each commit | 1 for each workflow path of the runs that the backfill keeps of a commit or of a head commit |
+| The environments | 1 for each 100 environments that GitHub lists, and 1 for a repository with none |
+| The 100 newest deployments of the repository | 1 |
+| The 100 newest deployments of each environment | 1 for each environment that GitHub lists or that the 100 newest deployments of the repository name, at most 50 |
+| The newest status of each deployment | 1 for each deployment that the backfill reads, newest first until the first with the status `success`, and at most 10 for each environment |
 
-For example, a repository with 4 runs from 4 workflow files on each of its last 50 commits, and with no open pull
-request, costs about 3 + 50 + 200 + 200 + 2 = 455 calls: 3 for the token, the default branch and the commits, 50 for
-the runs, 200 for the jobs, 200 for the workflow files and 2 for the pull requests. With 50 open pull requests whose
-head commits are not commits of the default branch, each with 4 runs from 4 workflow files on its head commit, the
-backfill costs 50 + 50 + 200 + 200 = 500 more calls, about 955 in all. The store keeps the workflow files, and the page
+For example, a repository with 4 runs from 4 workflow files on each of its last 50 commits, with no open pull request
+and no deployment, costs about 3 + 50 + 200 + 200 + 2 + 2 = 457 calls: 3 for the token, the default branch and the
+commits, 50 for the runs, 200 for the jobs, 200 for the workflow files, 2 for the pull requests and 2 for the
+environments and the deployments. With 50 open pull requests whose head commits are not commits of the default branch,
+each with 4 runs from 4 workflow files on its head commit, the backfill costs 50 + 50 + 200 + 200 = 500 more calls,
+about 957 in all. A repository with the 3 environments `staging`, `production` and `docs`, whose newest deployments
+succeeded, costs 3 + 3 = 6 more calls for the deployments: 1 for the newest deployments of each environment, and 1
+for the newest status of each. The store keeps the workflow files, and the page
 finds the upstream run of each `workflow_run` run from them, as the CLI does from the file that it reads.
 
 In the local mode, the first backfill of many repositories can reach the stop at one half of the rate limit of the
-token. For example, 5 busy repositories of about 955 calls each cost about 4,775 calls, and 2,500 calls are above one
+token. For example, 5 busy repositories of about 957 calls each cost about 4,785 calls, and 2,500 calls are above one
 half of a limit of 5,000. The backfill reads the repositories one at a time, so it keeps the first two whole and stops
 in the third, when the calls left reach 2,500. The commits, runs and pull requests that it kept stay, and the log says
 that the backfill of the third repository stopped and names the time of the reset, as
@@ -1706,14 +1810,15 @@ of 5,000 calls each hour, which the other `gh` commands of that person share.
 ### A Backfill That Stops
 
 A rate limit, or any other refusal of GitHub, stops the backfill of that repository. This includes a refusal of the read
-of the pull requests, of a head commit or of its runs. In the local mode, the stop at one half of the rate limit of the
+of the pull requests, of a head commit or of its runs, and a refusal of the read of the environments, of the deployments
+or of a status other than the 403 and the 404 that [The Backfill](#the-backfill) tells. In the local mode, the stop at one half of the rate limit of the
 token stops it too, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. The commits, runs and pull
-requests that the backfill kept stay in the store, and the backfill of the next repository starts. The log names the
-repository, the number of commits, runs and open pull requests that the backfill kept, and the cause. For a rate limit,
-the cause tells the time when the limit resets:
+requests and the deployments that the backfill kept stay in the store, and the backfill of the next repository starts.
+The log names the repository, the number of commits, runs, open pull requests and deployments that the backfill kept,
+and the cause. For a rate limit, the cause tells the time when the limit resets:
 
 ```
-level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=12 runs=40 open_pull_requests=0 error="the token used up a rate limit of GitHub, which resets at 15:04:05 AEDT"
+level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=12 runs=40 open_pull_requests=0 deployments=0 error="the token used up a rate limit of GitHub, which resets at 15:04:05 AEDT"
 ```
 
 The server reads the repository again at the next start, after the next delivery that changes the repositories of an
@@ -1731,7 +1836,7 @@ In each mode, at start and every hour, the server deletes:
   days, 90 when it is not given. A run created after that time stays.
 - Each delivery that the server received more than 14 days before, worked or not.
 
-The commits, the workflow files and the pull requests stay. The backfill, the worker and the poll keep no run that GitHub
+The commits, the workflow files, the pull requests and the deployments stay. The backfill, the worker and the poll keep no run that GitHub
 created before the days to keep runs, so a deleted run does not come back. The log tells the number of runs and of deliveries
 that each deletion removed:
 
