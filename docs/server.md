@@ -84,10 +84,18 @@ In the poll mode, the value is `learns_of_changes="by polls of GitHub"`. To move
 ### The Local Mode
 
 A start with no public address runs the board in the local mode, for the person at the machine. The local mode needs
-no GitHub App, no setup page, no address of the board and no certificate:
+no GitHub App, no setup page, no address of the board and no certificate. In a clone of a repository, the board shows
+that repository:
 
 ```shell
 gh-pipeline serve
+```
+
+Or name the repositories of the board, in the form `[HOST/]OWNER/REPO`, as
+[The Repositories of the Local Mode](#the-repositories-of-the-local-mode) tells:
+
+```shell
+gh-pipeline serve octo-org/payments octo-org/ledger
 ```
 
 - The board listens on `127.0.0.1:8080`. `--listen` or `GH_PIPELINE_LISTEN` gives another loopback address.
@@ -97,16 +105,17 @@ gh-pipeline serve
 - An account with no cache folder stops the start, and the message says to give `--data` or to set `GH_PIPELINE_DATA`.
 - No page needs a sign-in. The board has no setup page, no sign-in, no sign-out and no receiver of webhooks:
   `/setup`, `/signin`, `/signin/done`, `/signout` and `/webhooks` answer 404.
-- The board shows the repositories that the start gives it, as
-  [The Repositories on the Board](#the-repositories-on-the-board) tells. `gh-pipeline serve` gives it none, so the page
-  `/` says that the board holds no repository.
-- The board reads nothing from GitHub: no backfill and no poll. Of the jobs of the server, it runs only the deletion of
-  old runs and deliveries. `--poll` changes nothing in the local mode.
+- The board shows the repositories that the start names, as
+  [The Repositories on the Board](#the-repositories-on-the-board) tells.
+- The start reads each repository once from GitHub. After the start, the board reads nothing from GitHub: no backfill
+  and no poll. So the page of each repository says that the board holds no commit of it. Of the jobs of the server,
+  the board runs only the deletion of old runs and deliveries. `--poll` changes nothing in the local mode.
 
-At start, the log says that the board runs in the local mode, and gives the address to open in the browser:
+At start, the log says that the board runs in the local mode, gives the address to open in the browser, and names the
+repositories of the board:
 
 ```
-level=INFO msg="the board listens" mode=local address=127.0.0.1:8080 address_to_open=http://127.0.0.1:8080
+level=INFO msg="the board listens" mode=local address=127.0.0.1:8080 address_to_open=http://127.0.0.1:8080 repositories="octo-org/payments, octo-org/ledger"
 ```
 
 The pages of the local mode need no sign-in, so the board keeps out other machines and the web pages of other sites:
@@ -122,9 +131,51 @@ The pages of the local mode need no sign-in, so the board keeps out other machin
   board with a GitHub App needs its address. It also says to give `--public-address` or to set
   `GH_PIPELINE_PUBLIC_ADDRESS`. So a board for a team never starts in the local mode by mistake.
 
-The refusal of the listen address and the refusal of `app.json` stop the start before the server opens the store, so
-the server writes no file in the data folder. When both apply, the message is the one of `app.json`. The command then
-exits with 1.
+The refusal of the listen address and the refusal of `app.json` stop the start before `gh-pipeline serve` reads
+anything from GitHub and before the server opens the store, so the server writes no file in the data folder. When both
+apply, the message is the one of `app.json`. The command then exits with 1.
+
+#### The Repositories of the Local Mode
+
+`gh-pipeline serve` takes each argument as a repository of the board, in the form `[HOST/]OWNER/REPO`, as `-R` of the
+CLI does. With no host, the repository is on the host of the `gh` session, as with `-R`. With no argument, the board
+shows the repository of `-R` or `GH_REPO`, else the repository of the clone in the current folder, as the CLI does:
+
+```shell
+gh-pipeline serve -R octo-org/payments
+```
+
+Before the board starts, `gh-pipeline serve` reads each repository once from GitHub, with the token that `gh` holds
+for its host. It sends that token only to that host. The board gets the ID of each repository, and its owner and name
+as GitHub gives them: a repository that GitHub renamed shows with its new name. Two names of one repository, for
+example its old and its new name, show it once.
+
+Each of these stops the start with a message, and the command exits with 1. The board does not start, and the server
+writes no file in the data folder:
+
+| Cause | The message |
+| --- | --- |
+| No argument, no `-R`, no `GH_REPO`, and a current folder that is not a clone of a GitHub repository | Says to run `gh-pipeline serve` in a clone, or to name the repositories as `[HOST/]OWNER/REPO`. |
+| A name that is not in the form `[HOST/]OWNER/REPO` | Names it. |
+| Names on two hosts | Names a repository on each host, and both hosts. One board of the local mode shows the repositories of one host: start one board for each host, each with its own `--listen` and `--data`. |
+| `gh` holds no token for the host | Names the repositories and the host, and says to run `gh auth login --hostname <host>`. The start reads nothing from GitHub. |
+| A repository that does not exist, or that the token cannot read | Names the repository and the host, and says to run `gh auth login --hostname <host>` with an account that can read it. |
+| GitHub refuses the token | Names the repository and the host, says that the host refused the token, and says to run `gh auth login --hostname <host>`. |
+| A policy of the organization refuses the token, for example SAML single sign-on or an IP allow list (GitHub answers 403) | Names the repository and the host, gives the message of GitHub, which names the cause, and says to run `gh auth login --hostname <host>` with an account that can read the repository. |
+| A rate limit of GitHub | Names the repository and the host, and the time at which the limit resets. |
+| Any other answer of GitHub, or a GitHub that the command cannot reach | Names the repository, the host and the cause. |
+
+The first three causes and a host with no token stop the start before it reads anything from GitHub.
+
+With a public address, `gh-pipeline serve` takes no repository: the board shows the repositories of the installations
+of its App. A start with a public address and a name stops, and the message says so.
+
+The store of the local mode holds exactly the repositories that the start names, as [The Store](#the-store) tells. A store
+that holds an installation of a GitHub App stops a start with no public address. The message names the store and says
+that a board with a GitHub App needs its address, and the store keeps its installations, its repositories and their
+data. So a start with no address never removes the repositories of a board for a team, for example after
+[Start the Setup Again](#start-the-setup-again) deleted `app.json`. A store that an earlier version of the server made
+still gets the tables of this version first, as [The Store](#the-store) tells.
 
 ### Start the Board From the Image
 
@@ -287,7 +338,7 @@ delivery:
 | File | Holds |
 | --- | --- |
 | `app.json` | With a public address, the credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
-| `board.db` | The store: the installations of the App and their repositories, from the deliveries of webhooks or from the reads of the installations in the poll mode; the commits, runs, jobs, workflow files and pull requests that the backfill of each repository, the worker and, in the poll mode, the poll keep; and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db` | The store: the installations of the App and their repositories, from the deliveries of webhooks or from the reads of the installations in the poll mode, or in the local mode the repositories that the start names; the commits, runs, jobs, workflow files and pull requests that the backfill of each repository, the worker and, in the poll mode, the poll keep; and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
 The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
@@ -296,8 +347,9 @@ has mode `0700` when the server creates it. The credentials file and the store s
 
 In the local mode, the data folder holds no credentials file: a data folder with `app.json` stops the start, as
 [The Local Mode](#the-local-mode) tells. With no data folder named, the data folder is the folder `gh-pipeline` in the
-cache folder of the account. The store of the local mode gets no installation, no delivery and no row from GitHub,
-because the local mode reads nothing from GitHub.
+cache folder of the account. The store of the local mode holds the repositories that the start names and no
+installation. The local mode writes no delivery and no commit to it, because after the start it reads nothing from
+GitHub.
 
 ### The Credentials File
 
@@ -333,6 +385,14 @@ newest first. The store keeps each workflow file once for its repository, path a
 with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs of those
 runs, its workflow files, its pull requests and its backfill with it. The store keeps a delivery for 14 days, and a run
 for the days to keep runs, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells.
+
+In the local mode, each start makes the store hold exactly the repositories that it names, as
+[The Repositories of the Local Mode](#the-repositories-of-the-local-mode) tells, with `installation_id` 0. A repository
+that the store holds and that the start names keeps its data, also under a new owner or name. A repository that an
+earlier start named and this start does not name leaves the store with its data. The server makes this change in one
+step before the board answers a page, so an error leaves the store as it was, and the start stops with a message that
+names the file. The same step checks that the store holds no installation, so a store that holds one, also one that
+another process writes during the start, stops the start and keeps its repositories.
 
 The store records the version of its tables in the `user_version` of SQLite. At start, the server compares it with
 the version of the tables that the server makes:
@@ -537,10 +597,10 @@ A viewer with no repository in the list sees that the board has no repository th
 installs the App. When GitHub refuses the list, the page shows why and no repository. For a rate limit of GitHub,
 the page tells the time in UTC at which the limit resets.
 
-In the local mode, the page `/` lists the repositories that the start gives the board, as `owner/name`, sorted by that
-name with no regard to case. Each name links to the page of its repository, and the page shows no login and no button
-that signs out. The page reads no list from GitHub. `gh-pipeline serve` gives the local mode no repository, so the page
-says that the board holds no repository, and shows no link that installs an App.
+In the local mode, the page `/` lists the repositories that the start names, as `owner/name` as GitHub gives them,
+sorted by that name with no regard to case. Each name links to the page of its repository, and the page shows no login
+and no button that signs out. The page reads no list from GitHub, and shows no link that installs an App. The
+repositories that the store holds are the same repositories, as [The Store](#the-store) tells.
 
 ## The Page of a Repository
 
@@ -552,9 +612,8 @@ which the sign-in keeps for 10 minutes. The owner and the name match the list wi
 gets the answer 404 with no data of the repository, also when the store holds commits of it. A repository that does not
 exist gets the same answer. The repositories that the store keeps do not decide who can open the page.
 
-In the local mode, the page of a repository that the start gives answers each request to the loopback address, with no
-sign-in. Any other repository gets the answer 404 with no data of the repository, also when the store holds commits of
-it.
+In the local mode, the page of a repository that the start names answers each request to the loopback address, with no
+sign-in. Any other repository gets the answer 404 with no data of the repository.
 
 The page reads the commits and runs from the store by the repository ID in the list of the viewer, or in the local mode
 in the repositories of the start. A repository that
@@ -684,7 +743,7 @@ The page reads the updates from the stream `/repositories/{owner}/{name}/updates
 - With a public address, only a signed-in viewer who can open the page of the repository can open its stream. Any other
   viewer gets 404, also when the store holds the repository. A request with no sign-in gets 401, and does not go to
   `/signin`.
-- In the local mode, each request to the loopback address can open the stream of a repository that the start gives,
+- In the local mode, each request to the loopback address can open the stream of a repository that the start names,
   with no sign-in. The stream of any other repository gets 404.
 - The stream sends one update at once. After that, it sends one update after each change of the repository, and at
   most one update each second: the changes of one second give one update.
@@ -711,7 +770,7 @@ commit is marked. An older commit of a push has no row of its own, and neither h
 commits of the default branch, so their pages mark no row.
 
 The same viewers can open the page of a commit as the page of its repository: in the local mode, each request to the
-loopback address for a repository that the start gives. With a public address, a viewer whose list from GitHub does not
+loopback address for a repository that the start names. With a public address, a viewer whose list from GitHub does not
 hold the repository gets the answer 404 with no data of the commit. The SHA in the path must be the full SHA of a commit
 that the store holds for that repository: a commit of the default branch, the head commit of an open pull request, or
 the head commit of a merged pull request that the store still holds, as [A Pull Request](#a-pull-request) tells.

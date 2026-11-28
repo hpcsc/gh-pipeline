@@ -244,13 +244,13 @@ repository and its token for the CLI, and the refusal table (`root_test.go:630-6
 local mode, what the start checks, and what the store of the local mode keeps.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` tells the arguments of serve in the local mode, the repository of the clone with no name, the
+- [x] `docs/server.md` tells the arguments of serve in the local mode, the repository of the clone with no name, the
   read of each repository at the start, each message that stops the start, the rule of one host, and the guard against
   the store of a board with a GitHub App.
-- [ ] "The Store" and "The Repositories on the Board" of `docs/server.md` say what the store and the list page hold in
+- [x] "The Store" and "The Repositories on the Board" of `docs/server.md` say what the store and the list page hold in
   the local mode.
-- [ ] "Local Mode" of `docs/design.md` says that one board of the local mode shows the repositories of one host.
-- [ ] `README.md` says that `gh-pipeline serve` with no address shows the repositories of the developer on their own
+- [x] "Local Mode" of `docs/design.md` says that one board of the local mode shows the repositories of one host.
+- [x] `README.md` says that `gh-pipeline serve` with no address shows the repositories of the developer on their own
   machine.
 
 **Affected Files/Modules:**

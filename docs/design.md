@@ -303,8 +303,11 @@ address, `gh-pipeline serve` starts the local mode:
 
 - The board shows the repositories that the developer names at the start. With no name, it shows the repository of
   the clone in the current folder, as the CLI does.
-- The server reads each repository with the token that `gh` holds for its host, as the CLI does, and sends the
-  token only to that host. When `gh` holds no token for a host, or the token cannot read a repository, the server
+- One board of the local mode shows the repositories of one host. The store keys a repository by its ID and the
+  pages key it by owner and name, and two hosts can give the same ID or the same owner and name. Names on two hosts
+  stop the start.
+- The server reads each repository with the token that `gh` holds for the host, as the CLI does, and sends the
+  token only to that host. When `gh` holds no token for the host, or the token cannot read a repository, the server
   does not start. When GitHub refuses the token later, each page says so, and the server reads the token from `gh`
   again before its next request. So a new `gh auth login` takes effect with no restart.
 - The worker polls each repository as in [poll mode](#poll-mode), and the pages get the same updates.
@@ -319,6 +322,10 @@ address, `gh-pipeline serve` starts the local mode:
   cache folder is enough.
 - When the data folder holds `app.json` and the start has no address, the server does not start, and the message
   says that the board needs its address. So a board for a team never starts in the local mode by mistake.
+- The store of the local mode holds exactly the repositories that the start names, so a repository that the start no
+  longer names leaves the store with its data. A store that holds an installation of a GitHub App also stops a start
+  with no address. `app.json` can be gone while the store of a team stays, for example after a new setup, and a start
+  in the local mode would then remove the repositories of the team.
 
 ### The Store
 

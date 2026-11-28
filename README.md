@@ -8,7 +8,9 @@ build and release the CLI.
 
 `gh-pipeline serve` runs the board: a server that shows the pipelines of the repositories of a team. Start it from
 the same binary as the CLI, or from the container image `ghcr.io/hpcsc/gh-pipeline`. [docs/server.md](docs/server.md)
-tells how to start the board in each way and set up its GitHub App.
+tells how to start the board in each way and set up its GitHub App. With no address, `gh-pipeline serve` runs the
+board in the local mode, on the machine of a developer: it shows the repositories that the developer names, or the
+repository of the clone, with the `gh` login of the developer and no GitHub App.
 
 [docs/proposal.md](docs/proposal.md) tells why the tool exists and what it shows. [docs/design.md](docs/design.md)
 tells how it finds the links between runs, and how the CLI and the board work.
