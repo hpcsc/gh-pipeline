@@ -31,21 +31,16 @@ type Client struct {
 }
 
 func NewClient(httpClient *http.Client, host, owner, name string) (*Client, error) {
-	calls := &callCounter{base: httpClient.Transport, rateLimitPath: "/rate_limit"}
+	api := apiURLOf(host)
+	calls := &callCounter{base: httpClient.Transport, rateLimitPath: api.JoinPath("rate_limit").Path}
 	if calls.base == nil {
 		calls.base = http.DefaultTransport
 	}
 	counting := *httpClient
 	counting.Transport = calls
-	options := []gogithub.ClientOptionsFunc{gogithub.WithHTTPClient(&counting)}
-	if host != "github.com" {
-		enterpriseURL := &url.URL{Scheme: "https", Host: host, Path: "/api/v3/"}
-		enterpriseAddress := enterpriseURL.String()
-		options = append(options, gogithub.WithURLs(&enterpriseAddress, nil))
-		calls.rateLimitPath = enterpriseURL.JoinPath("rate_limit").Path
-	}
+	address := api.String()
 
-	rest, err := gogithub.NewClient(options...)
+	rest, err := gogithub.NewClient(gogithub.WithHTTPClient(&counting), gogithub.WithURLs(&address, nil))
 	if err != nil {
 		return nil, fmt.Errorf("make a client for the REST API of %s: %w", host, err)
 	}
@@ -612,4 +607,11 @@ func pipelinePullRequest(pullRequest *gogithub.PullRequest) (read pipeline.PullR
 		read.MergeCommitSHA = pullRequest.GetMergeCommitSHA()
 	}
 	return read, true
+}
+
+func apiURLOf(host string) *url.URL {
+	if host == "github.com" {
+		return &url.URL{Scheme: "https", Host: "api.github.com", Path: "/"}
+	}
+	return &url.URL{Scheme: "https", Host: host, Path: "/api/v3/"}
 }

@@ -117,7 +117,7 @@ func (a App) Client(httpClient *http.Client, repository Repository) (*Client, er
 	}
 
 	withTokens := *httpClient
-	withTokens.Transport = apiOnlyTransport{base: base, toAPI: installationTokenTransport{base: base, tokens: tokens}}
+	withTokens.Transport = newAPIOnlyTransport("github.com", base, installationTokenTransport{base: base, tokens: tokens})
 	return NewClient(&withTokens, "github.com", repository.Owner, repository.Name)
 }
 
@@ -129,7 +129,7 @@ func (a App) Webhook(httpClient *http.Client) (*Webhook, error) {
 	}
 
 	withSignedToken := *httpClient
-	withSignedToken.Transport = apiOnlyTransport{base: base, toAPI: signed}
+	withSignedToken.Transport = newAPIOnlyTransport("github.com", base, signed)
 	return newWebhook(&withSignedToken, a.ID)
 }
 

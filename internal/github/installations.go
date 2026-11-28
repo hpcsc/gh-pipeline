@@ -25,7 +25,7 @@ type Installations struct {
 
 func newInstallations(httpClient *http.Client, appID int64, base http.RoundTripper, signed *ghinstallation.AppsTransport) (*Installations, error) {
 	withSignedToken := *httpClient
-	withSignedToken.Transport = apiOnlyTransport{base: base, toAPI: signed}
+	withSignedToken.Transport = newAPIOnlyTransport("github.com", base, signed)
 	rest, err := gogithub.NewClient(gogithub.WithHTTPClient(&withSignedToken))
 	if err != nil {
 		return nil, fmt.Errorf("make a client for the REST API of github.com: %w", err)
@@ -89,7 +89,7 @@ func (i *Installations) restFor(installationID int64) (*gogithub.Client, error) 
 
 	tokens := ghinstallation.NewFromAppsTransport(i.signed, installationID)
 	withToken := *i.httpClient
-	withToken.Transport = apiOnlyTransport{base: i.base, toAPI: installationTokenTransport{base: i.base, tokens: tokens}}
+	withToken.Transport = newAPIOnlyTransport("github.com", i.base, installationTokenTransport{base: i.base, tokens: tokens})
 	rest, err := gogithub.NewClient(gogithub.WithHTTPClient(&withToken))
 	if err != nil {
 		return nil, fmt.Errorf("make a client for the REST API of github.com: %w", err)
