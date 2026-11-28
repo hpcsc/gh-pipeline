@@ -85,12 +85,12 @@ board when GitHub refuses the token after the start.
 and name as GitHub gives them.
 
 **Acceptance Criteria:**
-- [ ] `Client.Repository` gives a `github.Repository` with the ID, the owner and the name that GitHub gives, and no
+- [x] `Client.Repository` gives a `github.Repository` with the ID, the owner and the name that GitHub gives, and no
   installation. A repository that GitHub renamed gives its new owner and name.
-- [ ] A repository that does not exist, or that the token cannot read, gives the error of the other reads of `Client`,
+- [x] A repository that does not exist, or that the token cannot read, gives the error of the other reads of `Client`,
   which names the repository and the host. A rate limit gives a `github.RateLimitRefusal`. Any other refusal gives the
   status and the message of GitHub.
-- [ ] A repository on a GitHub Enterprise Server is read from the API of that host.
+- [x] A repository on a GitHub Enterprise Server is read from the API of that host.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — `Client.Repository`

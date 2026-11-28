@@ -229,6 +229,102 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("repository", func(t *testing.T) {
+		t.Run("gives the ID, the owner and the name that GitHub gives the repository, and no installation", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/payments", http.StatusOK, "repository.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, github.Repository{ID: 123456789, Owner: "octo-org", Name: "payments"}, repository)
+		})
+
+		t.Run("a name in another case gives the owner and the name in the case that GitHub gives", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/Octo-Org/PAYMENTS", http.StatusOK, "repository.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "Octo-Org", "PAYMENTS")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, github.Repository{ID: 123456789, Owner: "octo-org", Name: "payments"}, repository)
+		})
+
+		t.Run("a repository that GitHub renamed or moved gives its new owner and name, from the address that GitHub sends the old name to", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer("https://api.github.com/repos/octo-org/payments", http.StatusMovedPermanently, "", http.Header{"Location": {"https://api.github.com/repositories/123456789"}}).
+				answerJSON("https://api.github.com/repositories/123456789", map[string]any{
+					"id":        123456789,
+					"name":      "billing",
+					"full_name": "octo-finance/billing",
+					"owner":     map[string]any{"login": "octo-finance"},
+				}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, github.Repository{ID: 123456789, Owner: "octo-finance", Name: "billing"}, repository)
+		})
+
+		t.Run("a repository on a GitHub Enterprise Server is read from the API of that host", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/repos/octo-org/payments", http.StatusOK, "repository.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "ghe.example.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.NoError(t, err)
+			require.Equal(t, github.Repository{ID: 123456789, Owner: "octo-org", Name: "payments"}, repository)
+			require.Equal(t, []string{"https://ghe.example.com/api/v3/repos/octo-org/payments"}, gitHub.requests)
+		})
+
+		t.Run("a repository that does not exist or that the token cannot read gives ErrNotFound, with an error that names the repository, the host and both causes", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/repos/octo-org/payments", http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "ghe.example.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.Equal(t, github.Repository{}, repository)
+			require.ErrorIs(t, err, github.ErrNotFound)
+			require.ErrorContains(t, err, "octo-org/payments on ghe.example.com does not exist")
+			require.ErrorContains(t, err, "the token cannot read it")
+		})
+
+		t.Run("a refusal for the rate limit gives a RateLimitRefusal until the time of the reset that GitHub gives", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/payments", http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.Equal(t, github.Repository{}, repository)
+			refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+			require.True(t, limited)
+			require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+		})
+
+		t.Run("a token that GitHub refuses gives the status code and the message of GitHub", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/octo-org/payments", http.StatusUnauthorized, "bad_credentials.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			repository, err := client.Repository(context.Background())
+
+			require.Equal(t, github.Repository{}, repository)
+			require.NotErrorIs(t, err, github.ErrNotFound)
+			require.ErrorContains(t, err, "github.com answered 401: Bad credentials")
+		})
+	})
+
 	t.Run("commits", func(t *testing.T) {
 		commitsURL := "https://api.github.com/repos/octo-org/payments/commits"
 		mergeCommit := pipeline.Commit{

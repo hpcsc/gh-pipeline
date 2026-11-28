@@ -78,6 +78,15 @@ func (c *Client) DefaultBranch(ctx context.Context) (string, error) {
 	return repository.GetDefaultBranch(), nil
 }
 
+func (c *Client) Repository(ctx context.Context) (Repository, error) {
+	repository, _, err := c.rest.Repositories.Get(ctx, c.owner, c.name)
+	if err != nil {
+		return Repository{}, c.explain(err)
+	}
+
+	return newRepository(0, repository), nil
+}
+
 func (c *Client) Commits(ctx context.Context, branch string, count int) ([]pipeline.Commit, error) {
 	var commits []pipeline.Commit
 	options := &gogithub.CommitsListOptions{SHA: branch, ListOptions: gogithub.ListOptions{PerPage: min(count, 100)}}
