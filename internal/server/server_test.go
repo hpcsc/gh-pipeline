@@ -23,6 +23,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -652,7 +653,9 @@ func TestServer(t *testing.T) {
 				synctest.Wait()
 
 				requireRuns(t, dataFolder, []pipeline.Run{ci})
-				require.Equal(t, map[int64]string{52817394: "octo-org", 61029384: "octocat"}, installationsIn(t, dataFolder))
+				installations := map[int64]string{52817394: "octo-org", 61029384: "octocat"}
+				assert.Eventually(t, func() bool { return assert.ObjectsAreEqual(installations, installationsIn(t, dataFolder)) }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, installations, installationsIn(t, dataFolder))
 			})
 		})
 
