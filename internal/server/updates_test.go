@@ -90,6 +90,8 @@ func TestUpdates(t *testing.T) {
 				answer := getAs(board, "/repositories/octo-org/payments/updates", viewer)
 
 				require.Equal(t, http.StatusUnauthorized, answer.Code)
+				require.Contains(t, answer.Body.String(), "Sign in to the board with GitHub first.")
+				require.NotContains(t, answer.Body.String(), "The board has no repository")
 				require.Empty(t, answer.Header().Get("Location"))
 				require.Equal(t, []string{"gh_pipeline_signin"}, cookieNames(answer))
 				require.Equal(t, -1, cookieNamed(t, answer, "gh_pipeline_signin").MaxAge)

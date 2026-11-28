@@ -35,17 +35,17 @@ var commitsHTML string
 type commitsView struct {
 	config        Config
 	publicAddress *url.URL
-	signIns       *signIns
+	viewers       viewers
 	store         *store.Store
 	scripts       *scripts
 	pages         *template.Template
 }
 
-func newCommitsView(config Config, publicAddress *url.URL, signIns *signIns, store *store.Store, scripts *scripts) *commitsView {
+func newCommitsView(config Config, publicAddress *url.URL, viewers viewers, store *store.Store, scripts *scripts) *commitsView {
 	return &commitsView{
 		config:        config,
 		publicAddress: publicAddress,
-		signIns:       signIns,
+		viewers:       viewers,
 		store:         store,
 		scripts:       scripts,
 		pages:         template.Must(template.New("commits").Parse(commitsHTML)),
@@ -53,7 +53,6 @@ func newCommitsView(config Config, publicAddress *url.URL, signIns *signIns, sto
 }
 
 func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
-	in := signInOf(r)
 	data := struct {
 		Viewer           viewerHeader
 		Scripts          []string
@@ -65,12 +64,12 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		OpenPullRequests []pullRequestRow
 		Selected         *selectedCommit
 	}{
-		Viewer:  in.header(),
+		Viewer:  v.viewers.headerOf(r),
 		Scripts: []string{v.scripts.pathOf("htmx.min.js"), v.scripts.pathOf("htmx-ext-sse.min.js"), v.scripts.pathOf("board.js")},
 	}
 
-	repositories, message, signedIn := v.signIns.listOrEndSignIn(w, r)
-	if !signedIn {
+	repositories, message, answered := v.viewers.listOrAskToSignIn(w, r)
+	if answered {
 		return
 	}
 	if message != "" {
@@ -79,7 +78,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repository, found := v.signIns.repositoryOf(r, repositories)
+	repository, found := repositories.namedBy(r)
 	if !found {
 		data.Message = noSuchRepository
 		v.render(w, http.StatusNotFound, data)

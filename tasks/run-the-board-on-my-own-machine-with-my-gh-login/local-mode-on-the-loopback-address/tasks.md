@@ -147,9 +147,9 @@ repositories a request can see, which of them a path names, and whether an open 
 `signIns` implements the interface. No page and no stream of a board with a GitHub App changes.
 
 **Acceptance Criteria:**
-- [ ] `commitsView`, `repositoriesView` and `updates` call no method of `signIns` outside the `viewers` interface. The
+- [x] `commitsView`, `repositoriesView` and `updates` call no method of `signIns` outside the `viewers` interface. The
   routes of the sign-in and the sign-out still use `signIns`.
-- [ ] The tests of `internal/server` and of `internal/cli` pass with no change to their assertions.
+- [x] The tests of `internal/server` and of `internal/cli` pass with no change to their assertions.
 
 **Affected Files/Modules:**
 - `internal/server/viewers.go` — new: the `viewers` interface

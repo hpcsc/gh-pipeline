@@ -27,7 +27,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Read the repositories that a request can see through one interface in every view",
       "language": "Go",
       "testable": false,

@@ -16,30 +16,27 @@ const (
 )
 
 type updates struct {
-	signIns *signIns
+	viewers viewers
 
 	mu      sync.Mutex
 	streams map[int64]map[chan struct{}]bool
 	ended   bool
 }
 
-func newUpdates(signIns *signIns) *updates {
-	return &updates{signIns: signIns, streams: map[int64]map[chan struct{}]bool{}}
+func newUpdates(viewers viewers) *updates {
+	return &updates{viewers: viewers, streams: map[int64]map[chan struct{}]bool{}}
 }
 
 func (u *updates) serve(w http.ResponseWriter, r *http.Request) {
-	in := signInOf(r)
-	repositories, message, refused := u.signIns.listOf(r)
-	if refused {
-		u.signIns.end(w, in)
-		u.signIns.refuse(w)
+	repositories, message, answered := u.viewers.listOrRefuse(w, r)
+	if answered {
 		return
 	}
 	if message != "" {
 		http.Error(w, message, http.StatusBadGateway)
 		return
 	}
-	repository, found := u.signIns.repositoryOf(r, repositories)
+	repository, found := repositories.namedBy(r)
 	if !found {
 		http.Error(w, noSuchRepository, http.StatusNotFound)
 		return
@@ -51,7 +48,7 @@ func (u *updates) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	writeLine := func(line string) bool {
-		if u.signIns.ended(in) || !u.signIns.canRead(r) {
+		if !u.viewers.canRead(r) {
 			return false
 		}
 		_ = stream.SetWriteDeadline(time.Now().Add(lineWriteTimeout))

@@ -9,7 +9,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +68,8 @@ type viewerHeader struct {
 }
 
 type signInKey struct{}
+
+var _ viewers = (*signIns)(nil)
 
 type signIns struct {
 	publicAddress *url.URL
@@ -200,17 +201,31 @@ func (s *signIns) end(w http.ResponseWriter, in *signIn) {
 	http.SetCookie(w, &http.Cookie{Name: signInCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }
 
-func (s *signIns) listOrEndSignIn(w http.ResponseWriter, r *http.Request) (list []github.Repository, message string, signedIn bool) {
-	list, message, refused := s.listOf(r)
+func (s *signIns) headerOf(r *http.Request) viewerHeader {
+	return signInOf(r).header()
+}
+
+func (s *signIns) listOrAskToSignIn(w http.ResponseWriter, r *http.Request) (repositories repositoryList, message string, answered bool) {
+	repositories, message, refused := s.listOf(r)
 	if refused {
 		s.end(w, signInOf(r))
 		s.ask(w, r)
-		return nil, "", false
+		return nil, "", true
 	}
-	return list, message, true
+	return repositories, message, false
 }
 
-func (s *signIns) listOf(r *http.Request) (list []github.Repository, message string, refused bool) {
+func (s *signIns) listOrRefuse(w http.ResponseWriter, r *http.Request) (repositories repositoryList, message string, answered bool) {
+	repositories, message, refused := s.listOf(r)
+	if refused {
+		s.end(w, signInOf(r))
+		s.refuse(w)
+		return nil, "", true
+	}
+	return repositories, message, false
+}
+
+func (s *signIns) listOf(r *http.Request) (repositories repositoryList, message string, refused bool) {
 	call, cancel := context.WithTimeout(r.Context(), gitHubCallTimeout)
 	defer cancel()
 	list, err := signInOf(r).repositories(call)
@@ -223,19 +238,12 @@ func (s *signIns) listOf(r *http.Request) (list []github.Repository, message str
 	return list, "", false
 }
 
-func (s *signIns) repositoryOf(r *http.Request, repositories []github.Repository) (github.Repository, bool) {
-	found := slices.IndexFunc(repositories, func(repository github.Repository) bool {
-		return repository.Named(r.PathValue("owner"), r.PathValue("name"))
-	})
-	if found < 0 {
-		return github.Repository{}, false
-	}
-	return repositories[found], true
-}
-
 func (s *signIns) canRead(r *http.Request) bool {
+	if s.ended(signInOf(r)) {
+		return false
+	}
 	repositories, _, _ := s.listOf(r)
-	_, found := s.repositoryOf(r, repositories)
+	_, found := repositories.namedBy(r)
 	return found
 }
 

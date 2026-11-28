@@ -11,22 +11,21 @@ var repositoriesHTML string
 
 type repositoriesView struct {
 	setup       *setup
-	signIns     *signIns
+	viewers     viewers
 	commitsView *commitsView
 	pages       *template.Template
 }
 
-func newRepositoriesView(setup *setup, signIns *signIns, commitsView *commitsView) *repositoriesView {
+func newRepositoriesView(setup *setup, viewers viewers, commitsView *commitsView) *repositoriesView {
 	return &repositoriesView{
 		setup:       setup,
-		signIns:     signIns,
+		viewers:     viewers,
 		commitsView: commitsView,
 		pages:       template.Must(template.New("repositories").Parse(repositoriesHTML)),
 	}
 }
 
 func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
-	in := signInOf(r)
 	app, _ := v.setup.gitHubApp()
 	data := struct {
 		Viewer         viewerHeader
@@ -34,12 +33,12 @@ func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
 		Repositories   []listedRepository
 		Message        string
 	}{
-		Viewer:         in.header(),
+		Viewer:         v.viewers.headerOf(r),
 		InstallAddress: app.InstallAddress(),
 	}
 
-	repositories, message, signedIn := v.signIns.listOrEndSignIn(w, r)
-	if !signedIn {
+	repositories, message, answered := v.viewers.listOrAskToSignIn(w, r)
+	if answered {
 		return
 	}
 	if message != "" {
