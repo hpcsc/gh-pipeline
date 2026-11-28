@@ -47,8 +47,12 @@ Story acceptance criterion that this change covers:
 
 - In the local mode, `sessionClients` (`internal/server/session_clients.go`) makes the client of each repository from
   `Config.HTTPClient`, which the CLI makes with the token that `gh` held at the start (`internal/cli/session.go:12-24`),
-  and from `Config.Host`, through one `github.UnusedShare` of one half. `localViewer` (`internal/server/local_viewer.go`)
-  gives each view the repositories of `Config.Repositories`.
+  and from `Config.Host`, through one `github.RateLimitStop` of one half, which `newInLocalMode` makes with
+  `github.NewRateLimitStop(unusedShareOfTheLocalMode)`. `serve` calls `namedRepositories`, `hostOfAll` and
+  `sessionHTTPClient(host)` itself, and `readRepositoriesOfLocalMode(ctx, httpClient, host, named)` only reads; the reads
+  at the start do not go through the stop. `localViewer` (`internal/server/local_viewer.go`) gives each view the
+  repositories of `Config.Repositories` through the methods of `viewers`: `headerOf`, `listOrAskToSignIn`, `listOrRefuse`
+  and `canRead`.
 - `installationTokenTransport` (`internal/github/installation_token_transport.go:1-31`) takes a token from its source
   for each request, and `apiOnlyTransport` (`api_only_transport.go:1-19`) gives it only to requests for
   `https://api.github.com`. `App.Client` (`app.go:112-122`) builds a `Client` on them. `ghinstallation` adds its token
@@ -56,7 +60,9 @@ Story acceptance criterion that this change covers:
   API host (`tasks/learnings.md`, "Wrap ghinstallation and send the installation token only to api.github.com").
 - `NewClient` (`internal/github/client.go:30-52`) reads `https://api.github.com/` for github.com and
   `https://<host>/api/v3/` for a GitHub Enterprise Server.
-- `Viewer.explain` (`internal/github/viewer.go:82-100`) turns a 401 into `ErrUserTokenRefused`. The sign-ins end a
+- `Viewer.explain` (`internal/github/viewer.go:79-97`) turns a 401 into `ErrUserTokenRefused`, and `Client.explain`
+  (`internal/github/client.go:546-569`) turns it into `ErrTokenRefused` ("<host> refused the token: <message>"). The
+  `RateLimitStop` skips the rate-limit headers of a 401. The sign-ins end a
   sign-in that GitHub refuses, and each view shows the message of a list that it cannot read
   (`internal/server/sign_in.go:203-224`, `repositories_view.go:41-49`). The stream of updates sends one update to the open
   pages of a repository with `updates.send` (`updates.go:95-104`).
@@ -80,20 +86,20 @@ that host, and reads it from `gh` again by a fixed rule. It tells whether the bo
 a function on each change.
 
 **Acceptance Criteria:**
-- [ ] `Session.Client` gives a `github.Client` of a repository on the host of the session, whose requests carry the token
+- [x] `Session.Client` gives a `github.Client` of a repository on the host of the session, whose requests carry the token
   of the session.
-- [ ] The token goes only to a request for the API of the host over https: `api.github.com` for github.com, the host
+- [x] The token goes only to a request for the API of the host over https: `api.github.com` for github.com, the host
   itself for a GitHub Enterprise Server. A request for another host or over http carries no token, also after a
   redirect.
-- [ ] The session reads the token with the function that it got: before its first request, before the next request after
+- [x] The session reads the token with the function that it got: before its first request, before the next request after
   the host answers 401, and before the first request 15 seconds or more after the last read. It reads no token at other
   times.
-- [ ] When the function gives no token, the session sends no request, and each request gets an error that says that `gh`
+- [x] When the function gives no token, the session sends no request, and each request gets an error that says that `gh`
   holds no token for the host and names `gh auth login --hostname <host>`.
-- [ ] An answer 401 makes the session refused. The first answer after it that is not 401 ends the refusal. While `gh`
+- [x] An answer 401 makes the session refused. The first answer after it that is not 401 ends the refusal. While `gh`
   holds no token, the session is refused too. Each change between refused and not refused calls the function of changes
   once.
-- [ ] No error of the session holds the token. Requests from more than one goroutine at the same time get the same rules.
+- [x] No error of the session holds the token. Requests from more than one goroutine at the same time get the same rules.
 
 **Affected Files/Modules:**
 - `internal/github/session.go` — new: `Session`
@@ -128,7 +134,7 @@ each change of the session sends an update to the open pages.
 
 **Acceptance Criteria:**
 - [ ] In the local mode, the backfill, the poll and the keeper read through one `Session` for `Config.Host`, made with
-  `Config.ReadToken`, and through the unused share of one half. `Config.HTTPClient` carries no token.
+  `Config.ReadToken`, and through the one `RateLimitStop` of one half. `Config.HTTPClient` carries no token.
 - [ ] While the session is refused, `/`, the page of each repository and the page of each commit say that GitHub refuses
   the token that `gh` holds for the host, or that `gh` holds none. The message names `gh auth login --hostname <host>`,
   and says that the board goes on with no restart.

@@ -27,9 +27,9 @@ types:
     change: changed
     does: gives the client of each repository of the local mode, made from the gh session
     owns:
-      - each client of the local mode carries the token through the one Session of the board
-    fields: [session, unusedShare, byRepository]
-    methods: [ForRepository, CallsCountedSoFar]
+      - each client of the local mode carries the token through the one Session of the board, and goes through the one RateLimitStop of one half
+    fields: [httpClient, host, session, byRepository]
+    methods: [ForRepository, SessionHost, CallsCountedSoFar]
   - name: localViewer
     package: internal/server
     change: changed
@@ -37,7 +37,7 @@ types:
     owns:
       - while the session is refused, each page says that GitHub refuses the token that gh holds for the host, or that gh holds none, and names gh auth login --hostname
     fields: [repositories, session]
-    methods: [listOf, repositoryOf, canRead]
+    methods: [headerOf, listOrAskToSignIn, listOrRefuse, canRead]
   - name: Server
     package: internal/server
     change: changed

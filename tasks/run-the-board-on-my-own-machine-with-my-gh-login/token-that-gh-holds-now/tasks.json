@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Carry the token of a gh session to the API of its host only, as gh holds it now",
       "language": "Go",
       "testable": true,
@@ -39,7 +39,9 @@
         "internal/server/updates.go:95-104",
         "internal/server/updates_test.go:121-200"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/server.go",
         "internal/server/session_clients.go",
@@ -63,7 +65,9 @@
         "internal/cli/root_test.go:579-628",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/cli/session.go",
         "internal/cli/root.go",
@@ -83,7 +87,9 @@
         "docs/design.md:299-321",
         "docs/design.md:427-442"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"
