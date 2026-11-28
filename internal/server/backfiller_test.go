@@ -1025,8 +1025,13 @@ func TestBackfiller(t *testing.T) {
 				run(t, board)
 
 				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the repository octo-org/payments on ghe.example.com does not exist, or the token cannot read it"`)
-				require.Equal(t, []string{"GET https://ghe.example.com/api/v3/repos/octo-org/payments"}, gitHub.requests())
-				require.Equal(t, []time.Duration{30 * time.Second}, gitHub.timesLeftOfRequests())
+				requests := gitHub.requests()
+				readOfTheBackfill := slices.Index(requests, "GET https://ghe.example.com/api/v3/repos/octo-org/payments")
+				require.NotEqual(t, -1, readOfTheBackfill, requests)
+				require.Equal(t, 30*time.Second, gitHub.timesLeftOfRequests()[readOfTheBackfill])
+				for _, request := range requests {
+					require.True(t, strings.HasPrefix(request, "GET https://ghe.example.com/api/v3/"), request)
+				}
 			})
 		})
 

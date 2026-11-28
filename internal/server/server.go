@@ -149,7 +149,7 @@ func newWithGitHubApp(config Config) (*Server, error) {
 		clients := newClients(config, setup, gitHubCallTimeout)
 		loops = append(loops,
 			schedule.New(poll.InstallationsEvery, poll.NewInstallationPoller(config.Log, setup.gitHubApp, s.store, &installationsClient, backfiller.signal).Poll),
-			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.gitHubApp, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates)).Poll),
+			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.ended, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates)).Poll),
 		)
 	} else {
 		loops = append(loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
@@ -185,7 +185,13 @@ func newInLocalMode(config Config) (*Server, error) {
 	s.handleViews(viewer, &url.URL{Path: "/"}, nil)
 	alwaysReady := func() bool { return true }
 	backfiller := newBackfiller(config, alwaysReady, newSessionClients(config, backfillCallTimeout), s.store)
-	s.jobs = []func(context.Context){backfiller.run, schedule.New(time.Hour, newDeleter(config, s.store).deleteOld).Run}
+	clients := newSessionClients(config, gitHubCallTimeout)
+	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates))
+	s.jobs = []func(context.Context){
+		backfiller.run,
+		schedule.New(time.Hour, newDeleter(config, s.store).deleteOld).Run,
+		schedule.NewWithWaitFromWork(poller.Poll).Run,
+	}
 	return s, nil
 }
 
@@ -238,7 +244,7 @@ func (s *Server) logListening(listener net.Listener) {
 		for _, repository := range s.config.Repositories {
 			shown = append(shown, repository.FullName())
 		}
-		s.config.Log.Info("the board listens", "mode", "local", "address", address, "address_to_open", "http://"+address, "repositories", strings.Join(shown, ", "))
+		s.config.Log.Info("the board listens", "mode", "local", "address", address, "address_to_open", "http://"+address, "repositories", strings.Join(shown, ", "), "learns_of_changes", "by polls of GitHub")
 		return
 	}
 

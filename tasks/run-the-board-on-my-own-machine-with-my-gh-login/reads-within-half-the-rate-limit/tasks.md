@@ -88,7 +88,7 @@ makes each client from the HTTP client of the `Config` and its host. `gh-pipelin
 of the `gh` session for the host of the repositories.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, the backfill reads each repository that the store holds as not backfilled at start, every hour
+- [x] In the local mode, the backfill reads each repository that the store holds as not backfilled at start, every hour
   and on a signal, as with a GitHub App. The page of the repository then shows its commits, their runs and jobs, and its
   open pull requests.
 - [x] In the local mode, each request of the backfill goes to the API of `Config.Host` through `Config.HTTPClient`, and
@@ -136,17 +136,17 @@ address the board asks.
 so each page of a repository of the local mode changes with no reload.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, the poll reads each repository of the store at start, and then after its wait, with the reads
+- [x] In the local mode, the poll reads each repository of the store at start, and then after its wait, with the reads
   of the poll mode: the newest commit of the default branch, the open and the closed pull requests, the newest runs, the
   runs in progress, and the jobs of each run that the store holds as not completed.
-- [ ] In the local mode, a new run, a new job, a push to the default branch and a new pull request show on an open page
+- [x] In the local mode, a new run, a new job, a push to the default branch and a new pull request show on an open page
   of the repository within 60 seconds after GitHub records them, while a pass ends within 44 seconds, and the open page
   gets an update.
-- [ ] The poller reads only when its readiness check says so: always in the local mode, and after the setup ends with a
+- [x] The poller reads only when its readiness check says so: always in the local mode, and after the setup ends with a
   GitHub App.
-- [ ] In the local mode, the board reads no installation of an App, and the log line `the board listens` has
+- [x] In the local mode, the board reads no installation of an App, and the log line `the board listens` has
   `learns_of_changes="by polls of GitHub"`.
-- [ ] The poll mode of a board with a GitHub App reads as before.
+- [x] The poll mode of a board with a GitHub App reads as before.
 
 **Affected Files/Modules:**
 - `internal/poll/repository_poller.go` — the readiness check in place of the function of the App

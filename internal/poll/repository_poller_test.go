@@ -1568,6 +1568,109 @@ func TestRepositoryPoller(t *testing.T) {
 				}, 500*time.Millisecond, 10*time.Millisecond)
 			})
 		})
+
+		gitHubOfLocalPayments := func() *fakeGitHub {
+			return newFakeGitHub().
+				answerRateLimit(tokenOfTheSession, 5000, 5000, time.Now().Add(time.Hour)).
+				answerNewestCommit(paymentsOfOctoOrg, tokenOfTheSession, addRetryToPayments.SHA).
+				answerPolledPullRequests(paymentsOfOctoOrg, tokenOfTheSession, `W/"open-1"`).
+				answerNewestRuns(paymentsOfOctoOrg, tokenOfTheSession, `W/"newest-1"`).
+				answerRunsInProgress(paymentsOfOctoOrg, tokenOfTheSession, `W/"in-progress-1"`).
+				answerClosedPullRequests(paymentsOfOctoOrg, tokenOfTheSession, `W/"closed-1"`)
+		}
+
+		t.Run("in the local mode, the first pass at start reads the repository of the store with the token of the gh session and the reads of the poll mode, and the next pass reads it again 15 seconds after the first ends, with the ETag of each answer before", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfLocalPayments().
+					answerNewestRuns(paymentsOfOctoOrg, tokenOfTheSession, `W/"newest-1"`, ofRetry(ci)).
+					answerJobsOf(paymentsOfOctoOrg, tokenOfTheSession, ci, `W/"jobs-of-ci"`).
+					answerNotChanged(newestCommitRequest(paymentsOfOctoOrg, tokenOfTheSession), `"`+addRetryToPayments.SHA+`"`).
+					answerNotChanged(polledPullRequestsRequest(paymentsOfOctoOrg, tokenOfTheSession), `W/"open-1"`).
+					answerNotChanged(newestRunsRequest(paymentsOfOctoOrg, tokenOfTheSession), `W/"newest-1"`).
+					answerNotChanged(runsInProgressRequest(paymentsOfOctoOrg, tokenOfTheSession), `W/"in-progress-1"`).
+					answerNotChanged(fmt.Sprintf("GET %s Bearer %s", closedPullRequestsURL(paymentsOfOctoOrg), tokenOfTheSession), `W/"closed-1"`)
+				log := &runningLog{}
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, log)
+				keepRun(t, dataFolder, notCompleted(ci))
+
+				run(t, board)
+
+				requireRuns(t, dataFolder, []pipeline.Run{ci})
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(closedPullRequestsOfPayments)) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				readsOfTheNewestRuns := gitHub.timesOf(newestRunsOfPayments)
+				require.GreaterOrEqual(t, readsOfTheNewestRuns[1].Sub(readsOfTheNewestRuns[0]), 14900*time.Millisecond)
+				require.Less(t, readsOfTheNewestRuns[1].Sub(readsOfTheNewestRuns[0]), 20*time.Second)
+				require.Equal(t, []string{"", `"` + addRetryToPayments.SHA + `"`}, gitHub.ifNoneMatchOf(newestCommitOfPayments))
+				require.Equal(t, []string{"", `W/"open-1"`}, gitHub.ifNoneMatchOf(polledPullRequestsOfPayments))
+				require.Equal(t, []string{"", `W/"newest-1"`}, gitHub.ifNoneMatchOf(newestRunsOfPayments))
+				require.Equal(t, []string{"", `W/"in-progress-1"`}, gitHub.ifNoneMatchOf(runsInProgressOfPayments))
+				require.Equal(t, []string{"", `W/"closed-1"`}, gitHub.ifNoneMatchOf(closedPullRequestsOfPayments))
+				require.Equal(t, []string{""}, gitHub.ifNoneMatchOf(jobsOfPayments(ci.ID)))
+				require.NotContains(t, log.String(), "the poll cannot")
+			})
+		})
+
+		t.Run("in the local mode, a new run, a new job, a push to the default branch and a new pull request that GitHub records after a pass show on the open page of the repository within 60 seconds, and the page gets an update", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Mona Lisa", CommittedAt: addRetryToPayments.CommittedAt.Add(time.Minute), Parents: []string{addRetryToPayments.SHA}}
+				receiptHead := pipeline.Commit{SHA: "4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a", Subject: "Send the refund receipt by email"}
+				receipt := pipeline.PullRequest{Number: 61, Title: "Send the refund receipt by email", URL: "https://github.com/octo-org/payments/pull/61", HeadSHA: receiptHead.SHA}
+				building := notCompleted(ci)
+				withTest := building
+				withTest.Jobs = []pipeline.Job{building.Jobs[0], {ID: 304336422, Name: "test", Status: "in_progress", StartedAt: createdAt.Add(time.Minute)}}
+				gitHub := gitHubOfLocalPayments().
+					answerRunsInProgress(paymentsOfOctoOrg, tokenOfTheSession, `W/"in-progress-1"`, ofRetry(building)).
+					answerJobsOf(paymentsOfOctoOrg, tokenOfTheSession, building, `W/"jobs-of-ci-1"`)
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				keepRun(t, dataFolder, building)
+				stream := openStream(board, atLoopback+paymentsUpdates, nil)
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				run(t, board)
+				require.Eventually(t, func() bool { return len(gitHub.timesOf(rateLimitRequest)) == 1 }, 5*time.Second, 10*time.Millisecond)
+				synctest.Wait()
+				recordedAt := time.Now()
+
+				gitHub.
+					answerNewestRuns(paymentsOfOctoOrg, tokenOfTheSession, `W/"newest-2"`, ofRetry(deploy)).
+					answerJobsOf(paymentsOfOctoOrg, tokenOfTheSession, deploy, `W/"jobs-of-deploy"`).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfTheSession, addRetryToPayments.SHA, deploy.WorkflowPath, deployWorkflow).
+					answerJobsOf(paymentsOfOctoOrg, tokenOfTheSession, withTest, `W/"jobs-of-ci-2"`).
+					answerNewestCommit(paymentsOfOctoOrg, tokenOfTheSession, logRetry.SHA).
+					answerCompare(paymentsOfOctoOrg, tokenOfTheSession, addRetryToPayments.SHA, logRetry.SHA, logRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfTheSession, logRetry.SHA).
+					answerPolledPullRequests(paymentsOfOctoOrg, tokenOfTheSession, `W/"open-2"`, receipt).
+					answerCommit(paymentsOfOctoOrg, tokenOfTheSession, receiptHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfTheSession, receiptHead.SHA)
+				time.Sleep(60 * time.Second)
+				synctest.Wait()
+
+				require.Equal(t, []pipeline.Run{withTest, deploy}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA))
+				require.Equal(t, []pipeline.Commit{logRetry, addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.PullRequest{receipt}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireUpdateWithin(t, stream, recordedAt, 60*time.Second)
+			})
+		})
+
+		t.Run("in the local mode, a refused read that a keep needs marks the repository to backfill, and the backfill reads the repository at once with the token of the gh session", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfLocalPayments().
+					answerNewestRuns(paymentsOfOctoOrg, tokenOfTheSession, `W/"newest-1"`, ofRetry(deploy)).
+					answer(jobsRequest(paymentsOfOctoOrg, tokenOfTheSession, deploy.ID), http.StatusInternalServerError, `{"message":"Server Error"}`)
+				log := &runningLog{}
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, log)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN `+keepRunLine+` repository=octo-org/payments error="github.com answered 500: Server Error"`)
+				requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				require.Contains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments")
+			})
+		})
 	})
 
 	t.Run("clients", func(t *testing.T) {
@@ -1680,6 +1783,40 @@ func pollingBoard(t *testing.T, dataFolder string, gitHub *http.Client, log io.W
 	board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub, Poll: true})
 	require.NoError(t, err)
 	return board
+}
+
+const (
+	tokenOfTheSession = "gho_7Kq2mZr9TxWb4LcN8vYdE3pHs6JaUf1GtR5o"
+	atLoopback        = "http://127.0.0.1:8080"
+)
+
+func localPollingBoardWithCommit(t *testing.T, dataFolder string, gitHub http.RoundTripper, log io.Writer) *server.Server {
+	opened := storeIn(t, dataFolder)
+	require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
+	require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, nil, nil))
+	require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, []string{addRetryToPayments.SHA}))
+	board, err := newBoard(t, server.Config{
+		DataFolder:   dataFolder,
+		Listen:       "127.0.0.1:8080",
+		KeepRunsDays: 90,
+		Log:          slog.New(slog.NewTextHandler(log, nil)),
+		HTTPClient:   &http.Client{Transport: ghSession{gitHub: gitHub, token: tokenOfTheSession}},
+		Host:         "github.com",
+		Repositories: []github.Repository{paymentsOfOctoOrg},
+	})
+	require.NoError(t, err)
+	return board
+}
+
+type ghSession struct {
+	gitHub http.RoundTripper
+	token  string
+}
+
+func (s ghSession) RoundTrip(r *http.Request) (*http.Response, error) {
+	withToken := r.Clone(r.Context())
+	withToken.Header.Set("Authorization", "Bearer "+s.token)
+	return s.gitHub.RoundTrip(withToken)
 }
 
 func credentialsWithAKeyThatParses(t *testing.T) string {
@@ -1960,7 +2097,9 @@ func openStreamWith(board *server.Server, path string, signIn *http.Cookie, read
 	ctx, cancel := context.WithCancel(context.Background())
 	request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	request.Header.Set("Accept", "text/event-stream")
-	request.AddCookie(signIn)
+	if signIn != nil {
+		request.AddCookie(signIn)
+	}
 	stream := &streamRecorder{header: http.Header{}, cancel: cancel, done: make(chan struct{}), reading: reading, waiting: make(chan struct{}, 1), writeDeadline: time.Now().Add(serverWriteTimeout)}
 	go func() {
 		defer close(stream.done)

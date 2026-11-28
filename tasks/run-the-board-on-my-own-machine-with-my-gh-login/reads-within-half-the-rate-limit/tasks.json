@@ -30,7 +30,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Poll the repositories of the local mode so that an open page changes within 60 seconds",
       "language": "Go",
       "testable": true,

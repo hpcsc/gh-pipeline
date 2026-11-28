@@ -37,7 +37,7 @@ type Clients interface {
 
 type RepositoryPoller struct {
 	log           *slog.Logger
-	gitHubApp     func() (github.App, bool)
+	ready         func() bool
 	store         *store.Store
 	clients       Clients
 	keeper        Keeper
@@ -47,10 +47,10 @@ type RepositoryPoller struct {
 	installations map[int64]*polledInstallation
 }
 
-func NewRepositoryPoller(log *slog.Logger, gitHubApp func() (github.App, bool), store *store.Store, clients Clients, keeper Keeper) *RepositoryPoller {
+func NewRepositoryPoller(log *slog.Logger, ready func() bool, store *store.Store, clients Clients, keeper Keeper) *RepositoryPoller {
 	return &RepositoryPoller{
 		log:           log,
-		gitHubApp:     gitHubApp,
+		ready:         ready,
 		store:         store,
 		clients:       clients,
 		keeper:        keeper,
@@ -66,7 +66,7 @@ func (p *RepositoryPoller) Poll(ctx context.Context) time.Duration {
 }
 
 func (p *RepositoryPoller) pass(ctx context.Context) time.Duration {
-	if _, ended := p.gitHubApp(); !ended {
+	if !p.ready() {
 		return 0
 	}
 	repositories, err := p.store.Repositories(ctx)

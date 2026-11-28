@@ -847,7 +847,7 @@ func TestRun(t *testing.T) {
 
 				require.Equal(t, 0, code, stderr)
 				require.Contains(t, stderr, "mode=local")
-				require.NotContains(t, stderr, "learns_of_changes")
+				require.Contains(t, stderr, `learns_of_changes="by polls of GitHub"`)
 			})
 		}
 
@@ -880,7 +880,7 @@ func TestRun(t *testing.T) {
 			code, stderr := serveUntilLogged(t, `msg="the board listens"`, "serve", "--data", dataFolder, "--listen", freeAddress(t), "octo-org/payments-old", "octo-org/payments", "github.com/octo-org/payments")
 
 			require.Equal(t, 0, code, stderr)
-			require.Contains(t, stderr, `repositories=octo-org/payments`+"\n")
+			require.Contains(t, stderr, `repositories=octo-org/payments learns_of_changes=`)
 			require.Equal(t, []github.Repository{payments}, repositoriesInStore(t, dataFolder))
 		})
 
@@ -902,7 +902,7 @@ func TestRun(t *testing.T) {
 				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append([]string{"serve", "--data", dataFolder, "--listen", freeAddress(t)}, source.args...)...)
 
 				require.Equal(t, 0, code, stderr)
-				require.Contains(t, stderr, `repositories=octo-org/payments`+"\n")
+				require.Contains(t, stderr, `repositories=octo-org/payments learns_of_changes=`)
 				require.Equal(t, []github.Repository{payments}, repositoriesInStore(t, dataFolder))
 			})
 		}
@@ -926,7 +926,7 @@ func TestRun(t *testing.T) {
 				code, stderr := serveUntilLogged(t, `msg="the board listens"`, append(append([]string{"serve", "--data", dataFolder, "--listen", freeAddress(t)}, source.args...), "octo-org/payments")...)
 
 				require.Equal(t, 0, code, stderr)
-				require.Contains(t, stderr, `repositories=octo-org/payments`+"\n")
+				require.Contains(t, stderr, `repositories=octo-org/payments learns_of_changes=`)
 				require.Equal(t, []github.Repository{payments}, repositoriesInStore(t, dataFolder))
 			})
 		}

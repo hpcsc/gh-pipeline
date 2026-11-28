@@ -545,6 +545,7 @@ func TestServer(t *testing.T) {
 			require.NoError(t, board.Run(ctx))
 
 			require.Contains(t, log.String(), `msg="the board listens" mode=local address=`+listen+` address_to_open=http://`+listen)
+			require.Contains(t, log.String(), `learns_of_changes="by polls of GitHub"`)
 			require.NotContains(t, log.String(), "public_address")
 		})
 
@@ -591,9 +592,10 @@ func TestServer(t *testing.T) {
 
 				require.Equal(t, 3, strings.Count(log.String(), `msg="the server deleted old runs and deliveries"`))
 				require.Equal(t, []pipeline.Run{ciRunAt(30433642, fakeClockStart.Add(-89*24*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
-				require.NotEmpty(t, gitHub.requests())
+				require.Contains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments")
 				for _, request := range gitHub.requests() {
-					require.True(t, strings.HasPrefix(request, "GET https://api.github.com/repos/octo-org/payments"), request)
+					require.NotContains(t, request, "https://api.github.com/app/")
+					require.NotContains(t, request, "https://api.github.com/installation")
 				}
 				require.Empty(t, gitHub.webhookRequests())
 			})

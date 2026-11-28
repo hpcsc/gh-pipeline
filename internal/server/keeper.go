@@ -15,12 +15,12 @@ var _ poll.Keeper = (*keeper)(nil)
 type keeper struct {
 	config     Config
 	store      *store.Store
-	clients    *clients
+	clients    repositoryClients
 	backfiller *backfiller
 	updates    *updates
 }
 
-func newKeeper(config Config, clients *clients, store *store.Store, backfiller *backfiller, updates *updates) *keeper {
+func newKeeper(config Config, clients repositoryClients, store *store.Store, backfiller *backfiller, updates *updates) *keeper {
 	return &keeper{
 		config:     config,
 		store:      store,
