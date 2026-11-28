@@ -1,0 +1,142 @@
+{
+  "story": "The board reads the matrix values of the deploy job of each deployment",
+  "story_id": "gh-pipeline/US-014",
+  "tasks_file": "tasks/see-the-live-commit-for-each-matrix-value/matrix-values-of-deploy-jobs/tasks.md",
+  "design_file": "tasks/see-the-live-commit-for-each-matrix-value/matrix-values-of-deploy-jobs/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the deploy job that the status of a deployment names",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:377-385",
+        "internal/github/client.go:55-69",
+        "internal/github/client.go:629-656",
+        "internal/github/client.go:703-718",
+        "internal/github/client_test.go:1623-1635",
+        "internal/github/client_test.go:2249-2380",
+        "internal/github/deployment_change_test.go:15-60"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/deployment.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/deployment_change_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the deploy job of each deployment in the store, and give its matrix values at each read",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:26-33",
+        "internal/store/store.go:885-938",
+        "internal/store/store.go:951-993",
+        "internal/store/store.go:425-441",
+        "internal/store/store.go:832-855",
+        "internal/store/store.go:1337-1365",
+        "internal/store/store_test.go:25-120",
+        "internal/store/store_test.go:3452-3965",
+        "internal/github/workflow_file.go:21-58"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/pipeline/deployment.go",
+        "internal/github/workflow_file.go",
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/worker_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep the newest successful deployment of each deploy job name through the trim",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:28-29",
+        "internal/store/store.go:1312-1327",
+        "internal/store/store_test.go:3452-3723"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Read the deploy jobs of the deployments in the backfill",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/live_commits.go:15-133",
+        "internal/server/backfiller.go:225-241",
+        "internal/server/backfiller.go:296-317",
+        "internal/server/backfiller_test.go:721-1068",
+        "internal/server/setup_test.go:1164-1188",
+        "internal/server/setup_test.go:1396-1422"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/deploy_jobs.go",
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Read the deploy jobs in the keep of a deployment status",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/keeper.go:249-284",
+        "internal/server/worker_test.go:2104-2330",
+        "internal/server/worker_test.go:740-770",
+        "task:4"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "internal/server/keeper.go",
+        "internal/server/worker_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Document the deploy job of each deployment",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:475-556",
+        "docs/server.md:1459-1506",
+        "docs/server.md:1793-1990"
+      ],
+      "depends_on": [5],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ]
+}

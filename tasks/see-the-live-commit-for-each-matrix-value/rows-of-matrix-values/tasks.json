@@ -1,0 +1,110 @@
+{
+  "story": "The environments page shows one row for each matrix value of a deploy job",
+  "story_id": "gh-pipeline/US-014",
+  "tasks_file": "tasks/see-the-live-commit-for-each-matrix-value/rows-of-matrix-values/tasks.md",
+  "design_file": "tasks/see-the-live-commit-for-each-matrix-value/rows-of-matrix-values/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each matrix value of a deploy job its own row",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/environment.go:14-43",
+        "internal/pipeline/environment_test.go:13-160"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/environment.go",
+        "internal/pipeline/environment_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Name the matrix values of each row on the environments page and in the Live chips",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/environments_view.go:86-117",
+        "internal/server/environments_view.go:154-158",
+        "internal/server/commits_view.go:178-189",
+        "internal/server/commits_view.go:296-320",
+        "internal/server/environments_view_test.go:113-262",
+        "internal/server/commits_view_test.go:495-545"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/environments_view.go",
+        "internal/server/environments_view_test.go",
+        "internal/server/commits_view.go",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the live deployment of each matrix value in the backfill",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:296-317",
+        "internal/server/live_commits.go:63-86",
+        "internal/server/backfiller_test.go:391-485",
+        "internal/server/backfiller_test.go:928-950"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/backfiller.go",
+        "internal/server/live_commits.go",
+        "internal/server/backfiller_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Keep each new deployment of a pass of the poll",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/poll/repository_poller.go:595-640",
+        "internal/poll/repository_poller_test.go:835-904"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/poll/repository_poller.go",
+        "internal/poll/repository_poller_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the rows of matrix values",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1056-1127",
+        "docs/server.md:746-822",
+        "docs/server.md:1793-1990",
+        "docs/design.md:38-73",
+        "docs/design.md:371-381"
+      ],
+      "depends_on": [1, 2, 3, 4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ]
+}

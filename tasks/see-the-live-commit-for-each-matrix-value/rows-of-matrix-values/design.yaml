@@ -1,0 +1,66 @@
+design: planned
+# Time: no type of this design waits on a timer of its own. The backfill, the keeper and the poll keep their loops and
+# waits as they are. The tests of internal/server and internal/poll run in testing/synctest on an in-memory listener, as
+# TestBackfiller and TestRepositoryPoller do, and the tests of internal/pipeline read no clock.
+types:
+  - name: Environment
+    package: internal/pipeline
+    change: changed
+    does: one row of the environments of a repository, an environment or one set of matrix values of it, with its live deployment and its newer deployment
+    owns:
+      - the rows key by the name of the environment with no regard to case and by the matrix values of the deploy job, as the name rule gives them; a deploy job with no matrix values has the row of its environment
+      - a deployment whose deploy job is to read counts in no row
+      - a deployment with the status inactive counts as a success in its row when another row of its environment holds a deployment with the status success; in an environment of one row, a deployment with the status inactive is never live
+      - the rows of one environment take the name of the newest deployment of the environment, and come after each other, the row with no matrix values first, then by the matrix values with no regard to case
+    fields: [MatrixValues]
+    methods: []
+  - name: environmentsView
+    package: internal/server
+    change: changed
+    does: the page of the environments of one repository that the viewer can read
+    owns:
+      - each row of pipeline.Environments is one row of the page, with the name that environmentRowName gives it
+    fields: []
+    methods: [show]
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: the page of one repository that the viewer can read, with its pushes, its open pull requests and a selected commit
+    owns:
+      - the Live chip of a commit names each row where the commit is live with environmentRowName, and N of "Live in N environments" counts the rows
+    fields: []
+    methods: [show]
+  - name: liveCommits
+    package: internal/server
+    change: changed
+    does: reads from GitHub and keeps the deployed commit, its runs and its commits behind of the live deployments that the store holds
+    owns:
+      - the commits behind are read once for each SHA and branch, and kept for each live deployment of that SHA and branch
+    fields: []
+    methods: [keepCommitsBehind]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the newest commits, runs, pull requests and deployments of each repository that the store holds as not backfilled
+    owns:
+      - for each environment, it reads the newest status of each of the 10 newest deployments, and the first success does not end the reads
+    fields: []
+    methods: [keep]
+  - name: RepositoryPoller
+    package: internal/poll
+    change: changed
+    does: reads each repository of the store from GitHub in a pass, and keeps each change through the keeper of the server
+    owns:
+      - a pass keeps each new deployment of an answer, oldest first, also one older than a newer success of its environment, after it reads the newest status of each
+    fields: []
+    methods: [pollNewDeployments]
+functions:
+  - environmentRowName(environment pipeline.Environment) string
+words:
+  - concept: one environment, or one set of matrix values of it, on the environments page, with its live commit
+    word: row
+    not: [entry, line, environment row of a matrix, service row]
+  - concept: the name of a row, the environment and its matrix values joined with " · "
+    word: row name
+    not: [label, title, display name]
+dependencies: []

@@ -1,0 +1,93 @@
+design: planned
+# Time: no type of this design waits on a timer of its own. deployJobs reads GitHub once for each call and has no wait;
+# the backfill keeps the schedule.Loop that it has, and the keeper keeps the waits of the worker after a store error as
+# they are. Its tests run in testing/synctest on an in-memory listener, as TestBackfiller and TestWorker do, and the
+# store test of a keep that waits for the write lock runs in testing/synctest, as holdWriteLockWith does.
+types:
+  - name: Deployment
+    package: internal/pipeline
+    change: changed
+    does: one record that GitHub keeps of a deploy of a commit to an environment, with its newest status, its deploy job and what the board read of its commit
+    owns:
+      - JobID is the job of GitHub Actions that the newest status names, or 0 when the status names none
+      - JobToRead is true while the store holds a job ID and not yet the name of that job and the workflow file of its run
+      - MatrixValues are the matrix values that the name rule gives the name of the deploy job in the workflow file of its run, and are empty for a job of no matrix, a job that no YAML job matches, and a deployment with no deploy job
+    fields: [JobID, JobToRead, MatrixValues]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of GitHub
+    owns:
+      - Job reads one job of the repository by its ID, with its name, the ID of its run and the attempt of the run; a 404 gives found = false
+      - the read of a deployment status gives the deployment the job ID that the path /<owner>/<name>/actions/runs/<run ID>/job/<job ID> of the log_url of the status names, or of the target_url when the log_url is empty, and 0 for any other URL
+    fields: []
+    methods: [Job, DeploymentStatusIfChanged]
+  - name: DeploymentChange
+    package: internal/github
+    change: changed
+    does: the deployment and its status that one deployment_status delivery gives, with its repository
+    owns:
+      - the deployment holds the job ID that the log_url of the status of the delivery names, by the same rule as the REST read
+    fields: []
+    methods: []
+  - name: WorkflowFile
+    package: internal/github
+    change: changed
+    does: the content of one workflow file at a commit, with the hash of the file
+    owns:
+      - GiveYAMLJobs gives each job its YAML key and its matrix values by the name rule of internal/workflow, and parses the file once for all the jobs
+      - GiveYAMLJobs is exported so that the store can give each deployment the matrix values of its deploy job with the same rule as the commits view
+    fields: []
+    methods: [GiveYAMLJobs]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - the tables of version 6 hold the deploy job of each deployment, so the tables of version 6 rebuild an older store
+      - KeepDeployments keeps the job ID of a status, keeps the held deploy job through a later status, and takes the job name and the workflow file of a job that the store holds as a job of a run that it keeps, in the same write
+      - KeepDeployJob keeps the deploy job that the board read for one deployment, with the workflow file of its run, and keeps nothing for a deployment that the store does not hold, with the check inside the write lock
+      - WorkflowFileOfRun gives the workflow path and file of a run, from a run that the store keeps or from the deploy job of another deployment of that run
+      - Deployments gives each deployment its job ID, whether its deploy job is to read, and its matrix values, and parses each workflow file once in one read
+      - the trim keeps the 100 newest deployments of each environment, and the newest deployment of each deploy job name of that environment with the status success or inactive
+    fields: []
+    methods: [KeepDeployments, KeepDeployJob, WorkflowFileOfRun, Deployments]
+  - name: deployJobs
+    package: internal/server
+    change: new
+    does: reads from GitHub and keeps the deploy job of each deployment that the store holds with its deploy job to read
+    owns:
+      - toRead gives at most 50 deployments of a repository whose deploy job is to read, the newest first, and logs one warning with read and left_out when it leaves some out
+      - keep reads the job; it reads the run and the workflow file at the head SHA of the run only when Store.WorkflowFileOfRun gives none, and reads each run once in one keep
+      - a job, a run or a workflow file that GitHub answers with 404 keeps the deploy job as read, with what GitHub gave
+      - readErr is a refusal of GitHub, and err an error of the store
+    fields: [config, store]
+    methods: [toRead, keep]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the newest commits, runs, pull requests and deployments of each repository that the store holds as not backfilled
+    owns:
+      - after the deployments, it reads the deploy jobs through deployJobs, and then the live commits
+    fields: [deployJobs]
+    methods: [keep]
+  - name: keeper
+    package: internal/server
+    change: changed
+    does: keeps in the store the change of a run, a job, a push, a pull request, a deployment or a branch, with what GitHub must add to it, and sends an update to the open pages of its repository
+    owns:
+      - KeepDeployment sends an update after the keep and before any read, reads the deploy jobs through deployJobs and then the live commits, and sends one more update after those reads
+      - a refused read of a deploy job keeps the deployment and marks the repository to backfill
+    fields: [deployJobs]
+    methods: [KeepDeployment]
+functions:
+  - newDeployJobs(config Config, store *store.Store) *deployJobs
+words:
+  - concept: the job of GitHub Actions that the newest status of a deployment names, with the workflow file of its run
+    word: deploy job
+    not: [deployment job, job of a deployment, environment job, deploying job]
+  - concept: the values of the matrix of a job that the name rule reads from the name of the job
+    word: matrix values
+    not: [matrix value key, matrix key, matrix label]
+dependencies: []
