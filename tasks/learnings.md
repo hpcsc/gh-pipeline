@@ -789,10 +789,9 @@
 ## A view whose column fails on one row kills the rows.Err mutant of a store read
 - Type: pattern
 - Recorded: 2026-11-28
-- Observed: task 3 — see-which-commit-is-live-in-each-environment-environments-page
-- Learning: SQLite can fail between two rows of one query: rename the table, then create a view with its name whose column is CASE WHEN id = <a later row> THEN json('not json') ELSE <column> END. The query returns the first row and fails on the next, so rows.Err gives the error, and a test kills the ERROR_REMOVE mutant of rows.Err (store.Deployments, see-which-commit-is-live-in-each-environment). Earlier runs accepted that row with the reason that no test can make SQLite fail between two rows, and that reason is false.
-- Apply when: Closing a clerk mutants row on rows.Err of a read of internal/store, or on a Scan that a later step fails anyway; put the columns that a later step parses first in the select, so that a failed Scan of a later column reaches the caller
-
+- Observed: task 2 — see-the-live-commit-for-each-matrix-value-matrix-values-of-deploy-jobs
+- Learning: SQLite can fail between two rows of one query: rename the table, then create a view with its name whose column is CASE WHEN id = <a later row> THEN json('not json') ELSE <column> END. The query returns the first row and fails on the next, so rows.Err gives the error, and a test kills the ERROR_REMOVE mutant of rows.Err (store.Deployments, see-which-commit-is-live-in-each-environment). Earlier runs accepted that row with the reason that no test can make SQLite fail between two rows, and that reason is false. This works only for a query that streams: a window function, or an ORDER BY that no index gives, makes SQLite compute every row at the first step, which QueryContext of modernc runs, so the view fails the query and the rows.Err mutant lives (matrix-values-of-deploy-jobs read the workflow files in a second query for this reason).
+- Apply when: Closing a clerk mutants row on rows.Err of a read of internal/store, or on a Scan that a later step fails anyway; put the columns that a later step parses first in the select, so that a failed Scan of a later column reaches the caller, and keep the read free of a window function or an unindexed ORDER BY
 ## A backfill read for each item of a GitHub list needs a bound and an order
 - Type: recurring-finding
 - Recorded: 2026-11-28
@@ -917,3 +916,17 @@
 - Observed: task 2,3,4 — see-which-commit-is-live-in-each-environment-live-commits-from-polls
 - Learning: Tasks 2, 3 and 4 of live-commits-from-polls each added a read to internal/poll/repository_poller.go and a group to its test, so 4 clerk fixup marks came back ambiguous, two folds conflicted, and one fix stayed its own commit. Put the shared fixtures, fake answers and require helpers of the new groups in the first task that needs them, and plan the later tasks so that they do not edit the functions of the earlier ones.
 - Apply when: Decomposing a story of gh-pipeline into tasks that each add a read or a group of tests to internal/poll/repository_poller.go, or another file that one type and one test umbrella hold
+
+## A store rule that keeps one row for each name from a workflow file needs a bound on the names
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 3 — see-the-live-commit-for-each-matrix-value-matrix-values-of-deploy-jobs
+- Learning: The trim of matrix-values-of-deploy-jobs kept the newest success of each deploy job name beyond the 100 newest deployments, and the audit reproduced an environment that never trims (medium, runtime): a job name with a value that changes on each run, such as 'Deploy ${{ inputs.version }}', makes each deployment the only one of its name. The fix keeps the newest of only the 100 newest names (GROUP BY job_name ORDER BY max(id) DESC LIMIT 100), so an environment holds at most 200 rows; the breakdown had named no bound.
+- Apply when: Decomposing or building a keep, a trim or a cleanup of store.Store that keeps one row for each value of a name or a key that a workflow file or a person sets, such as a deploy job name, a matrix value, a job name or an environment name; write the bound on the number of names as a criterion
+
+## A read-once cache of a keep holds what the read gave, not a mark that the read ran
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 4 — see-the-live-commit-for-each-matrix-value-matrix-values-of-deploy-jobs
+- Learning: deployJobs.keep marked each run that it read in a map of bool and took the file of a later deployment of that run from the store; when the first deployment left the store during the reads, its keep wrote nothing, and the later deployment kept its deploy job with no file for good. The cache now holds the github.WorkflowFiles that GitHub gave for each run. Three audit lenses noted the case in passing and none raised it.
+- Apply when: Writing a backfill or a keep of internal/server that reads GitHub once for a value that several items of one keep share, such as the run of several deploy jobs, the commit of several live deployments or the head commit of several pull requests, and that takes later items from the store
