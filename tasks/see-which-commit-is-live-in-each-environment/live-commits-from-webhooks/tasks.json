@@ -33,7 +33,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Count the commits behind again after a push to the branch of a live deployment",
       "language": "Go",
       "testable": true,

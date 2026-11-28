@@ -282,3 +282,28 @@ func (k *keeper) KeepDeployment(ctx context.Context, change github.DeploymentCha
 	}
 	return nil, nil
 }
+
+func (k *keeper) KeepCommitsBehind(ctx context.Context, change github.BranchChange) (readErr, err error) {
+	toReadAgain, err := k.liveCommits.toReadAgain(ctx, change.Repository, change.Branch)
+	if err != nil {
+		return nil, err
+	}
+	if len(toReadAgain) == 0 {
+		return nil, nil
+	}
+	client, readErr := k.clients.ForRepository(change.Repository)
+	if readErr == nil {
+		readErr, err = k.liveCommits.keepCommitsBehind(ctx, client, change.Repository.ID, toReadAgain)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	k.updates.send(change.Repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	if readErr != nil {
+		return readErr, k.backfiller.markToBackfill(ctx, change.Repository.ID)
+	}
+	return nil, nil
+}

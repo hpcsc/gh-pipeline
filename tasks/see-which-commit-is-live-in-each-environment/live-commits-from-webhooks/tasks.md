@@ -79,7 +79,7 @@ Story acceptance criteria that this change covers:
   `shownPipeline` carries what a row shows (`commits_view.go:272-288`). The rows stand inside `#commits`, which each
   update swaps (`templates/commits.html:106-126`). The chip `+N in push` is the pattern of a mark of a row
   (`commits.html:114`).
-- The methods `KeepDeployment` and `KeepBranchChange` of `keeper` are exported because `poll.Keeper`, an interface of
+- The methods `KeepDeployment` and `KeepCommitsBehind` of `keeper` are exported because `poll.Keeper`, an interface of
   `internal/poll`, can take them; `poll.Keeper` does not hold them in this change, so the planned design names them as
   exported on purpose.
 - Words: a deployment change is the deployment and the status that one `deployment_status` delivery gives; a branch
@@ -154,28 +154,28 @@ deployment that the rule of the environments makes live.
 ### Task 2: Count the commits behind again after a push to the branch of a live deployment
 
 **Behavior:** `github.ReadBranchChange` reads a push delivery of any branch. The worker gives the change to
-`keeper.KeepBranchChange`, which reads again the commits behind of each live deployment of that branch, keeps them and
+`keeper.KeepCommitsBehind`, which reads again the commits behind of each live deployment of that branch, keeps them and
 sends an update. A push to the default branch also keeps its commits, as before.
 
 **Acceptance Criteria:**
-- [ ] `ReadBranchChange` gives the repository and the branch of a push to any branch, also of a push that creates or
+- [x] `ReadBranchChange` gives the repository and the branch of a push to any branch, also of a push that creates or
   deletes a branch. A push of a tag, and a delivery of another event, give found = false. A payload with no repository
   gives found = false.
-- [ ] After a push to the branch of a live deployment, the commits behind of each live deployment of that branch come
+- [x] After a push to the branch of a live deployment, the commits behind of each live deployment of that branch come
   from a new read of GitHub, the store keeps them, and the open pages of the repository get an update.
-- [ ] A push to the default branch keeps the commits of the push, as before, and also counts again the live deployments
+- [x] A push to the default branch keeps the commits of the push, as before, and also counts again the live deployments
   of the default branch.
-- [ ] A push to a branch with no live deployment, and a push of a repository that the store does not hold, read nothing
+- [x] A push to a branch with no live deployment, and a push of a repository that the store does not hold, read nothing
   from GitHub for the count.
-- [ ] After a push that deletes the branch of a live deployment, its row shows that the commit is not on the branch.
-- [ ] When GitHub refuses the read of a count, the store keeps the count before, the log names the repository, the
+- [x] After a push that deletes the branch of a live deployment, its row shows that the commit is not on the branch.
+- [x] When GitHub refuses the read of a count, the store keeps the count before, the log names the repository, the
   delivery and the cause, and the keeper marks the repository to backfill. The delivery counts as worked.
 
 **Affected Files/Modules:**
 - `internal/github/branch_change.go` — new: `BranchChange` and `ReadBranchChange`
 - `internal/github/branch_change_test.go` — new: `TestBranchChange`
 - `internal/server/live_commits.go` — `keepCommitsBehind`, the count again of the live deployments of one branch
-- `internal/server/keeper.go` — `KeepBranchChange`
+- `internal/server/keeper.go` — `KeepCommitsBehind`
 - `internal/server/worker.go` — a push delivery gives its branch change, and for the default branch its push
 - `internal/server/worker_test.go` — the group `push`
 

@@ -34,12 +34,30 @@ func (l *liveCommits) toRead(ctx context.Context, repository github.Repository) 
 			toRead = append(toRead, *environment.Live)
 		}
 	}
-	slices.SortFunc(toRead, func(a, b pipeline.Deployment) int { return cmp.Compare(b.ID, a.ID) })
-	if leftOut := toRead[min(len(toRead), liveDeploymentsToRead):]; len(leftOut) > 0 {
-		l.config.Log.Warn("the board reads the commits of only some live deployments of a repository: the newest first", "repository", repository.FullName(), "read", liveDeploymentsToRead, "left_out", len(leftOut))
-		toRead = toRead[:liveDeploymentsToRead]
+	return l.newestToRead(toRead, "the board reads the commits of only some live deployments of a repository: the newest first", "repository", repository.FullName()), nil
+}
+
+func (l *liveCommits) toReadAgain(ctx context.Context, repository github.Repository, branch string) ([]pipeline.Deployment, error) {
+	deployments, err := l.store.Deployments(ctx, repository.ID)
+	if err != nil {
+		return nil, err
 	}
-	return toRead, nil
+	var toReadAgain []pipeline.Deployment
+	for _, environment := range pipeline.Environments(deployments) {
+		if live := environment.Live; live != nil && live.Behind != nil && live.Ref == branch {
+			toReadAgain = append(toReadAgain, *live)
+		}
+	}
+	return l.newestToRead(toReadAgain, "the board reads again the commits behind of only some live deployments of a branch: the newest first", "repository", repository.FullName(), "branch", branch), nil
+}
+
+func (l *liveCommits) newestToRead(deployments []pipeline.Deployment, warning string, attributes ...any) []pipeline.Deployment {
+	slices.SortFunc(deployments, func(a, b pipeline.Deployment) int { return cmp.Compare(b.ID, a.ID) })
+	if leftOut := deployments[min(len(deployments), liveDeploymentsToRead):]; len(leftOut) > 0 {
+		l.config.Log.Warn(warning, append(attributes, "read", liveDeploymentsToRead, "left_out", len(leftOut))...)
+		deployments = deployments[:liveDeploymentsToRead]
+	}
+	return deployments
 }
 
 func (l *liveCommits) keep(ctx context.Context, client *github.Client, repositoryID int64, deployments []pipeline.Deployment) (keptRuns int, readErr, err error) {
@@ -49,15 +67,22 @@ func (l *liveCommits) keep(ctx context.Context, client *github.Client, repositor
 		if readErr != nil || err != nil {
 			return keptRuns, readErr, err
 		}
+	}
+	readErr, err = l.keepCommitsBehind(ctx, client, repositoryID, deployments)
+	return keptRuns, readErr, err
+}
+
+func (l *liveCommits) keepCommitsBehind(ctx context.Context, client *github.Client, repositoryID int64, deployments []pipeline.Deployment) (readErr, err error) {
+	for _, live := range deployments {
 		behind, readErr := client.CommitsBehind(ctx, live.SHA, live.Ref)
 		if readErr != nil {
-			return keptRuns, readErr, nil
+			return readErr, nil
 		}
 		if err := l.store.KeepCommitsBehind(ctx, repositoryID, live.ID, behind); err != nil {
-			return keptRuns, nil, err
+			return nil, err
 		}
 	}
-	return keptRuns, nil, nil
+	return nil, nil
 }
 
 func (l *liveCommits) keepDeployedCommit(ctx context.Context, client *github.Client, repositoryID int64, live pipeline.Deployment) (keptRuns int, readErr, err error) {
