@@ -217,11 +217,10 @@
 
 ## Wrap ghinstallation and send the installation token only to api.github.com
 - Type: pattern
-- Recorded: 2026-11-25
-- Observed: task 2 — run-a-board-for-the-repositories-of-a-team-runs-of-the-last-50-commits
-- Learning: ghinstallation.Transport adds its token to every request it carries, also to a request that GitHub redirects to another host or to http, and it leaves open the body of an answer that refuses a token. internal/github takes the token with Transport.Token in installationTokenTransport, adds it only for https://api.github.com, and closes the body of an ghinstallation.HTTPError.
-- Apply when: Reading GitHub with an installation token of the App, or adding another token transport to internal/github
-
+- Recorded: 2026-11-28
+- Observed: task 1 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
+- Learning: ghinstallation.Transport adds its token to every request it carries, also to a request that GitHub redirects to another host or to http, and it leaves open the body of an answer that refuses a token. internal/github takes the token with Transport.Token in installationTokenTransport and closes the body of an ghinstallation.HTTPError. Every transport that adds a token, the token of the gh session (github.Session) too, sits under newAPIOnlyTransport(host, base, toAPI), which adds it only to an https request for apiURLOf(host).Host: the one rule of the API address that NewClient also uses (https://api.github.com/ for github.com, https://<host>/api/v3/ for a GitHub Enterprise Server). A design check found a second copy of that rule in the first version of Session.
+- Apply when: Reading GitHub with an installation token of the App or the token of gh, or adding another token transport to internal/github
 ## A background job of internal/server gets its own type and loop, not the worker
 - Type: pattern
 - Recorded: 2026-11-25
@@ -659,9 +658,9 @@
 ## clerk finish of the last task refuses an exported method of an interface that only the standard library calls
 - Type: constraint
 - Recorded: 2026-11-28
-- Observed: task 5 — run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
-- Learning: At the last task, clerk finish refuses each exported name that nothing outside its package uses, also RoundTrip of an unexported http.RoundTripper (callCounter, rateLimitStopTransport in internal/github), and a method of an exported interface whose only caller is in its package while another package implements it (SessionHost of poll.Clients). So a docs-only last task was refused for Go code of earlier tasks. Answer each with clerk design note <method> naming the interface; each note then gets its own design check.
-- Apply when: Adding to gh-pipeline an unexported type that implements a standard interface, such as an http.RoundTripper or an error, or a method of an interface that a type of another package implements, in a run whose last task changes no Go
+- Observed: task 4 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
+- Learning: At the last task, clerk finish refuses each exported name that nothing outside its package uses, also RoundTrip of an unexported http.RoundTripper (callCounter, rateLimitStopTransport, sessionTransport in internal/github), a method of an exported interface whose only caller is in its package while another package implements it (SessionHost of poll.Clients), and a field of a template data type that only html/template reads (viewerHeader.TokenProblem of internal/server). So a docs-only last task was refused twice for Go code of earlier tasks. Answer each with clerk design note <name> naming the interface or the template; each note then gets its own design check, and one reviewer can take all the notes of one kind.
+- Apply when: Adding to gh-pipeline an unexported type that implements a standard interface, such as an http.RoundTripper or an error, a method of an interface that a type of another package implements, or an exported field of a template data type, in a run whose last task changes no Go
 ## A test of the local mode of internal/server sends its request to http://127.0.0.1:8080
 - Type: constraint
 - Recorded: 2026-11-28
@@ -752,3 +751,38 @@
 - Observed: run-the-board-on-my-own-machine-with-my-gh-login-reads-within-half-the-rate-limit
 - Learning: clerk audit run piped through tail keeps only the last lines of the reply, and the first findings are gone; the whole report of the round stays in .git/clerk/runs/<run>/audit.json under .live.report until clerk audit round records it, so jq '.live.report' writes the file that clerk audit round --report takes.
 - Apply when: Running clerk audit run in gh-pipeline, or a reply of it that lacks findings
+
+## Rename a word across the commits of a run with git filter-branch, and run gofmt in the same filter
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 2 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
+- Learning: A design-check rename that touches lines of several task commits (Refused, then CannotRead, then TokenProblem over session.go, the server files, the templates and the tests) folds into each commit at once with FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --tree-filter '<a perl -pi script over the changed files>' --msg-filter '<perl>' <base>..HEAD, then git update-ref -d refs/original/refs/heads/<branch>: each commit keeps its own lines, and no replay conflicts. The tree filter must also run $(mise which gofmt) -w, because a longer name changes the alignment of a struct: the first rename left session.go and sign_in.go unformatted, and only a later design check saw it. Stash the uncommitted work first, and build and test each commit in a temporary worktree after the rewrite.
+- Apply when: Renaming an identifier, a test name or an HTML id that several task commits of a gh-pipeline run added or use, above all after a design check and before the audit
+
+## The HTTP client of serve keeps the unix socket of the gh config, and a test of an http hop names a host under .invalid
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 2 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
+- Learning: serve gives the board of the local mode an HTTP client with no token, so it cannot use go-gh's api.NewHTTPClient, which adds a token of its own and reads one when it gets none. transportOfGH in internal/cli/session.go reads http_unix_socket from the gh config, as go-gh does, and the serve tests reach their fake GitHub only through that socket. A test of a redirect to an http address names a host under .invalid: a transport that dials outside the socket then fails, while a redirect to http://codeload.github.com reached the real network and let a mutant that removed DialContext live.
+- Apply when: Changing the HTTP client or the transport of gh-pipeline serve, or writing a serve test in internal/cli of a redirect or of a host other than api.github.com
+
+## Refused names only a 401 in gh-pipeline, and the state of a refused or missing gh token is a token problem
+- Type: convention
+- Recorded: 2026-11-28
+- Observed: task 2 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
+- Learning: The state 'GitHub refuses the token of gh, or gh holds none' is github.Session.TokenProblem (reason, found), viewerHeader.TokenProblem and the page part #token-problem. 'Refused' names only a token that GitHub answers with 401 (ErrTokenRefused, ErrUserTokenRefused) and a refusal of the rate-limit stop (RateLimitRefusal), and 'read' names the reads of the token from gh (Config.ReadToken, readAt) and viewers.canRead. The plan of token-that-gh-holds-now called the state Refused, and two design checks renamed it twice, each time over three task commits.
+- Apply when: Planning or naming a state, a field, a message or a page part of gh-pipeline about the token of gh or of a viewer, such as a page that tells of a token problem, or a design.yaml of the local mode
+
+## The list / of the board follows no updates
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 2 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
+- Learning: Only the page of a repository and the page of a commit follow the stream of updates (/repositories/{owner}/{name}/updates). / has no stream, so a criterion that an open page shows a change with no reload holds for / only after a reload. token-that-gh-holds-now planned 'an open page shows the message' for every page, the audit raised / as a medium runtime finding, and the orchestrator chose to keep / with no stream; a live / is a follow-up that needs a stream of its own.
+- Apply when: Planning a criterion of gh-pipeline that a change shows on an open page with no reload, such as a token problem, a new repository or a message of the board, or adding a stream to /
+
+## A reader of the gh token that runs gh at each read is not low certainty by itself
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 3 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
+- Learning: token-that-gh-holds-now called the task low certainty because go-gh reads its config once in a process and gh after a logout was not checked live. The task went green on the first try with a clean lint: a shell script at GH_PATH (useGH in internal/cli/root_test.go) prints one token for each run and records its arguments, and auth.IsEnterprise gives the variables of go-gh. The live behaviour of gh is a check for the person, not a reason to call the code low certainty.
+- Apply when: Assessing the certainty of a task of gh-pipeline that runs gh or reads the token of gh, such as a reader of the token, gh auth token, or the variables GH_TOKEN and GH_ENTERPRISE_TOKEN
