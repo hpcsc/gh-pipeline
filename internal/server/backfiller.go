@@ -33,11 +33,12 @@ func (m channelMutex) unlock() {
 }
 
 type backfiller struct {
-	config  Config
-	ready   func() bool
-	clients repositoryClients
-	store   *store.Store
-	loop    *schedule.Loop
+	config      Config
+	ready       func() bool
+	clients     repositoryClients
+	store       *store.Store
+	liveCommits *liveCommits
+	loop        *schedule.Loop
 
 	mu                  channelMutex
 	markedSinceBackfill map[int64]bool
@@ -45,7 +46,7 @@ type backfiller struct {
 }
 
 func newBackfiller(config Config, ready func() bool, clients repositoryClients, store *store.Store) *backfiller {
-	b := &backfiller{config: config, ready: ready, clients: clients, store: store, mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
+	b := &backfiller{config: config, ready: ready, clients: clients, store: store, liveCommits: newLiveCommits(config, store), mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
 	b.loop = schedule.New(time.Hour, b.backfillEach)
 	return b
 }
@@ -221,6 +222,12 @@ func (b *backfiller) keep(ctx context.Context, repository github.Repository) (ke
 	}
 
 	kept.deployments, err = b.keepDeployments(ctx, client, repository)
+	if err != nil {
+		return kept, err
+	}
+
+	liveRuns, err := b.liveCommits.keepForUncountedDeployments(ctx, client, repository)
+	kept.runs += liveRuns
 	if err != nil {
 		return kept, err
 	}

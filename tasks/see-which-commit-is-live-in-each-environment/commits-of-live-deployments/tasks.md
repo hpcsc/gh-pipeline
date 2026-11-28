@@ -195,19 +195,19 @@ deletion of old runs delete.
 behind, the deployed commit, its runs and its commits behind, through `liveCommits`, and the store keeps them.
 
 **Acceptance Criteria:**
-- [ ] The live deployments come from `pipeline.Environments` over the deployments of the store.
-- [ ] The backfill takes the commit from the store when the store holds it, and else reads it from GitHub. A commit that
+- [x] The live deployments come from `pipeline.Environments` over the deployments of the store.
+- [x] The backfill takes the commit from the store when the store holds it, and else reads it from GitHub. A commit that
   GitHub does not know (404 or 422) is not kept, and the backfill goes on to the count.
-- [ ] When the store does not hold the commit, or holds no run of it, the backfill reads every run of its SHA with the
+- [x] When the store does not hold the commit, or holds no run of it, the backfill reads every run of its SHA with the
   jobs of each, with no bound by the days to keep runs, and the workflow file of each path of those runs, once for each
   path. The store keeps the commit with them.
-- [ ] A commit that the store holds with runs is not read again, so a live commit among the commits of the backfill
+- [x] A commit that the store holds with runs is not read again, so a live commit among the commits of the backfill
   costs no read of a commit or of runs.
-- [ ] Then the backfill reads the commits behind the branch of the deployment, and the store keeps them.
-- [ ] A refusal of one of these reads stops the backfill as a refusal of a commit does, and the backfill starts again
+- [x] Then the backfill reads the commits behind the branch of the deployment, and the store keeps them.
+- [x] A refusal of one of these reads stops the backfill as a refusal of a commit does, and the backfill starts again
   within an hour.
-- [ ] The runs that the backfill keeps for live commits count in the runs of its log lines, once each, after the keep.
-- [ ] In the local mode, the reads go through the stop at one half of the rate limit of the token, as the other reads
+- [x] The runs that the backfill keeps for live commits count in the runs of its log lines, once each, after the keep.
+- [x] In the local mode, the reads go through the stop at one half of the rate limit of the token, as the other reads
   of the backfill do.
 
 **Affected Files/Modules:**

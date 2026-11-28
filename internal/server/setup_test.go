@@ -1187,6 +1187,10 @@ func (f *fakeGitHub) answerDeployments(repository github.Repository, token strin
 	return f
 }
 
+func (f *fakeGitHub) answerCommitsBehind(repository github.Repository, token, sha, branch, status string, aheadBy int) *fakeGitHub {
+	return f.answer(commitsBehindRequest(repository, token, sha, branch), http.StatusOK, mustJSON(map[string]any{"status": status, "ahead_by": aheadBy, "commits": []any{}}))
+}
+
 func (f *fakeGitHub) answerTries(tries ...listedTry) *fakeGitHub {
 	listed := []map[string]any{}
 	for _, try := range tries {
@@ -1403,6 +1407,10 @@ func deploymentsRequest(repository github.Repository, token, environment string)
 
 func deploymentStatusRequest(repository github.Repository, token string, deploymentID int64) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments/%d/statuses?per_page=1 Bearer %s", repository.FullName(), deploymentID, token)
+}
+
+func commitsBehindRequest(repository github.Repository, token, sha, branch string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/compare/%s...%s?per_page=1 Bearer %s", repository.FullName(), sha, url.QueryEscape(branch), token)
 }
 
 func deploymentsJSON(newestFirst ...pipeline.Deployment) string {
