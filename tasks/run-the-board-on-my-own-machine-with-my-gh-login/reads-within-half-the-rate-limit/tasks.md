@@ -222,11 +222,11 @@ no data changes.
 local mode. In the local mode, the log lines of the rate limit name the host of the token.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, the poll paces itself with `github.NewPace` and an unused share of one half. The poll mode keeps
+- [x] In the local mode, the poll paces itself with `github.NewPace` and an unused share of one half. The poll mode keeps
   one fifth.
-- [ ] With a limit of 5,000 and 5 active repositories, the calls that the poll of the local mode counts in one hour stay
+- [x] With a limit of 5,000 and 5 active repositories, the calls that the poll of the local mode counts in one hour stay
   at or below 2,500, from any number of calls left at the start of the hour.
-- [ ] In the local mode, the line of a wait above 45 seconds, the line of a used-up limit and the line of a rate limit
+- [x] In the local mode, the line of a wait above 45 seconds, the line of a used-up limit and the line of a rate limit
   that the poll cannot read name the host of the token, and no installation. The lines of the poll mode do not change.
 
 **Affected Files/Modules:**

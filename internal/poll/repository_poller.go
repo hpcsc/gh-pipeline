@@ -16,7 +16,6 @@ import (
 
 const (
 	shortestWaitBetweenPasses     = 15 * time.Second
-	unusedShareOfTheRateLimit     = 0.2
 	longestWaitWithNoLogLine      = 45 * time.Second
 	readFailedForARunKeep         = "the poll cannot read the jobs or the workflow file of a run from GitHub, keeps the run as GitHub gives it, and marks the repository to backfill"
 	readFailedForAPushKeep        = "the poll cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill"
@@ -33,6 +32,7 @@ type Keeper interface {
 type Clients interface {
 	ForRepository(repository github.Repository) (*github.Client, error)
 	CallsCountedSoFar(installationID int64) int
+	SessionHost() (host string, ofSession bool)
 }
 
 type RepositoryPoller struct {
@@ -41,19 +41,21 @@ type RepositoryPoller struct {
 	store         *store.Store
 	clients       Clients
 	keeper        Keeper
+	unusedShare   float64
 	answersBefore map[int64]*answersBefore
 	unreadable    map[int64]bool
 	gone          map[int64]bool
 	installations map[int64]*polledInstallation
 }
 
-func NewRepositoryPoller(log *slog.Logger, ready func() bool, store *store.Store, clients Clients, keeper Keeper) *RepositoryPoller {
+func NewRepositoryPoller(log *slog.Logger, ready func() bool, store *store.Store, clients Clients, keeper Keeper, unusedShare float64) *RepositoryPoller {
 	return &RepositoryPoller{
 		log:           log,
 		ready:         ready,
 		store:         store,
 		clients:       clients,
 		keeper:        keeper,
+		unusedShare:   unusedShare,
 		answersBefore: map[int64]*answersBefore{},
 		unreadable:    map[int64]bool{},
 		gone:          map[int64]bool{},
@@ -77,9 +79,9 @@ func (p *RepositoryPoller) pass(ctx context.Context) time.Duration {
 
 	start := time.Now()
 	read := map[int64]*github.Client{}
-	usedUp := map[int64]*github.RateLimitRefusal{}
+	refused := map[int64]*github.RateLimitRefusal{}
 	for _, repository := range repositories {
-		if usedUp[repository.InstallationID] != nil || start.Before(p.installationOf(repository.InstallationID).nextPassAt) {
+		if refused[repository.InstallationID] != nil || start.Before(p.installationOf(repository.InstallationID).nextPassAt) {
 			continue
 		}
 		client, refusal, err := p.pollRepository(ctx, repository)
@@ -91,8 +93,8 @@ func (p *RepositoryPoller) pass(ctx context.Context) time.Duration {
 			read[repository.InstallationID] = client
 		}
 		if refusal != nil {
-			usedUp[repository.InstallationID] = refusal
-			p.logLimitUsedUp(refusal, "installation", repository.InstallationID, "repository", repository.FullName())
+			refused[repository.InstallationID] = refusal
+			p.logRefusal(repository.InstallationID, refusal, "repository", repository.FullName())
 		}
 	}
 
@@ -100,8 +102,8 @@ func (p *RepositoryPoller) pass(ctx context.Context) time.Duration {
 	for installationID, client := range read {
 		installation := p.installations[installationID]
 		countedSoFar := p.clients.CallsCountedSoFar(installationID) - installation.callsOfFirstReads
-		if refusal := usedUp[installationID]; refusal != nil {
-			waits[installationID] = installation.pace.EndPassWithLimitUsedUp(time.Now(), countedSoFar, refusal)
+		if refusal := refused[installationID]; refusal != nil {
+			waits[installationID] = installation.pace.EndPassWithRefusal(time.Now(), countedSoFar, refusal)
 			continue
 		}
 		waits[installationID] = p.endPass(ctx, installationID, installation, client, countedSoFar)
@@ -143,7 +145,7 @@ func (p *RepositoryPoller) pollRepository(ctx context.Context, repository github
 	if ctx.Err() != nil {
 		return client, nil, nil
 	}
-	if refusal, usedUp := errors.AsType[*github.RateLimitRefusal](readErr); usedUp {
+	if refusal, refused := errors.AsType[*github.RateLimitRefusal](readErr); refused {
 		return client, refusal, nil
 	}
 	if readErr != nil {
@@ -159,13 +161,13 @@ func (p *RepositoryPoller) pollRepository(ctx context.Context, repository github
 
 func (p *RepositoryPoller) endPass(ctx context.Context, installationID int64, installation *polledInstallation, client *github.Client, countedSoFar int) time.Duration {
 	limit, err := client.RateLimit(ctx)
-	if refusal, usedUp := errors.AsType[*github.RateLimitRefusal](err); usedUp {
-		p.logLimitUsedUp(refusal, "installation", installationID)
-		return installation.pace.EndPassWithLimitUsedUp(time.Now(), countedSoFar, refusal)
+	if refusal, refused := errors.AsType[*github.RateLimitRefusal](err); refused {
+		p.logRefusal(installationID, refusal)
+		return installation.pace.EndPassWithRefusal(time.Now(), countedSoFar, refusal)
 	}
 	if err != nil {
 		if ctx.Err() == nil && !installation.rateLimitUnreadable {
-			p.log.Warn("the poll cannot read the rate limit of an installation from GitHub, and waits as long as after the pass before", "installation", installationID, "error", err)
+			p.logRateLimitUnreadable(installationID, err)
 		}
 		installation.rateLimitUnreadable = true
 		return installation.pace.EndPassWithUnknownLimit(time.Now(), countedSoFar)
@@ -174,19 +176,50 @@ func (p *RepositoryPoller) endPass(ctx context.Context, installationID int64, in
 
 	wait := installation.pace.EndPass(time.Now(), countedSoFar, limit)
 	if wait > longestWaitWithNoLogLine {
-		p.log.Warn("the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show", "installation", installationID, "calls_left", limit.Remaining, "reset", limit.Reset, "wait", wait.Round(time.Second))
+		p.logLongWait(installationID, limit, wait)
 	}
 	return wait
 }
 
-func (p *RepositoryPoller) logLimitUsedUp(refusal *github.RateLimitRefusal, about ...any) {
-	p.log.Warn("GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives", append(about, "until", refusal.Until)...)
+func (p *RepositoryPoller) logLongWait(installationID int64, limit github.RateLimit, wait time.Duration) {
+	message := "the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show"
+	holder, ofSession := p.holderOf(installationID)
+	if ofSession {
+		message = "the poll waits more than 45 seconds before its next pass to stay within the part of the rate limit of the token that the board uses, so a change can take more than 60 seconds to show"
+	}
+	p.log.Warn(message, holder, "calls_left", limit.Remaining, "reset", limit.Reset, "wait", wait.Round(time.Second))
+}
+
+func (p *RepositoryPoller) logRefusal(installationID int64, refusal *github.RateLimitRefusal, about ...any) {
+	holder, ofSession := p.holderOf(installationID)
+	details := append(append([]any{holder}, about...), "until", refusal.Until)
+	if ofSession {
+		p.log.Warn("a rate limit of the token refused a read of the poll, and the poll reads no repository until the time of the refusal", append(details, "error", refusal)...)
+		return
+	}
+	p.log.Warn("GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives", details...)
+}
+
+func (p *RepositoryPoller) logRateLimitUnreadable(installationID int64, err error) {
+	message := "the poll cannot read the rate limit of an installation from GitHub, and waits as long as after the pass before"
+	holder, ofSession := p.holderOf(installationID)
+	if ofSession {
+		message = "the poll cannot read the rate limit of the token from GitHub, and waits as long as after the pass before"
+	}
+	p.log.Warn(message, holder, "error", err)
+}
+
+func (p *RepositoryPoller) holderOf(installationID int64) (holder slog.Attr, ofSession bool) {
+	if host, ofSession := p.clients.SessionHost(); ofSession {
+		return slog.String("host", host), true
+	}
+	return slog.Int64("installation", installationID), false
 }
 
 func (p *RepositoryPoller) installationOf(installationID int64) *polledInstallation {
 	installation, found := p.installations[installationID]
 	if !found {
-		installation = &polledInstallation{pace: github.NewPace(unusedShareOfTheRateLimit)}
+		installation = &polledInstallation{pace: github.NewPace(p.unusedShare)}
 		p.installations[installationID] = installation
 	}
 	return installation

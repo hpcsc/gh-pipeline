@@ -78,7 +78,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Pace the polls of the local mode to half of the rate limit of the token",
       "language": "Go",
       "testable": true,

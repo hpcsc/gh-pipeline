@@ -24,7 +24,7 @@ func (p *Pace) EndPassWithUnknownLimit(now time.Time, countedSoFar int) time.Dur
 	return min(p.lastWait, max(0, p.lastWaitValidUntil.Sub(now)))
 }
 
-func (p *Pace) EndPassWithLimitUsedUp(now time.Time, countedSoFar int, refusal *RateLimitRefusal) time.Duration {
+func (p *Pace) EndPassWithRefusal(now time.Time, countedSoFar int, refusal *RateLimitRefusal) time.Duration {
 	p.endCount(countedSoFar)
 	p.lastWait = max(0, refusal.Until.Sub(now))
 	p.lastWaitValidUntil = refusal.Until

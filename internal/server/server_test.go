@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -641,6 +642,104 @@ func TestServer(t *testing.T) {
 
 				requireRuns(t, dataFolder, []pipeline.Run{ci})
 				require.Equal(t, map[int64]string{52817394: "octo-org", 61029384: "octocat"}, installationsIn(t, dataFolder))
+			})
+		})
+
+		loggedTime := func(at time.Time) string {
+			return time.Unix(at.Unix(), 0).Format("2006-01-02T15:04:05.000Z07:00")
+		}
+		gitHubOfTheLocalPoll := func(repositories ...github.Repository) *fakeGitHub {
+			gitHub := newFakeGitHub()
+			for _, repository := range repositories {
+				gitHub.
+					answer(newestCommitRequest(repository, tokenOfTheSession), http.StatusConflict, `{"message":"Git Repository is empty.","status":"409"}`).
+					answerPolledPullRequests(repository, tokenOfTheSession, `W/"open-1"`).
+					answerNewestRuns(repository, tokenOfTheSession, `W/"newest-1"`).
+					answerRunsInProgress(repository, tokenOfTheSession, `W/"in-progress-1"`).
+					answerMergedPullRequests(repository, tokenOfTheSession)
+			}
+			return gitHub
+		}
+		backfilledInLocalMode := func(t *testing.T, dataFolder string, repositories ...github.Repository) {
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), repositories))
+			for _, repository := range repositories {
+				require.NoError(t, opened.MarkBackfilled(context.Background(), repository.ID, nil))
+			}
+		}
+
+		t.Run("a board in the local mode paces its poll to one half of the rate limit of the token over the calls of all its repositories: a second pass that counts 5 calls for each of 2 repositories and leaves 20 calls above one half waits half of the time to the reset, and the line of the wait names the host of the token and no installation", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				backfilledInLocalMode(t, dataFolder, paymentsOfOctoOrg, ledgerOfOctoOrg)
+				reset := time.Now().Add(10 * time.Minute)
+				gitHub := gitHubOfTheLocalPoll(paymentsOfOctoOrg, ledgerOfOctoOrg).answerRateLimit(tokenOfTheSession, 5000, 2520, reset)
+				log := &runningLog{}
+
+				run(t, localBackfillingBoard(t, dataFolder, gitHub, "github.com", log, paymentsOfOctoOrg, ledgerOfOctoOrg))
+				time.Sleep(16 * time.Second)
+				synctest.Wait()
+
+				require.Contains(t, log.String(), `level=WARN msg="the poll waits more than 45 seconds before its next pass to stay within the part of the rate limit of the token that the board uses, so a change can take more than 60 seconds to show" host=github.com calls_left=2520 reset=`+loggedTime(reset)+` wait=4m53s`)
+				require.NotContains(t, log.String(), "installation=")
+			})
+		})
+
+		t.Run("a board in the local mode whose last read of a pass leaves half of the rate limit of the token logs that a rate limit refused the poll, with the host of the token and no installation", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				backfilledInLocalMode(t, dataFolder, paymentsOfOctoOrg)
+				reset := time.Now().Add(20 * time.Minute)
+				gitHub := gitHubOfTheLocalPoll(paymentsOfOctoOrg).answerWithHeader("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfTheSession, http.StatusOK, `[]`, http.Header{
+					"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"2500"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)},
+				})
+				log := &runningLog{}
+
+				run(t, localBackfillingBoard(t, dataFolder, gitHub, "github.com", log, paymentsOfOctoOrg))
+
+				requireLogged(t, log, `level=WARN msg="a rate limit of the token refused a read of the poll, and the poll reads no repository until the time of the refusal" host=github.com until=`+loggedTime(reset))
+				require.NotContains(t, log.String(), "installation=")
+			})
+		})
+
+		t.Run("a board in the poll mode names the installation in the line of a wait above 45 seconds", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				reset := time.Now().Add(30 * time.Minute)
+				gitHub := gitHubOfPayments().
+					answerRateLimit(tokenOfOctoOrg, 5000, 1000, reset).
+					answerNewestCommit(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
+					answerPolledPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"open-1"`).
+					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`).
+					answerRunsInProgress(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"in-progress-1"`).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
+				log := &runningLog{}
+				board := pollingBoard(t, dataFolder, gitHub.httpClient(), log)
+				holdCommit(t, dataFolder)
+
+				run(t, board)
+				time.Sleep(16 * time.Second)
+				synctest.Wait()
+
+				require.Contains(t, log.String(), `level=WARN msg="the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show" installation=52817394 calls_left=1000 reset=`+loggedTime(reset))
+				require.NotContains(t, log.String(), "host=")
+			})
+		})
+
+		t.Run("a board in the poll mode names the installation and the repository in the line of a read that GitHub refuses for a used-up limit", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				reset := time.Now().Add(30 * time.Minute)
+				gitHub := gitHubOfPayments().answerWithHeader(newestCommitRequest(paymentsOfOctoOrg, tokenOfOctoOrg), http.StatusForbidden, `{"message":"API rate limit exceeded for installation ID 52817394."}`, http.Header{
+					"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)},
+				})
+				log := &runningLog{}
+				board := pollingBoard(t, dataFolder, gitHub.httpClient(), log)
+				holdCommit(t, dataFolder)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives" installation=52817394 repository=octo-org/payments until=`+loggedTime(reset)+"\n")
 			})
 		})
 	})

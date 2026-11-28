@@ -78,6 +78,15 @@ func TestRepositoryPoller(t *testing.T) {
 			answerRunsInProgress(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"in-progress-1"`).
 			answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
 	}
+	gitHubOfLocalPayments := func() *fakeGitHub {
+		return newFakeGitHub().
+			answerRateLimit(tokenOfTheSession, 5000, 5000, time.Now().Add(time.Hour)).
+			answerNewestCommit(paymentsOfOctoOrg, tokenOfTheSession, addRetryToPayments.SHA).
+			answerPolledPullRequests(paymentsOfOctoOrg, tokenOfTheSession, `W/"open-1"`).
+			answerNewestRuns(paymentsOfOctoOrg, tokenOfTheSession, `W/"newest-1"`).
+			answerRunsInProgress(paymentsOfOctoOrg, tokenOfTheSession, `W/"in-progress-1"`).
+			answerClosedPullRequests(paymentsOfOctoOrg, tokenOfTheSession, `W/"closed-1"`)
+	}
 
 	t.Run("newest runs", func(t *testing.T) {
 		t.Run("in the poll mode, after the setup, the first pass at start keeps each of the newest runs of a commit that the store holds at its newer state, with the jobs of a run that the store holds as not completed, and the jobs and the workflow file of each run that the store did not hold", func(t *testing.T) {
@@ -1316,6 +1325,104 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
+		localWaitLine := `msg="the poll waits more than 45 seconds before its next pass to stay within the part of the rate limit of the token that the board uses, so a change can take more than 60 seconds to show"`
+
+		t.Run("in the local mode, the poll leaves one half of the limit of the token unused: a second pass that counts 5 calls and leaves 10 calls above one half of a limit of 5000 waits half of the time to the reset, and the log names the host of the token, the calls left and the time of the reset, and no installation", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				reset := time.Now().Add(10 * time.Minute)
+				gitHub := gitHubOfLocalPayments().answerRateLimit(tokenOfTheSession, 5000, 2510, reset)
+				log := &runningLog{}
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, log)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.timesOf(rateLimitRequest)) == 3 }, 10*time.Minute, time.Second)
+				readsOfTheRateLimit := gitHub.timesOf(rateLimitRequest)
+				require.Equal(t, 15*time.Second, readsOfTheRateLimit[1].Sub(readsOfTheRateLimit[0]))
+				require.Equal(t, 292500*time.Millisecond, readsOfTheRateLimit[2].Sub(readsOfTheRateLimit[1]))
+				require.Contains(t, log.String(), `level=WARN `+localWaitLine+` host=github.com calls_left=2510 reset=`+loggedTime(reset)+` wait=4m53s`)
+				require.NotContains(t, log.String(), "installation=")
+			})
+		})
+
+		for _, start := range []struct {
+			callsLeft  int
+			countedMin int
+		}{
+			{callsLeft: 5000, countedMin: 2400},
+			{callsLeft: 3000, countedMin: 400},
+			{callsLeft: 1000, countedMin: 25},
+		} {
+			t.Run(fmt.Sprintf("in the local mode, with a limit of 5000 and 5 active repositories, the poll counts at most 2500 calls in the hour to the reset from %d calls left at its start, and spends the calls left above one half", start.callsLeft), func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					repositories := []github.Repository{
+						paymentsOfOctoOrg,
+						ledgerOfOctoOrg,
+						{ID: 718302601, Owner: "octo-org", Name: "invoices"},
+						{ID: 718302644, Owner: "octo-org", Name: "refunds"},
+						{ID: 718302690, Owner: "octo-org", Name: "statements"},
+					}
+					fake := newFakeGitHub()
+					for _, repository := range repositories {
+						fake.
+							answerNewestCommit(repository, tokenOfTheSession, addRetryToPayments.SHA).
+							answerPolledPullRequests(repository, tokenOfTheSession, `W/"open-1"`).
+							answerNewestRuns(repository, tokenOfTheSession, `W/"newest-1"`).
+							answerRunsInProgress(repository, tokenOfTheSession, `W/"in-progress-1"`).
+							answerClosedPullRequests(repository, tokenOfTheSession, `W/"closed-1"`)
+					}
+					reset := time.Now().Add(time.Hour)
+					gitHub := &gitHubOfOneLimit{gitHub: fake, limit: 5000, callsLeftAtStart: start.callsLeft, reset: reset}
+					board := localPollingBoardOf(t, dataFolder, gitHub, io.Discard, repositories...)
+
+					run(t, board)
+					time.Sleep(time.Hour)
+					synctest.Wait()
+
+					counted := gitHub.countedBefore(reset)
+					require.LessOrEqual(t, counted, 2500)
+					require.GreaterOrEqual(t, counted, start.countedMin)
+				})
+			})
+		}
+
+		t.Run("in the local mode, the line of a read that a rate limit refuses names the host of the token, the repository, the time of the end of the refusal and its cause, and no installation", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				reset := time.Now().Add(20 * time.Minute)
+				gitHub := gitHubOfLocalPayments().answerWithHeader(newestCommitRequest(paymentsOfOctoOrg, tokenOfTheSession), http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567."}`, http.Header{
+					"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)},
+				})
+				log := &runningLog{}
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, log)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="a rate limit of the token refused a read of the poll, and the poll reads no repository until the time of the refusal" host=github.com repository=octo-org/payments until=`+loggedTime(reset)+` error="the token used up a rate limit of GitHub`)
+				require.NotContains(t, log.String(), "installation=")
+			})
+		})
+
+		t.Run("in the local mode, the line of a rate limit that the poll cannot read names the host of the token and the cause, and no installation", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfLocalPayments().answer(rateLimitRequest+" Bearer "+tokenOfTheSession, http.StatusInternalServerError, `{"message":"Server Error"}`)
+				log := &runningLog{}
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, log)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="the poll cannot read the rate limit of the token from GitHub, and waits as long as after the pass before" host=github.com error="github.com answered 500: Server Error"`)
+				require.NotContains(t, log.String(), "installation=")
+			})
+		})
+
 		t.Run("the first pass after a start counts as no call, because it reads with no ETag, so it waits 15 seconds and logs no wait, although no call is left above the unused share; the second pass, whose reads GitHub counts, waits until the reset and logs it", func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -1569,16 +1676,6 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
-		gitHubOfLocalPayments := func() *fakeGitHub {
-			return newFakeGitHub().
-				answerRateLimit(tokenOfTheSession, 5000, 5000, time.Now().Add(time.Hour)).
-				answerNewestCommit(paymentsOfOctoOrg, tokenOfTheSession, addRetryToPayments.SHA).
-				answerPolledPullRequests(paymentsOfOctoOrg, tokenOfTheSession, `W/"open-1"`).
-				answerNewestRuns(paymentsOfOctoOrg, tokenOfTheSession, `W/"newest-1"`).
-				answerRunsInProgress(paymentsOfOctoOrg, tokenOfTheSession, `W/"in-progress-1"`).
-				answerClosedPullRequests(paymentsOfOctoOrg, tokenOfTheSession, `W/"closed-1"`)
-		}
-
 		t.Run("in the local mode, the first pass at start reads the repository of the store with the token of the gh session and the reads of the poll mode, and the next pass reads it again 15 seconds after the first ends, with the ETag of each answer before", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
@@ -1673,8 +1770,9 @@ func TestRepositoryPoller(t *testing.T) {
 				readsOfTheRateLimit := gitHub.timesOf(rateLimitRequest)
 				require.Len(t, readsOfTheRateLimit, 1)
 				require.False(t, readsOfTheRateLimit[0].Before(reset))
-				require.Contains(t, log.String(), "until="+time.Unix(reset.Unix(), 0).Format("2006-01-02T15:04:05.000Z07:00"))
+				require.Contains(t, log.String(), `level=WARN msg="a rate limit of the token refused a read of the poll, and the poll reads no repository until the time of the refusal" host=github.com until=`+time.Unix(reset.Unix(), 0).Format("2006-01-02T15:04:05.000Z07:00")+` error="the token has no calls left above the 50% of its rate limit`)
 				require.NotContains(t, log.String(), "the poll cannot read the rate limit")
+				require.NotContains(t, log.String(), "installation=")
 			})
 		})
 
@@ -1814,10 +1912,16 @@ const (
 )
 
 func localPollingBoardWithCommit(t *testing.T, dataFolder string, gitHub http.RoundTripper, log io.Writer) *server.Server {
+	return localPollingBoardOf(t, dataFolder, gitHub, log, paymentsOfOctoOrg)
+}
+
+func localPollingBoardOf(t *testing.T, dataFolder string, gitHub http.RoundTripper, log io.Writer, repositories ...github.Repository) *server.Server {
 	opened := storeIn(t, dataFolder)
-	require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
-	require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, nil, nil))
-	require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, []string{addRetryToPayments.SHA}))
+	require.NoError(t, opened.ReplaceRepositories(context.Background(), repositories))
+	for _, repository := range repositories {
+		require.NoError(t, opened.KeepCommit(context.Background(), repository.ID, addRetryToPayments, nil, nil))
+		require.NoError(t, opened.MarkBackfilled(context.Background(), repository.ID, []string{addRetryToPayments.SHA}))
+	}
 	board, err := newBoard(t, server.Config{
 		DataFolder:   dataFolder,
 		Listen:       "127.0.0.1:8080",
@@ -1825,10 +1929,55 @@ func localPollingBoardWithCommit(t *testing.T, dataFolder string, gitHub http.Ro
 		Log:          slog.New(slog.NewTextHandler(log, nil)),
 		HTTPClient:   &http.Client{Transport: ghSession{gitHub: gitHub, token: tokenOfTheSession}},
 		Host:         "github.com",
-		Repositories: []github.Repository{paymentsOfOctoOrg},
+		Repositories: repositories,
 	})
 	require.NoError(t, err)
 	return board
+}
+
+type gitHubOfOneLimit struct {
+	gitHub           http.RoundTripper
+	limit            int
+	callsLeftAtStart int
+	reset            time.Time
+
+	mu        sync.Mutex
+	countedAt []time.Time
+}
+
+func (g *gitHubOfOneLimit) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == "/rate_limit" {
+		g.mu.Lock()
+		remaining := max(0, g.callsLeftAtStart-len(g.countedAt))
+		g.mu.Unlock()
+		core := map[string]any{"limit": g.limit, "used": g.limit - remaining, "remaining": remaining, "reset": g.reset.Unix(), "resource": "core"}
+		recorder := httptest.NewRecorder()
+		recorder.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = recorder.WriteString(mustJSON(map[string]any{"resources": map[string]any{"core": core}, "rate": core}))
+		response := recorder.Result()
+		response.Request = r
+		return response, nil
+	}
+
+	response, err := g.gitHub.RoundTrip(r)
+	if err == nil && response.StatusCode != http.StatusNotModified {
+		g.mu.Lock()
+		g.countedAt = append(g.countedAt, time.Now())
+		g.mu.Unlock()
+	}
+	return response, err
+}
+
+func (g *gitHubOfOneLimit) countedBefore(end time.Time) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	counted := 0
+	for _, at := range g.countedAt {
+		if at.Before(end) {
+			counted++
+		}
+	}
+	return counted
 }
 
 type ghSession struct {

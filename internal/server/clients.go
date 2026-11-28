@@ -39,6 +39,10 @@ func (c *clients) ForRepository(repository github.Repository) (*github.Client, e
 	return client, nil
 }
 
+func (c *clients) SessionHost() (string, bool) {
+	return "", false
+}
+
 func (c *clients) CallsCountedSoFar(installationID int64) int {
 	counted := 0
 	for repository, client := range c.byRepository {

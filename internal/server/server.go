@@ -21,12 +21,13 @@ import (
 )
 
 const (
-	maxKeepRunsDays           = 36500
-	unusedShareOfTheLocalMode = 0.5
-	shutdownGrace             = 20 * time.Second
-	gitHubCallTimeout         = shutdownGrace / 2
-	contentPolicy             = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
-	updatesRoute              = "GET /repositories/{owner}/{name}/updates"
+	maxKeepRunsDays             = 36500
+	unusedShareOfAnInstallation = 0.2
+	unusedShareOfTheLocalMode   = 0.5
+	shutdownGrace               = 20 * time.Second
+	gitHubCallTimeout           = shutdownGrace / 2
+	contentPolicy               = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+	updatesRoute                = "GET /repositories/{owner}/{name}/updates"
 )
 
 var (
@@ -150,7 +151,7 @@ func newWithGitHubApp(config Config) (*Server, error) {
 		clients := newClients(config, setup, gitHubCallTimeout)
 		loops = append(loops,
 			schedule.New(poll.InstallationsEvery, poll.NewInstallationPoller(config.Log, setup.gitHubApp, s.store, &installationsClient, backfiller.signal).Poll),
-			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.ended, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates)).Poll),
+			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.ended, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfAnInstallation).Poll),
 		)
 	} else {
 		loops = append(loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
@@ -188,7 +189,7 @@ func newInLocalMode(config Config) (*Server, error) {
 	rateLimitStop := github.NewRateLimitStop(unusedShareOfTheLocalMode)
 	backfiller := newBackfiller(config, alwaysReady, newSessionClients(config, rateLimitStop, backfillCallTimeout), s.store)
 	clients := newSessionClients(config, rateLimitStop, gitHubCallTimeout)
-	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates))
+	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfTheLocalMode)
 	s.jobs = []func(context.Context){
 		backfiller.run,
 		schedule.New(time.Hour, newDeleter(config, s.store).deleteOld).Run,

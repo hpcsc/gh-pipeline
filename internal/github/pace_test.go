@@ -161,35 +161,35 @@ func TestPace(t *testing.T) {
 		})
 	})
 
-	t.Run("end pass with the limit used up", func(t *testing.T) {
-		t.Run("waits until the time that GitHub gives in its refusal", func(t *testing.T) {
+	t.Run("end pass with a refusal", func(t *testing.T) {
+		t.Run("waits until the time of the refusal", func(t *testing.T) {
 			pace := github.NewPace(0.2)
 
-			wait := pace.EndPassWithLimitUsedUp(now, 10, &github.RateLimitRefusal{Until: now.Add(20 * time.Minute)})
+			wait := pace.EndPassWithRefusal(now, 10, &github.RateLimitRefusal{Until: now.Add(20 * time.Minute)})
 
 			require.Equal(t, 20*time.Minute, wait)
 		})
 
-		t.Run("waits no time when the time that GitHub gave passed during the pass", func(t *testing.T) {
+		t.Run("waits no time when the time of the refusal passed during the pass", func(t *testing.T) {
 			pace := github.NewPace(0.2)
 
-			wait := pace.EndPassWithLimitUsedUp(now, 10, &github.RateLimitRefusal{Until: now.Add(-time.Second)})
+			wait := pace.EndPassWithRefusal(now, 10, &github.RateLimitRefusal{Until: now.Add(-time.Second)})
 
 			require.Zero(t, wait)
 		})
 
 		t.Run("ends the count of the pass, so that the next pass counts only its own calls", func(t *testing.T) {
 			pace := afterFirstPass(0.2, 0)
-			pace.EndPassWithLimitUsedUp(now, 900, &github.RateLimitRefusal{Until: now.Add(20 * time.Minute)})
+			pace.EndPassWithRefusal(now, 900, &github.RateLimitRefusal{Until: now.Add(20 * time.Minute)})
 
 			wait := pace.EndPass(now, 950, threeThousandLeft)
 
 			require.Equal(t, time.Minute, wait)
 		})
 
-		t.Run("gives a later pass with an unknown limit a wait that ends at the time that GitHub gave", func(t *testing.T) {
+		t.Run("gives a later pass with an unknown limit a wait that ends at the time of the refusal", func(t *testing.T) {
 			pace := github.NewPace(0.2)
-			pace.EndPassWithLimitUsedUp(now, 10, &github.RateLimitRefusal{Until: now.Add(20 * time.Minute)})
+			pace.EndPassWithRefusal(now, 10, &github.RateLimitRefusal{Until: now.Add(20 * time.Minute)})
 
 			wait := pace.EndPassWithUnknownLimit(now.Add(5*time.Minute), 20)
 
