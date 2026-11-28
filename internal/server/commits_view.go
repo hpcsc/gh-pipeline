@@ -20,13 +20,13 @@ import (
 )
 
 const (
-	committedAtLayout = "2006-01-02 15:04 UTC"
-	noSuchRepository  = "The board has no repository with this name that you can read."
-	startPointColumns = 22
-	runNameColumns    = 24
-	jobNameColumns    = 21
-	yamlNameColumns   = 15
-	commitsPolicy     = contentPolicy + "; script-src 'self'; connect-src 'self'"
+	shownTimeLayout    = "2006-01-02 15:04 UTC"
+	noSuchRepository   = "The board has no repository with this name that you can read."
+	startPointColumns  = 22
+	runNameColumns     = 24
+	jobNameColumns     = 21
+	yamlNameColumns    = 15
+	boardScriptsPolicy = contentPolicy + "; script-src 'self'; connect-src 'self'"
 )
 
 //go:embed templates/commits.html
@@ -172,7 +172,7 @@ func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline
 		rows = append(rows, pushRow{
 			Pipeline:    newShownPipeline(pipeline.New(push.Newest, runs[push.Newest.SHA], nil), v.commitAddressOf(repository, push.Newest.SHA), push.Newest.SHA == selectedSHA),
 			Subject:     push.Newest.Subject,
-			CommittedAt: push.Newest.CommittedAt.UTC().Format(committedAtLayout),
+			CommittedAt: push.Newest.CommittedAt.UTC().Format(shownTimeLayout),
 			OlderCount:  len(push.Older),
 		})
 	}
@@ -251,7 +251,7 @@ func (v *commitsView) addressOf(repository github.Repository) string {
 }
 
 func (v *commitsView) render(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Security-Policy", commitsPolicy)
+	w.Header().Set("Content-Security-Policy", boardScriptsPolicy)
 	w.WriteHeader(status)
 	_ = v.pages.ExecuteTemplate(w, "commits", data)
 }

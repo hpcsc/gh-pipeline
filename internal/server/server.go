@@ -301,6 +301,7 @@ func (s *Server) handleViews(viewers viewers, linksFrom *url.URL, setup *setup) 
 	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, viewers, commitsView).show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
+	s.routes.HandleFunc("GET /repositories/{owner}/{name}/environments", newEnvironmentsView(s.config, viewers, s.store, scripts, commitsView).show)
 	s.routes.HandleFunc(updatesRoute, s.updates.serve)
 }
 

@@ -1,0 +1,76 @@
+{{define "environments"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .FullName}}Environments · {{.FullName}} · {{end}}gh-pipeline</title>
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyEnabled":false,"historyCacheSize":0,"refreshOnHistoryMiss":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"200","swap":true},{"code":".*","swap":false}]}'>
+{{range .Scripts}}<script src="{{.}}" defer></script>
+{{end}}<style>
+  :root { --ink: #1f2328; --muted: #59636e; --line: #d1d9e0; --accent: #1f6feb; --alert: #cf222e; --page: #f6f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--page); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px; }
+  header h1 { margin: 0; font-size: 16px; }
+  header h1 a { color: inherit; text-decoration: none; }
+  .viewer { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+  .viewer form { margin: 0; }
+  main { max-width: 1280px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  h2 { margin-top: 0; font-size: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  h3 { margin: 24px 0 8px; font-size: 15px; }
+  .message { padding: 8px 12px; border-left: 3px solid var(--alert); background: #fff5f5; }
+  .back { margin: 0 0 16px; font-size: 13px; }
+  .table-box { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+  table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 10px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  thead th, .when, .newer-deploy { white-space: nowrap; }
+  thead th { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--page); }
+  tbody th { font-weight: 600; }
+  tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+  .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .subject { display: block; color: var(--muted); font-size: 13px; }
+  .none { color: var(--muted); }
+  .newer { padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+  .newer.in-progress { color: #9a6700; }
+  .newer.failure { color: var(--alert); }
+  a { color: var(--accent); }
+  button { padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="/">gh-pipeline</a></h1>
+  {{with .Viewer.Login}}<div class="viewer">
+    <span>{{.}}</span>
+    <form method="post" action="{{$.Viewer.SignOutAddress}}"><button type="submit">Sign out</button></form>
+  </div>{{end}}
+</header>
+<main>
+<p class="back"><a href="/">All repositories</a>{{with .CommitsViewAddress}} · <a href="{{.}}">Commits of {{$.FullName}}</a>{{end}}</p>
+<p id="token-problem" class="message" role="alert"{{if not .Viewer.TokenProblem}} hidden{{end}}>{{.Viewer.TokenProblem}}</p>
+{{if .FullName}}<h2>{{.FullName}}</h2>
+{{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
+{{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page{{if .Viewer.Login}}: after a restart of the board, a reload signs you in again{{end}}.</p>
+<div hx-ext="sse" sse-connect="{{.FollowPath}}">
+<div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#environments,#follow"></div>
+<section id="environments">
+<h3>Environments</h3>
+{{if .Environments}}<div class="table-box"><table>
+<thead><tr><th scope="col">Environment</th><th scope="col">Live commit</th><th scope="col">Deployed</th><th scope="col">Newer deploy</th></tr></thead>
+<tbody>
+{{range .Environments}}<tr>
+  <th scope="row">{{.Name}}</th>
+  {{with .Live}}<td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a>{{with .Subject}}<span class="subject">{{.}}</span>{{end}}</td>
+  <td class="when">{{.DeployedAt}}</td>{{else}}<td class="none">No successful deploy found</td>
+  <td class="none">–</td>{{end}}
+  <td class="newer-deploy">{{with .Newer}}<span class="newer {{if .Failed}}failure{{else}}in-progress{{end}}">{{if .Failed}}Failed{{else}}In progress{{end}}</span> <a class="sha" href="{{.Address}}">{{.ShortSHA}}</a>{{else}}<span class="none">–</span>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table></div>
+{{else}}<p>The board holds no deployment of this repository.</p>
+{{end}}</section>
+</div>
+{{end}}</main>
+</body>
+</html>
+{{end}}

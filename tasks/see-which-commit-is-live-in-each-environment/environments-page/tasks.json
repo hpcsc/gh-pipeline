@@ -99,7 +99,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Show the live deployment of each environment on the environments page of a repository",
       "language": "Go",
       "testable": true,

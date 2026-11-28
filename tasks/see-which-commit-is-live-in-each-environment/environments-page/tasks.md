@@ -310,23 +310,23 @@ short SHA of its live commit, its subject when the store holds the commit, the t
 It follows the updates of its repository, as the page of a repository does.
 
 **Acceptance Criteria:**
-- [ ] With a public address, only a signed-in viewer whose list holds the repository opens the page. A request with no
+- [x] With a public address, only a signed-in viewer whose list holds the repository opens the page. A request with no
   sign-in goes to the sign-in, and any other viewer gets 404 with no data of the repository, as for the page of the
   repository. In the local mode, each request at the loopback address opens the page of a repository that the start
   names.
-- [ ] Each row names an environment, in the order of `pipeline.Environments`.
-- [ ] A row with a live deployment shows the short SHA of the live commit, its subject when the store holds the commit,
+- [x] Each row names an environment, in the order of `pipeline.Environments`.
+- [x] A row with a live deployment shows the short SHA of the live commit, its subject when the store holds the commit,
   and the time of the deploy: the time of its status `success`, in UTC, in the form of the times of the page of a
   repository.
-- [ ] A row with no live deployment says "No successful deploy found".
-- [ ] A row with a newer deployment shows "In progress" for the states queued and in progress, and "Failed" for the
+- [x] A row with no live deployment says "No successful deploy found".
+- [x] A row with a newer deployment shows "In progress" for the states queued and in progress, and "Failed" for the
   state failure, each with the short SHA of that deployment.
-- [ ] Each short SHA, of a live commit or of a newer deployment, links to the page of that commit on the board when the
+- [x] Each short SHA, of a live commit or of a newer deployment, links to the page of that commit on the board when the
   store holds the commit. Else it links to the commit on GitHub, on github.com or on the host of the local mode.
-- [ ] A repository with no deployment in the store shows that the board holds no deployment of it. A store error gives
+- [x] A repository with no deployment in the store shows that the board holds no deployment of it. A store error gives
   500 with a message, and a log line that names the repository.
-- [ ] The page links to the page of its repository and to the list of repositories.
-- [ ] The page follows the stream of updates of its repository. On each update it fetches its own path, and swaps the
+- [x] The page links to the page of its repository and to the list of repositories.
+- [x] The page follows the stream of updates of its repository. On each update it fetches its own path, and swaps the
   message of a problem with the token of `gh`, the table of the environments and the follow element, which the fetched
   page holds once each. It loads the scripts of the board with `commitsPolicy`.
 

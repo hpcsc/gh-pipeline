@@ -1,0 +1,400 @@
+//go:build unit
+
+package server_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/server"
+	"github.com/stretchr/testify/require"
+)
+
+func TestEnvironmentsView(t *testing.T) {
+	const environmentsPath = "/repositories/octo-org/payments/environments"
+	payments := github.Repository{ID: 5123456700, InstallationID: 51234567, Owner: "octo-org", Name: "payments"}
+	addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client", Author: "Ada Lovelace", CommittedAt: time.Date(2026, 11, 20, 9, 14, 3, 0, time.UTC)}
+	const releaseFix = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+	refundRetryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry the refund client on a timeout", Author: "Mona Lisa", CommittedAt: time.Date(2026, 11, 21, 4, 44, 0, 0, time.UTC)}
+	deployed := func(id int64, environment, sha, status string, statusAt time.Time) pipeline.Deployment {
+		return pipeline.Deployment{ID: id, Environment: environment, SHA: sha, Ref: "main", CreatedAt: statusAt.Add(-5 * time.Minute), Status: status, StatusID: 52004000 + id, StatusAt: statusAt}
+	}
+	keepDeployments := func(t *testing.T, dataFolder string, repository github.Repository, deployments ...pipeline.Deployment) {
+		require.NoError(t, storeIn(t, dataFolder).KeepDeployments(context.Background(), repository.ID, deployments))
+	}
+	morning := time.Date(2026, 11, 20, 9, 36, 12, 0, time.UTC)
+
+	t.Run("open", func(t *testing.T) {
+		t.Run("a viewer whose list from GitHub holds the repository gets the environments page of the repository, which names it", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, regexp.MustCompile(`<h2>[^<]*</h2>`).FindString(page.Body.String()), "octo-org/payments")
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "Environments")
+		})
+
+		t.Run("a viewer whose list does not hold the repository gets 404 and no data of it, also when the store holds deployments of it, and a repository that does not exist gets the same answer", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ledger := github.Repository{ID: 718302588, InstallationID: 51234567, Owner: "octo-org", Name: "ledger"}
+			installRepositories(t, storeIn(t, dataFolder), ledger)
+			keepDeployments(t, dataFolder, ledger, deployed(1901, "ledger-production", releaseFix, "success", morning))
+
+			unreadable := getAs(board, "/repositories/octo-org/ledger/environments", viewer)
+			missing := getAs(board, "/repositories/octo-org/nosuch/environments", viewer)
+
+			require.Equal(t, http.StatusNotFound, unreadable.Code)
+			require.Contains(t, unreadable.Body.String(), "The board has no repository with this name that you can read")
+			require.NotContains(t, unreadable.Body.String(), "ledger")
+			require.NotContains(t, unreadable.Body.String(), "9e8d7c6")
+			require.Equal(t, http.StatusNotFound, missing.Code)
+			require.Equal(t, unreadable.Body.String(), missing.Body.String())
+		})
+
+		t.Run("a GET with no sign-in goes to /signin, which keeps the path of the page", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+
+			page := get(board, environmentsPath)
+
+			require.Equal(t, http.StatusSeeOther, page.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2Frepositories%2Focto-org%2Fpayments%2Fenvironments", page.Header().Get("Location"))
+		})
+
+		t.Run("when GitHub refuses the user token of a sign-in, the sign-in ends, and the browser goes to /signin, which keeps the path of the page, with no page in the answer", func(t *testing.T) {
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusUnauthorized, `{"message":"Bad credentials","status":"401"}`)
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Equal(t, http.StatusSeeOther, page.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2Frepositories%2Focto-org%2Fpayments%2Fenvironments", page.Header().Get("Location"))
+			require.NotContains(t, page.Body.String(), "The board has no repository with this name that you can read")
+			require.Equal(t, http.StatusSeeOther, getAs(board, environmentsPath, viewer).Code)
+		})
+
+		t.Run("a refusal of GitHub of the list of the viewer shows the message that the page / shows, and no data of the repository", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			installRepositories(t, storeIn(t, dataFolder), payments)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", addRetry.SHA, "success", morning))
+
+			page := getAs(board, environmentsPath, signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusBadGateway, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read your repositories from GitHub: github.com answered 500: Server Error")
+			require.NotContains(t, page.Body.String(), "production")
+		})
+
+		t.Run("the page shows the login of the viewer and a button that signs out", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Contains(t, textOf(page.Body.String()), "octocat Sign out")
+			require.Equal(t, []string{"https://board.example.com/signout"}, formAddresses(page.Body.String()))
+		})
+	})
+
+	t.Run("rows", func(t *testing.T) {
+		t.Run("each environment has one row, in the order of its name with no regard to case, with the short SHA and the subject of its live commit and the time of its status success in UTC", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+			keepDeployments(t, dataFolder, payments,
+				deployed(1803, "staging", addRetry.SHA, "success", morning.Add(-time.Hour)),
+				deployed(1802, "Production", addRetry.SHA, "success", morning),
+				deployed(1801, "dev", addRetry.SHA, "success", morning.In(time.FixedZone("AEDT", 11*60*60)).Add(-2*time.Hour)),
+			)
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			rows := textOf(partOf(t, page.Body.String(), "environments"))
+			requireInOrder(t, rows,
+				"dev 3f2a1c9 Add a retry to the payment client 2026-11-20 07:36 UTC",
+				"Production 3f2a1c9 Add a retry to the payment client 2026-11-20 09:36 UTC",
+				"staging 3f2a1c9 Add a retry to the payment client 2026-11-20 08:36 UTC",
+			)
+		})
+
+		t.Run("a live commit that the store does not hold shows its short SHA with no subject", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC –")
+		})
+
+		t.Run("a row with no live deployment says that no successful deploy was found", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "inactive", morning))
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production No successful deploy found – –")
+		})
+
+		for _, newer := range []struct {
+			status string
+			shown  string
+		}{
+			{status: "queued", shown: "In progress"},
+			{status: "in_progress", shown: "In progress"},
+			{status: "failure", shown: "Failed"},
+		} {
+			t.Run("a newer deployment with the status "+newer.status+" shows "+newer.shown+" with its short SHA", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				keepDeployments(t, dataFolder, payments,
+					deployed(1804, "production", refundRetryHead.SHA, newer.status, morning.Add(time.Hour)),
+					deployed(1803, "production", releaseFix, "success", morning),
+				)
+
+				page := getAs(board, environmentsPath, viewer)
+
+				require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC "+newer.shown+" 4a5b6c7")
+			})
+		}
+
+		t.Run("a newer deployment of an environment with no live deployment shows with the row that says no successful deploy was found", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1804, "production", refundRetryHead.SHA, "failure", morning))
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production No successful deploy found – Failed 4a5b6c7")
+		})
+
+		t.Run("a repository with no deployment in the store shows that the board holds no deployment of it", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "The board holds no deployment of this repository.")
+		})
+
+		t.Run("a store that cannot read the deployments of the repository shows a message, answers 500 and writes the error to the log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+			board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+			execute(t, asOperator(t, dataFolder), `ALTER TABLE deployments RENAME TO deployments_aside`)
+
+			page := getAs(board, environmentsPath, signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read the deployments of this repository from its store.")
+			require.NotContains(t, page.Body.String(), "The board holds no deployment of this repository")
+			requireLogged(t, log, `level=ERROR msg="the board cannot read the deployments of a repository" repository=octo-org/payments`)
+		})
+
+		for _, held := range []struct {
+			deployment  string
+			newestFirst func() []pipeline.Deployment
+		}{
+			{deployment: "the live deployment", newestFirst: func() []pipeline.Deployment {
+				return []pipeline.Deployment{deployed(1803, "production", addRetry.SHA, "success", morning)}
+			}},
+			{deployment: "the newer deployment", newestFirst: func() []pipeline.Deployment {
+				return []pipeline.Deployment{deployed(1804, "production", addRetry.SHA, "in_progress", morning.Add(time.Hour)), deployed(1803, "production", releaseFix, "success", morning)}
+			}},
+		} {
+			t.Run("a store that cannot read the commit of "+held.deployment+" shows a message, answers 500 and writes the error to the log", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+				board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+				installRepositories(t, storeIn(t, dataFolder), payments)
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+				keepDeployments(t, dataFolder, payments, held.newestFirst()...)
+				execute(t, asOperator(t, dataFolder), `UPDATE commits SET committed_at = 'the morning of the commit'`)
+
+				page := getAs(board, environmentsPath, signIn(t, board, "a1b2c3"))
+
+				require.Equal(t, http.StatusInternalServerError, page.Code)
+				require.Contains(t, page.Body.String(), "The board cannot read the deployments of this repository from its store.")
+				requireLogged(t, log, `level=ERROR msg="the board cannot read the deployments of a repository" repository=octo-org/payments`)
+			})
+		}
+	})
+
+	t.Run("links", func(t *testing.T) {
+		t.Run("the short SHA of a live commit that the store holds links to the page of that commit on the board", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", addRetry.SHA, "success", morning))
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Equal(t, []string{"https://board.example.com/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, page.Body.String(), "environments")))
+		})
+
+		t.Run("the short SHA of a newer deployment whose commit the store holds as the head commit of a pull request links to the page of that commit on the board, and a live commit that the store does not hold links to the commit on github.com", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			refundRetry := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: refundRetryHead.SHA}
+			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
+			keepDeployments(t, dataFolder, payments,
+				deployed(1804, "production", refundRetryHead.SHA, "in_progress", morning.Add(time.Hour)),
+				deployed(1803, "production", releaseFix, "success", morning),
+			)
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Equal(t, []string{
+				"https://github.com/octo-org/payments/commit/" + releaseFix,
+				"https://board.example.com/repositories/octo-org/payments/commits/" + refundRetryHead.SHA,
+			}, linkAddresses(partOf(t, page.Body.String(), "environments")))
+		})
+
+		t.Run("the short SHA of a newer deployment whose commit the store does not hold links to the commit on github.com", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+			keepDeployments(t, dataFolder, payments,
+				deployed(1804, "production", releaseFix, "failure", morning.Add(time.Hour)),
+				deployed(1803, "production", addRetry.SHA, "success", morning),
+			)
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/commits/" + addRetry.SHA,
+				"https://github.com/octo-org/payments/commit/" + releaseFix,
+			}, linkAddresses(partOf(t, page.Body.String(), "environments")))
+		})
+
+		t.Run("the page links to the list of repositories and to the page of its repository", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, environmentsPath, viewer).Body.String()
+
+			back := regexp.MustCompile(`(?s)<p class="back">.*?</p>`).FindString(page)
+			require.Equal(t, []string{"/", "https://board.example.com/repositories/octo-org/payments"}, linkAddresses(back))
+			require.Equal(t, "All repositories · Commits of octo-org/payments", textOf(back))
+		})
+	})
+
+	t.Run("local mode", func(t *testing.T) {
+		localBoardWithDeployments := func(t *testing.T, dataFolder, host string) *server.Server {
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
+			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetry, nil, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Deployment{
+				deployed(1804, "production", addRetry.SHA, "in_progress", morning.Add(time.Hour)),
+				deployed(1803, "production", releaseFix, "success", morning),
+			}))
+			config := localConfig(dataFolder, "127.0.0.1:8080")
+			config.Repositories = []github.Repository{paymentsOfOctoOrg}
+			config.Host = host
+			board, err := newBoard(t, config)
+			require.NoError(t, err)
+			return board
+		}
+
+		t.Run("with no sign-in, the environments page of a repository that the start names opens at the loopback address, and its links into the board are paths from the root of the board", func(t *testing.T) {
+			board := localBoardWithDeployments(t, t.TempDir(), "github.com")
+
+			page := get(board, atLoopback+environmentsPath)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			body := page.Body.String()
+			require.Contains(t, textOf(partOf(t, body, "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC In progress 3f2a1c9")
+			require.Equal(t, []string{"https://github.com/octo-org/payments/commit/" + releaseFix, "/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, body, "environments")))
+			require.Contains(t, linkAddresses(body), "/repositories/octo-org/payments")
+		})
+
+		t.Run("a commit that the store does not hold links to the commit on the host of the local mode", func(t *testing.T) {
+			board := localBoardWithDeployments(t, t.TempDir(), "ghe.example.com")
+
+			page := get(board, atLoopback+environmentsPath)
+
+			require.Contains(t, linkAddresses(partOf(t, page.Body.String(), "environments")), "https://ghe.example.com/octo-org/payments/commit/"+releaseFix)
+		})
+
+		t.Run("a repository that the start does not name answers 404 with the message that the board has no repository with this name", func(t *testing.T) {
+			board := localBoardWithDeployments(t, t.TempDir(), "github.com")
+
+			page := get(board, atLoopback+"/repositories/octo-org/ledger/environments")
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.Contains(t, page.Body.String(), "The board has no repository with this name")
+		})
+	})
+
+	t.Run("updates", func(t *testing.T) {
+		t.Run("the page follows the updates of its repository, and on each update fetches its own path, in place of a fetch in progress, and swaps the token problem of gh, the environments and the follow, which the fetched page holds once each", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
+
+			page := getAs(board, environmentsPath, viewer).Body.String()
+
+			require.Equal(t, follow{extension: "sse", stream: "/repositories/octo-org/payments/updates", fetch: environmentsPath, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#environments,#follow"}, followOf(t, page))
+			fetched := getAs(board, followOf(t, page).fetch, viewer)
+			require.Equal(t, http.StatusOK, fetched.Code)
+			for _, part := range []string{"token-problem", "environments", "follow"} {
+				require.Equal(t, 1, strings.Count(page, `id="`+part+`"`), part)
+				require.Equal(t, 1, strings.Count(fetched.Body.String(), `id="`+part+`"`), part)
+			}
+		})
+
+		t.Run("a fetch after a new deployment in the store shows it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
+			page := getAs(board, environmentsPath, viewer).Body.String()
+			keepDeployments(t, dataFolder, payments, deployed(1804, "production", refundRetryHead.SHA, "in_progress", morning.Add(time.Hour)))
+
+			fetched := getAs(board, followOf(t, page).fetch, viewer).Body.String()
+
+			require.Contains(t, textOf(partOf(t, fetched, "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC In progress 4a5b6c7")
+		})
+
+		t.Run("a page with a message follows no updates", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, "/repositories/octo-org/nosuch/environments", viewer)
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.NotContains(t, page.Body.String(), "sse-connect")
+			require.NotContains(t, page.Body.String(), "hx-get")
+		})
+
+		t.Run("the page loads htmx, its SSE extension and the script of the board, in that order, has no inline script, and gets the policy that allows only the scripts of the board's own address and connections to it", func(t *testing.T) {
+			board, viewer := boardWithPayments(t, t.TempDir())
+
+			page := getAs(board, environmentsPath, viewer)
+
+			body := page.Body.String()
+			var names []string
+			for _, found := range regexp.MustCompile(`<script src="/scripts/[0-9a-f]+/([^"]+)" defer></script>`).FindAllStringSubmatch(body, -1) {
+				names = append(names, found[1])
+			}
+			require.Equal(t, []string{"htmx.min.js", "htmx-ext-sse.min.js", "board.js"}, names)
+			require.Equal(t, scriptElementCount(body), len(names))
+			require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
+		})
+	})
+}
