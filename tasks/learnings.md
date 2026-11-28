@@ -666,3 +666,24 @@
 - Observed: task 4 — run-a-board-with-no-public-address-polls-within-the-rate-limit
 - Learning: At the last task, clerk finish refuses each exported name that nothing outside its package uses, also RoundTrip of an unexported http.RoundTripper (callCounter in internal/github), so a docs-only last task was refused for Go code of an earlier task. Answer it with clerk design note RoundTrip naming the interface; the note then gets its own design check.
 - Apply when: Adding to gh-pipeline an unexported type that implements a standard interface, such as an http.RoundTripper or an error, in a run whose last task changes no Go
+
+## A test of the local mode of internal/server sends its request to http://127.0.0.1:8080
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 4 — run-the-board-on-my-own-machine-with-my-gh-login-local-mode-on-the-loopback-address
+- Learning: In the local mode, Server.ServeHTTP answers 403 to each request whose Host header is not a loopback address, and httptest.NewRequest sends the host example.com, so a test of a board with no public address names an absolute target such as http://127.0.0.1:8080 (atLoopback in local_viewer_test.go) or sets request.Host; otherwise each page and stream answers 403 and the assertion fails far from the cause.
+- Apply when: Writing a test of internal/server that sends a request to a board in the local mode (a server.Config with no public address), or a helper that builds such a request or opens its stream
+
+## The viewers interface of internal/server answers for the viewer, and the list finds the repository of a path
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 2 — run-the-board-on-my-own-machine-with-my-gh-login-local-mode-on-the-loopback-address
+- Learning: The design check of viewers found two faults in the planned shape: a method that reads only the request and a list (which repository the path names) made each implementation copy it, and one list method that answered both a page and the stream needed a flag. viewers now has headerOf, listOrAskToSignIn (pages), listOrRefuse (the stream) and canRead, and the lookup is repositoryList.namedBy; signIns and localViewer implement it.
+- Apply when: Planning or building a view, a stream or a mode of internal/server that gets the repositories of a request through viewers, such as the repositories named at the start, the token of gh, or a page of the local mode that tells of a refused token
+
+## A serve test of a fixed default port holds the port and expects the listen error
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: task 5 — run-the-board-on-my-own-machine-with-my-gh-login-local-mode-on-the-loopback-address
+- Learning: The local mode of serve listens on 127.0.0.1:8080 by default; root_test.go checks that default by a net.Listen on 127.0.0.1:8080 first, with its error ignored, and expects exit 1 with 'the server cannot listen on 127.0.0.1:8080', so the test gives the same result whether the port is free or another process holds it, and never runs a board on a fixed port. useServeEnv also points HOME and XDG_CACHE_HOME at a temporary folder, so no serve test writes to the cache folder of the account.
+- Apply when: Writing a test of internal/cli for a default of gh-pipeline serve that is a fixed port or a folder of the account, such as the listen address or the data folder of the local mode
