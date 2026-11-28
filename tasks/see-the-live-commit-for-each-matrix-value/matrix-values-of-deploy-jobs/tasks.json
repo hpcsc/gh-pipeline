@@ -61,7 +61,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the newest successful deployment of each deploy job name through the trim",
       "language": "Go",
       "testable": true,

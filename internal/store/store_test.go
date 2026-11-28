@@ -3693,6 +3693,161 @@ func TestStore(t *testing.T) {
 			return newer
 		}
 
+		olderOfJob := func(id, jobID int64, status string) pipeline.Deployment {
+			return pipeline.Deployment{ID: id, Environment: "production", SHA: releaseCommit.SHA, Ref: "release/1.2", CreatedAt: releaseDeployment.CreatedAt, Status: status, StatusID: 52003000 + id, StatusAt: releaseDeployment.StatusAt, JobID: jobID}
+		}
+
+		for _, status := range []string{"success", "inactive"} {
+			t.Run("a deployment beyond the 100 newest of its environment stays when it is the newest deployment of its deploy job name with the status "+status+", and an older deployment of that job name with the status success goes", func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{olderOfJob(1700, 86210001, "success"), olderOfJob(1701, 86210002, status)}))
+				require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1700, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+				olderRetry := workersJob(86210001)
+				olderRetry.Job.ID = 86210002
+				require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1701, olderRetry, workersWorkflowPath, workersWorkflowFile))
+
+				err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+				require.NoError(t, err)
+				deployments := deploymentsIn(t, opened, payments.ID)
+				require.Len(t, deployments, 101)
+				require.Equal(t, withMatrixValues(olderOfJob(1701, 86210002, status), "invoices"), deployments[100])
+			})
+		}
+
+		t.Run("beyond the 100 newest of an environment, the newest deployment of each deploy job name with the status success stays, for each job name", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{olderOfJob(1700, 86210001, "success"), olderOfJob(1701, 86210002, "success"), olderOfJob(1702, 86210003, "success")}))
+			for deploymentID, jobID := range map[int64]int64{1700: 86210001, 1701: 86210002, 1702: 86210003} {
+				require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, deploymentID, workersJob(jobID), workersWorkflowPath, workersWorkflowFile))
+			}
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Deployment{
+				withMatrixValues(olderOfJob(1702, 86210003, "success"), "invoices, eu"),
+				withMatrixValues(olderOfJob(1701, 86210002, "success"), "payouts"),
+				withMatrixValues(olderOfJob(1700, 86210001, "success"), "invoices"),
+			}, deploymentsIn(t, opened, payments.ID)[100:])
+		})
+
+		t.Run("beyond the 100 newest of an environment, the newest deployment of a deploy job name with the status success stays, and a newer one of that name with the status failure goes", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{olderOfJob(1700, 86210001, "success"), olderOfJob(1701, 86210002, "failure")}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1700, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			failedRetry := workersJob(86210001)
+			failedRetry.Job.ID = 86210002
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1701, failedRetry, workersWorkflowPath, workersWorkflowFile))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+			require.NoError(t, err)
+			require.Equal(t, []int64{1700}, deploymentIDsOf(deploymentsIn(t, opened, payments.ID)[100:]))
+		})
+
+		t.Run("beyond the 100 newest of an environment, an older deployment of a deploy job name goes when a newer deployment of that job name with the status success is among the 100 newest", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{olderOfJob(1700, 86210001, "success")}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1700, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			newer := hundredNewerDeployments()
+			newer[50] = withStatus(newer[50], "success", 52009051)
+			newer[50].JobID = 86210002
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, newer))
+			retry := workersJob(86210001)
+			retry.Job.ID = 86210002
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, newer[50].ID, retry, workersWorkflowPath, workersWorkflowFile))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{withStatus(newer[99], "success", 52009100)})
+
+			require.NoError(t, err)
+			require.Len(t, deploymentsIn(t, opened, payments.ID), 100)
+			require.NotContains(t, deploymentIDsOf(deploymentsIn(t, opened, payments.ID)), int64(1700))
+		})
+
+		t.Run("beyond the 100 newest of an environment, the trim keeps the newest deployment of only the 100 newest deploy job names, so a job name that changes on each run, for example with the version of the release, keeps the environment at 200 deployments", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			for id := int64(1600); id <= 1700; id++ {
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{olderOfJob(id, 86240000+id, "success")}))
+				release := github.JobChange{RunID: 30440000 + id, RunAttempt: 1, Job: pipeline.Job{ID: 86240000 + id, Name: fmt.Sprintf("Deploy 1.0.%d", id)}}
+				require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, id, release, "", github.WorkflowFile{}))
+			}
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+			require.NoError(t, err)
+			deployments := deploymentIDsOf(deploymentsIn(t, opened, payments.ID))
+			require.Len(t, deployments, 200)
+			require.NotContains(t, deployments, int64(1600))
+			require.Equal(t, []int64{1700, 1601}, []int64{deployments[100], deployments[199]})
+		})
+
+		trimmedAsBefore := []struct {
+			name string
+			keep func(t *testing.T, opened *store.Store)
+		}{
+			{
+				name: "a deployment whose deploy job has no job name, because GitHub did not give the job",
+				keep: func(t *testing.T, opened *store.Store) {
+					require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1700, github.JobChange{}, "", github.WorkflowFile{}))
+				},
+			},
+			{
+				name: "a deployment whose deploy job is to read",
+				keep: func(t *testing.T, opened *store.Store) {},
+			},
+		}
+		for _, trimmed := range trimmedAsBefore {
+			t.Run("beyond the 100 newest of an environment, "+trimmed.name+" goes, also with the status success", func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{olderOfJob(1700, 86210001, "success")}))
+				trimmed.keep(t, opened)
+
+				err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+				require.NoError(t, err)
+				require.Len(t, deploymentsIn(t, opened, payments.ID), 100)
+				require.NotContains(t, deploymentIDsOf(deploymentsIn(t, opened, payments.ID)), int64(1700))
+			})
+		}
+
+		t.Run("a deployment that the trim keeps for its deploy job name keeps its deployed commit with its runs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{olderOfJob(1700, 86210001, "success")}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1700, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			keepDeployedCommit(t, opened, payments.ID, 1700, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+			require.NoError(t, err)
+			require.True(t, holdsCommit(t, opened, payments.ID, releaseCommit.SHA))
+			require.Equal(t, []pipeline.Run{releaseRun()}, runsIn(t, opened, payments.ID, releaseCommit.SHA))
+		})
+
+		t.Run("the trim of an environment keeps the newest deployment of a deploy job name of that environment, also when another environment holds a newer deployment of that job name, which stays too", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			ofStaging := olderOfJob(1750, 86210002, "success")
+			ofStaging.Environment = "staging"
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{olderOfJob(1700, 86210001, "success"), ofStaging}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1700, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			stagingRetry := workersJob(86210001)
+			stagingRetry.Job.ID = 86210002
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1750, stagingRetry, workersWorkflowPath, workersWorkflowFile))
+
+			err := opened.KeepDeployments(context.Background(), payments.ID, hundredNewerDeployments())
+
+			require.NoError(t, err)
+			require.Equal(t, []int64{1750, 1700}, deploymentIDsOf(deploymentsIn(t, opened, payments.ID)[100:]))
+		})
+
 		t.Run("a trim of the last deployment that names a deployed commit off the default branch removes the commit with its runs and jobs, also when a deployment of another repository names its SHA, and the deployed commit of a deployment that stays keeps its runs", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			opened := openStore(t, path)

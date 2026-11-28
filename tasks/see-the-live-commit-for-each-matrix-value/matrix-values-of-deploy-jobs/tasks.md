@@ -244,14 +244,14 @@ keeps the newest deployment of each deploy job name of that environment whose st
 deployment of a matrix value that deploys less often than the others stays in the store.
 
 **Acceptance Criteria:**
-- [ ] Of an environment with more than 100 deployments, a deployment beyond the 100 newest stays when it is the newest
+- [x] Of an environment with more than 100 deployments, a deployment beyond the 100 newest stays when it is the newest
   deployment of its deploy job name with the status `success` or `inactive`. An older deployment of the same job name
   with the status `success` goes.
-- [ ] Beyond the 100 newest, a deployment with no job name, a deployment whose deploy job is to read, and a deployment
+- [x] Beyond the 100 newest, a deployment with no job name, a deployment whose deploy job is to read, and a deployment
   of a job name with the status `failure` go, as before.
-- [ ] The commit of a deployment that the trim keeps stays. The commit of a trimmed deployment goes when no other
+- [x] The commit of a deployment that the trim keeps stays. The commit of a trimmed deployment goes when no other
   deployment and no open pull request names it, as before.
-- [ ] The trim of one environment keeps each deployment of another environment, also one of the same job name.
+- [x] The trim of one environment keeps each deployment of another environment, also one of the same job name.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — `trimmedDeployments` and the two statements of the trim

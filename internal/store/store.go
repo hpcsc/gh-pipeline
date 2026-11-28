@@ -26,7 +26,8 @@ const repositoriesByName = `SELECT id, installation_id, owner, name FROM reposit
 const version = 6
 
 const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2
-	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)`
+	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)
+	AND id NOT IN (SELECT max(id) FROM deployments WHERE repository_id = ?1 AND environment = ?2 AND job_name != '' AND status IN ('success', 'inactive') GROUP BY job_name ORDER BY max(id) DESC LIMIT 100)`
 
 var ErrHoldsInstallation = errors.New("the store holds an installation of a GitHub App")
 
