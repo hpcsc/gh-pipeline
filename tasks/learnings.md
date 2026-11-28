@@ -198,12 +198,12 @@
 - Observed: task 3 — see-the-pipeline-of-a-commit-as-a-graph-pushes-to-the-default-branch
 - Learning: The breakdown called the first store task low certainty because the repository had no database. modernc.org/sqlite built for the six release targets with CGO_ENABLED=0 and passed -race at the first try, and the task needed no second attempt. The work that took several attempts and audit rounds was the worker and its retries. The first version step of the store (PRAGMA user_version, a rebuild of the tables of the backfill at open) was called low certainty too, and it went green at the first try: SQLite rolls back DROP TABLE, CREATE TABLE and PRAGMA user_version in one BEGIN IMMEDIATE transaction, and three audit rounds found only a name in it.
 - Apply when: Assessing the certainty of a task of gh-pipeline that adds a table, a query, a method or a version of the tables of store.Store over modernc.org/sqlite
-## A test of internal/server cannot move the clock, so hourly timing lives in internal/schedule
-- Type: constraint
+## A test of internal/server runs the board in testing/synctest, on an in-memory listener
+- Type: pattern
 - Recorded: 2026-11-26
-- Observed: task 2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again
-- Learning: Server.Run serves on a real TCP listener, so synctest cannot advance the clock of a running board, and a server test that waits for 'every hour' cannot run. Work at start, on a signal and every hour goes through schedule.Loop, whose own synctest tests check the interval; the server tests check only the work at start and after a signal, and that no second pass comes at once. State that a job carries from one pass to the next, such as the window of the redeliverer and the deliveries it leaves for the next pass, has no server test either, and both audit rounds raised it: plan such a criterion as unchecked by tests, or keep that state where a synctest test of its own package reaches it.
-- Apply when: Planning or testing work of internal/server that runs on a timer, such as the backfill, the deletion of old rows, a retry every N minutes, or a pass that reads back to where the pass before it ended
+- Observed: task 2 — see-the-board-change-while-runs-work-failed-deliveries-sent-again; changed on 2026-11-28 by 7f2cdf5 (Run the tests of the board jobs on a fake clock)
+- Learning: Each leaf test of TestWorker, TestBackfiller, TestRedeliverer, TestDeleter, TestUpdates and the tests of internal/poll runs in synctest.Test, so time.Sleep, time.After and the waits of schedule.Loop move with no real wait, and a test can check work 'every hour' or a second pass of the poll. The tests serve the board with Server.Serve(ctx, listener) on a listener of in-memory net.Pipe connections, because a goroutine that waits on a real TCP accept is not durably blocked and stops the fake clock. A goroutine that waits on a sync.Mutex is not durably blocked either: the lock of the backfiller is a channel for this reason, and a sync.Mutex held across a store write or a call to GitHub can freeze the bubble. After a time.Sleep in a test, call synctest.Wait before the assertion. Three tests still use real time (100 ms each), because the setup holds a sync.Mutex across its call to GitHub. Shared fixtures are dated from fakeClockStart (2000-01-01 00:00 UTC, where synctest starts).
+- Apply when: Writing or changing a test of internal/server or internal/poll that waits for a schedule, a timeout or a second pass, or code of the board that holds a lock or waits on a timer
 ## A store transaction that reads before it writes ignores busy_timeout
 - Type: recurring-finding
 - Recorded: 2026-11-26
@@ -458,12 +458,12 @@
 - Learning: The list and the redelivery of the deliveries of an App webhook, and Recent Deliveries on GitHub, reach back 3 days, so neither the server nor a person can send an older delivery again. A criterion that kept the steps by hand for an older delivery could not hold; the docs tell the operator to remove the repositories from the installation of the App and add them again, which makes GitHub send a new installation_repositories delivery.
 - Apply when: Planning a criterion or a doc of gh-pipeline about a failed webhook delivery, the redeliverer, or a stop of the board of more than 3 days
 
-## Each clerk mutants mutant of internal/server runs the whole server suite
+## A mutant of internal/server or internal/poll runs the whole suite of its package
 - Type: constraint
 - Recorded: 2026-11-26
-- Observed: task 3 — see-the-board-change-while-runs-work-pushes-from-webhooks
-- Learning: A mutant of internal/server runs the tests of that package (about 40 s), so a run of about 50 or more mutants of the package stops at the 10-minute limit with no verdict for the rest; failed-deliveries-sent-again had four such runs of 83 to 137 mutants, and pushes-from-webhooks three of 52 to 128. For the verdicts, run the tool directly with no limit: GOFLAGS=-tags=unit mise exec -- mutants run --base <base> --tags unit --workers 10 --caller-gaps (add --only <file> for one file); 125 mutants of the whole branch took about 12 minutes. Then accept the key of the incomplete clerk run, naming that run; each later --since-last-run keeps the incomplete flag and needs its own accept.
-- Apply when: Running clerk mutants on a change to internal/server, above all a new job, a new kind of delivery for the worker, or a change to server_test helpers that many tests use
+- Observed: task 3 — see-the-board-change-while-runs-work-pushes-from-webhooks; changed on 2026-11-28 after run-a-board-with-no-public-address
+- Learning: mutants tests each mutant with every test of its package. With the real clock, the internal/server suite took 100 to 170 s, and the audits of changes-from-polls and polls-within-the-rate-limit took hours (one run of 656 mutants took about 2 hours). Since 7f2cdf5 the server tests run on the fake clock of testing/synctest, and since 71229b0 the pollers are in internal/poll: with no -race, internal/server takes about 4 s and internal/poll about 1.6 s. So: (1) use clerk mutants with its 10-minute limit, and do not run the raw tool on the whole branch with no limit; (2) after the fixes of an audit round, `clerk mutants --base <the base of the run> --since-last-run` tests only the lines that changed since the last run and the lines of the rows that are still open; (3) when a run still stops at the limit, find the test that waits real seconds and fix it, because `clerk verify` reports it as a slow test; (4) a new test waits no real seconds (see "A test of internal/server runs the board in testing/synctest").
+- Apply when: Running clerk mutants on a change to internal/server or internal/poll, or when a mutants run stops at its time limit
 ## A reader of a webhook delivery gives found = false for a delivery that the board ignores
 - Type: convention
 - Recorded: 2026-11-26
