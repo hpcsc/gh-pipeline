@@ -246,15 +246,15 @@ test and headless Chrome".
 change, what they cost, and what the marks of the commit list show.
 
 **Acceptance Criteria:**
-- [ ] "The Work of a Delivery" no longer says that a `deployment_status` delivery changes nothing, and a section tells
+- [x] "The Work of a Delivery" no longer says that a `deployment_status` delivery changes nothing, and a section tells
   what such a delivery keeps, its order by the ID of the status, the reads of a new live commit, and a refused read.
-- [ ] "A Push" tells that a push to any branch counts again the commits behind of each live deployment of that branch.
-- [ ] "The Page of a Repository" tells the marks of the live commits and the link to the environments page.
-- [ ] "Updates With No Reload" names the deployment statuses and the pushes to a branch among the changes that send an
+- [x] "A Push" tells that a push to any branch counts again the commits behind of each live deployment of that branch.
+- [x] "The Page of a Repository" tells the marks of the live commits and the link to the environments page.
+- [x] "Updates With No Reload" names the deployment statuses and the pushes to a branch among the changes that send an
   update.
-- [ ] "The Calls to GitHub" gives the calls of a deployment status, with the reads of a new live commit (its commit, its
+- [x] "The Calls to GitHub" gives the calls of a deployment status, with the reads of a new live commit (its commit, its
   runs with their jobs and workflow files, and its compare), and of a push to the branch of a live deployment.
-- [ ] The environments page says that, with webhooks, a row changes with no reload. A search of the file for `deploy`
+- [x] The environments page says that, with webhooks, a row changes with no reload. A search of the file for `deploy`
   and `push` finds no statement that this change made false.
 
 **Affected Files/Modules:**

@@ -83,7 +83,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Document the deployment statuses, the pushes to a branch and the marks of the live commits",
       "language": "Markdown",
       "testable": false,
