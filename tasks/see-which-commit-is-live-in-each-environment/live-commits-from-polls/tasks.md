@@ -63,7 +63,7 @@ Story acceptance criteria that this change covers:
 - `poll.Keeper` (`repository_poller.go:25-30`) is the keeper of `internal/server`. `keeper.KeepDeployment` keeps a
   `github.DeploymentChange`, and for a new live deployment reads its commit and the runs of that commit when the store
   does not hold them, and its commits behind, so the new live commit opens in the commits view with its runs. The
-  calls of those reads count in the pass, as the reads of a new run do. `keeper.KeepBranchChange` reads again the
+  calls of those reads count in the pass, as the reads of a new run do. `keeper.KeepCommitsBehind` reads again the
   commits behind of each live deployment of a `github.BranchChange`. Both send the updates and mark the repository to
   backfill after a refused read.
   `Client.DeploymentsIfChanged` and `Client.DeploymentStatusIfChanged` read with an ETag. `Store.Deployments` and
@@ -96,13 +96,13 @@ Story acceptance criteria that this change covers:
 `ErrNotChanged` when it is the SHA that the read before gave.
 
 **Acceptance Criteria:**
-- [ ] The read asks for the newest commit of the branch with the quoted SHA before in `If-None-Match`, and gives
+- [x] The read asks for the newest commit of the branch with the quoted SHA before in `If-None-Match`, and gives
   `ErrNotChanged` for a 304.
-- [ ] A branch whose name holds a slash, for example `release/1.2`, is read as one branch.
-- [ ] A branch that GitHub does not hold (404 or 422) gives no SHA and no error, so a deleted branch counts as a change
-  once.
-- [ ] Each other refusal goes through `explain`, so a used-up rate limit gives a `RateLimitRefusal`.
-- [ ] `NewestCommitIfChanged` gives the same answers as before for the default branch.
+- [x] A branch whose name holds a slash, for example `release/1.2`, is read as one branch.
+- [x] A branch that GitHub does not hold (422) gives no SHA and no error, so a deleted branch counts as a change once.
+  A 404 gives `ErrNotFound`, a refused read of the repository.
+- [x] Each other refusal goes through `explain`, so a used-up rate limit gives a `RateLimitRefusal`.
+- [x] `NewestCommitIfChanged` gives the same answers as before for the default branch.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — `NewestCommitOfBranchIfChanged`
@@ -226,7 +226,7 @@ branch, as for a push delivery.
 **Acceptance Criteria:**
 - [ ] The branches are the branches of the live deployments of `pipeline.Environments` over the deployments of the
   store, each read once in a pass.
-- [ ] A read that GitHub answers with 304 changes nothing. A new SHA goes to `Keeper.KeepBranchChange`, and the pass
+- [ ] A read that GitHub answers with 304 changes nothing. A new SHA goes to `Keeper.KeepCommitsBehind`, and the pass
   keeps the SHA after the keep.
 - [ ] The first pass after a start reads each branch with no SHA before, so it counts again each live deployment, also
   after a stop of the board.
@@ -238,7 +238,7 @@ branch, as for a push delivery.
   pass.
 
 **Affected Files/Modules:**
-- `internal/poll/repository_poller.go` — the read of the branches of the live deployments, and `Keeper.KeepBranchChange`
+- `internal/poll/repository_poller.go` — the read of the branches of the live deployments, and `Keeper.KeepCommitsBehind`
 - `internal/poll/repository_poller_test.go` — the group `branches of live deployments`
 - `internal/poll/fake_github_test.go` — answers of the newest commit of a branch
 

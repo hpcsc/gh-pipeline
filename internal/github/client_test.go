@@ -1719,6 +1719,112 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("newest commit of a branch if changed", func(t *testing.T) {
+		releaseBranchURL := "https://api.github.com/repos/hpcsc/gh-pipeline/commits/heads/release/1.2"
+
+		t.Run("with no SHA before, a read of a branch whose name holds a slash asks for that one branch under heads/, sends no If-None-Match, and gives the SHA of its newest commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(releaseBranchURL, http.StatusOK, "newest_commit_sha.txt", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitOfBranchIfChanged(context.Background(), "release/1.2", "")
+
+			require.NoError(t, err)
+			require.Equal(t, "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", sha)
+			require.Equal(t, []string{releaseBranchURL}, gitHub.requests)
+			require.Empty(t, gitHub.headers[0].Values("If-None-Match"))
+		})
+
+		t.Run("a branch whose name holds a character that a URL reserves stays one part of the path", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/commits/heads/release/1.2%23hotfix", http.StatusOK, "newest_commit_sha.txt", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitOfBranchIfChanged(context.Background(), "release/1.2#hotfix", "")
+
+			require.NoError(t, err)
+			require.Equal(t, "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", sha)
+		})
+
+		t.Run("with a SHA before that the branch moved from, a read sends that SHA quoted in If-None-Match and gives the SHA of the newest commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(releaseBranchURL, http.StatusOK, "newest_commit_sha.txt", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitOfBranchIfChanged(context.Background(), "release/1.2", "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b")
+
+			require.NoError(t, err)
+			require.Equal(t, "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", sha)
+			require.Equal(t, []string{`"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"`}, gitHub.headers[0].Values("If-None-Match"))
+		})
+
+		t.Run("with a SHA before that is still the newest commit of the branch, which GitHub answers with 304, a read gives ErrNotChanged and no SHA", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(releaseBranchURL, http.StatusOK, "newest_commit_sha.txt", nil).
+				answerNotChanged(releaseBranchURL, `"9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c"`)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitOfBranchIfChanged(context.Background(), "release/1.2", "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c")
+
+			require.ErrorIs(t, err, github.ErrNotChanged)
+			require.Empty(t, sha)
+		})
+
+		t.Run("a branch that GitHub does not hold, which GitHub answers with 422, gives no SHA and no error, so that a deleted branch reads as a change from the SHA before", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(releaseBranchURL, http.StatusUnprocessableEntity, "unknown_ref.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitOfBranchIfChanged(context.Background(), "release/1.2", "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c")
+
+			require.NoError(t, err)
+			require.Empty(t, sha)
+		})
+
+		t.Run("an answer of 404 gives ErrNotFound with an error that names the repository, because GitHub answers 404 for a repository that does not exist or that the token cannot read", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(releaseBranchURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitOfBranchIfChanged(context.Background(), "release/1.2", "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c")
+
+			require.Empty(t, sha)
+			require.ErrorIs(t, err, github.ErrNotFound)
+			require.ErrorContains(t, err, "hpcsc/gh-pipeline on github.com does not exist")
+		})
+
+		t.Run("a refusal for the rate limit gives a RateLimitRefusal until the time of the reset that GitHub gives", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(releaseBranchURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitOfBranchIfChanged(context.Background(), "release/1.2", "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c")
+
+			require.Empty(t, sha)
+			refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+			require.True(t, limited)
+			require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+		})
+
+		t.Run("any other refusal gives an error with the answer of GitHub, and no RateLimitRefusal", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(releaseBranchURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			sha, err := client.NewestCommitOfBranchIfChanged(context.Background(), "release/1.2", "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c")
+
+			require.Empty(t, sha)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+			_, limited := errors.AsType[*github.RateLimitRefusal](err)
+			require.False(t, limited)
+		})
+	})
+
 	openPullRequestsURL := "https://api.github.com/repos/octo-org/payments/pulls?direction=desc&per_page=100&sort=updated&state=open"
 
 	t.Run("open pull requests if changed", func(t *testing.T) {

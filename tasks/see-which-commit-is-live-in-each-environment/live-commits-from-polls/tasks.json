@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the newest commit of a branch with the SHA that the read before gave",
       "language": "Go",
       "testable": true,
@@ -58,7 +58,9 @@
         "internal/poll/repository_poller_test.go:171-295",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/poll/repository_poller.go",
         "internal/poll/repository_poller_test.go",
@@ -79,7 +81,10 @@
         "task:1",
         "task:2"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/poll/repository_poller.go",
         "internal/poll/repository_poller_test.go",
@@ -100,7 +105,10 @@
         "docs/design.md:38-50",
         "docs/design.md:260-297"
       ],
-      "depends_on": [3, 4],
+      "depends_on": [
+        3,
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

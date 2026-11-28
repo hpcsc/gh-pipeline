@@ -121,6 +121,22 @@ func (c *Client) NewestCommitIfChanged(ctx context.Context, shaBefore string) (s
 	return sha, nil
 }
 
+func (c *Client) NewestCommitOfBranchIfChanged(ctx context.Context, branch, shaBefore string) (string, error) {
+	sha, _, err := c.rest.Repositories.GetCommitSHA1(ctx, c.owner, c.name, "heads/"+branch, shaBefore)
+	refusal, refused := errors.AsType[*gogithub.ErrorResponse](err)
+	switch {
+	case refused && refusal.Response.StatusCode == http.StatusNotModified:
+		return "", ErrNotChanged
+	case refused && refusal.Response.StatusCode == http.StatusUnprocessableEntity:
+		// GitHub answers 422 for a branch that it does not hold
+		return "", nil
+	case err != nil:
+		return "", c.explain(err)
+	}
+
+	return sha, nil
+}
+
 func (c *Client) CommitsOfPush(ctx context.Context, before, after string) ([]pipeline.Commit, error) {
 	if before == "" {
 		return c.commitAlone(ctx, after)

@@ -18,7 +18,7 @@ types:
     owns:
       - a deployment change and a branch change go to the keeper of the server, which implements this interface
     fields: []
-    methods: [KeepDeployment, KeepBranchChange]
+    methods: [KeepDeployment, KeepCommitsBehind]
   - name: RepositoryPoller
     package: internal/poll
     change: changed
