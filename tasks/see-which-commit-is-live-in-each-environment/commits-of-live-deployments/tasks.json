@@ -1,0 +1,114 @@
+{
+  "story": "The board reads the commit of each live deployment from GitHub",
+  "story_id": "gh-pipeline/US-013",
+  "tasks_file": "tasks/see-which-commit-is-live-in-each-environment/commits-of-live-deployments/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the commits behind a branch from GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:124-144",
+        "internal/github/client.go:392-412",
+        "internal/github/client_test.go:807-900",
+        "internal/github/client_test.go:1069-1226"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the commit of each deployment with its runs, out of reach of the removals of the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:549-588",
+        "internal/store/store.go:394-443",
+        "internal/store/store.go:862-895",
+        "internal/store/store.go:1156-1171",
+        "internal/store/store.go:1185-1209",
+        "internal/store/store_test.go:2458-2712",
+        "internal/store/store_test.go:3104-3297"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/deployment.go",
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the commit, its runs and its commits behind for each live deployment in the backfill",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/keeper.go:158-172",
+        "internal/server/keeper.go:231-245",
+        "internal/server/backfiller.go:110-220",
+        "internal/server/backfiller.go:268-272",
+        "internal/server/backfiller_test.go:35-200"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/live_commits.go",
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show the branch and the commits behind of each live commit, and open each live commit in the commits view",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/commits_view.go:169-199",
+        "internal/server/commits_view.go:201-239",
+        "internal/server/commits_view_test.go:608-922"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/environments_view.go",
+        "internal/server/templates/environments.html",
+        "internal/server/environments_view_test.go",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the commits of the live deployments, their runs and their cost",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:471-525",
+        "docs/server.md:872-925",
+        "docs/server.md:1507-1660",
+        "docs/server.md:1726-1742"
+      ],
+      "depends_on": [3, 4],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-which-commit-is-live-in-each-environment/commits-of-live-deployments/design.yaml"
+}

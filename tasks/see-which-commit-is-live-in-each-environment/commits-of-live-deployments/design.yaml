@@ -1,0 +1,86 @@
+design: planned
+# Time: no type of this design waits on a timer of its own. The backfill and the hourly deletion run in the schedule.Loop
+# that each has today, and their tests run in testing/synctest on an in-memory listener, as TestBackfiller and TestDeleter
+# do. The runs of a deployed commit are read with no bound by the days to keep runs, so no read of the clock decides them.
+types:
+  - name: Deployment
+    package: internal/pipeline
+    change: changed
+    does: one record that GitHub keeps of a deploy of a commit to an environment, with the newest status that the board read of it
+    owns:
+      - Behind is the count of commits behind that the board read for its commit, or none
+    fields: [Behind]
+    methods: []
+  - name: CommitsBehind
+    package: internal/pipeline
+    change: new
+    does: how many commits the branch of a deploy holds after the deployed commit
+    owns:
+      - a commit that the branch does not hold is not on the branch, and its count means nothing
+    fields: [Count, OnBranch]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of GitHub
+    owns:
+      - the commits behind come from a compare of the commit with the branch, which asks for one commit; behind, diverged and a 404 give a commit that is not on the branch
+    fields: []
+    methods: [CommitsBehind]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - the store keeps each commit that a deployment of the store names, with its runs; the removal of head commits, the trim of deployments and the deletion of old runs leave it
+      - a deployed commit that the store did not hold is kept as a commit off the default branch, and a held commit keeps its flag
+      - a keep of a deployed commit or of commits behind keeps nothing for a deployment that the store does not hold, with the check inside the write lock
+      - a commit off the default branch that no open pull request and no deployment of the store names is removed
+      - the deployments of version 5 hold their commits behind, so the tables of version 5 rebuild an older store
+    fields: []
+    methods: [KeepDeployedCommit, KeepCommitsBehind, Deployments, DeleteRunsCreatedBefore]
+  - name: liveCommits
+    package: internal/server
+    change: new
+    does: reads from GitHub and keeps the deployed commit, its runs and its commits behind of each live deployment that the store holds with no commits behind
+    owns:
+      - the live deployments come from pipeline.Environments over the deployments of the store
+      - the commit comes from the store when the store holds it, and else from one read; a commit that GitHub does not know is not kept
+      - the runs are read with their jobs and workflow files, with no bound by the days to keep runs, only when the store holds no run of the commit
+      - the commits behind come last, so a refused read leaves the deployment with no commits behind, and the next pass of keepMissing reads it again
+    fields: [store]
+    methods: [keepMissing]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the newest commits, runs, pull requests and deployments of each repository that the store holds as not backfilled
+    owns:
+      - after the deployments, it reads each live commit through liveCommits
+      - the runs that it keeps for live commits count once each in its log lines
+    fields: [liveCommits]
+    methods: [backfillEach]
+  - name: environmentsView
+    package: internal/server
+    change: changed
+    does: the page of the environments of one repository that the viewer can read
+    owns:
+      - each row names the branch of its live deployment with the words of its commits behind
+    fields: []
+    methods: [show]
+  - name: shownLiveCommit
+    package: internal/server
+    change: changed
+    does: the live commit of one row, with the time of its deploy, its branch and its commits behind as the page shows them
+    owns:
+      - 'Behind is "Up to date", "1 commit behind", "N commits behind", "Not on the branch", or empty when the board read no count'
+    fields: [Branch, Behind, UpToDate]
+    methods: []
+functions: []
+words:
+  - concept: the count of commits that the branch of a deploy holds after the deployed commit
+    word: commits behind
+    not: [lag, drift, distance, delta]
+  - concept: the commit that one deployment deployed
+    word: deployed commit
+    not: [deployment commit, target]
+dependencies: []

@@ -1,0 +1,139 @@
+{
+  "story": "The environments page shows the live deployment of each environment of a repository",
+  "story_id": "gh-pipeline/US-013",
+  "tasks_file": "tasks/see-which-commit-is-live-in-each-environment/environments-page/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Find the live deployment and the newer deployment of each environment from its deployments",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pull_request.go:1-22",
+        "internal/pipeline/run.go:16-53",
+        "internal/pipeline/state.go:1-36",
+        "internal/pipeline/commit.go:1-15",
+        "internal/pipeline/pull_request_test.go:12-66"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/deployment.go",
+        "internal/pipeline/deployment_test.go",
+        "internal/pipeline/environment.go",
+        "internal/pipeline/environment_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Read the environments, the deployments and the newest status of a deployment from GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:169-183",
+        "internal/github/client.go:521-567",
+        "internal/github/client_test.go:1619-1650",
+        "internal/github/client_test.go:2175-2203"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep the deployments of each repository in the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:26-116",
+        "internal/store/store.go:549-588",
+        "internal/store/store.go:640-657",
+        "internal/store/store.go:833-860",
+        "internal/store/store.go:1078-1096",
+        "internal/store/store.go:1185-1209",
+        "internal/store/store_test.go:54-146",
+        "internal/store/store_test.go:2458-2712"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Backfill the deployments of each repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:94-220",
+        "internal/server/backfiller.go:268-272",
+        "internal/server/backfiller_test.go:35-200",
+        "internal/server/backfiller_test.go:1115-1141"
+      ],
+      "depends_on": [2, 3],
+      "affected_files": [
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Show the live deployment of each environment on the environments page of a repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/server/commits_view.go:44-140",
+        "internal/server/commits_view.go:241-270",
+        "internal/server/templates/commits.html:1-106",
+        "internal/server/server.go:297-305",
+        "internal/server/commits_view_test.go:39-249",
+        "internal/server/commits_view_test.go:1742-1800",
+        "internal/server/commits_view_test.go:1913-1960",
+        "internal/server/local_viewer_test.go:63-114"
+      ],
+      "depends_on": [1, 3],
+      "affected_files": [
+        "internal/server/environments_view.go",
+        "internal/server/templates/environments.html",
+        "internal/server/environments_view_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Document the environments page, the deployments in the store and their backfill",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:713-780",
+        "docs/server.md:471-525",
+        "docs/server.md:1507-1660"
+      ],
+      "depends_on": [4, 5],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-which-commit-is-live-in-each-environment/environments-page/design.yaml"
+}

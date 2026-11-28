@@ -1,0 +1,50 @@
+design: planned
+# Time: RepositoryPoller reads the time with the time package and takes no clock, as it does today. Its code waits on no
+# real network I/O in a test, because each test gives the board a fake transport, so every test of a second pass runs in
+# testing/synctest, as TestRepositoryPoller does.
+types:
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of GitHub
+    owns:
+      - the newest commit of a branch read with the SHA before gives ErrNotChanged for a 304, and no SHA for a branch that GitHub does not hold
+    fields: []
+    methods: [NewestCommitOfBranchIfChanged]
+  - name: Keeper
+    package: internal/poll
+    change: changed
+    does: keeps in the store each change that a pass of the poll finds, as the worker keeps the change of a delivery
+    owns:
+      - a deployment change and a branch change go to the keeper of the server, which implements this interface
+    fields: []
+    methods: [KeepDeployment, KeepBranchChange]
+  - name: RepositoryPoller
+    package: internal/poll
+    change: changed
+    does: reads each repository of the store with the answer before, and gives each change that it finds to its keeper
+    owns:
+      - a pass reads the 100 newest deployments of each repository after its other reads, with the ETag of the answer before
+      - a listed deployment is new when its ID is above each deployment that the store holds for its environment, or among the 10 newest of an environment with none
+      - a deployment with no status, or in the state queued or in progress, is followed with an ETag of its own until it ends, and a 404 ends its follow until the next start
+      - each branch of a live deployment is read once in a pass with the SHA before, and a new SHA, or a branch that GitHub no longer holds, is a branch change
+      - an ETag or a SHA is used again only after the keeper kept the change of its answer
+    fields: []
+    methods: [Poll]
+  - name: answersBefore
+    package: internal/poll
+    change: changed
+    does: the ETags and the SHAs of the answers that the pass before read of one repository
+    owns:
+      - it holds the ETag of the deployments, the ETag of the status of each deployment followed, and the SHA of each branch of a live deployment
+    fields: [deploymentsETag, statusETags, branchSHAs]
+    methods: []
+functions: []
+words:
+  - concept: a deployment with no status, or whose state is queued or in progress
+    word: deployment not ended
+    not: [open deployment, active deployment, pending deployment]
+  - concept: the SHA of the newest commit of a branch that a pass read
+    word: newest commit of a branch
+    not: [branch head, tip, HEAD of a branch]
+dependencies: []

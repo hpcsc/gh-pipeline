@@ -1,0 +1,83 @@
+design: planned
+# Time: no type of this design waits on a timer of its own. The worker keeps its waits after a store error as they are,
+# and the tests run in testing/synctest on an in-memory listener, as TestWorker does.
+types:
+  - name: DeploymentChange
+    package: internal/github
+    change: new
+    does: the deployment and its status that one deployment_status delivery gives, with its repository
+    owns:
+      - a delivery of another event, or one with no deployment or no status, gives found = false
+      - the deployment holds the status of the delivery, with its state, ID and creation time
+    fields: [Repository, Deployment]
+    methods: []
+  - name: BranchChange
+    package: internal/github
+    change: new
+    does: a branch of a repository whose newest commit one push changed
+    owns:
+      - a push to any branch is a branch change, also a push that creates or deletes the branch
+      - a push of a tag, or a delivery of another event, gives found = false
+    fields: [Repository, Branch]
+    methods: []
+  - name: keeper
+    package: internal/server
+    change: changed
+    does: keeps in the store the change of a run, a job, a push, a pull request, a deployment or a branch, with what GitHub must add to it, and sends an update to the open pages of its repository
+    owns:
+      - a deployment change of a repository that the store does not hold changes nothing and reads nothing
+      - the keep of a deployment status sends an update before any read of GitHub, and one more after the reads of a new live commit, its runs and its commits behind through liveCommits
+      - a branch change reads again the commits behind of each live deployment of that branch, and of no other
+      - a refused read keeps what the change gives and marks the repository to backfill
+      - KeepDeployment and KeepBranchChange are exported so that poll.Keeper can take them
+    fields: [liveCommits]
+    methods: [KeepDeployment, KeepBranchChange]
+  - name: liveCommits
+    package: internal/server
+    change: changed
+    does: reads from GitHub and keeps the deployed commit, its runs and its commits behind of the live deployments that the store holds
+    owns:
+      - after a branch change, it reads the commits behind again of each live deployment of that branch, and keeps them with Store.KeepCommitsBehind; it reads no commit and no run for it
+    fields: []
+    methods: [keepMissing, keepCommitsBehind]
+  - name: worker
+    package: internal/server
+    change: changed
+    does: works the deliveries that the receiver keeps, one at a time, in the order received
+    owns:
+      - a deployment_status delivery gives its deployment change to the keeper
+      - a push delivery gives its branch change to the keeper, and a push to the default branch also gives its push
+    fields: []
+    methods: [work]
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: the page of one repository that the viewer can read, with its pushes, its open pull requests and a selected commit
+    owns:
+      - each row marks the environments whose live commit is the commit of the row, from pipeline.Environments over the deployments of the store
+      - the page links to the environments page of its repository
+    fields: []
+    methods: [show]
+  - name: shownPipeline
+    package: internal/server
+    change: changed
+    does: the commit of one row of the page, with the icons of its runs, the address of its page, whether it is selected, and the environments where it is live
+    owns:
+      - 'LiveMark is "Live: " with one or two names, "Live in N environments" with three or more, and empty with none'
+      - LiveEnvironments holds the names of all of them, for the title of the mark
+    fields: [LiveMark, LiveEnvironments]
+    methods: []
+functions:
+  - ReadDeploymentChange(delivery Delivery) (DeploymentChange, bool, error)
+  - ReadBranchChange(delivery Delivery) (BranchChange, bool, error)
+words:
+  - concept: the deployment and the status that one deployment_status delivery, or one read of the poll, gives
+    word: deployment change
+    not: [deployment event, deploy update]
+  - concept: a branch whose newest commit a push changed
+    word: branch change
+    not: [branch move, branch update, ref update]
+  - concept: the mark of a row of the commit list whose commit is a live commit
+    word: live mark
+    not: [badge, tag, live badge]
+dependencies: []

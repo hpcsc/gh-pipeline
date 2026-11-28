@@ -1,0 +1,114 @@
+design: planned
+# Time: no type of this design waits on a timer of its own. The backfill runs in the schedule.Loop that it has today, and
+# its tests run in testing/synctest on an in-memory listener, as TestBackfiller does. The page formats the time of a
+# status that the store holds, and reads no clock.
+types:
+  - name: Deployment
+    package: internal/pipeline
+    change: new
+    does: one record that GitHub keeps of a deploy of a commit to an environment, with the newest status that the board read of it
+    owns:
+      - its status is the state of its newest deployment status as GitHub gives it, and an empty status means that the board read none
+      - its state is Success for success, InProgress for in_progress, Queued for queued, pending and waiting, and Failure for failure and error; any other status gives no state
+      - its Ref is the branch of the deploy with no refs/heads/, or a tag or a SHA as GitHub gives it
+      - its commit is the commit with its SHA and the subject that the store gave
+      - a deployment with a greater ID is newer
+    fields: [ID, Environment, SHA, Ref, CreatedAt, Status, StatusID, StatusAt, Subject]
+    methods: [State, Commit]
+  - name: Environment
+    package: internal/pipeline
+    change: new
+    does: one environment of a repository with its live deployment and its newer deployment
+    owns:
+      - the live deployment is the newest deployment of the environment with the state Success
+      - the newer deployment is the newest deployment after the live one, or the newest when there is no live one, held only when its state is Queued, InProgress or Failure
+    fields: [Name, Live, Newer]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of GitHub
+    owns:
+      - the environments of a repository come from every page of 100; a 404 gives none
+      - the deployments come one page of the 100 newest, of the repository or of one environment, newest first; a 404 gives none
+      - the status of a deployment is the newest that GitHub lists, read as one status
+      - each read with an ETag gives ErrNotChanged for a 304 and the ETag of its answer
+    fields: []
+    methods: [Environments, DeploymentsIfChanged, DeploymentStatusIfChanged]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - a deployment keeps the status with the greatest status ID that a keep gave it
+      - the store holds at most the 100 newest deployments of each environment of a repository
+      - a keep for a repository that the store does not hold keeps nothing, with the check inside the write lock
+      - the subject of a deployment is the subject of the commit that the store holds for its SHA
+      - the table deployments is a table of the backfill, so the tables of version 4 rebuild an older store
+    fields: []
+    methods: [KeepDeployments, Deployments]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the newest commits, runs, pull requests and deployments of each repository that the store holds as not backfilled
+    owns:
+      - the environments are those that GitHub lists, with those that the 100 newest deployments name
+      - for each environment it reads statuses newest first until a success, at most 10
+      - a 403 of the deployments ends only the part of the deployments, and the backfill finishes
+      - its log lines count the deployments that the store kept
+    fields: []
+    methods: [backfillEach]
+  - name: environmentsView
+    package: internal/server
+    change: new
+    does: the page of the environments of one repository that the viewer can read
+    owns:
+      - the page opens only for a repository that the viewers give for the request, matched by owner and name with no regard to case
+      - each row is one environment of pipeline.Environments over the deployments of the store
+      - a short SHA links to the page of its commit on the board when the store holds the commit, and else to the commit on GitHub
+      - the page follows the updates of its repository and swaps the token problem, the environments and the follow
+    fields: [config, linksFrom, viewers, store, scripts, pages]
+    methods: [show]
+  - name: environmentRow
+    package: internal/server
+    change: new
+    does: one row of the environments page
+    owns: []
+    fields: [Name, Live, Newer]
+    methods: []
+  - name: shownLiveCommit
+    package: internal/server
+    change: new
+    does: the live commit of one row, with the time of its deploy
+    owns: []
+    fields: [ShortSHA, Subject, Address, DeployedAt]
+    methods: []
+  - name: shownNewerDeployment
+    package: internal/server
+    change: new
+    does: the newer deploy of one row, in progress or failed
+    owns: []
+    fields: [ShortSHA, Address, Failed]
+    methods: []
+functions:
+  - Environments(deployments []Deployment) []Environment
+words:
+  - concept: the record that GitHub keeps of one deploy of a commit to an environment
+    word: deployment
+    not: [release, rollout, deploy record]
+  - concept: the commit of the newest deployment of an environment whose status is success
+    word: live commit
+    not: [current commit, running commit, deployed version, production commit]
+  - concept: the deployment of an environment whose commit is its live commit
+    word: live deployment
+    not: [active deployment, current deployment]
+  - concept: the newest deployment of an environment after its live deployment, in progress or failed
+    word: newer deployment
+    not: [pending deploy, next deploy, latest deploy]
+  - concept: the state of the newest deployment status of a deployment, as GitHub gives it
+    word: status
+    not: [state, phase]
+  - concept: the page of the environments of one repository
+    word: environments view
+    not: [environments dashboard, deployments page]
+dependencies: []

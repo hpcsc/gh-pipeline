@@ -1,0 +1,111 @@
+{
+  "story": "A board that polls GitHub shows each deploy with no reload",
+  "story_id": "gh-pipeline/US-013",
+  "tasks_file": "tasks/see-which-commit-is-live-in-each-environment/live-commits-from-polls/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the newest commit of a branch with the SHA that the read before gave",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:107-122",
+        "internal/github/client_test.go:1590-1618"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep each new deployment that the newest deployments of a repository list",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/poll/repository_poller.go:228-241",
+        "internal/poll/repository_poller.go:370-410",
+        "internal/poll/repository_poller.go:517-556",
+        "internal/poll/repository_poller_test.go:73-170",
+        "internal/poll/repository_poller_test.go:715-851",
+        "internal/poll/fake_github_test.go:210-257"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/poll/repository_poller.go",
+        "internal/poll/repository_poller_test.go",
+        "internal/poll/fake_github_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Follow the newest status of each deployment that has not ended",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/poll/repository_poller.go:411-479",
+        "internal/poll/repository_poller.go:541-556",
+        "internal/poll/repository_poller_test.go:171-295",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/poll/repository_poller.go",
+        "internal/poll/repository_poller_test.go",
+        "internal/poll/fake_github_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Count the commits behind again when the newest commit of the branch of a live deployment changes",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/poll/repository_poller.go:243-267",
+        "internal/poll/repository_poller_test.go:296-443",
+        "task:1",
+        "task:2"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/poll/repository_poller.go",
+        "internal/poll/repository_poller_test.go",
+        "internal/poll/fake_github_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the poll of the deployments and of the branches, and its cost",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1337-1432",
+        "docs/server.md:1660-1705",
+        "docs/design.md:38-50",
+        "docs/design.md:260-297"
+      ],
+      "depends_on": [3, 4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-which-commit-is-live-in-each-environment/live-commits-from-polls/design.yaml"
+}

@@ -1,0 +1,102 @@
+{
+  "story": "With webhooks, the pages of a repository show each deploy with no reload",
+  "story_id": "gh-pipeline/US-013",
+  "tasks_file": "tasks/see-which-commit-is-live-in-each-environment/live-commits-from-webhooks/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Keep each deployment status that a webhook brings, and send an update to the open pages of its repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/run_change.go:1-29",
+        "internal/github/push_change.go:1-38",
+        "internal/github/push_change_test.go:1-77",
+        "internal/server/worker.go:77-152",
+        "internal/server/keeper.go:33-75",
+        "internal/server/worker_test.go:107-251",
+        "internal/server/worker_test.go:1843-1885",
+        "internal/server/worker_test.go:2212-2222"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/deployment_change.go",
+        "internal/github/deployment_change_test.go",
+        "internal/github/testdata/deployment_status_success.json",
+        "internal/server/keeper.go",
+        "internal/server/worker.go",
+        "internal/server/worker_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Count the commits behind again after a push to the branch of a live deployment",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/push_change.go:1-38",
+        "internal/github/push_change_test.go:1-77",
+        "internal/server/keeper.go:120-156",
+        "internal/server/worker.go:77-152",
+        "internal/server/worker_test.go:791-1166",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/branch_change.go",
+        "internal/github/branch_change_test.go",
+        "internal/server/live_commits.go",
+        "internal/server/keeper.go",
+        "internal/server/worker.go",
+        "internal/server/worker_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Mark each commit of the commit list that is live in an environment",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/commits_view.go:142-199",
+        "internal/server/commits_view.go:272-288",
+        "internal/server/templates/commits.html:106-126",
+        "internal/server/commits_view_test.go:250-472",
+        "internal/server/commits_view_test.go:473-607"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Document the deployment statuses, the pushes to a branch and the marks of the live commits",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1084-1228",
+        "docs/server.md:818-871",
+        "docs/server.md:1627-1659"
+      ],
+      "depends_on": [2, 3],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-which-commit-is-live-in-each-environment/live-commits-from-webhooks/design.yaml"
+}
