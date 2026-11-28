@@ -259,13 +259,13 @@ it at half.
 it keeps half of the rate limit of the token for the other `gh` commands of the developer.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` tells the backfill and the poll of the local mode with the token that `gh` holds for the host,
+- [x] `docs/server.md` tells the backfill and the poll of the local mode with the token that `gh` holds for the host,
   the time within which a change shows, the half of the limit that the poll paces itself to, the stop of every read at
   that half until the reset, and the log lines of each.
-- [ ] "The Calls to GitHub" of `docs/server.md` says what the stop at half of the limit does to the first backfill of
+- [x] "The Calls to GitHub" of `docs/server.md` says what the stop at half of the limit does to the first backfill of
   many repositories in the local mode.
-- [ ] "Local Mode" of `docs/design.md` says that the half of the limit holds every read of the board, the backfill too.
-- [ ] Each statement of "The Poll of the Repositories" and "The Wait Between Two Passes" that holds only for a board
+- [x] "Local Mode" of `docs/design.md` says that the half of the limit holds every read of the board, the backfill too.
+- [x] Each statement of "The Poll of the Repositories" and "The Wait Between Two Passes" that holds only for a board
   with a GitHub App says so.
 
 **Affected Files/Modules:**

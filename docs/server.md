@@ -65,11 +65,11 @@ These jobs of the server run in each mode:
 | Job | With webhooks | In the poll mode | In the local mode |
 | --- | --- | --- | --- |
 | The receiver of `POST /webhooks` and the worker, as [Webhooks](#webhooks) tells | Yes | Yes | No |
-| The backfill, as [The Backfill](#the-backfill) tells | Yes | Yes | No |
+| The backfill, as [The Backfill](#the-backfill) tells | Yes | Yes | Yes, with the token of `gh` |
 | The deletion of old runs and deliveries, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells | Yes | Yes | Yes |
 | The passes that ask GitHub to send a failed delivery again, as [The Signature](#the-signature) tells | Yes | No | No |
 | The reads of the installations of the App and their repositories, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells | No | Yes | No |
-| The passes of the poll that read the pushes, the pull requests, the runs and the jobs of each repository, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells | No | Yes | No |
+| The passes of the poll that read the pushes, the pull requests, the runs and the jobs of each repository, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells | No | Yes | Yes, with the token of `gh` |
 
 With a public address, the log at start names how the board learns of changes:
 
@@ -107,15 +107,16 @@ gh-pipeline serve octo-org/payments octo-org/ledger
   `/setup`, `/signin`, `/signin/done`, `/signout` and `/webhooks` answer 404.
 - The board shows the repositories that the start names, as
   [The Repositories on the Board](#the-repositories-on-the-board) tells.
-- The start reads each repository once from GitHub. After the start, the board reads nothing from GitHub: no backfill
-  and no poll. So the page of each repository says that the board holds no commit of it. Of the jobs of the server,
-  the board runs only the deletion of old runs and deliveries. `--poll` changes nothing in the local mode.
+- The start reads each repository once from GitHub. After the start, the board backfills each repository and polls it,
+  with the token that `gh` holds for its host, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. So
+  an open page changes with no reload. The board runs no worker, no receiver of webhooks and no read of installations.
+  `--poll` changes nothing in the local mode.
 
-At start, the log says that the board runs in the local mode, gives the address to open in the browser, and names the
-repositories of the board:
+At start, the log says that the board runs in the local mode, gives the address to open in the browser, names the
+repositories of the board, and says that the board learns of changes by polls:
 
 ```
-level=INFO msg="the board listens" mode=local address=127.0.0.1:8080 address_to_open=http://127.0.0.1:8080 repositories="octo-org/payments, octo-org/ledger"
+level=INFO msg="the board listens" mode=local address=127.0.0.1:8080 address_to_open=http://127.0.0.1:8080 repositories="octo-org/payments, octo-org/ledger" learns_of_changes="by polls of GitHub"
 ```
 
 The pages of the local mode need no sign-in, so the board keeps out other machines and the web pages of other sites:
@@ -176,6 +177,57 @@ that a board with a GitHub App needs its address, and the store keeps its instal
 data. So a start with no address never removes the repositories of a board for a team, for example after
 [Start the Setup Again](#start-the-setup-again) deleted `app.json`. A store that an earlier version of the server made
 still gets the tables of this version first, as [The Store](#the-store) tells.
+
+#### The Reads of the Local Mode
+
+After the start, the board reads each repository of the local mode with the token that `gh` holds for its host, through
+the HTTP client of the `gh` session. That client sends the token only to that host: to `api.github.com` for
+github.com, and to the host of a GitHub Enterprise Server for its repositories.
+
+- The backfill reads each repository that the store holds as not backfilled, as [The Backfill](#the-backfill) tells: at
+  start, every hour for a backfill that did not finish, and at once after the poll marks a repository to backfill.
+  Each request of the backfill has a timeout of 30 seconds.
+- The poll reads each repository of the store at start, and then after its wait, with the reads of the poll mode, as
+  [The Poll of the Repositories](#the-poll-of-the-repositories) tells. Each request of the poll has a timeout of 10
+  seconds. A new run, a new job, a push to the default branch and a new pull request show on an open page within 60
+  seconds after GitHub records them, while a pass ends within 44 seconds and the poll waits 15 seconds between two
+  passes.
+
+The token of a person has a rate limit of 5,000 calls each hour, and the other `gh` commands of that person use the
+same limit. So the board leaves one half of the limit of the token unused, in two ways:
+
+- The poll spreads its calls above that half over the time to the reset, as
+  [The Wait Between Two Passes](#the-wait-between-two-passes) tells. With 5 active repositories, it counts at most 2,500
+  calls in the hour to the reset, from any number of calls left at the start of the hour.
+- Every read of the board, the backfill too, stops when the calls left reach that half, until the reset. The board reads
+  the limit, the calls left and the time of the reset from the headers of each answer of GitHub, an answer of 304 and
+  the answer of `GET /rate_limit` too. While the calls left are at or below one half of the limit, the board refuses
+  each of its reads itself, before GitHub sees it, until the reset. At the reset, the reads go to GitHub again. An
+  answer with no header of the rate limit changes nothing, for example the answer of a GitHub Enterprise Server with
+  no rate limit.
+
+The stop holds the backfill, the poll and the reads that the poll makes to keep a change, because they all go through
+one record of the rate limit of the token. A backfill that reaches the stop stops with the line of
+[A Backfill That Stops](#a-backfill-that-stops), whose cause names the time of the reset, and starts again within an
+hour:
+
+```
+level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=12 runs=40 open_pull_requests=0 error="the token has no calls left above the 50% of its rate limit that the board leaves to the other users of the token until the reset at 15:04:05 AEDT"
+```
+
+The poll then waits until the reset, and its line names the host of the token, the time of the reset and the cause:
+
+```
+level=WARN msg="a rate limit of the token refused a read of the poll, and the poll reads no repository until the time of the refusal" host=github.com repository=octo-org/payments until=2026-11-28T15:04:05.000+11:00 error="the token has no calls left above the 50% of its rate limit that the board leaves to the other users of the token until the reset at 15:04:05 AEDT"
+```
+
+A GitHub Enterprise Server with no rate limit answers `GET /rate_limit` with an error. The poll then logs once that it
+cannot read the rate limit of the token, and waits 15 seconds between two passes, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells.
+
+The board reads with the token that `gh` held at the start. When GitHub refuses that token, each read fails as any
+refused read does: the log names the read and the cause, and no page says so. A new `gh auth login` takes effect at the
+next start. No page shows the rate limit or the wait of the poll: the log does.
 
 ### Start the Board From the Image
 
@@ -338,7 +390,7 @@ delivery:
 | File | Holds |
 | --- | --- |
 | `app.json` | With a public address, the credentials of the GitHub App, as [The Credentials File](#the-credentials-file) tells. |
-| `board.db` | The store: the installations of the App and their repositories, from the deliveries of webhooks or from the reads of the installations in the poll mode, or in the local mode the repositories that the start names; the commits, runs, jobs, workflow files and pull requests that the backfill of each repository, the worker and, in the poll mode, the poll keep; and each delivery of a webhook, as [The Store](#the-store) tells. |
+| `board.db` | The store: the installations of the App and their repositories, from the deliveries of webhooks or from the reads of the installations in the poll mode, or in the local mode the repositories that the start names; the commits, runs, jobs, workflow files and pull requests that the backfill of each repository, the worker and, in the poll mode and the local mode, the poll keep; and each delivery of a webhook, as [The Store](#the-store) tells. |
 | `board.db-wal`, `board.db-shm` | The files that SQLite adds beside the store while the server runs. The server removes them when it stops. |
 
 The server gives each of these files mode `0600`, so only the user of the server can read them, and the data folder
@@ -348,8 +400,8 @@ has mode `0700` when the server creates it. The credentials file and the store s
 In the local mode, the data folder holds no credentials file: a data folder with `app.json` stops the start, as
 [The Local Mode](#the-local-mode) tells. With no data folder named, the data folder is the folder `gh-pipeline` in the
 cache folder of the account. The store of the local mode holds the repositories that the start names and no
-installation. The local mode writes no delivery and no commit to it, because after the start it reads nothing from
-GitHub.
+installation. The local mode writes no delivery to it. Its backfill and its poll keep the commits, runs, jobs, workflow
+files and pull requests of those repositories, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
 
 ### The Credentials File
 
@@ -649,9 +701,8 @@ a push: the pushes come only from the commits of the default branch. A merged pu
 repository with no open pull request shows no section of pull requests. The header of a commit names the merged pull
 request whose merge commit it is, as [The Header](#the-header) tells.
 
-A repository with no commit in the store shows that the board holds no commit of it yet. With a public address, the
-commits come from the backfill, and from each push to the default branch after it. In the local mode, no job of the
-board keeps a commit, a run or a pull request, so the page shows what the store holds. With webhooks:
+A repository with no commit in the store shows that the board holds no commit of it yet. The commits come from the
+backfill, and from each push to the default branch after it. With webhooks:
 
 - An open page shows a new push at the top of the list within a few seconds after GitHub sends its webhook, as
   [A Push](#a-push) tells.
@@ -661,11 +712,11 @@ board keeps a commit, a run or a pull request, so the page shows what the store 
 - An open page shows each new run and job of the commits and of the head commits, and the state of each, within a few
   seconds after GitHub sends the webhook, as [The Work of a Delivery](#the-work-of-a-delivery) tells.
 
-In the poll mode, an open page shows each of these changes after the next pass of the poll that reads the repository,
-as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. A pass of 20 repositories whose reads take a
-second each shows a change within 60 seconds while the poll waits 15 seconds between two passes. A wait of more than 45
-seconds, which the rate limit can ask for, can make a change take longer, and the log says so, as
-[The Wait Between Two Passes](#the-wait-between-two-passes) tells.
+In the poll mode and in the local mode, an open page shows each of these changes after the next pass of the poll that
+reads the repository, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. A pass of 20
+repositories whose reads take a second each shows a change within 60 seconds while the poll waits 15 seconds between
+two passes. A wait of more than 45 seconds, which the rate limit can ask for, can make a change take longer, and the
+log says so, as [The Wait Between Two Passes](#the-wait-between-two-passes) tells.
 
 The page changes with no reload, as [Updates With No Reload](#updates-with-no-reload) tells. The run time of each run
 and job in progress counts up each second.
@@ -711,11 +762,11 @@ The rule has these limits:
 ### Updates With No Reload
 
 An open page of a repository or of a commit follows the updates of its repository. After the worker, or in the poll
-mode the poll, keeps the change of a run, a job, a push or a pull request of the repository, the server sends an update
-to each open page of that repository. The local mode has no worker and no poll, so its stream sends only its first
-update and its comment lines. In the poll mode, a change shows after the next pass of the poll that reads the
-repository: a pass of 20 repositories whose reads take a second each shows a change within 60 seconds while the poll
-waits 15 seconds between two passes, as [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
+mode and the local mode the poll, keeps the change of a run, a job, a push or a pull request of the repository, the
+server sends an update to each open page of that repository. In the poll mode and in the local mode, a change shows
+after the next pass of the poll that reads the repository: a pass of 20 repositories whose reads take a second each
+shows a change within 60 seconds while the poll waits 15 seconds between two passes, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
 carries no data. On each update, the page fetches the page of the commit that it shows, or the
 page of the repository when it shows no commit, with the rules of the page. Then it changes four parts: the list of
 pushes and open pull requests, the header of the selected commit, the graph, and the other runs on the SHA. It also
@@ -732,9 +783,9 @@ takes from the fetched page the address that it fetches on the next update.
 - A delivery of a run of a commit that the store does not hold, of a job of a run that the store does not hold, or of
   a push whose compare lists no commit, sends no update. A delivery of an older state of a run or a job that the store holds still sends an update, and the page then
   fetches the same state. A backfill sends no update: a reload shows what it kept.
-- In the poll mode, a pass sends a repository an update only after it keeps a change. A pass in which GitHub answers 304
-  to each read of the repository sends it no update, and so does a newest commit, a list of open pull requests or a list
-  of closed pull requests that holds only what the store holds. A changed list of runs sends an update when a run of a
+- In the poll mode and in the local mode, a pass sends a repository an update only after it keeps a change. A pass in
+  which GitHub answers 304 to each read of the repository sends it no update, and so does a newest commit, a list of
+  open pull requests or a list of closed pull requests that holds only what the store holds. A changed list of runs sends an update when a run of a
   commit that the store holds changed since the answer before; the first pass after a start keeps each such run. A
   changed answer of the jobs of a run sends an update when a job of it is not in the store at the same state.
 
@@ -1150,8 +1201,8 @@ its runs.
 
 A later delivery that gives a pull request closed with no merge as open, for example a `synchronize` delivery that
 GitHub sends again after the `closed` delivery, keeps the pull request open, because the store keeps no record of the
-close. The next delivery or backfill of the pull request corrects it, and in the poll mode so does the next pass of the
-poll whose open pull requests leave it out.
+close. The next delivery or backfill of the pull request corrects it, and in the poll mode and in the local mode so does
+the next pass of the poll whose open pull requests leave it out.
 
 A delivery of a repository that the store does not hold changes nothing, reads nothing from GitHub, and counts as
 worked.
@@ -1225,11 +1276,11 @@ A stop of the server ends a read in progress with no warning, and the next start
 
 ## The Poll of the Repositories
 
-In the poll mode, no webhook tells the server of a push, a pull request, a run or a job. After the setup ends, a pass of
+In the poll mode and in the local mode, no webhook tells the server of a push, a pull request, a run or a job. A pass of
 the poll reads each repository of the store from GitHub: at start, and then after a wait that holds the polls of each
-installation within its rate limit, at least 15 seconds after the end of the pass before it, as
-[The Wait Between Two Passes](#the-wait-between-two-passes) tells. A board with webhooks polls no repository, and neither
-does a board in the local mode.
+token within its rate limit, at least 15 seconds after the end of the pass before it, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells. A board with a GitHub App polls only after its setup
+ends, and a board in the local mode polls from its start. A board with webhooks polls no repository.
 
 A pass reads one repository at a time, with one request at a time, in this order:
 
@@ -1249,8 +1300,8 @@ kept the jobs of the run. So a run that ends between two passes shows its end an
 it is no longer among the newest 100 runs, and a run whose jobs the poll cannot read stays not completed until a pass
 reads them. The poll reads no deployment, because no page of the board shows them.
 
-In the poll mode, an open pull request that the store holds stays when it is no longer among the 100 that GitHub updated
-last: the poll reads it alone once, and the list of the closed pull requests tells when it closes. A backfill keeps only
+In the poll mode and in the local mode, an open pull request that the store holds stays when it is no longer among
+the 100 that GitHub updated last: the poll reads it alone once, and the list of the closed pull requests tells when it closes. A backfill keeps only
 50 open pull requests and removes the others, and the next pass keeps them again from the answer before. The pull
 requests read alone also catch a pull request that a backfill kept as open after it closed, in the next pass.
 
@@ -1277,11 +1328,13 @@ tells it once:
 level=INFO msg="GitHub no longer gives a run that the store holds as not completed, and the poll reads it no more" repository=octo-org/payments run=30433642
 ```
 
-The poll reads through an installation token of the App, as the backfill does, and keeps one client for each
-repository: the reads of a repository ask GitHub for one installation token for each hour. Each request to GitHub has a
-timeout of 10 seconds. A stop of the server ends a pass in progress with no warning. The worker works the deliveries
-during a pass: a delivery that comes in the poll mode, as [The Signature](#the-signature) tells, is kept as with
-webhooks, and the store keeps each row at the newer state.
+With a GitHub App, the poll reads through an installation token of the App, as the backfill does, and keeps one client
+for each repository: the reads of a repository ask GitHub for one installation token for each hour. In the local mode,
+the poll reads with the token that `gh` holds for the host, as
+[The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. Each request to GitHub has a timeout of 10 seconds.
+A stop of the server ends a pass in progress with no warning. With a GitHub App, the worker works the deliveries during
+a pass: a delivery that comes in the poll mode, as [The Signature](#the-signature) tells, is kept as with webhooks, and
+the store keeps each row at the newer state.
 
 When GitHub refuses a read of a repository, or does not answer within 10 seconds, the pass does not read the rest of
 that repository and goes on with the next one. The poll keeps no ETag of the answer that it could not read or keep, so
@@ -1319,24 +1372,27 @@ seconds to show, and so can a wait of more than 45 seconds, which the rate limit
 
 ### The Wait Between Two Passes
 
-All the repositories of one installation share the rate limit of the installation, as
-[The Calls to GitHub](#the-calls-to-github) tells. After each pass, the poll reads the rate limit of each installation
-whose repositories the pass read, once, with an installation token of that installation. GitHub counts this read
-against no limit. Then each installation waits before its next pass: the longest of 15 seconds and the wait that its
-rate limit gives. A pass reads only the repositories of the installations whose wait has ended, and the next pass starts
-when the first of those waits ends. So an installation that needs a long wait does not hold back the repositories of
-another installation.
+With a GitHub App, all the repositories of one installation share the rate limit of the installation, as
+[The Calls to GitHub](#the-calls-to-github) tells. In the local mode, all the repositories share the rate limit of the
+token of the `gh` session, and the poll reads them as the repositories of one installation. After each pass, the poll
+reads the rate limit of each installation whose repositories the pass read, once, with an installation token of that
+installation, or in the local mode with the token of the `gh` session. GitHub counts this read against no limit. Then
+each installation waits before its next pass: the longest of 15 seconds and the wait that its rate limit gives. A pass
+reads only the repositories of the installations whose wait has ended, and the next pass starts when the first of
+those waits ends. So an installation that needs a long wait does not hold back the repositories of another
+installation.
 
-The wait of an installation spreads the calls left over the time to the reset, and leaves one fifth of the limit unused,
-for the backfill and for a pass that counts more calls than the pass before it, for example a pass that finds new runs:
+The wait spreads the calls left over the time to the reset, and leaves a share of the limit unused: one fifth with a
+GitHub App, for the backfill and for a pass that counts more calls than the pass before it, for example a pass that
+finds new runs, and one half in the local mode, for the other `gh` commands of the developer:
 
 - The calls of a pass are the calls that GitHub counted for the reads of the poll of that installation during the pass:
   each answer except an answer of 304 and the read of the rate limit. They include the reads that a keep makes, for
   example the jobs of a new run. They do not include the calls of the backfill or of the worker.
-- When a pass counted N calls, and M calls are left above one fifth of the limit, with the time T to the reset, the wait
-  is T × N ÷ M, and at most T. So passes that each count N calls use the calls left above one fifth of the limit, and no
-  more, until the reset.
-- When a pass counted calls and no call is left above one fifth of the limit, the wait lasts until the reset.
+- When a pass counted N calls, and M calls are left above the unused share of the limit, with the time T to the reset,
+  the wait is T × N ÷ M, and at most T. So passes that each count N calls use the calls left above the unused share,
+  and no more, until the reset.
+- When a pass counted calls and no call is left above the unused share, the wait lasts until the reset.
 - The first read of a repository asks with no ETag, so its calls tell nothing of the passes after it, and the poll does
   not count them. That read comes in the first pass after a start, or in the first pass that reads a repository that
   joins the store, or that a used-up limit left out of the first pass. When GitHub refuses the first read of a
@@ -1348,34 +1404,44 @@ for the backfill and for a pass that counts more calls than the pass before it, 
 
 [The Calls to GitHub](#the-calls-to-github) gives an example with 20 repositories.
 
-When the wait that the rate limit of an installation gives is more than 45 seconds, the log says so, because a change
-can then take more than 60 seconds to show. The line names the installation, the calls left, the time of the reset and
-the wait. A wait of 45 seconds or less logs nothing, and a used-up limit logs its own line, below:
+When the wait that the rate limit gives is more than 45 seconds, the log says so, because a change can then take more
+than 60 seconds to show. With a GitHub App, the line names the installation, the calls left, the time of the reset and
+the wait. In the local mode, the line names the host of the token in place of an installation. A wait of 45 seconds or
+less logs nothing, and a used-up limit logs its own line, below:
 
 ```
 level=WARN msg="the poll waits more than 45 seconds before its next pass to stay within the rate limit of an installation, so a change can take more than 60 seconds to show" installation=52817394 calls_left=4880 reset=2026-11-28T10:00:00.000+11:00 wait=55s
+level=WARN msg="the poll waits more than 45 seconds before its next pass to stay within the part of the rate limit of the token that the board uses, so a change can take more than 60 seconds to show" host=github.com calls_left=2510 reset=2026-11-28T10:00:00.000+11:00 wait=4m53s
 ```
 
-When GitHub refuses a read of the poll because the installation used up a rate limit, the pass reads no other
-repository of that installation. The next pass of that installation waits until the time that GitHub gives in the
-refusal: the reset of the
-limit, or for a secondary limit the end of the wait that GitHub asks for. The log names the installation, the repository
-and that time:
+When a rate limit refuses a read of the poll, the pass reads no other repository of that installation. The next pass of
+that installation waits until the time of the refusal: the reset of the limit, or for a secondary limit the end of the
+wait that GitHub asks for. With a GitHub App, GitHub gives the refusal when the installation used up a rate limit, and
+the log names the installation, the repository and that time. In the local mode, the refusal comes from GitHub or from
+the stop of the board at one half of the limit, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells,
+and the log names the host of the token, the repository, that time and the cause. When the read of the rate limit at
+the end of a pass gets the refusal of the stop, the poll waits until the reset in the same way, and the line names no
+repository:
 
 ```
 level=WARN msg="GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives" installation=52817394 repository=octo-org/payments until=2026-11-28T10:00:00.000+11:00
+level=WARN msg="a rate limit of the token refused a read of the poll, and the poll reads no repository until the time of the refusal" host=github.com repository=octo-org/payments until=2026-11-28T10:00:00.000+11:00 error="the token used up a rate limit of GitHub, which resets at 10:00:00 AEDT"
 ```
 
-The backfill and the reads of the installations do not wait for the poll. The backfill of many repositories at the first
-start can use up the limit of an installation, as it can with webhooks, and the poll then waits for the reset.
+With a GitHub App, the backfill and the reads of the installations do not wait for the poll. The backfill of many
+repositories at the first start can use up the limit of an installation, as it can with webhooks, and the poll then
+waits for the reset. In the local mode, the stop at one half of the limit holds the backfill too, so the backfill and
+the poll together leave one half of the limit of the token unused.
 
 When GitHub refuses the read of the rate limit, or does not answer within 10 seconds, the poll waits as long as after the
 pass before of that installation, but not past the reset that the pass before read, or past the time that a refusal for a
 used-up limit gave. It waits 15 seconds when no pass of the installation ended before. The next pass then counts only its
-own calls. The log tells the cause once, while the reads of the rate limit of the installation fail:
+own calls. The log tells the cause once, while the reads of the rate limit fail. With a GitHub App, the line names the
+installation, and in the local mode the host of the token:
 
 ```
 level=WARN msg="the poll cannot read the rate limit of an installation from GitHub, and waits as long as after the pass before" installation=52817394 error="github.com answered 500: Server Error"
+level=WARN msg="the poll cannot read the rate limit of the token from GitHub, and waits as long as after the pass before" host=github.com error="github.com answered 500: Server Error"
 ```
 
 ## The Backfill
@@ -1383,18 +1449,19 @@ level=WARN msg="the poll cannot read the rate limit of an installation from GitH
 The backfill of a repository is the read of the last 50 commits of its default branch, of its open and merged pull
 requests, and of the runs of each of those commits and of the head commit of each open pull request, with their jobs and
 their workflow files. [The Page of a Repository](#the-page-of-a-repository) shows them. No page shows the state of a
-backfill: the log of the server tells the backfill of each repository. A board in the local mode runs no backfill.
+backfill: the log of the server tells the backfill of each repository.
 
-The server reads a repository through an installation token of the App: a token that GitHub gives the App for one
-installation, and that lasts one hour. The App asks GitHub for the token with a token that its private key signs, and
-asks for a new token one minute before the old one expires. The server sends the installation token only to
-`https://api.github.com`.
+With a GitHub App, the server reads a repository through an installation token of the App: a token that GitHub gives
+the App for one installation, and that lasts one hour. The App asks GitHub for the token with a token that its private
+key signs, and asks for a new token one minute before the old one expires. The server sends the installation token
+only to `https://api.github.com`. In the local mode, the server reads a repository with the token that `gh` holds for
+its host, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
 
 The server reads each repository of the store whose backfill did not finish:
 
 - At start.
-- After each delivery that changes the repositories of an installation, so a repository that joins the store gets
-  its backfill at once.
+- With webhooks, after each delivery that changes the repositories of an installation, so a repository that joins the
+  store gets its backfill at once.
 - In the poll mode, after each read of the installations of the App that adds a repository to the store, as
   [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells. A read that only removes
   repositories starts no backfill.
@@ -1403,8 +1470,10 @@ The server reads each repository of the store whose backfill did not finish:
   [The Poll of the Repositories](#the-poll-of-the-repositories) tell.
 - Every hour, for a backfill that did not finish.
 
-It reads one repository at a time, with one request at a time, and the worker works the deliveries during a
-backfill. Each request to GitHub has a timeout of 30 seconds. Before the setup ends, the server reads no repository.
+It reads one repository at a time, with one request at a time, and the worker and the poll work during a backfill.
+Each request to GitHub has a timeout of 30 seconds. With a GitHub App, before the setup ends, the server reads no
+repository. In the local mode, the backfill reads from the start, and the stop at one half of the rate limit of the
+token holds it, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
 
 For each repository, the backfill reads the default branch and its last 50 commits, newest first. For each commit, it
 reads the runs of the commit, and for each run the jobs of its last attempt. For each path of the runs of the commit,
@@ -1442,8 +1511,8 @@ backfill too.
 The backfill reads a repository once, unless the worker or the poll marks it to backfill. After the backfill, each push
 to the default branch brings its commits, as [A Push](#a-push) tells, the open pull requests follow their webhooks, as
 [A Pull Request](#a-pull-request) tells, and the runs and the jobs of the commits follow their webhooks, as
-[The Work of a Delivery](#the-work-of-a-delivery) tells. In the poll mode, the passes of the poll bring the same
-changes, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. The store keeps the last attempt of each run, with
+[The Work of a Delivery](#the-work-of-a-delivery) tells. In the poll mode and in the local mode, the passes of the
+poll bring the same changes, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. The store keeps the last attempt of each run, with
 the workflow file at its commit. A repository that leaves the store and joins it again during its backfill is not marked
 backfilled, and gets a new backfill of all its commits. A repository that leaves the store during its backfill keeps no
 commits, runs or pull requests in the store, and the log tells it:
@@ -1466,7 +1535,7 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 
 | Read | Calls |
 | --- | --- |
-| The installation token | 1, and 1 more for each hour of the backfill |
+| The installation token, with a GitHub App | 1, and 1 more for each hour of the backfill. None in the local mode. |
 | The default branch | 1 |
 | The last 50 commits | 1 |
 | The runs of each commit | 1 for each commit, and 1 more for each 100 runs of a commit after the first 100 |
@@ -1483,6 +1552,17 @@ the runs, 200 for the jobs, 200 for the workflow files and 2 for the pull reques
 head commits are not commits of the default branch, each with 4 runs from 4 workflow files on its head commit, the
 backfill costs 50 + 50 + 200 + 200 = 500 more calls, about 955 in all. The store keeps the workflow files, and the page
 finds the upstream run of each `workflow_run` run from them, as the CLI does from the file that it reads.
+
+In the local mode, the first backfill of many repositories can reach the stop at one half of the rate limit of the
+token. For example, 5 busy repositories of about 955 calls each cost about 4,775 calls, and 2,500 calls are above one
+half of a limit of 5,000. The backfill reads the repositories one at a time, so it keeps the first two whole and stops
+in the third, when the calls left reach 2,500. The commits, runs and pull requests that it kept stay, and the log says
+that the backfill of the third repository stopped and names the time of the reset, as
+[A Backfill That Stops](#a-backfill-that-stops) tells. Each other repository that waits for its backfill gets the
+same refusal until the reset, and its backfill stops in the same way. The poll also waits until the reset. Within an
+hour after the reset, the backfill reads each repository whose backfill did not finish again, from its first commit.
+So the first backfill of many busy repositories can take more than one hour, and the board still leaves one half of the
+limit to the other `gh` commands of the developer.
 
 A push to the default branch costs these calls, through the same installation token:
 
@@ -1517,7 +1597,7 @@ For example, an App with 2 installations of fewer than 100 repositories each cos
 and 2 calls each hour for the installation tokens. The read of the repositories of an installation uses the rate limit
 of that installation: 60 calls each hour for an installation of 100 repositories or fewer.
 
-In the poll mode, each pass of the poll costs these reads for each repository, as
+In the poll mode and in the local mode, each pass of the poll costs these reads for each repository, as
 [The Poll of the Repositories](#the-poll-of-the-repositories) tells:
 
 | Read | Reads |
@@ -1532,17 +1612,17 @@ In the poll mode, each pass of the poll costs these reads for each repository, a
 
 GitHub counts none of these reads when it answers 304. The jobs of a run with more than 100 jobs cost 1 call for each
 page in each pass, because the poll reads them with no ETag. Each change that a pass finds then costs the calls of a
-delivery of the same kind, through the same installation token: a push and a pull request as in the tables above, and a
+delivery of the same kind, through the same token: a push and a pull request as in the tables above, and a
 new run or a new attempt as [A New Run](#a-new-run) tells. For example, a board of 20 repositories with 3 runs in
 progress among their newest runs makes 103 reads in each pass, and when nothing changed, GitHub counts none of them.
 While the 3 runs work, a pass in which their jobs and their runs changed costs about 5 calls.
 
 After each pass, the read of the rate limit of each installation costs no call, because GitHub counts no call for
 `GET /rate_limit`. The poll holds its calls within the rate limit of each installation, as
-[The Wait Between Two Passes](#the-wait-between-two-passes) tells: it spreads the calls left above one fifth of the limit
-over the time to the reset, and it never starts a pass sooner than 15 seconds after the pass before ends. For example,
-take a board of 20 active repositories whose passes each count 60 calls, at the start of an hour with all 5,000 calls of
-the limit left:
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells: it spreads the calls left above the unused share of
+the limit over the time to the reset, and it never starts a pass sooner than 15 seconds after the pass before ends. For
+example, take a board with a GitHub App of 20 active repositories whose passes each count 60 calls, at the start of an
+hour with all 5,000 calls of the limit left:
 
 - The first pass after the start reads each repository for the first time, so it counts no call, and the poll waits 15
   seconds after it.
@@ -1552,18 +1632,25 @@ the limit left:
   1,000 stay for the backfill and for passes that find more changes.
 - A pass that counts 20 calls waits about 18 seconds, and a pass that counts 10 calls waits 15 seconds.
 
+In the local mode, the poll leaves one half of the limit of the token unused. For example, take a board of 5 active
+repositories whose passes each count 25 calls, at the start of an hour with all 5,000 calls of the limit left. 2,500
+calls are above one half of the limit, so the first wait is about 60 minutes × 25 ÷ 2,500, about 36 seconds, and the
+poll counts at most 2,500 calls in the hour. With fewer calls left at the start of the hour, it counts fewer.
+
 The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
 organization with many repositories or users. All the repositories of one installation share its limit, so a team
 with many repositories can use up the limit at its first start. In the poll mode, the poll then waits for the reset, as
-[The Wait Between Two Passes](#the-wait-between-two-passes) tells.
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells. The token of a person in the local mode has a limit
+of 5,000 calls each hour, which the other `gh` commands of that person share.
 
 ### A Backfill That Stops
 
 A rate limit, or any other refusal of GitHub, stops the backfill of that repository. This includes a refusal of the read
-of the pull requests, of a head commit or of its runs. The commits, runs and pull requests that the backfill kept stay
-in the store, and the backfill of the next repository starts. The log names the repository, the number of commits, runs
-and open pull requests that the backfill kept, and the cause. For a rate limit, the cause tells the time when the limit
-resets:
+of the pull requests, of a head commit or of its runs. In the local mode, the stop at one half of the rate limit of the
+token stops it too, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. The commits, runs and pull
+requests that the backfill kept stay in the store, and the backfill of the next repository starts. The log names the
+repository, the number of commits, runs and open pull requests that the backfill kept, and the cause. For a rate limit,
+the cause tells the time when the limit resets:
 
 ```
 level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=12 runs=40 open_pull_requests=0 error="the token used up a rate limit of GitHub, which resets at 15:04:05 AEDT"

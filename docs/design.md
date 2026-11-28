@@ -310,10 +310,15 @@ address, `gh-pipeline serve` starts the local mode:
   token only to that host. When `gh` holds no token for the host, or the token cannot read a repository, the server
   does not start. When GitHub refuses the token later, each page says so, and the server reads the token from `gh`
   again before its next request. So a new `gh auth login` takes effect with no restart.
-- The worker polls each repository as in [poll mode](#poll-mode), and the pages get the same updates.
+- The board backfills each repository, and polls it as in [poll mode](#poll-mode), with the token that `gh` holds for
+  the host. The pages get the same updates: a new run or job shows on an open page within 60 seconds after GitHub
+  records it.
 - The token of a person has a rate limit of 5,000 requests each hour, and the other `gh` commands of that person
-  use the same limit. The worker keeps the board to half of the limit, and waits for the next hour when it gets
-  there.
+  use the same limit. So the board leaves one half of the limit unused. The poll spreads its calls above that half
+  over the time to the reset, as the poll mode does with one fifth. Every read of the board, the backfill too, stops
+  when the calls left reach that half, until the reset: the board reads the rate limit from the headers of each answer
+  of GitHub, and refuses its own reads before GitHub sees them. The backfill is not paced, so without the stop the
+  first backfill of a few busy repositories could use more than half of the limit.
 - The server answers only on the loopback address. It refuses to start on a listen address that another machine
   can reach.
 - No viewer signs in, and the board has no setup page.

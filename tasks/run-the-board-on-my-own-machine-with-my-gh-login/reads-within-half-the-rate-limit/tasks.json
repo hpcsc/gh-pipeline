@@ -102,7 +102,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document the reads of the local mode",
       "language": "Markdown",
       "testable": false,
