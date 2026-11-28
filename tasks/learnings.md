@@ -882,3 +882,38 @@
 - Observed: task 1 — see-which-commit-is-live-in-each-environment-live-commits-from-webhooks
 - Learning: To show that the open pages get an update before the reads of GitHub, serve the board on a holdingGitHub that holds one read of the path (for example /commits/<sha>), wait for its arrived channel, and require the update on the stream while the read waits; then close release and require one more update after it. TestWorker/deployment_status does this for KeepDeployment.
 - Apply when: Testing that a keep of the worker or the poll of internal/server sends an update before, or after, its reads of GitHub, such as KeepDeployment in the poll mode
+
+## GitHub answers commits/heads/{branch} with 422 for a branch that it does not hold, and counts the 422 against the rate limit
+- Type: constraint
+- Recorded: 2026-11-28
+- Observed: task 1,4 — see-which-commit-is-live-in-each-environment-live-commits-from-polls
+- Learning: Checked live on cli/cli on 2026-11-29: GET /repos/{o}/{r}/commits/heads/{branch} with the media type application/vnd.github.sha gives the SHA, also for a branch with a slash; the quoted SHA in If-None-Match gives 304; a missing branch gives 422 'No commit found for SHA', and each 422 lowers X-RateLimit-Remaining by one, as a 200 does. So a read of a deleted branch costs a call at each pass: the poll of the live deployments reads such a branch no more until the next start, and reads a 404 as a refused read of the repository.
+- Apply when: Reading a branch, a ref or another item of GitHub that someone can delete, in a poll, a pace or a backfill of gh-pipeline, or a criterion that says that a missing item costs no call
+
+## A poll that finds new items by an ID above the newest held one reads them all before any keep and keeps them oldest first
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 2 — see-which-commit-is-live-in-each-environment-live-commits-from-polls
+- Learning: The plan of live-commits-from-polls kept the new deployments of one answer newest first, and the audit reproduced a high defect: a refused status read, a store error or a stop in the middle left the newer ones in the store, so the next pass counted the older ones as not new and never kept them. The fix reads every status of the answer before any keep and keeps them oldest first, with none older than a newer success of its environment, so the order adds no read of a live commit.
+- Apply when: Decomposing or building a poll, a backfill or a keep of gh-pipeline whose rule of a new item is an ID or a time above the newest one that the store holds, such as deployments, runs, pull requests or check runs
+
+## After audit folds, build and test each commit of the run in a scratch worktree before the land
+- Type: pattern
+- Recorded: 2026-11-28
+- Observed: see-which-commit-is-live-in-each-environment-live-commits-from-polls
+- Learning: In live-commits-from-polls, two audit fixes that folded into earlier task commits used a test helper and a variable that later commits added, so the test package of two commits did not compile; the suite at HEAD was green and clerk verify passed, and only run-verifier found it. Check with git worktree add --detach <scratch> <base>, then for each commit git -C <scratch> checkout and go vet -tags=unit ./... with the tests of the changed packages; fix with git rebase -i and edit stops (GIT_SEQUENCE_EDITOR), where a later commit that holds the same change merges with no conflict and the tree at the tip stays the same.
+- Apply when: Folding audit or design-check fixes with clerk fixup into task commits that are not HEAD, in gh-pipeline, above all a fix that uses a test helper, a fixture, a fake answer or a variable of the test
+
+## A story criterion that the page changes when a deployment status changes also covers a later status of a deployment that ended
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 3 — see-which-commit-is-live-in-each-environment-live-commits-from-polls
+- Learning: US-013 says 'When a deployment status changes on GitHub, the page changes with no reload'; task 3 of live-commits-from-polls followed only the deployments not ended, so in the poll mode and the local mode a later status of a held success (inactive at the removal of a preview environment, or a failure that a rollback tool writes) never shows, and no start and no finished backfill reads it again. The orchestrator landed it with the limit in docs/server.md. To cover it, a pass also follows the live deployment of each environment: one more read for each environment in a pass, 0 calls on a 304.
+- Apply when: Decomposing a poll of gh-pipeline for the statuses of deployments, check runs or other records whose status can change after a final state, or a story criterion that says that a status change shows on a page
+
+## Poll tasks that each add a read to RepositoryPoller make every audit fold ambiguous
+- Type: recurring-finding
+- Recorded: 2026-11-28
+- Observed: task 2,3,4 — see-which-commit-is-live-in-each-environment-live-commits-from-polls
+- Learning: Tasks 2, 3 and 4 of live-commits-from-polls each added a read to internal/poll/repository_poller.go and a group to its test, so 4 clerk fixup marks came back ambiguous, two folds conflicted, and one fix stayed its own commit. Put the shared fixtures, fake answers and require helpers of the new groups in the first task that needs them, and plan the later tasks so that they do not edit the functions of the earlier ones.
+- Apply when: Decomposing a story of gh-pipeline into tasks that each add a read or a group of tests to internal/poll/repository_poller.go, or another file that one type and one test umbrella hold
