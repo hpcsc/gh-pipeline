@@ -7,11 +7,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -40,263 +43,299 @@ var (
 func TestWorker(t *testing.T) {
 	t.Run("installation", func(t *testing.T) {
 		t.Run("an installation delivery with the action created keeps each repository of the installation, with its ID and its full name", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoard(t, dataFolder, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoard(t, dataFolder, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+			})
 		})
 
 		t.Run("an installation delivery with the action deleted removes the repositories of the installation", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoard(t, dataFolder, io.Discard)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoard(t, dataFolder, io.Discard)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
 
-			postRecorded(t, board, "delivery-2", "installation", "installation_deleted.json")
+				postRecorded(t, board, "delivery-2", "installation", "installation_deleted.json")
 
-			requireRepositories(t, dataFolder, nil)
+				requireRepositories(t, dataFolder, nil)
+			})
 		})
 
 		t.Run("an installation_repositories delivery with the action added keeps the repositories that it adds, and the others stay", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoard(t, dataFolder, io.Discard)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoard(t, dataFolder, io.Discard)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_added.json")
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_added.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, ledgerOfOctoOrg, paymentsOfOctoOrg})
+				requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, ledgerOfOctoOrg, paymentsOfOctoOrg})
+			})
 		})
 
 		t.Run("an installation_repositories delivery with the action added for an installation that the store does not hold keeps the installation, with its account, and the repositories that it adds", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoard(t, dataFolder, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoard(t, dataFolder, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "installation_repositories", "installation_repositories_added.json")
+				postRecorded(t, board, "delivery-1", "installation_repositories", "installation_repositories_added.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg})
-			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, dataFolder))
+				requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg})
+				require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, dataFolder))
+			})
 		})
 
 		t.Run("an installation_repositories delivery with the action removed removes the repositories that it removes, and the others stay", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoard(t, dataFolder, io.Discard)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoard(t, dataFolder, io.Discard)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
 
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+				requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+			})
 		})
 	})
 
 	t.Run("workflow_run", func(t *testing.T) {
 		t.Run("a workflow_run delivery of a commit that the store holds keeps the run within a few seconds, and the page of the commit shows its box with the icon of its state", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
-			page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetryToPayments.SHA, signIn(t, board, "a1b2c3"))
-			require.Equal(t, http.StatusOK, page.Code)
-			require.Contains(t, titlesOf(graphOf(page.Body.String())), "CI: queued")
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetryToPayments.SHA, signIn(t, board, "a1b2c3"))
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Contains(t, titlesOf(graphOf(page.Body.String())), "CI: queued")
+			})
 		})
 
 		t.Run("deliveries of one run that come out of order end at the newest state", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_completed.json", createdAt)
-			postRun(t, board, "delivery-2", "workflow_run_requested.json", createdAt)
-			postRun(t, board, "delivery-3", "workflow_run_in_progress.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_completed.json", createdAt)
+				postRun(t, board, "delivery-2", "workflow_run_requested.json", createdAt)
+				postRun(t, board, "delivery-3", "workflow_run_in_progress.json", createdAt)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requireRuns(t, dataFolder, []pipeline.Run{completedCI(createdAt)})
+				requireNoDeliveryToWork(t, dataFolder)
+				requireRuns(t, dataFolder, []pipeline.Run{completedCI(createdAt)})
+			})
 		})
 
 		t.Run("deliveries of one run that come out of order end at the newest state, also with a restart of the server between them", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			first := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			stopFirst := runUntilStopped(t, first)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			postRun(t, first, "delivery-1", "workflow_run_completed.json", createdAt)
-			requireRuns(t, dataFolder, []pipeline.Run{completedCI(createdAt)})
-			stopFirst()
-			require.NoError(t, first.Close())
-			restarted := runningBoard(t, dataFolder, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				first := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				stopFirst := runUntilStopped(t, first)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, first, "delivery-1", "workflow_run_completed.json", createdAt)
+				requireRuns(t, dataFolder, []pipeline.Run{completedCI(createdAt)})
+				stopFirst()
+				require.NoError(t, first.Close())
+				restarted := runningBoard(t, dataFolder, io.Discard)
 
-			postRun(t, restarted, "delivery-2", "workflow_run_in_progress.json", createdAt)
+				postRun(t, restarted, "delivery-2", "workflow_run_in_progress.json", createdAt)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requireRuns(t, dataFolder, []pipeline.Run{completedCI(createdAt)})
+				requireNoDeliveryToWork(t, dataFolder)
+				requireRuns(t, dataFolder, []pipeline.Run{completedCI(createdAt)})
+			})
 		})
 
 		t.Run("a delivery that the worker works again after a stop that came before it marked the delivery worked leaves the same run", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			first := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			stopFirst := runUntilStopped(t, first)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			postRun(t, first, "delivery-1", "workflow_run_in_progress.json", createdAt)
-			postRecorded(t, first, "delivery-2", "workflow_job", "workflow_job_completed.json")
-			requireNoDeliveryToWork(t, dataFolder)
-			stopFirst()
-			require.NoError(t, first.Close())
-			execute(t, asOperator(t, dataFolder), `UPDATE deliveries SET worked_at = NULL WHERE id = 'delivery-1'`)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				first := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				stopFirst := runUntilStopped(t, first)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, first, "delivery-1", "workflow_run_in_progress.json", createdAt)
+				postRecorded(t, first, "delivery-2", "workflow_job", "workflow_job_completed.json")
+				requireNoDeliveryToWork(t, dataFolder)
+				stopFirst()
+				require.NoError(t, first.Close())
+				execute(t, asOperator(t, dataFolder), `UPDATE deliveries SET worked_at = NULL WHERE id = 'delivery-1'`)
 
-			runningBoard(t, dataFolder, io.Discard)
+				runningBoard(t, dataFolder, io.Discard)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			inProgress := recordedCI(createdAt)
-			inProgress.Status = "in_progress"
-			inProgress.Jobs = []pipeline.Job{completedBuild()}
-			requireRuns(t, dataFolder, []pipeline.Run{inProgress})
+				requireNoDeliveryToWork(t, dataFolder)
+				inProgress := recordedCI(createdAt)
+				inProgress.Status = "in_progress"
+				inProgress.Jobs = []pipeline.Job{completedBuild()}
+				requireRuns(t, dataFolder, []pipeline.Run{inProgress})
+			})
 		})
 
 		t.Run("a delivery of a commit that the store does not hold changes nothing, reads nothing from GitHub, and counts as worked", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfPayments()
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
-			opened := storeIn(t, dataFolder)
-			installRepositories(t, opened, paymentsOfOctoOrg)
-			require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments()
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, paymentsOfOctoOrg)
+				require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, nil))
+				run(t, board)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
-			require.Empty(t, gitHub.requests())
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
+				require.Empty(t, gitHub.requests())
+			})
 		})
 
 		t.Run("a run that GitHub created before the days to keep runs changes nothing, reads nothing from GitHub, and counts as worked, as the backfill keeps none", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfPayments()
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments()
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-91*24*time.Hour))
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-91*24*time.Hour))
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
-			require.Empty(t, gitHub.requests())
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
+				require.Empty(t, gitHub.requests())
+			})
 		})
 
 		t.Run("an error of the store makes the worker try the delivery again after 1 second, and the run is kept when the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, `CREATE TRIGGER refuse_runs BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_runs BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			run(t, board)
+				run(t, board)
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, "1s", waitsAfterErrors(log)[0])
-			execute(t, operator, `DROP TRIGGER refuse_runs`)
-			requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
-			requireNoDeliveryToWork(t, dataFolder)
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, "1s", waitsAfterErrors(log)[0])
+				execute(t, operator, `DROP TRIGGER refuse_runs`)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				requireNoDeliveryToWork(t, dataFolder)
+			})
 		})
 		t.Run("an error of the store at the keep of a run that the store holds makes the worker try the delivery again, and the newer state is kept when the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, recordedCI(createdAt), nil))
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, `CREATE TRIGGER refuse_runs BEFORE UPDATE ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, recordedCI(createdAt), nil))
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_runs BEFORE UPDATE ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
+				run(t, board)
 
-			postRun(t, board, "delivery-1", "workflow_run_completed.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_completed.json", createdAt)
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-			execute(t, operator, `DROP TRIGGER refuse_runs`)
-			requireRuns(t, dataFolder, []pipeline.Run{completedCI(createdAt)})
-			requireNoDeliveryToWork(t, dataFolder)
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				execute(t, operator, `DROP TRIGGER refuse_runs`)
+				requireRuns(t, dataFolder, []pipeline.Run{completedCI(createdAt)})
+				requireNoDeliveryToWork(t, dataFolder)
+			})
 		})
 	})
 
 	t.Run("workflow_job", func(t *testing.T) {
 		t.Run("a workflow_job delivery of a run that the store holds adds the job, and the page of the commit shows it with the icon of its state", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
+				postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
 
-			requested := recordedCI(createdAt)
-			requested.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}}
-			requireRuns(t, dataFolder, []pipeline.Run{requested})
-			page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetryToPayments.SHA, signIn(t, board, "a1b2c3"))
-			require.Contains(t, titlesOf(graphOf(page.Body.String())), "build: queued")
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
+				page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetryToPayments.SHA, signIn(t, board, "a1b2c3"))
+				require.Contains(t, titlesOf(graphOf(page.Body.String())), "build: queued")
+			})
 		})
 
 		t.Run("a workflow_job delivery changes the state of a job that the store holds, and the page shows its new icon", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
-			postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
 
-			postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_completed.json")
+				postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_completed.json")
 
-			requested := recordedCI(createdAt)
-			requested.Jobs = []pipeline.Job{completedBuild()}
-			requireRuns(t, dataFolder, []pipeline.Run{requested})
-			page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetryToPayments.SHA, signIn(t, board, "a1b2c3"))
-			require.Contains(t, titlesOf(graphOf(page.Body.String())), "build: success")
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{completedBuild()}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
+				page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetryToPayments.SHA, signIn(t, board, "a1b2c3"))
+				require.Contains(t, titlesOf(graphOf(page.Body.String())), "build: success")
+			})
 		})
 
 		t.Run("deliveries of one job that come out of order end at the newest state", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_completed.json")
-			postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_in_progress.json")
-			postRecorded(t, board, "delivery-4", "workflow_job", "workflow_job_queued.json")
+				postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_completed.json")
+				postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_in_progress.json")
+				postRecorded(t, board, "delivery-4", "workflow_job", "workflow_job_queued.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requested := recordedCI(createdAt)
-			requested.Jobs = []pipeline.Job{completedBuild()}
-			requireRuns(t, dataFolder, []pipeline.Run{requested})
+				requireNoDeliveryToWork(t, dataFolder)
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{completedBuild()}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
+			})
 		})
 
 		t.Run("a workflow_job delivery of a run that the store does not hold changes nothing, and counts as worked", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
 
-			postRecorded(t, board, "delivery-1", "workflow_job", "workflow_job_queued.json")
+				postRecorded(t, board, "delivery-1", "workflow_job", "workflow_job_queued.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, 0, rowsIn(t, dataFolder, "jobs"))
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, 0, rowsIn(t, dataFolder, "jobs"))
+			})
 		})
 
 		t.Run("an error of the store makes the worker try the delivery again after 1 second, and the job is kept when the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, recordedCI(createdAt), nil))
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, `CREATE TRIGGER refuse_jobs BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`)
-			postRecorded(t, board, "delivery-1", "workflow_job", "workflow_job_completed.json")
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, recordedCI(createdAt), nil))
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_jobs BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'the store refuses jobs'); END`)
+				postRecorded(t, board, "delivery-1", "workflow_job", "workflow_job_completed.json")
 
-			run(t, board)
+				run(t, board)
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, "1s", waitsAfterErrors(log)[0])
-			execute(t, operator, `DROP TRIGGER refuse_jobs`)
-			requested := recordedCI(createdAt)
-			requested.Jobs = []pipeline.Job{completedBuild()}
-			requireRuns(t, dataFolder, []pipeline.Run{requested})
-			requireNoDeliveryToWork(t, dataFolder)
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, "1s", waitsAfterErrors(log)[0])
+				execute(t, operator, `DROP TRIGGER refuse_jobs`)
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{completedBuild()}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
+				requireNoDeliveryToWork(t, dataFolder)
+			})
 		})
 	})
 
@@ -311,335 +350,369 @@ func TestWorker(t *testing.T) {
 		}
 
 		t.Run("a run that the store did not hold gets the jobs of its last attempt and the workflow file of its path at its commit from GitHub, and the store keeps them with the run", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubWithCI(), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubWithCI(), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			requested := recordedCI(createdAt)
-			requested.Jobs = []pipeline.Job{build, lint}
-			requireRuns(t, dataFolder, []pipeline.Run{requested})
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA))
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{build, lint}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA))
+			})
 		})
 
 		t.Run("a later delivery of a run that the store holds reads nothing from GitHub, also when another run of the commit comes first", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubWithCI()
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			pullRequestCI := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, pullRequestCI, nil))
-			run(t, board)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
-			requireNoDeliveryToWork(t, dataFolder)
-			requests := len(gitHub.requests())
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubWithCI()
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				pullRequestCI := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, pullRequestCI, nil))
+				run(t, board)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				requireNoDeliveryToWork(t, dataFolder)
+				requests := len(gitHub.requests())
 
-			postRun(t, board, "delivery-2", "workflow_run_in_progress.json", createdAt)
+				postRun(t, board, "delivery-2", "workflow_run_in_progress.json", createdAt)
 
-			inProgress := recordedCI(createdAt)
-			inProgress.Status = "in_progress"
-			inProgress.Jobs = []pipeline.Job{build, lint}
-			requireRuns(t, dataFolder, []pipeline.Run{pullRequestCI, inProgress})
-			require.Len(t, gitHub.requests(), requests)
+				inProgress := recordedCI(createdAt)
+				inProgress.Status = "in_progress"
+				inProgress.Jobs = []pipeline.Job{build, lint}
+				requireRuns(t, dataFolder, []pipeline.Run{pullRequestCI, inProgress})
+				require.Len(t, gitHub.requests(), requests)
+			})
 		})
 
 		t.Run("a run whose path another run of the commit has shares the file of that run, and reads no workflow file", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubWithCI()
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			pullRequestCI := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, pullRequestCI, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}))
-			run(t, board)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubWithCI()
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				pullRequestCI := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, pullRequestCI, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}))
+				run(t, board)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			requested := recordedCI(createdAt)
-			requested.Jobs = []pipeline.Job{build, lint}
-			requireRuns(t, dataFolder, []pipeline.Run{pullRequestCI, requested})
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA))
-			require.Empty(t, requestsOf(gitHub, "/contents/"))
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{build, lint}
+				requireRuns(t, dataFolder, []pipeline.Run{pullRequestCI, requested})
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA))
+				require.Empty(t, requestsOf(gitHub, "/contents/"))
+			})
 		})
 
 		t.Run("the deliveries of a repository ask GitHub for one installation token, not one for each delivery", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubWithCI().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433700)
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubWithCI().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433700)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
-			postRunWith(t, board, "delivery-2", "workflow_run_requested.json", map[string]any{"id": 30433700, "name": "Lint", "path": ".github/workflows/lint.yml", "created_at": createdAt.Format(time.RFC3339)})
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRunWith(t, board, "delivery-2", "workflow_run_requested.json", map[string]any{"id": 30433700, "name": "Lint", "path": ".github/workflows/lint.yml", "created_at": createdAt.Format(time.RFC3339)})
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Len(t, requestsOf(gitHub, "/jobs?"), 2)
-			require.Len(t, requestsOf(gitHub, "/access_tokens"), 1)
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Len(t, requestsOf(gitHub, "/jobs?"), 2)
+				require.Len(t, requestsOf(gitHub, "/access_tokens"), 1)
+			})
 		})
 
 		t.Run("each read of GitHub ends after 10 seconds with no answer, counted from that read", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubWithCI()
-			held := &holdingGitHub{gitHub: gitHub, held: "/jobs?", arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
-			holdCommit(t, dataFolder)
-			run(t, board)
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
-			within(t, held.arrived)
-			time.Sleep(2 * time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubWithCI()
+				held := &holdingGitHub{gitHub: gitHub, held: "/jobs?", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+				within(t, held.arrived)
+				time.Sleep(2 * time.Second)
 
-			close(held.release)
+				close(held.release)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Len(t, gitHub.timesLeftOfRequests(), 3)
-			heldRequests := 0
-			for _, timeLeft := range gitHub.timesLeftOfRequests() {
-				if timeLeft < 9*time.Second {
-					heldRequests++
-					continue
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Len(t, gitHub.timesLeftOfRequests(), 3)
+				heldRequests := 0
+				for _, timeLeft := range gitHub.timesLeftOfRequests() {
+					if timeLeft < 9*time.Second {
+						heldRequests++
+						continue
+					}
+					require.LessOrEqual(t, timeLeft, 10*time.Second)
 				}
-				require.LessOrEqual(t, timeLeft, 10*time.Second)
-			}
-			require.Equal(t, 1, heldRequests)
+				require.Equal(t, 1, heldRequests)
+			})
 		})
 
 		t.Run("the worker reads the jobs of a new run from the repository of the run, with one client for each repository", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			addLedger := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", CommittedAt: time.Date(2026, 11, 26, 9, 50, 0, 0, time.UTC)}
-			reconcile := pipeline.Job{ID: 86200990, Name: "reconcile", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 3, 1, 0, time.UTC)}
-			gitHub := gitHubWithCI().answerJobs(ledgerOfOctoOrg, tokenOfOctoOrg, 30433700, reconcile)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
-			opened := storeIn(t, dataFolder)
-			installRepositories(t, opened, ledgerOfOctoOrg, paymentsOfOctoOrg)
-			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, nil, nil))
-			require.NoError(t, opened.KeepCommit(context.Background(), ledgerOfOctoOrg.ID, addLedger, nil, nil))
-			require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, []string{addRetryToPayments.SHA}))
-			require.NoError(t, opened.MarkBackfilled(context.Background(), ledgerOfOctoOrg.ID, []string{addLedger.SHA}))
-			run(t, board)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				addLedger := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", CommittedAt: time.Date(2026, 11, 26, 9, 50, 0, 0, time.UTC)}
+				reconcile := pipeline.Job{ID: 86200990, Name: "reconcile", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 3, 1, 0, time.UTC)}
+				gitHub := gitHubWithCI().answerJobs(ledgerOfOctoOrg, tokenOfOctoOrg, 30433700, reconcile)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, ledgerOfOctoOrg, paymentsOfOctoOrg)
+				require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, nil, nil))
+				require.NoError(t, opened.KeepCommit(context.Background(), ledgerOfOctoOrg.ID, addLedger, nil, nil))
+				require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, []string{addRetryToPayments.SHA}))
+				require.NoError(t, opened.MarkBackfilled(context.Background(), ledgerOfOctoOrg.ID, []string{addLedger.SHA}))
+				run(t, board)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
-			postRunOf(t, board, "delivery-2", ledgerOfOctoOrg, map[string]any{"id": 30433700, "name": "Reconcile", "path": ".github/workflows/reconcile.yml", "head_sha": addLedger.SHA, "html_url": "https://github.com/octo-org/ledger/actions/runs/30433700", "created_at": createdAt.Format(time.RFC3339)})
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRunOf(t, board, "delivery-2", ledgerOfOctoOrg, map[string]any{"id": 30433700, "name": "Reconcile", "path": ".github/workflows/reconcile.yml", "head_sha": addLedger.SHA, "html_url": "https://github.com/octo-org/ledger/actions/runs/30433700", "created_at": createdAt.Format(time.RFC3339)})
 
-			requireNoDeliveryToWork(t, dataFolder)
-			paymentsCI := recordedCI(createdAt)
-			paymentsCI.Jobs = []pipeline.Job{build, lint}
-			require.Equal(t, []pipeline.Run{paymentsCI}, runsIn(t, opened, paymentsOfOctoOrg, addRetryToPayments.SHA))
-			ledgerReconcile := recordedCI(createdAt)
-			ledgerReconcile.ID = 30433700
-			ledgerReconcile.WorkflowName = "Reconcile"
-			ledgerReconcile.WorkflowPath = ".github/workflows/reconcile.yml"
-			ledgerReconcile.URL = "https://github.com/octo-org/ledger/actions/runs/30433700"
-			ledgerReconcile.Jobs = []pipeline.Job{reconcile}
-			require.Equal(t, []pipeline.Run{ledgerReconcile}, runsIn(t, opened, ledgerOfOctoOrg, addLedger.SHA))
+				requireNoDeliveryToWork(t, dataFolder)
+				paymentsCI := recordedCI(createdAt)
+				paymentsCI.Jobs = []pipeline.Job{build, lint}
+				require.Equal(t, []pipeline.Run{paymentsCI}, runsIn(t, opened, paymentsOfOctoOrg, addRetryToPayments.SHA))
+				ledgerReconcile := recordedCI(createdAt)
+				ledgerReconcile.ID = 30433700
+				ledgerReconcile.WorkflowName = "Reconcile"
+				ledgerReconcile.WorkflowPath = ".github/workflows/reconcile.yml"
+				ledgerReconcile.URL = "https://github.com/octo-org/ledger/actions/runs/30433700"
+				ledgerReconcile.Jobs = []pipeline.Job{reconcile}
+				require.Equal(t, []pipeline.Run{ledgerReconcile}, runsIn(t, opened, ledgerOfOctoOrg, addLedger.SHA))
+			})
 		})
 
 		t.Run("a run of a higher attempt than the run that the store holds gets the jobs of that attempt from GitHub, and the jobs of the earlier attempt leave the store", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 3, 0, time.UTC)}
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, rebuild), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			firstAttempt := completedCI(createdAt)
-			firstAttempt.Jobs = []pipeline.Job{completedBuild()}
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, firstAttempt, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 3, 0, time.UTC)}
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, rebuild), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				firstAttempt := completedCI(createdAt)
+				firstAttempt.Jobs = []pipeline.Job{completedBuild()}
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, firstAttempt, nil))
+				run(t, board)
 
-			postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"run_attempt": 2, "created_at": createdAt.Format(time.RFC3339)})
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"run_attempt": 2, "created_at": createdAt.Format(time.RFC3339)})
 
-			secondAttempt := recordedCI(createdAt)
-			secondAttempt.Attempt = 2
-			secondAttempt.Jobs = []pipeline.Job{rebuild}
-			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+				secondAttempt := recordedCI(createdAt)
+				secondAttempt.Attempt = 2
+				secondAttempt.Jobs = []pipeline.Job{rebuild}
+				requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+			})
 		})
 
 		t.Run("a run of a lower attempt than the run that the store holds reads nothing from GitHub and changes nothing", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfPayments()
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			secondAttempt := recordedCI(createdAt)
-			secondAttempt.Attempt = 2
-			secondAttempt.Status = "in_progress"
-			secondAttempt.Jobs = []pipeline.Job{{ID: 86201200, Name: "build", Status: "in_progress", StartedAt: time.Date(2026, 11, 26, 10, 20, 8, 0, time.UTC)}}
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, secondAttempt, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments()
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				secondAttempt := recordedCI(createdAt)
+				secondAttempt.Attempt = 2
+				secondAttempt.Status = "in_progress"
+				secondAttempt.Jobs = []pipeline.Job{{ID: 86201200, Name: "build", Status: "in_progress", StartedAt: time.Date(2026, 11, 26, 10, 20, 8, 0, time.UTC)}}
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, secondAttempt, nil))
+				run(t, board)
 
-			postRun(t, board, "delivery-1", "workflow_run_completed.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_completed.json", createdAt)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
-			require.Empty(t, requestsOf(gitHub, "/jobs?"))
+				requireNoDeliveryToWork(t, dataFolder)
+				requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+				require.Empty(t, requestsOf(gitHub, "/jobs?"))
+			})
 		})
 
 		t.Run("a workflow_job delivery of a new attempt that the worker works before the workflow_run delivery of that attempt shows after it, as the worker reads the jobs of that attempt", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 26, 10, 20, 8, 0, time.UTC), EndedAt: time.Date(2026, 11, 26, 10, 26, 30, 0, time.UTC)}
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, rebuild), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			firstAttempt := completedCI(createdAt)
-			firstAttempt.Jobs = []pipeline.Job{completedBuild()}
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, firstAttempt, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 26, 10, 20, 8, 0, time.UTC), EndedAt: time.Date(2026, 11, 26, 10, 26, 30, 0, time.UTC)}
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, rebuild), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				firstAttempt := completedCI(createdAt)
+				firstAttempt.Jobs = []pipeline.Job{completedBuild()}
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, firstAttempt, nil))
+				run(t, board)
 
-			postJobWith(t, board, "delivery-1", "workflow_job_completed.json", map[string]any{"id": 86201200, "run_attempt": 2, "started_at": "2026-11-26T10:20:08Z", "completed_at": "2026-11-26T10:26:30Z"})
-			postRunWith(t, board, "delivery-2", "workflow_run_in_progress.json", map[string]any{"run_attempt": 2, "created_at": createdAt.Format(time.RFC3339)})
+				postJobWith(t, board, "delivery-1", "workflow_job_completed.json", map[string]any{"id": 86201200, "run_attempt": 2, "started_at": "2026-11-26T10:20:08Z", "completed_at": "2026-11-26T10:26:30Z"})
+				postRunWith(t, board, "delivery-2", "workflow_run_in_progress.json", map[string]any{"run_attempt": 2, "created_at": createdAt.Format(time.RFC3339)})
 
-			requireNoDeliveryToWork(t, dataFolder)
-			secondAttempt := recordedCI(createdAt)
-			secondAttempt.Status = "in_progress"
-			secondAttempt.Attempt = 2
-			secondAttempt.Jobs = []pipeline.Job{rebuild}
-			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+				requireNoDeliveryToWork(t, dataFolder)
+				secondAttempt := recordedCI(createdAt)
+				secondAttempt.Status = "in_progress"
+				secondAttempt.Attempt = 2
+				secondAttempt.Jobs = []pipeline.Job{rebuild}
+				requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+			})
 		})
 
 		t.Run("a workflow_job delivery of a new attempt that comes after the workflow_run delivery of that attempt adds the job to that attempt", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 3, 0, time.UTC)}
-			relint := pipeline.Job{ID: 86201201, Name: "lint", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 4, 0, time.UTC)}
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, rebuild), io.Discard)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			firstAttempt := completedCI(createdAt)
-			firstAttempt.Jobs = []pipeline.Job{completedBuild()}
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, firstAttempt, nil))
-			run(t, board)
-			postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"run_attempt": 2, "created_at": createdAt.Format(time.RFC3339)})
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 3, 0, time.UTC)}
+				relint := pipeline.Job{ID: 86201201, Name: "lint", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 4, 0, time.UTC)}
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, rebuild), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				firstAttempt := completedCI(createdAt)
+				firstAttempt.Jobs = []pipeline.Job{completedBuild()}
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, firstAttempt, nil))
+				run(t, board)
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"run_attempt": 2, "created_at": createdAt.Format(time.RFC3339)})
 
-			postJobWith(t, board, "delivery-2", "workflow_job_queued.json", map[string]any{"id": 86201201, "name": "lint", "run_attempt": 2, "started_at": "2026-11-26T10:20:04Z"})
+				postJobWith(t, board, "delivery-2", "workflow_job_queued.json", map[string]any{"id": 86201201, "name": "lint", "run_attempt": 2, "started_at": "2026-11-26T10:20:04Z"})
 
-			requireNoDeliveryToWork(t, dataFolder)
-			secondAttempt := recordedCI(createdAt)
-			secondAttempt.Attempt = 2
-			secondAttempt.Jobs = []pipeline.Job{rebuild, relint}
-			requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+				requireNoDeliveryToWork(t, dataFolder)
+				secondAttempt := recordedCI(createdAt)
+				secondAttempt.Attempt = 2
+				secondAttempt.Jobs = []pipeline.Job{rebuild, relint}
+				requireRuns(t, dataFolder, []pipeline.Run{secondAttempt})
+			})
 		})
 
 		t.Run("a board whose GitHub App is not set up keeps a new run as the delivery gives it, logs the cause, and marks the repository to backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHubOfPayments().httpClient()})
-			require.NoError(t, err)
-			holdCommit(t, dataFolder)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			delivery := github.Delivery{ID: "delivery-1", Event: "workflow_run", Payload: []byte(runPayload(t, "workflow_run_requested.json", map[string]any{"created_at": createdAt.Format(time.RFC3339)}))}
-			require.NoError(t, storeIn(t, dataFolder).KeepDelivery(context.Background(), delivery, time.Now()))
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHubOfPayments().httpClient()})
+				require.NoError(t, err)
+				holdCommit(t, dataFolder)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				delivery := github.Delivery{ID: "delivery-1", Event: "workflow_run", Payload: []byte(runPayload(t, "workflow_run_requested.json", map[string]any{"created_at": createdAt.Format(time.RFC3339)}))}
+				require.NoError(t, storeIn(t, dataFolder).KeepDelivery(context.Background(), delivery, time.Now()))
 
-			run(t, board)
+				run(t, board)
 
-			requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
-			requireNoDeliveryToWork(t, dataFolder)
-			requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the setup of the GitHub App has not ended"`)
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the setup of the GitHub App has not ended"`)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		t.Run("a mark to backfill during a backfill of the repository makes the backfill read the repository again after it", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetryToPayments).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			held := &holdingGitHub{gitHub: gitHub, held: "state=open", arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
-			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
-			run(t, board)
-			within(t, held.arrived)
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
-			requireNoDeliveryToWork(t, dataFolder)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetryToPayments).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				held := &holdingGitHub{gitHub: gitHub, held: "state=open", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+				requireNoDeliveryToWork(t, dataFolder)
 
-			close(held.release)
+				close(held.release)
 
-			require.Eventually(t, func() bool { return len(requestsOf(gitHub, "/actions/runs?head_sha=")) == 2 }, 5*time.Second, 10*time.Millisecond)
+				require.Eventually(t, func() bool { return len(requestsOf(gitHub, "/actions/runs?head_sha=")) == 2 }, 5*time.Second, 10*time.Millisecond)
+			})
 		})
 
 		t.Run("a stop of the server ends a read of GitHub in progress, and the worker works the delivery again after a restart", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			held := gitHubWithCI()
-			held.arrived = make(chan struct{})
-			held.release = make(chan struct{})
-			first := boardWithCommit(t, dataFolder, held, io.Discard)
-			stopFirst := runUntilStopped(t, first)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			postRun(t, first, "delivery-1", "workflow_run_requested.json", createdAt)
-			within(t, held.arrived)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				held := gitHubWithCI()
+				held.arrived = make(chan struct{})
+				held.release = make(chan struct{})
+				first := boardWithCommit(t, dataFolder, held, io.Discard)
+				stopFirst := runUntilStopped(t, first)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, first, "delivery-1", "workflow_run_requested.json", createdAt)
+				within(t, held.arrived)
 
-			stopFirst()
+				stopFirst()
 
-			require.NoError(t, first.Close())
-			delivery, found, err := storeIn(t, dataFolder).DeliveryToWork(context.Background())
-			require.NoError(t, err)
-			require.True(t, found)
-			require.Equal(t, "delivery-1", delivery.ID)
-			restarted := backfillingBoard(t, dataFolder, gitHubWithCI().httpClient(), io.Discard, 90)
-			run(t, restarted)
-			requested := recordedCI(createdAt)
-			requested.Jobs = []pipeline.Job{build, lint}
-			requireRuns(t, dataFolder, []pipeline.Run{requested})
+				require.NoError(t, first.Close())
+				delivery, found, err := storeIn(t, dataFolder).DeliveryToWork(context.Background())
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Equal(t, "delivery-1", delivery.ID)
+				restarted := backfillingBoard(t, dataFolder, gitHubWithCI().httpClient(), io.Discard, 90)
+				run(t, restarted)
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{build, lint}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
+			})
 		})
 
 		t.Run("when GitHub refuses a read, the worker keeps the run as the delivery gives it, logs the repository, the delivery ID and the cause, counts the delivery as worked, and the backfill reads the repository again at once", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := gitHubOfPayments().answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			board := runningBoardWithCommit(t, dataFolder, gitHub, log)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
-			requireNoDeliveryToWork(t, dataFolder)
-			requireLogged(t, log, `level=WARN msg="the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill" repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
-			requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `level=WARN msg="the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill" repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
+				requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+			})
 		})
 
 		t.Run("after a mark to backfill, the backfill reads the repository and marks it backfilled again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := gitHubOfPayments().
-				answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetryToPayments).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
-			board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().
+					answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetryToPayments).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
-			assert.Eventually(t, func() bool { return len(repositoriesToBackfillIn(t, dataFolder)) == 0 }, 5*time.Second, 10*time.Millisecond)
-			require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				assert.Eventually(t, func() bool { return len(repositoriesToBackfillIn(t, dataFolder)) == 0 }, 5*time.Second, 10*time.Millisecond)
+				require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		t.Run("a new run that the worker keeps as the delivery gives it shares the workflow file that the store holds for its path", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfPayments().answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			pullRequestCI := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Second)}
-			require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, pullRequestCI, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				pullRequestCI := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Second)}
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, pullRequestCI, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}))
+				run(t, board)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
 
-			requireNoDeliveryToWork(t, dataFolder)
-			_, err := storeIn(t, dataFolder).DeleteRunsCreatedBefore(context.Background(), time.Now().Add(-2*time.Hour))
-			require.NoError(t, err)
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA))
+				requireNoDeliveryToWork(t, dataFolder)
+				_, err := storeIn(t, dataFolder).DeleteRunsCreatedBefore(context.Background(), time.Now().Add(-2*time.Hour))
+				require.NoError(t, err)
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA))
+			})
 		})
 
 		t.Run("when the private key of the App does not parse, the worker keeps the run as the delivery gives it, logs the cause, and marks the repository to backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
-			holdCommit(t, dataFolder)
-			run(t, board)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
-			requireNoDeliveryToWork(t, dataFolder)
-			requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the private key of the App 1042117 does not parse`)
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the private key of the App 1042117 does not parse`)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		storeErrors := []struct {
@@ -653,64 +726,70 @@ func TestWorker(t *testing.T) {
 		}
 		for _, storeError := range storeErrors {
 			t.Run("an error of the store at "+storeError.name+" makes the worker try the delivery again before it reads GitHub, and the run is kept when the store works again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfPayments()
+					board := boardWithCommit(t, dataFolder, gitHub, log)
+					pullRequestCI := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
+					require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, pullRequestCI, nil))
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, storeError.refuse)
+					run(t, board)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Empty(t, requestsOf(gitHub, "/jobs?"))
+					execute(t, operator, storeError.restore)
+					requireRuns(t, dataFolder, []pipeline.Run{pullRequestCI, recordedCI(createdAt)})
+					requireNoDeliveryToWork(t, dataFolder)
+				})
+			})
+		}
+
+		t.Run("an error of the store at the mark to backfill after a refusal of GitHub makes the worker try the delivery again, and the run is kept when the store works again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				log := &runningLog{}
-				gitHub := gitHubOfPayments()
+				gitHub := gitHubOfPayments().answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
 				board := boardWithCommit(t, dataFolder, gitHub, log)
-				pullRequestCI := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
-				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, pullRequestCI, nil))
 				operator := asOperator(t, dataFolder)
-				execute(t, operator, storeError.refuse)
+				execute(t, operator, `CREATE TRIGGER refuse_backfills BEFORE DELETE ON backfills BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
 				run(t, board)
 				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
 				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
 				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-				require.Empty(t, requestsOf(gitHub, "/jobs?"))
-				execute(t, operator, storeError.restore)
-				requireRuns(t, dataFolder, []pipeline.Run{pullRequestCI, recordedCI(createdAt)})
+				require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
+				execute(t, operator, `DROP TRIGGER refuse_backfills`)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
 				requireNoDeliveryToWork(t, dataFolder)
 			})
-		}
-
-		t.Run("an error of the store at the mark to backfill after a refusal of GitHub makes the worker try the delivery again, and the run is kept when the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := gitHubOfPayments().answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			board := boardWithCommit(t, dataFolder, gitHub, log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, `CREATE TRIGGER refuse_backfills BEFORE DELETE ON backfills BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
-			run(t, board)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
-
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
-			execute(t, operator, `DROP TRIGGER refuse_backfills`)
-			requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
-			requireNoDeliveryToWork(t, dataFolder)
 		})
 
 		t.Run("when the workflow file cannot be read, the worker keeps the run as the delivery gives it, and marks the repository to backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := gitHubWithCI().answer(fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref=%s Bearer %s", addRetryToPayments.SHA, tokenOfOctoOrg), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			board := runningBoardWithCommit(t, dataFolder, gitHub, log)
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubWithCI().answer(fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref=%s Bearer %s", addRetryToPayments.SHA, tokenOfOctoOrg), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 
-			postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 
-			requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
-			requireNoDeliveryToWork(t, dataFolder)
-			requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
-			requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
+				requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+			})
 		})
 	})
 
 	t.Run("push", func(t *testing.T) {
-		pushedAt := time.Now().UTC().Truncate(time.Second)
+		pushedAt := fakeClockStart
 		readScheme := pipeline.Commit{SHA: "6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d", Subject: "Read the card scheme from the token", Author: "Mona Lisa", CommittedAt: pushedAt.Add(-2 * time.Minute), Parents: []string{addRetryToPayments.SHA}}
 		retryDeclined := pipeline.Commit{SHA: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", Subject: "Retry a declined card once", Author: "Grace Hopper", CommittedAt: pushedAt.Add(-time.Minute), Parents: []string{readScheme.SHA}}
 		queuedBuild := pipeline.Job{ID: 86200950, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
@@ -728,160 +807,180 @@ func TestWorker(t *testing.T) {
 		}
 
 		t.Run("a push to the default branch of a repository that the store holds keeps each commit of the push, with its parents, as a commit of the default branch within a few seconds", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfThePush(), io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfThePush(), io.Discard)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
-			requireNoDeliveryToWork(t, dataFolder)
+				requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
+				requireNoDeliveryToWork(t, dataFolder)
+			})
 		})
 
 		t.Run("a reload of the page of the repository lists the push at the top, selected, with +1 in push for its older commit", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			board := boardWithCommit(t, dataFolder, gitHubOfThePush(queuedCI(createdAt)), io.Discard)
-			pushedBefore := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: createdAt.Add(-time.Hour)}
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, []pipeline.Run{pushedBefore}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				board := boardWithCommit(t, dataFolder, gitHubOfThePush(queuedCI(createdAt)), io.Discard)
+				pushedBefore := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: createdAt.Add(-time.Hour)}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, []pipeline.Run{pushedBefore}, nil))
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3")).Body.String()
-			requireInOrder(t, rowsOf(page), "Retry a declined card once", "+1 in push", "Add a retry to the payment client")
-			require.Equal(t, []string{"9d8c7b6"}, markedRows(page))
+				requireNoDeliveryToWork(t, dataFolder)
+				page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3")).Body.String()
+				requireInOrder(t, rowsOf(page), "Retry a declined card once", "+1 in push", "Add a retry to the payment client")
+				require.Equal(t, []string{"9d8c7b6"}, markedRows(page))
+			})
 		})
 
 		t.Run("when the store did not hold the newest commit of the push, the worker reads its runs, with their jobs and workflow files, and the store keeps them with it", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			deploy := pipeline.Run{ID: 30433660, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Actor: "mona", Status: "queued", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433660", CreatedAt: createdAt.Add(time.Minute), StartedAt: createdAt.Add(time.Minute)}
-			deployWorkflow := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make deploy\n"}
-			gitHub := gitHubOfThePush(queuedCI(createdAt), deploy).
-				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA, ".github/workflows/deploy.yml", deployWorkflow)
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				deploy := pipeline.Run{ID: 30433660, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Actor: "mona", Status: "queued", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433660", CreatedAt: createdAt.Add(time.Minute), StartedAt: createdAt.Add(time.Minute)}
+				deployWorkflow := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make deploy\n"}
+				gitHub := gitHubOfThePush(queuedCI(createdAt), deploy).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA, ".github/workflows/deploy.yml", deployWorkflow)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.Run{queuedCI(createdAt), deploy}, runsIn(t, opened, paymentsOfOctoOrg, retryDeclined.SHA))
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow, ".github/workflows/deploy.yml": deployWorkflow}, workflowFilesIn(t, opened, paymentsOfOctoOrg, retryDeclined.SHA))
-			require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, readScheme.SHA))
+				requireNoDeliveryToWork(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Run{queuedCI(createdAt), deploy}, runsIn(t, opened, paymentsOfOctoOrg, retryDeclined.SHA))
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow, ".github/workflows/deploy.yml": deployWorkflow}, workflowFilesIn(t, opened, paymentsOfOctoOrg, retryDeclined.SHA))
+				require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, readScheme.SHA))
+			})
 		})
 
 		t.Run("a newest commit that the store held as the head commit of a pull request becomes a commit of the default branch and keeps its runs, with no read of runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfThePush()
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			reviewed := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
-			pullRequest := pipeline.PullRequest{Number: 61, Title: "Retry a declined card once", URL: "https://github.com/octo-org/payments/pull/61", HeadSHA: retryDeclined.SHA}
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, pullRequest, retryDeclined, []pipeline.Run{reviewed}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfThePush()
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				reviewed := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
+				pullRequest := pipeline.PullRequest{Number: 61, Title: "Retry a declined card once", URL: "https://github.com/octo-org/payments/pull/61", HeadSHA: retryDeclined.SHA}
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, pullRequest, retryDeclined, []pipeline.Run{reviewed}, nil))
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
-			require.Equal(t, []pipeline.Run{reviewed}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryDeclined.SHA))
-			require.Empty(t, requestsOf(gitHub, "/actions/runs?"))
-			require.Empty(t, requestsOf(gitHub, "/contents/"))
+				requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
+				require.Equal(t, []pipeline.Run{reviewed}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryDeclined.SHA))
+				require.Empty(t, requestsOf(gitHub, "/actions/runs?"))
+				require.Empty(t, requestsOf(gitHub, "/contents/"))
+			})
 		})
 
 		t.Run("later workflow_run and workflow_job deliveries of the newest commit change its run and its job", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfThePush(queuedCI(createdAt)), io.Discard)
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfThePush(queuedCI(createdAt)), io.Discard)
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			postRunWith(t, board, "delivery-2", "workflow_run_completed.json", map[string]any{"head_sha": retryDeclined.SHA, "created_at": createdAt.Format(time.RFC3339)})
-			postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_completed.json")
+				postRunWith(t, board, "delivery-2", "workflow_run_completed.json", map[string]any{"head_sha": retryDeclined.SHA, "created_at": createdAt.Format(time.RFC3339)})
+				postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_completed.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			completed := completedCI(createdAt)
-			completed.Jobs = []pipeline.Job{completedBuild()}
-			require.Equal(t, []pipeline.Run{completed}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryDeclined.SHA))
+				requireNoDeliveryToWork(t, dataFolder)
+				completed := completedCI(createdAt)
+				completed.Jobs = []pipeline.Job{completedBuild()}
+				require.Equal(t, []pipeline.Run{completed}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryDeclined.SHA))
+			})
 		})
 
 		t.Run("commits of a push with the same time come newest first, as the push put them on the branch", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			sameTimeAsNewest := readScheme
-			sameTimeAsNewest.CommittedAt = retryDeclined.CommittedAt
-			gitHub := gitHubOfPayments().
-				answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, retryDeclined.SHA, sameTimeAsNewest, retryDeclined).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA)
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				sameTimeAsNewest := readScheme
+				sameTimeAsNewest.CommittedAt = retryDeclined.CommittedAt
+				gitHub := gitHubOfPayments().
+					answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, retryDeclined.SHA, sameTimeAsNewest, retryDeclined).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, sameTimeAsNewest, addRetryToPayments})
+				requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, sameTimeAsNewest, addRetryToPayments})
+			})
 		})
 
 		t.Run("a run of the newest commit that GitHub created before the days to keep runs is not kept, and the worker reads no jobs of it", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfThePush(queuedCI(time.Now().Add(-91 * 24 * time.Hour).UTC().Truncate(time.Second)))
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfThePush(queuedCI(time.Now().Add(-91 * 24 * time.Hour).UTC().Truncate(time.Second)))
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Empty(t, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryDeclined.SHA))
-			require.Empty(t, requestsOf(gitHub, "/jobs?"))
+				requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Empty(t, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryDeclined.SHA))
+				require.Empty(t, requestsOf(gitHub, "/jobs?"))
+			})
 		})
 
 		t.Run("a push that creates the default branch keeps the commit after it alone, with its runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			startPayments := pipeline.Commit{SHA: "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d", Subject: "Start the payment service"}
-			gitHub := gitHubOfPayments().
-				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, startPayments).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, startPayments.SHA, queuedCI(createdAt))
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
-			opened := storeIn(t, dataFolder)
-			installRepositories(t, opened, paymentsOfOctoOrg)
-			require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, nil))
-			run(t, board)
-			var payload map[string]any
-			require.NoError(t, json.Unmarshal([]byte(recordedPayload(t, "push_that_creates_a_branch.json")), &payload))
-			payload["ref"] = "refs/heads/main"
-			body := mustJSON(payload)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				startPayments := pipeline.Commit{SHA: "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d", Subject: "Start the payment service"}
+				gitHub := gitHubOfPayments().
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, startPayments).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, startPayments.SHA, queuedCI(createdAt))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, paymentsOfOctoOrg)
+				require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, nil))
+				run(t, board)
+				var payload map[string]any
+				require.NoError(t, json.Unmarshal([]byte(recordedPayload(t, "push_that_creates_a_branch.json")), &payload))
+				payload["ref"] = "refs/heads/main"
+				body := mustJSON(payload)
 
-			requireAccepted(t, postDelivery(board, "delivery-1", "push", body, signedWith(webhookSecretOfTheApp, body)))
+				requireAccepted(t, postDelivery(board, "delivery-1", "push", body, signedWith(webhookSecretOfTheApp, body)))
 
-			requireCommits(t, dataFolder, []pipeline.Commit{startPayments})
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, startPayments.SHA))
+				requireCommits(t, dataFolder, []pipeline.Commit{startPayments})
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, startPayments.SHA))
+			})
 		})
 
 		t.Run("a push whose two commits have no common ancestor, which GitHub cannot compare, keeps the commit after it alone, with its runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			gitHub := gitHubOfPayments().
-				answer(fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s Bearer %s", addRetryToPayments.SHA, retryDeclined.SHA, tokenOfOctoOrg), http.StatusNotFound, `{"message":"No common ancestor between 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b and 9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c.","status":"404"}`).
-				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA, queuedCI(createdAt))
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				gitHub := gitHubOfPayments().
+					answer(fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s Bearer %s", addRetryToPayments.SHA, retryDeclined.SHA, tokenOfOctoOrg), http.StatusNotFound, `{"message":"No common ancestor between 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b and 9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c.","status":"404"}`).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA, queuedCI(createdAt))
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireCommits(t, dataFolder, []pipeline.Commit{addRetryToPayments, {SHA: retryDeclined.SHA, Subject: retryDeclined.Subject}})
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryDeclined.SHA))
+				requireCommits(t, dataFolder, []pipeline.Commit{addRetryToPayments, {SHA: retryDeclined.SHA, Subject: retryDeclined.Subject}})
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryDeclined.SHA))
+			})
 		})
 
 		t.Run("a push whose compare lists no commit, as for a force push back to an older commit, keeps no commit and reads no runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfPayments().
-				answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, retryDeclined.SHA).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA, queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().
+					answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, retryDeclined.SHA).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA, queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-			require.Empty(t, requestsOf(gitHub, "/actions/runs?"))
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Empty(t, requestsOf(gitHub, "/actions/runs?"))
+			})
 		})
 
 		unchanged := []struct {
@@ -901,32 +1000,36 @@ func TestWorker(t *testing.T) {
 		}
 		for _, push := range unchanged {
 			t.Run(push.name+" changes nothing, reads nothing from GitHub, and counts as worked", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				gitHub := gitHubOfThePush()
-				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
-				body := push.payload(t)
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfThePush()
+					board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+					body := push.payload(t)
 
-				requireAccepted(t, postDelivery(board, "delivery-1", "push", body, signedWith(webhookSecretOfTheApp, body)))
+					requireAccepted(t, postDelivery(board, "delivery-1", "push", body, signedWith(webhookSecretOfTheApp, body)))
 
-				requireNoDeliveryToWork(t, dataFolder)
-				require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-				require.Empty(t, gitHub.requests())
+					requireNoDeliveryToWork(t, dataFolder)
+					require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+					require.Empty(t, gitHub.requests())
+				})
 			})
 		}
 
 		t.Run("each read of GitHub for a push ends after 10 seconds with no answer", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfThePush(queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfThePush(queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Len(t, gitHub.timesLeftOfRequests(), 5)
-			for _, timeLeft := range gitHub.timesLeftOfRequests() {
-				require.Greater(t, timeLeft, 9*time.Second)
-				require.LessOrEqual(t, timeLeft, 10*time.Second)
-			}
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Len(t, gitHub.timesLeftOfRequests(), 5)
+				for _, timeLeft := range gitHub.timesLeftOfRequests() {
+					require.Greater(t, timeLeft, 9*time.Second)
+					require.LessOrEqual(t, timeLeft, 10*time.Second)
+				}
+			})
 		})
 
 		refusedReads := []struct {
@@ -940,37 +1043,41 @@ func TestWorker(t *testing.T) {
 		}
 		for _, refused := range refusedReads {
 			t.Run("when GitHub refuses "+refused.name+", the push keeps no commit, the log names the repository, the delivery ID and the cause, the delivery counts as worked, and the repository is marked to backfill", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				log := &runningLog{}
-				gitHub := gitHubOfThePush(queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second))).
-					answer(refused.request, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfThePush(queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second))).
+						answer(refused.request, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+					board := runningBoardWithCommit(t, dataFolder, gitHub, log)
 
-				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+					postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-				requireNoDeliveryToWork(t, dataFolder)
-				requireLogged(t, log, `level=WARN msg="the worker cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill" repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
-				requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
-				require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+					requireNoDeliveryToWork(t, dataFolder)
+					requireLogged(t, log, `level=WARN msg="the worker cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill" repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
+					requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+					require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+					require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				})
 			})
 		}
 
 		t.Run("a board whose GitHub App is not set up keeps no commit of a push, logs the cause, and marks the repository to backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHubOfThePush().httpClient()})
-			require.NoError(t, err)
-			holdCommit(t, dataFolder)
-			delivery := github.Delivery{ID: "delivery-1", Event: "push", Payload: []byte(recordedPayload(t, "push_to_the_default_branch.json"))}
-			require.NoError(t, storeIn(t, dataFolder).KeepDelivery(context.Background(), delivery, time.Now()))
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHubOfThePush().httpClient()})
+				require.NoError(t, err)
+				holdCommit(t, dataFolder)
+				delivery := github.Delivery{ID: "delivery-1", Event: "push", Payload: []byte(recordedPayload(t, "push_to_the_default_branch.json"))}
+				require.NoError(t, storeIn(t, dataFolder).KeepDelivery(context.Background(), delivery, time.Now()))
 
-			run(t, board)
+				run(t, board)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the setup of the GitHub App has not ended"`)
-			require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the setup of the GitHub App has not ended"`)
+				require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		storeErrors := []struct {
@@ -997,57 +1104,63 @@ func TestWorker(t *testing.T) {
 		}
 		for _, storeError := range storeErrors {
 			t.Run("an error of the store at "+storeError.name+" makes the worker try the push again before it reads GitHub, and the commits are kept when the store works again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfThePush()
+					board := boardWithCommit(t, dataFolder, gitHub, log)
+					storeError.prepare(t, storeIn(t, dataFolder))
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, storeError.refuse)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Empty(t, requestsOf(gitHub, "/compare/"))
+					execute(t, operator, storeError.restore)
+					requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
+					requireNoDeliveryToWork(t, dataFolder)
+				})
+			})
+		}
+
+		t.Run("an error of the store at the keep of a commit makes the worker try the push again, and the commits are kept when the store works again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				log := &runningLog{}
-				gitHub := gitHubOfThePush()
-				board := boardWithCommit(t, dataFolder, gitHub, log)
-				storeError.prepare(t, storeIn(t, dataFolder))
+				board := boardWithCommit(t, dataFolder, gitHubOfThePush(), log)
 				operator := asOperator(t, dataFolder)
-				execute(t, operator, storeError.refuse)
+				execute(t, operator, `CREATE TRIGGER refuse_commits BEFORE INSERT ON commits BEGIN SELECT RAISE(ABORT, 'the store refuses commits'); END`)
 				run(t, board)
 
 				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
 				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-				require.Empty(t, requestsOf(gitHub, "/compare/"))
-				execute(t, operator, storeError.restore)
+				require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				execute(t, operator, `DROP TRIGGER refuse_commits`)
 				requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
 				requireNoDeliveryToWork(t, dataFolder)
 			})
-		}
-
-		t.Run("an error of the store at the keep of a commit makes the worker try the push again, and the commits are kept when the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardWithCommit(t, dataFolder, gitHubOfThePush(), log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, `CREATE TRIGGER refuse_commits BEFORE INSERT ON commits BEGIN SELECT RAISE(ABORT, 'the store refuses commits'); END`)
-			run(t, board)
-
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
-
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-			execute(t, operator, `DROP TRIGGER refuse_commits`)
-			requireCommits(t, dataFolder, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments})
-			requireNoDeliveryToWork(t, dataFolder)
 		})
 
 		t.Run("an error of the store at the mark to backfill after a refusal of GitHub makes the worker try the push again, and the repository is marked to backfill when the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := gitHubOfThePush().answer(fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s Bearer %s", addRetryToPayments.SHA, retryDeclined.SHA, tokenOfOctoOrg), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			board := boardWithCommit(t, dataFolder, gitHub, log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, `CREATE TRIGGER refuse_backfills BEFORE DELETE ON backfills BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfThePush().answer(fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s Bearer %s", addRetryToPayments.SHA, retryDeclined.SHA, tokenOfOctoOrg), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := boardWithCommit(t, dataFolder, gitHub, log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_backfills BEFORE DELETE ON backfills BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-			execute(t, operator, `DROP TRIGGER refuse_backfills`)
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				execute(t, operator, `DROP TRIGGER refuse_backfills`)
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 	})
 
@@ -1064,7 +1177,7 @@ func TestWorker(t *testing.T) {
 			queued.Jobs = []pipeline.Job{queuedBuild}
 			return queued
 		}
-		reviewedBefore := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
+		reviewedBefore := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: fakeClockStart.Add(-2 * time.Hour)}
 		gitHubOfTheHead := func(head pipeline.Commit, runs ...pipeline.Run) *fakeGitHub {
 			return gitHubOfPayments().
 				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, head).
@@ -1073,136 +1186,152 @@ func TestWorker(t *testing.T) {
 		}
 
 		t.Run("an opened delivery of a repository that the store holds keeps the open pull request within a few seconds, and a reload of the page lists it with its head commit and the icon of each run of that commit", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfTheHead(openedHead, queuedCI(createdAt)), io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfTheHead(openedHead, queuedCI(createdAt)), io.Discard)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
 
-			requirePullRequests(t, dataFolder, []pipeline.PullRequest{receiptByEmail})
-			page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3")).Body.String()
-			requireInOrder(t, page, "Open pull requests", "4b3a2f1", "PR #61", "Send the refund receipt by email")
-			require.Equal(t, map[string]string{"CI: queued": "○"}, iconsByText(page))
+				requirePullRequests(t, dataFolder, []pipeline.PullRequest{receiptByEmail})
+				page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3")).Body.String()
+				requireInOrder(t, page, "Open pull requests", "4b3a2f1", "PR #61", "Send the refund receipt by email")
+				require.Equal(t, map[string]string{"CI: queued": "○"}, iconsByText(page))
+			})
 		})
 
 		t.Run("when the store did not hold the head commit, the worker reads it and its runs, with their jobs and workflow files, and the store keeps them with the pull request", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfTheHead(openedHead, queuedCI(createdAt)), io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfTheHead(openedHead, queuedCI(createdAt)), io.Discard)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			opened := storeIn(t, dataFolder)
-			held, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, openedHead.SHA)
-			require.NoError(t, err)
-			require.True(t, found)
-			require.Equal(t, store.HeldCommit{Commit: openedHead}, held)
-			require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, opened, paymentsOfOctoOrg, openedHead.SHA))
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, opened, paymentsOfOctoOrg, openedHead.SHA))
+				requireNoDeliveryToWork(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				held, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, openedHead.SHA)
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Equal(t, store.HeldCommit{Commit: openedHead}, held)
+				require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, opened, paymentsOfOctoOrg, openedHead.SHA))
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, opened, paymentsOfOctoOrg, openedHead.SHA))
+			})
 		})
 
 		t.Run("a synchronize delivery keeps the new head commit of the pull request with its runs, and the old head commit leaves the store with its runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			board := boardWithCommit(t, dataFolder, gitHubOfTheHead(pushedHead, queuedCI(createdAt)), io.Discard)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptByEmail, openedHead, []pipeline.Run{reviewedBefore}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				board := boardWithCommit(t, dataFolder, gitHubOfTheHead(pushedHead, queuedCI(createdAt)), io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptByEmail, openedHead, []pipeline.Run{reviewedBefore}, nil))
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_synchronize.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_synchronize.json")
 
-			requirePullRequests(t, dataFolder, []pipeline.PullRequest{receiptAtPushedHead})
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, opened, paymentsOfOctoOrg, pushedHead.SHA))
-			_, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, openedHead.SHA)
-			require.NoError(t, err)
-			require.False(t, found)
-			require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, openedHead.SHA))
+				requirePullRequests(t, dataFolder, []pipeline.PullRequest{receiptAtPushedHead})
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, opened, paymentsOfOctoOrg, pushedHead.SHA))
+				_, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, openedHead.SHA)
+				require.NoError(t, err)
+				require.False(t, found)
+				require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, openedHead.SHA))
+			})
 		})
 
 		t.Run("a synchronize delivery that comes after the merge of the pull request, for example a delivery that GitHub sends again, does not open the merged pull request again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := boardWithCommit(t, dataFolder, gitHubOfTheHead(pushedHead), io.Discard)
-			mergedBefore := pipeline.PullRequest{Number: 61, Title: "Send the refund receipt to the card holder", URL: "https://github.com/octo-org/payments/pull/61", MergeCommitSHA: "a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8"}
-			require.NoError(t, storeIn(t, dataFolder).KeepMergedPullRequests(context.Background(), paymentsOfOctoOrg.ID, []pipeline.PullRequest{mergedBefore}))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := boardWithCommit(t, dataFolder, gitHubOfTheHead(pushedHead), io.Discard)
+				mergedBefore := pipeline.PullRequest{Number: 61, Title: "Send the refund receipt to the card holder", URL: "https://github.com/octo-org/payments/pull/61", MergeCommitSHA: "a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8"}
+				require.NoError(t, storeIn(t, dataFolder).KeepMergedPullRequests(context.Background(), paymentsOfOctoOrg.ID, []pipeline.PullRequest{mergedBefore}))
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_synchronize.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_synchronize.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, []pipeline.PullRequest{mergedBefore}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.PullRequest{mergedBefore}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a head commit that the store held, as a commit of the default branch, is not read again and keeps its runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfPayments()
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, []pipeline.Run{reviewedBefore}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments()
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, []pipeline.Run{reviewedBefore}, nil))
+				run(t, board)
 
-			postPullRequestWith(t, board, "delivery-1", "pull_request_opened.json", func(payload map[string]any) {
-				payload["pull_request"].(map[string]any)["head"].(map[string]any)["sha"] = addRetryToPayments.SHA
+				postPullRequestWith(t, board, "delivery-1", "pull_request_opened.json", func(payload map[string]any) {
+					payload["pull_request"].(map[string]any)["head"].(map[string]any)["sha"] = addRetryToPayments.SHA
+				})
+
+				atRetry := receiptByEmail
+				atRetry.HeadSHA = addRetryToPayments.SHA
+				requirePullRequests(t, dataFolder, []pipeline.PullRequest{atRetry})
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, opened, paymentsOfOctoOrg, addRetryToPayments.SHA))
+				require.Empty(t, gitHub.requests())
 			})
-
-			atRetry := receiptByEmail
-			atRetry.HeadSHA = addRetryToPayments.SHA
-			requirePullRequests(t, dataFolder, []pipeline.PullRequest{atRetry})
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, opened, paymentsOfOctoOrg, addRetryToPayments.SHA))
-			require.Empty(t, gitHub.requests())
 		})
 
 		t.Run("later workflow_run and workflow_job deliveries of the head commit change its run and its job", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfTheHead(openedHead, queuedCI(createdAt)), io.Discard)
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfTheHead(openedHead, queuedCI(createdAt)), io.Discard)
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
 
-			postRunWith(t, board, "delivery-2", "workflow_run_completed.json", map[string]any{"head_sha": openedHead.SHA, "created_at": createdAt.Format(time.RFC3339)})
-			postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_completed.json")
+				postRunWith(t, board, "delivery-2", "workflow_run_completed.json", map[string]any{"head_sha": openedHead.SHA, "created_at": createdAt.Format(time.RFC3339)})
+				postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_completed.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			completed := completedCI(createdAt)
-			completed.Jobs = []pipeline.Job{completedBuild()}
-			require.Equal(t, []pipeline.Run{completed}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, openedHead.SHA))
+				requireNoDeliveryToWork(t, dataFolder)
+				completed := completedCI(createdAt)
+				completed.Jobs = []pipeline.Job{completedBuild()}
+				require.Equal(t, []pipeline.Run{completed}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, openedHead.SHA))
+			})
 		})
 
 		t.Run("an edited delivery keeps the new title of the pull request, with no read of GitHub", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfPayments()
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments()
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_edited.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_edited.json")
 
-			renamed := receiptAtPushedHead
-			renamed.Title = "Send the refund receipt to the card holder"
-			requirePullRequests(t, dataFolder, []pipeline.PullRequest{renamed})
-			opened := storeIn(t, dataFolder)
-			held, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, pushedHead.SHA)
-			require.NoError(t, err)
-			require.True(t, found)
-			require.Equal(t, store.HeldCommit{Commit: pushedHead}, held)
-			require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, opened, paymentsOfOctoOrg, pushedHead.SHA))
-			require.Empty(t, gitHub.requests())
+				renamed := receiptAtPushedHead
+				renamed.Title = "Send the refund receipt to the card holder"
+				requirePullRequests(t, dataFolder, []pipeline.PullRequest{renamed})
+				opened := storeIn(t, dataFolder)
+				held, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, pushedHead.SHA)
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Equal(t, store.HeldCommit{Commit: pushedHead}, held)
+				require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, opened, paymentsOfOctoOrg, pushedHead.SHA))
+				require.Empty(t, gitHub.requests())
+			})
 		})
 
 		t.Run("an opened delivery of a repository that the store does not hold changes no pull request, reads nothing from GitHub, and counts as worked", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfTheHead(openedHead)
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, nil, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheHead(openedHead)
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, nil, nil))
+				run(t, board)
 
-			postPullRequestWith(t, board, "delivery-1", "pull_request_opened.json", func(payload map[string]any) {
-				maps.Copy(payload["repository"].(map[string]any), map[string]any{"id": ledgerOfOctoOrg.ID, "name": "ledger", "full_name": "octo-org/ledger"})
+				postPullRequestWith(t, board, "delivery-1", "pull_request_opened.json", func(payload map[string]any) {
+					maps.Copy(payload["repository"].(map[string]any), map[string]any{"id": ledgerOfOctoOrg.ID, "name": "ledger", "full_name": "octo-org/ledger"})
+				})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Empty(t, gitHub.requests())
 			})
-
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-			require.Empty(t, gitHub.requests())
 		})
 
 		closed := []struct {
@@ -1214,110 +1343,124 @@ func TestWorker(t *testing.T) {
 		}
 		for _, pullRequest := range closed {
 			t.Run("a closed delivery of "+pullRequest.name+" reads nothing from GitHub, and counts as worked", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				gitHub := gitHubOfTheHead(pushedHead)
-				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, nil, nil))
-				run(t, board)
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfTheHead(pushedHead)
+					board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+					require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, nil, nil))
+					run(t, board)
 
-				postRecorded(t, board, "delivery-1", "pull_request", pullRequest.file)
+					postRecorded(t, board, "delivery-1", "pull_request", pullRequest.file)
 
-				requireNoDeliveryToWork(t, dataFolder)
-				require.Empty(t, gitHub.requests())
+					requireNoDeliveryToWork(t, dataFolder)
+					require.Empty(t, gitHub.requests())
+				})
 			})
 		}
 
 		mergedReceipt := pipeline.PullRequest{Number: 61, Title: "Send the refund receipt to the card holder", URL: "https://github.com/octo-org/payments/pull/61", MergeCommitSHA: "a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8"}
 
 		t.Run("a closed delivery of a merged pull request takes it off the open pull requests: a reload of the page no longer lists it, and the page of its merge commit names it in the header", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			opened := storeIn(t, dataFolder)
-			mergeOfReceipt := pipeline.Commit{SHA: mergedReceipt.MergeCommitSHA, Subject: "Merge pull request #61 from octo-org/refund-receipt", Author: "Mona Lisa", CommittedAt: time.Now().Add(-time.Minute).UTC().Truncate(time.Second), Parents: []string{addRetryToPayments.SHA, pushedHead.SHA}}
-			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, mergeOfReceipt, nil, nil))
-			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				opened := storeIn(t, dataFolder)
+				mergeOfReceipt := pipeline.Commit{SHA: mergedReceipt.MergeCommitSHA, Subject: "Merge pull request #61 from octo-org/refund-receipt", Author: "Mona Lisa", CommittedAt: time.Now().Add(-time.Minute).UTC().Truncate(time.Second), Parents: []string{addRetryToPayments.SHA, pushedHead.SHA}}
+				require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, mergeOfReceipt, nil, nil))
+				require.NoError(t, opened.KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_merged.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_merged.json")
 
-			requirePullRequests(t, dataFolder, []pipeline.PullRequest{mergedReceipt})
-			viewer := signIn(t, board, "a1b2c3")
-			require.NotContains(t, rowsOf(getAs(board, "/repositories/octo-org/payments", viewer).Body.String()), "PR #61")
-			commitPage := getAs(board, "/repositories/octo-org/payments/commits/"+mergeOfReceipt.SHA, viewer).Body.String()
-			require.Contains(t, linkAddresses(commitPage), "https://github.com/octo-org/payments/pull/61")
-			requireInOrder(t, textOf(commitPage), "Mona Lisa", "PR #61 Send the refund receipt to the card holder")
+				requirePullRequests(t, dataFolder, []pipeline.PullRequest{mergedReceipt})
+				viewer := signIn(t, board, "a1b2c3")
+				require.NotContains(t, rowsOf(getAs(board, "/repositories/octo-org/payments", viewer).Body.String()), "PR #61")
+				commitPage := getAs(board, "/repositories/octo-org/payments/commits/"+mergeOfReceipt.SHA, viewer).Body.String()
+				require.Contains(t, linkAddresses(commitPage), "https://github.com/octo-org/payments/pull/61")
+				requireInOrder(t, textOf(commitPage), "Mona Lisa", "PR #61 Send the refund receipt to the card holder")
+			})
 		})
 
 		t.Run("a closed delivery of a pull request with no merge takes it out of the store", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
 
-			requirePullRequests(t, dataFolder, nil)
+				requirePullRequests(t, dataFolder, nil)
+			})
 		})
 
 		t.Run("a closed delivery of a merged pull request that comes before the push of its merge leaves the head commit with its runs, as a commit of the default branch after the push", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			mergedAt := time.Now().UTC().Truncate(time.Second)
-			headOfReceipt := pipeline.Commit{SHA: pushedHead.SHA, Subject: pushedHead.Subject, Author: "Mona Lisa", CommittedAt: mergedAt.Add(-2 * time.Minute), Parents: []string{addRetryToPayments.SHA}}
-			mergeOfReceipt := pipeline.Commit{SHA: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", Subject: "Merge pull request #61 from octo-org/refund-receipt", Author: "Mona Lisa", CommittedAt: mergedAt.Add(-time.Minute), Parents: []string{addRetryToPayments.SHA, pushedHead.SHA}}
-			gitHub := gitHubOfPayments().
-				answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, mergeOfReceipt.SHA, headOfReceipt, mergeOfReceipt).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, mergeOfReceipt.SHA)
-			board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				mergedAt := time.Now().UTC().Truncate(time.Second)
+				headOfReceipt := pipeline.Commit{SHA: pushedHead.SHA, Subject: pushedHead.Subject, Author: "Mona Lisa", CommittedAt: mergedAt.Add(-2 * time.Minute), Parents: []string{addRetryToPayments.SHA}}
+				mergeOfReceipt := pipeline.Commit{SHA: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", Subject: "Merge pull request #61 from octo-org/refund-receipt", Author: "Mona Lisa", CommittedAt: mergedAt.Add(-time.Minute), Parents: []string{addRetryToPayments.SHA, pushedHead.SHA}}
+				gitHub := gitHubOfPayments().
+					answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, mergeOfReceipt.SHA, headOfReceipt, mergeOfReceipt).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, mergeOfReceipt.SHA)
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+				run(t, board)
 
-			postPullRequestWith(t, board, "delivery-1", "pull_request_closed_merged.json", func(payload map[string]any) {
-				payload["pull_request"].(map[string]any)["merge_commit_sha"] = mergeOfReceipt.SHA
+				postPullRequestWith(t, board, "delivery-1", "pull_request_closed_merged.json", func(payload map[string]any) {
+					payload["pull_request"].(map[string]any)["merge_commit_sha"] = mergeOfReceipt.SHA
+				})
+				postRecorded(t, board, "delivery-2", "push", "push_to_the_default_branch.json")
+
+				requireCommits(t, dataFolder, []pipeline.Commit{mergeOfReceipt, headOfReceipt, addRetryToPayments})
+				require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, pushedHead.SHA))
 			})
-			postRecorded(t, board, "delivery-2", "push", "push_to_the_default_branch.json")
-
-			requireCommits(t, dataFolder, []pipeline.Commit{mergeOfReceipt, headOfReceipt, addRetryToPayments})
-			require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, pushedHead.SHA))
 		})
 
 		t.Run("the head commit of a pull request closed with no merge leaves the store with its runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, []pipeline.Run{reviewedBefore}, nil))
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			opened := storeIn(t, dataFolder)
-			_, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, pushedHead.SHA)
-			require.NoError(t, err)
-			require.False(t, found)
-			require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, pushedHead.SHA))
+				requireNoDeliveryToWork(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				_, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, pushedHead.SHA)
+				require.NoError(t, err)
+				require.False(t, found)
+				require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, pushedHead.SHA))
+			})
 		})
 
 		t.Run("a closed delivery of a merged pull request that the store does not hold keeps it as merged", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_merged.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_merged.json")
 
-			requirePullRequests(t, dataFolder, []pipeline.PullRequest{mergedReceipt})
+				requirePullRequests(t, dataFolder, []pipeline.PullRequest{mergedReceipt})
+			})
 		})
 
 		t.Run("a closed delivery with no merge of a pull request that the store does not hold changes no pull request", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
-			require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptByEmail, openedHead, nil, nil))
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptByEmail, openedHead, nil, nil))
+				run(t, board)
 
-			postPullRequestWith(t, board, "delivery-1", "pull_request_closed_with_no_merge.json", func(payload map[string]any) {
-				payload["number"] = 62
-				payload["pull_request"].(map[string]any)["number"] = 62
+				postPullRequestWith(t, board, "delivery-1", "pull_request_closed_with_no_merge.json", func(payload map[string]any) {
+					payload["number"] = 62
+					payload["pull_request"].(map[string]any)["number"] = 62
+				})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.PullRequest{receiptByEmail}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 			})
-
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, []pipeline.PullRequest{receiptByEmail}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 		})
 
 		closedRefusals := []struct {
@@ -1331,37 +1474,41 @@ func TestWorker(t *testing.T) {
 		}
 		for _, refusal := range closedRefusals {
 			t.Run("an error of the store at the close of "+refusal.name+" makes the worker try it again, and the change is kept when the store works again", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				log := &runningLog{}
-				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
-				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, nil, nil))
-				operator := asOperator(t, dataFolder)
-				execute(t, operator, refusal.trigger)
-				run(t, board)
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
+					require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, receiptAtPushedHead, pushedHead, nil, nil))
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, refusal.trigger)
+					run(t, board)
 
-				postRecorded(t, board, "delivery-1", "pull_request", refusal.file)
+					postRecorded(t, board, "delivery-1", "pull_request", refusal.file)
 
-				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-				require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-				execute(t, operator, `DROP TRIGGER refuse`)
-				requirePullRequests(t, dataFolder, refusal.expected)
-				requireNoDeliveryToWork(t, dataFolder)
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+					execute(t, operator, `DROP TRIGGER refuse`)
+					requirePullRequests(t, dataFolder, refusal.expected)
+					requireNoDeliveryToWork(t, dataFolder)
+				})
 			})
 		}
 
 		t.Run("each read of GitHub for a pull request ends after 10 seconds with no answer", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := gitHubOfTheHead(openedHead, queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
-			board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheHead(openedHead, queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
 
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Len(t, gitHub.timesLeftOfRequests(), 5)
-			for _, timeLeft := range gitHub.timesLeftOfRequests() {
-				require.Greater(t, timeLeft, 9*time.Second)
-				require.LessOrEqual(t, timeLeft, 10*time.Second)
-			}
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Len(t, gitHub.timesLeftOfRequests(), 5)
+				for _, timeLeft := range gitHub.timesLeftOfRequests() {
+					require.Greater(t, timeLeft, 9*time.Second)
+					require.LessOrEqual(t, timeLeft, 10*time.Second)
+				}
+			})
 		})
 
 		refusedReads := []struct {
@@ -1375,41 +1522,45 @@ func TestWorker(t *testing.T) {
 		}
 		for _, refused := range refusedReads {
 			t.Run("when GitHub refuses "+refused.name+", the pull request is not kept, the log names the repository, the delivery ID and the cause, the delivery counts as worked, and the repository is marked to backfill", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				log := &runningLog{}
-				gitHub := gitHubOfTheHead(openedHead, queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second))).
-					answer(refused.request, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfTheHead(openedHead, queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second))).
+						answer(refused.request, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+					board := runningBoardWithCommit(t, dataFolder, gitHub, log)
 
-				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+					postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
 
-				requireNoDeliveryToWork(t, dataFolder)
-				requireLogged(t, log, `level=WARN msg="the worker cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill" repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
-				requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
-				opened := storeIn(t, dataFolder)
-				require.Empty(t, pullRequestsIn(t, opened, paymentsOfOctoOrg))
-				_, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, openedHead.SHA)
-				require.NoError(t, err)
-				require.False(t, found)
-				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+					requireNoDeliveryToWork(t, dataFolder)
+					requireLogged(t, log, `level=WARN msg="the worker cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill" repository=octo-org/payments delivery=delivery-1 error="github.com answered 500: Server Error"`)
+					requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+					opened := storeIn(t, dataFolder)
+					require.Empty(t, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+					_, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, openedHead.SHA)
+					require.NoError(t, err)
+					require.False(t, found)
+					require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				})
 			})
 		}
 
 		t.Run("a board whose GitHub App is not set up keeps no pull request, logs the cause, and marks the repository to backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHubOfTheHead(openedHead).httpClient()})
-			require.NoError(t, err)
-			holdCommit(t, dataFolder)
-			delivery := github.Delivery{ID: "delivery-1", Event: "pull_request", Payload: []byte(recordedPayload(t, "pull_request_opened.json"))}
-			require.NoError(t, storeIn(t, dataFolder).KeepDelivery(context.Background(), delivery, time.Now()))
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHubOfTheHead(openedHead).httpClient()})
+				require.NoError(t, err)
+				holdCommit(t, dataFolder)
+				delivery := github.Delivery{ID: "delivery-1", Event: "pull_request", Payload: []byte(recordedPayload(t, "pull_request_opened.json"))}
+				require.NoError(t, storeIn(t, dataFolder).KeepDelivery(context.Background(), delivery, time.Now()))
 
-			run(t, board)
+				run(t, board)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the setup of the GitHub App has not ended"`)
-			require.Empty(t, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `repository=octo-org/payments delivery=delivery-1 error="the setup of the GitHub App has not ended"`)
+				require.Empty(t, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		gitHubOfABackfill := func(open ...pipeline.PullRequest) *fakeGitHub {
@@ -1424,170 +1575,186 @@ func TestWorker(t *testing.T) {
 		}
 
 		t.Run("a pull request that a delivery changes during a backfill of its repository keeps the change, and the backfill does not write the pull request as it read it before", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := gitHubOfABackfill(receiptAtPushedHead)
-			held := &holdingGitHub{gitHub: gitHub, held: "/commits/" + pushedHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
-			run(t, board)
-			within(t, held.arrived)
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_edited.json")
-			requireNoDeliveryToWork(t, dataFolder)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfABackfill(receiptAtPushedHead)
+				held := &holdingGitHub{gitHub: gitHub, held: "/commits/" + pushedHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_edited.json")
+				requireNoDeliveryToWork(t, dataFolder)
 
-			close(held.release)
+				close(held.release)
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
-			renamed := receiptAtPushedHead
-			renamed.Title = "Send the refund receipt to the card holder"
-			require.Equal(t, []pipeline.PullRequest{renamed}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-			require.Len(t, requestsOf(gitHub, "state=open"), 1)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
+				renamed := receiptAtPushedHead
+				renamed.Title = "Send the refund receipt to the card holder"
+				require.Equal(t, []pipeline.PullRequest{renamed}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Len(t, requestsOf(gitHub, "state=open"), 1)
+			})
 		})
 
 		t.Run("the pull requests that deliveries open during a backfill of their repository, after the backfill read the open pull requests, stay after the backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			held := &holdingGitHub{gitHub: gitHubOfABackfill(), held: "state=closed", arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
-			run(t, board)
-			within(t, held.arrived)
-			receiptByText := pipeline.PullRequest{Number: 62, Title: "Send the refund receipt by text message", URL: "https://github.com/octo-org/payments/pull/62", HeadSHA: pushedHead.SHA}
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
-			postPullRequestWith(t, board, "delivery-2", "pull_request_opened.json", func(payload map[string]any) {
-				pullRequest := payload["pull_request"].(map[string]any)
-				maps.Copy(pullRequest, map[string]any{"number": receiptByText.Number, "title": receiptByText.Title, "html_url": receiptByText.URL})
-				pullRequest["head"].(map[string]any)["sha"] = receiptByText.HeadSHA
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				held := &holdingGitHub{gitHub: gitHubOfABackfill(), held: "state=closed", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				receiptByText := pipeline.PullRequest{Number: 62, Title: "Send the refund receipt by text message", URL: "https://github.com/octo-org/payments/pull/62", HeadSHA: pushedHead.SHA}
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+				postPullRequestWith(t, board, "delivery-2", "pull_request_opened.json", func(payload map[string]any) {
+					pullRequest := payload["pull_request"].(map[string]any)
+					maps.Copy(pullRequest, map[string]any{"number": receiptByText.Number, "title": receiptByText.Title, "html_url": receiptByText.URL})
+					pullRequest["head"].(map[string]any)["sha"] = receiptByText.HeadSHA
+				})
+				requireNoDeliveryToWork(t, dataFolder)
+
+				close(held.release)
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				require.Equal(t, []pipeline.PullRequest{receiptByText, receiptByEmail}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 			})
-			requireNoDeliveryToWork(t, dataFolder)
-
-			close(held.release)
-
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
-			require.Equal(t, []pipeline.PullRequest{receiptByText, receiptByEmail}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 		})
 
 		t.Run("a pull request that a delivery closes during a backfill of its repository stays closed after the backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			held := &holdingGitHub{gitHub: gitHubOfABackfill(receiptAtPushedHead), held: "/commits/" + pushedHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
-			run(t, board)
-			within(t, held.arrived)
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
-			requireNoDeliveryToWork(t, dataFolder)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				held := &holdingGitHub{gitHub: gitHubOfABackfill(receiptAtPushedHead), held: "/commits/" + pushedHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_closed_with_no_merge.json")
+				requireNoDeliveryToWork(t, dataFolder)
 
-			close(held.release)
+				close(held.release)
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
-			require.Empty(t, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				require.Empty(t, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a merged pull request that a delivery edits while the backfill reads the merged pull requests keeps the edit", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			mergedBefore := mergedReceipt
-			mergedBefore.Title = "Send the refund receipt by email"
-			gitHub := gitHubOfABackfill().answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, mergedBefore)
-			held := &holdingGitHub{gitHub: gitHub, held: "state=closed", arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
-			run(t, board)
-			within(t, held.arrived)
-			postPullRequestWith(t, board, "delivery-1", "pull_request_closed_merged.json", func(payload map[string]any) { payload["action"] = "edited" })
-			requireNoDeliveryToWork(t, dataFolder)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				mergedBefore := mergedReceipt
+				mergedBefore.Title = "Send the refund receipt by email"
+				gitHub := gitHubOfABackfill().answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, mergedBefore)
+				held := &holdingGitHub{gitHub: gitHub, held: "state=closed", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				postPullRequestWith(t, board, "delivery-1", "pull_request_closed_merged.json", func(payload map[string]any) { payload["action"] = "edited" })
+				requireNoDeliveryToWork(t, dataFolder)
 
-			close(held.release)
+				close(held.release)
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
-			require.Equal(t, []pipeline.PullRequest{mergedReceipt}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				require.Equal(t, []pipeline.PullRequest{mergedReceipt}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a pull request that a delivery changes before a backfill reads the open pull requests is written as the backfill reads it", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			held := &holdingGitHub{gitHub: gitHubOfABackfill(receiptAtPushedHead), held: "/commits?", arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
-			run(t, board)
-			within(t, held.arrived)
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_edited.json")
-			requireNoDeliveryToWork(t, dataFolder)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				held := &holdingGitHub{gitHub: gitHubOfABackfill(receiptAtPushedHead), held: "/commits?", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_edited.json")
+				requireNoDeliveryToWork(t, dataFolder)
 
-			close(held.release)
+				close(held.release)
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=1`)
-			require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=1`)
+				require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a pull request that a delivery changes while the backfill reads the open pull requests keeps the change", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			held := &holdingGitHub{gitHub: gitHubOfABackfill(receiptAtPushedHead), held: "state=open", arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
-			run(t, board)
-			within(t, held.arrived)
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_edited.json")
-			requireNoDeliveryToWork(t, dataFolder)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				held := &holdingGitHub{gitHub: gitHubOfABackfill(receiptAtPushedHead), held: "state=open", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_edited.json")
+				requireNoDeliveryToWork(t, dataFolder)
 
-			close(held.release)
+				close(held.release)
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
-			renamed := receiptAtPushedHead
-			renamed.Title = "Send the refund receipt to the card holder"
-			require.Equal(t, []pipeline.PullRequest{renamed}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
+				renamed := receiptAtPushedHead
+				renamed.Title = "Send the refund receipt to the card holder"
+				require.Equal(t, []pipeline.PullRequest{renamed}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a pull request delivery of another repository during a backfill does not keep the backfill from writing the pull request with the same number", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := gitHubOfABackfill(receiptAtPushedHead).
-				answerCommit(ledgerOfOctoOrg, tokenOfOctoOrg, openedHead).
-				answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, openedHead.SHA)
-			held := &holdingGitHub{gitHub: gitHub, held: "octo-org/payments/commits/" + pushedHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			opened := storeIn(t, dataFolder)
-			installRepositories(t, opened, paymentsOfOctoOrg, ledgerOfOctoOrg)
-			require.NoError(t, opened.MarkBackfilled(context.Background(), ledgerOfOctoOrg.ID, nil))
-			run(t, board)
-			within(t, held.arrived)
-			postPullRequestWith(t, board, "delivery-1", "pull_request_opened.json", func(payload map[string]any) {
-				maps.Copy(payload["repository"].(map[string]any), map[string]any{"id": ledgerOfOctoOrg.ID, "name": "ledger", "full_name": "octo-org/ledger"})
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfABackfill(receiptAtPushedHead).
+					answerCommit(ledgerOfOctoOrg, tokenOfOctoOrg, openedHead).
+					answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, openedHead.SHA)
+				held := &holdingGitHub{gitHub: gitHub, held: "octo-org/payments/commits/" + pushedHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, paymentsOfOctoOrg, ledgerOfOctoOrg)
+				require.NoError(t, opened.MarkBackfilled(context.Background(), ledgerOfOctoOrg.ID, nil))
+				run(t, board)
+				within(t, held.arrived)
+				postPullRequestWith(t, board, "delivery-1", "pull_request_opened.json", func(payload map[string]any) {
+					maps.Copy(payload["repository"].(map[string]any), map[string]any{"id": ledgerOfOctoOrg.ID, "name": "ledger", "full_name": "octo-org/ledger"})
+				})
+				requireNoDeliveryToWork(t, dataFolder)
+
+				close(held.release)
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=1`)
+				require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 			})
-			requireNoDeliveryToWork(t, dataFolder)
-
-			close(held.release)
-
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=1`)
-			require.Equal(t, []pipeline.PullRequest{receiptAtPushedHead}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 		})
 
 		t.Run("a head commit that the backfill read for one pull request keeps its runs for a later pull request with the same head commit, also when a delivery took it out of the store in between", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			byPostHead := pipeline.Commit{SHA: "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d", Subject: "Send the refund receipt by post"}
-			receiptByPost := pipeline.PullRequest{Number: 63, Title: "Send the refund receipt by post", URL: "https://github.com/octo-org/payments/pull/63", HeadSHA: byPostHead.SHA}
-			receiptByText := pipeline.PullRequest{Number: 62, Title: "Send the refund receipt by text message", URL: "https://github.com/octo-org/payments/pull/62", HeadSHA: openedHead.SHA}
-			gitHub := gitHubOfABackfill(receiptByEmail, receiptByPost, receiptByText).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, openedHead.SHA, reviewedBefore).
-				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, byPostHead).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, byPostHead.SHA)
-			held := &holdingGitHub{gitHub: gitHub, held: "/commits/" + byPostHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
-			run(t, board)
-			within(t, held.arrived)
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_synchronize.json")
-			requireNoDeliveryToWork(t, dataFolder)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				byPostHead := pipeline.Commit{SHA: "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d", Subject: "Send the refund receipt by post"}
+				receiptByPost := pipeline.PullRequest{Number: 63, Title: "Send the refund receipt by post", URL: "https://github.com/octo-org/payments/pull/63", HeadSHA: byPostHead.SHA}
+				receiptByText := pipeline.PullRequest{Number: 62, Title: "Send the refund receipt by text message", URL: "https://github.com/octo-org/payments/pull/62", HeadSHA: openedHead.SHA}
+				gitHub := gitHubOfABackfill(receiptByEmail, receiptByPost, receiptByText).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, openedHead.SHA, reviewedBefore).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, byPostHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, byPostHead.SHA)
+				held := &holdingGitHub{gitHub: gitHub, held: "/commits/" + byPostHead.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_synchronize.json")
+				requireNoDeliveryToWork(t, dataFolder)
 
-			close(held.release)
+				close(held.release)
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.PullRequest{receiptByPost, receiptByText, receiptAtPushedHead}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, opened, paymentsOfOctoOrg, openedHead.SHA))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.PullRequest{receiptByPost, receiptByText, receiptAtPushedHead}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{reviewedBefore}, runsIn(t, opened, paymentsOfOctoOrg, openedHead.SHA))
+			})
 		})
 
 		storeErrors := []struct {
@@ -1613,57 +1780,63 @@ func TestWorker(t *testing.T) {
 		}
 		for _, storeError := range storeErrors {
 			t.Run("an error of the store at "+storeError.name+" makes the worker try the pull request again before it reads GitHub, and the pull request is kept when the store works again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfTheHead(openedHead)
+					board := boardWithCommit(t, dataFolder, gitHub, log)
+					storeError.prepare(t, storeIn(t, dataFolder))
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, storeError.refuse)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Empty(t, requestsOf(gitHub, "/commits/"))
+					execute(t, operator, storeError.restore)
+					requirePullRequests(t, dataFolder, []pipeline.PullRequest{receiptByEmail})
+					requireNoDeliveryToWork(t, dataFolder)
+				})
+			})
+		}
+
+		t.Run("an error of the store at the keep of the pull request makes the worker try it again, and the pull request is kept when the store works again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				log := &runningLog{}
-				gitHub := gitHubOfTheHead(openedHead)
-				board := boardWithCommit(t, dataFolder, gitHub, log)
-				storeError.prepare(t, storeIn(t, dataFolder))
+				board := boardWithCommit(t, dataFolder, gitHubOfTheHead(openedHead), log)
 				operator := asOperator(t, dataFolder)
-				execute(t, operator, storeError.refuse)
+				execute(t, operator, `CREATE TRIGGER refuse_pull_requests BEFORE INSERT ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses pull requests'); END`)
 				run(t, board)
 
 				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
 
 				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-				require.Empty(t, requestsOf(gitHub, "/commits/"))
-				execute(t, operator, storeError.restore)
+				require.Empty(t, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				execute(t, operator, `DROP TRIGGER refuse_pull_requests`)
 				requirePullRequests(t, dataFolder, []pipeline.PullRequest{receiptByEmail})
 				requireNoDeliveryToWork(t, dataFolder)
 			})
-		}
-
-		t.Run("an error of the store at the keep of the pull request makes the worker try it again, and the pull request is kept when the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardWithCommit(t, dataFolder, gitHubOfTheHead(openedHead), log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, `CREATE TRIGGER refuse_pull_requests BEFORE INSERT ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses pull requests'); END`)
-			run(t, board)
-
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
-
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-			require.Empty(t, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-			execute(t, operator, `DROP TRIGGER refuse_pull_requests`)
-			requirePullRequests(t, dataFolder, []pipeline.PullRequest{receiptByEmail})
-			requireNoDeliveryToWork(t, dataFolder)
 		})
 
 		t.Run("an error of the store at the mark to backfill after a refusal of GitHub makes the worker try the pull request again, and the repository is marked to backfill when the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := gitHubOfTheHead(openedHead).answer(fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/commits/%s?per_page=1 Bearer %s", openedHead.SHA, tokenOfOctoOrg), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			board := boardWithCommit(t, dataFolder, gitHub, log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, `CREATE TRIGGER refuse_backfills BEFORE DELETE ON backfills BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfTheHead(openedHead).answer(fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/commits/%s?per_page=1 Bearer %s", openedHead.SHA, tokenOfOctoOrg), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := boardWithCommit(t, dataFolder, gitHub, log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_backfills BEFORE DELETE ON backfills BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
-			execute(t, operator, `DROP TRIGGER refuse_backfills`)
-			requireNoDeliveryToWork(t, dataFolder)
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				execute(t, operator, `DROP TRIGGER refuse_backfills`)
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 	})
 
@@ -1677,220 +1850,244 @@ func TestWorker(t *testing.T) {
 		}
 		for name, other := range others {
 			t.Run(name+" changes no repository, and counts as worked", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				board := runningBoard(t, dataFolder, io.Discard)
-				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board := runningBoard(t, dataFolder, io.Discard)
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-				requireAccepted(t, postDelivery(board, "delivery-2", other.event, other.payload, signedWith(webhookSecretOfTheApp, other.payload)))
+					requireAccepted(t, postDelivery(board, "delivery-2", other.event, other.payload, signedWith(webhookSecretOfTheApp, other.payload)))
 
-				requireNoDeliveryToWork(t, dataFolder)
-				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
-				require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, dataFolder))
+					requireNoDeliveryToWork(t, dataFolder)
+					requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+					require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, dataFolder))
+				})
 			})
 		}
 
 		for _, event := range []string{"installation", "workflow_run", "workflow_job", "push", "pull_request"} {
 			t.Run("a delivery of the event "+event+" that the worker cannot read is logged with its delivery ID, counts as worked, and the next delivery is worked", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				log := &runningLog{}
-				board := runningBoard(t, dataFolder, log)
-				cut := `{"action":"created","installation":`
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					board := runningBoard(t, dataFolder, log)
+					cut := `{"action":"created","installation":`
 
-				requireAccepted(t, postDelivery(board, "delivery-cut-short", event, cut, signedWith(webhookSecretOfTheApp, cut)))
-				postRecorded(t, board, "delivery-2", "installation", "installation_created.json")
+					requireAccepted(t, postDelivery(board, "delivery-cut-short", event, cut, signedWith(webhookSecretOfTheApp, cut)))
+					postRecorded(t, board, "delivery-2", "installation", "installation_created.json")
 
-				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
-				requireNoDeliveryToWork(t, dataFolder)
-				require.Contains(t, log.String(), "delivery-cut-short")
+					requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+					requireNoDeliveryToWork(t, dataFolder)
+					require.Contains(t, log.String(), "delivery-cut-short")
+				})
 			})
 		}
 	})
 
 	t.Run("error of the store", func(t *testing.T) {
 		t.Run("the worker tries a delivery again after 1 second, then after twice the last wait, with no other delivery, until the store works again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, refuseInstallations)
-			keepWithNoSignal(t, dataFolder, "delivery-1", "installation", "installation_created.json")
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, refuseInstallations)
+				keepWithNoSignal(t, dataFolder, "delivery-1", "installation", "installation_created.json")
 
-			run(t, board)
+				run(t, board)
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 2 }, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, []string{"1s", "2s"}, waitsAfterErrors(log)[:2])
-			times := timesOfErrors(t, log)
-			require.InDelta(t, 1.0, times[1].Sub(times[0]).Seconds(), 0.25)
-			execute(t, operator, `DROP TRIGGER refuse_installations`)
-			opened := storeIn(t, dataFolder)
-			require.Never(t, func() bool {
-				_, found, err := opened.DeliveryToWork(context.Background())
-				return err == nil && !found
-			}, 1500*time.Millisecond, 20*time.Millisecond)
-			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
-			requireNoDeliveryToWork(t, dataFolder)
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 2 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, []string{"1s", "2s"}, waitsAfterErrors(log)[:2])
+				times := timesOfErrors(t, log)
+				require.InDelta(t, 1.0, times[1].Sub(times[0]).Seconds(), 0.25)
+				execute(t, operator, `DROP TRIGGER refuse_installations`)
+				opened := storeIn(t, dataFolder)
+				require.Never(t, func() bool {
+					_, found, err := opened.DeliveryToWork(context.Background())
+					return err == nil && !found
+				}, 1500*time.Millisecond, 20*time.Millisecond)
+				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+				requireNoDeliveryToWork(t, dataFolder)
+			})
 		})
 
 		t.Run("after the worker works the delivery that failed, the first wait after the next error is 1 second again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, refuseInstallations)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			run(t, board)
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 2 }, 5*time.Second, 10*time.Millisecond)
-			execute(t, operator, `DROP TRIGGER refuse_installations`)
-			requireNoDeliveryToWork(t, dataFolder)
-			errorsBefore := len(waitsAfterErrors(log))
-			execute(t, operator, refuseInstallations)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, refuseInstallations)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				run(t, board)
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 2 }, 5*time.Second, 10*time.Millisecond)
+				execute(t, operator, `DROP TRIGGER refuse_installations`)
+				requireNoDeliveryToWork(t, dataFolder)
+				errorsBefore := len(waitsAfterErrors(log))
+				execute(t, operator, refuseInstallations)
 
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_added.json")
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_added.json")
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) > errorsBefore }, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, "1s", waitsAfterErrors(log)[errorsBefore])
-			execute(t, operator, `DROP TRIGGER refuse_installations`)
-			requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, ledgerOfOctoOrg, paymentsOfOctoOrg})
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) > errorsBefore }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, "1s", waitsAfterErrors(log)[errorsBefore])
+				execute(t, operator, `DROP TRIGGER refuse_installations`)
+				requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, ledgerOfOctoOrg, paymentsOfOctoOrg})
+			})
 		})
 
 		t.Run("after the worker works a delivery, the first wait after the next error is 1 second again, also when the error comes in the same pass", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
-			operator := asOperator(t, dataFolder)
-			execute(t, operator, refuseInstallations)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			run(t, board)
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 2 }, 5*time.Second, 10*time.Millisecond)
-			swap, err := operator.Begin()
-			require.NoError(t, err)
-			_, err = swap.Exec(`DROP TRIGGER refuse_installations`)
-			require.NoError(t, err)
-			_, err = swap.Exec(`CREATE TRIGGER refuse_invoices BEFORE INSERT ON repositories WHEN NEW.id = 718302612 BEGIN SELECT RAISE(ABORT, 'the store refuses invoices'); END`)
-			require.NoError(t, err)
-			require.NoError(t, swap.Commit())
-			errorsBefore := len(waitsAfterErrors(log))
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, refuseInstallations)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				run(t, board)
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 2 }, 5*time.Second, 10*time.Millisecond)
+				swap, err := operator.Begin()
+				require.NoError(t, err)
+				_, err = swap.Exec(`DROP TRIGGER refuse_installations`)
+				require.NoError(t, err)
+				_, err = swap.Exec(`CREATE TRIGGER refuse_invoices BEFORE INSERT ON repositories WHEN NEW.id = 718302612 BEGIN SELECT RAISE(ABORT, 'the store refuses invoices'); END`)
+				require.NoError(t, err)
+				require.NoError(t, swap.Commit())
+				errorsBefore := len(waitsAfterErrors(log))
 
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_added.json")
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_added.json")
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) > errorsBefore }, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, "1s", waitsAfterErrors(log)[errorsBefore])
-			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
-			execute(t, operator, `DROP TRIGGER refuse_invoices`)
-			requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, ledgerOfOctoOrg, paymentsOfOctoOrg})
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) > errorsBefore }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, "1s", waitsAfterErrors(log)[errorsBefore])
+				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+				execute(t, operator, `DROP TRIGGER refuse_invoices`)
+				requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, ledgerOfOctoOrg, paymentsOfOctoOrg})
+			})
 		})
 
 		t.Run("after an error of the store at the read of the next delivery, the worker reads again, with no other delivery", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
-			operator := asOperator(t, dataFolder)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			execute(t, operator, `ALTER TABLE deliveries RENAME TO deliveries_aside`)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
+				operator := asOperator(t, dataFolder)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				execute(t, operator, `ALTER TABLE deliveries RENAME TO deliveries_aside`)
 
-			run(t, board)
+				run(t, board)
 
-			require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 2 }, 5*time.Second, 10*time.Millisecond)
-			require.Equal(t, []string{"1s", "2s"}, waitsAfterErrors(log)[:2])
-			execute(t, operator, `ALTER TABLE deliveries_aside RENAME TO deliveries`)
-			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
-			requireNoDeliveryToWork(t, dataFolder)
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 2 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, []string{"1s", "2s"}, waitsAfterErrors(log)[:2])
+				execute(t, operator, `ALTER TABLE deliveries_aside RENAME TO deliveries`)
+				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+				requireNoDeliveryToWork(t, dataFolder)
+			})
 		})
 	})
 
 	t.Run("order", func(t *testing.T) {
 		t.Run("the worker works the deliveries one after the other, in the order received", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
-			postRecorded(t, board, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "installation", "installation_created.json")
-			postRecorded(t, board, "c1d2e3f4-cb5e-11f0-8a4b-1c2d3e4f5a6b", "installation_repositories", "installation_repositories_added.json")
-			postRecorded(t, board, "a0b1c2d3-cb5e-11f0-b1c2-3d4e5f6a7b8c", "installation", "installation_deleted.json")
-			postRecorded(t, board, "0e7d6c5b-cb5e-11f0-9e8f-4a5b6c7d8e9f", "installation_repositories", "installation_repositories_added.json")
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
+				postRecorded(t, board, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "installation", "installation_created.json")
+				postRecorded(t, board, "c1d2e3f4-cb5e-11f0-8a4b-1c2d3e4f5a6b", "installation_repositories", "installation_repositories_added.json")
+				postRecorded(t, board, "a0b1c2d3-cb5e-11f0-b1c2-3d4e5f6a7b8c", "installation", "installation_deleted.json")
+				postRecorded(t, board, "0e7d6c5b-cb5e-11f0-9e8f-4a5b6c7d8e9f", "installation_repositories", "installation_repositories_added.json")
 
-			run(t, board)
+				run(t, board)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg})
+				requireNoDeliveryToWork(t, dataFolder)
+				requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg})
+			})
 		})
 	})
 
 	t.Run("new delivery", func(t *testing.T) {
 		t.Run("a delivery that comes in while the worker has no work is worked within a few seconds", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board := runningBoard(t, dataFolder, io.Discard)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			requireNoDeliveryToWork(t, dataFolder)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoard(t, dataFolder, io.Discard)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				requireNoDeliveryToWork(t, dataFolder)
 
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+				requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+			})
 		})
 	})
 
 	t.Run("restart", func(t *testing.T) {
 		t.Run("a server that starts on a store with deliveries that were not worked works them in the order received, with no new delivery", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
-			postRecorded(t, first, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "installation", "installation_created.json")
-			postRecorded(t, first, "c1d2e3f4-cb5e-11f0-8a4b-1c2d3e4f5a6b", "installation_repositories", "installation_repositories_removed.json")
-			require.NoError(t, first.Close())
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
+				postRecorded(t, first, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "installation", "installation_created.json")
+				postRecorded(t, first, "c1d2e3f4-cb5e-11f0-8a4b-1c2d3e4f5a6b", "installation_repositories", "installation_repositories_removed.json")
+				require.NoError(t, first.Close())
 
-			runningBoard(t, dataFolder, io.Discard)
+				runningBoard(t, dataFolder, io.Discard)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+				requireNoDeliveryToWork(t, dataFolder)
+				requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+			})
 		})
 
 		t.Run("after a restart, the deliveries that were not worked before the stop are worked before a delivery that comes in after the restart", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
-			postRecorded(t, first, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "installation", "installation_created.json")
-			postRecorded(t, first, "c1d2e3f4-cb5e-11f0-8a4b-1c2d3e4f5a6b", "installation_repositories", "installation_repositories_removed.json")
-			require.NoError(t, first.Close())
-			restarted := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
-			postRecorded(t, restarted, "0e7d6c5b-cb5e-11f0-9e8f-4a5b6c7d8e9f", "installation", "installation_deleted.json")
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
+				postRecorded(t, first, "f3c9a8e1-cb5e-11f0-9d6e-7b2a4c1f8e55", "installation", "installation_created.json")
+				postRecorded(t, first, "c1d2e3f4-cb5e-11f0-8a4b-1c2d3e4f5a6b", "installation_repositories", "installation_repositories_removed.json")
+				require.NoError(t, first.Close())
+				restarted := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), io.Discard)
+				postRecorded(t, restarted, "0e7d6c5b-cb5e-11f0-9e8f-4a5b6c7d8e9f", "installation", "installation_deleted.json")
 
-			run(t, restarted)
+				run(t, restarted)
 
-			requireNoDeliveryToWork(t, dataFolder)
-			requireRepositories(t, dataFolder, nil)
+				requireNoDeliveryToWork(t, dataFolder)
+				requireRepositories(t, dataFolder, nil)
+			})
 		})
 
 		t.Run("a delivery that was worked before a stop is not worked again after the restart, and the installations and the repositories stay", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			firstLog := &runningLog{}
-			first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), firstLog)
-			stopFirst := runUntilStopped(t, first)
-			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
-			requireNoDeliveryToWork(t, dataFolder)
-			stopFirst()
-			require.NoError(t, first.Close())
-			require.Contains(t, firstLog.String(), "installation=52817394")
-			restartLog := &runningLog{}
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				firstLog := &runningLog{}
+				first := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), firstLog)
+				stopFirst := runUntilStopped(t, first)
+				postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
+				requireNoDeliveryToWork(t, dataFolder)
+				stopFirst()
+				require.NoError(t, first.Close())
+				require.Contains(t, firstLog.String(), "installation=52817394")
+				restartLog := &runningLog{}
 
-			restarted := runningBoard(t, dataFolder, restartLog)
+				restarted := runningBoard(t, dataFolder, restartLog)
 
-			requireAccepted(t, postDelivery(restarted, "delivery-2", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload)))
-			requireNoDeliveryToWork(t, dataFolder)
-			require.NotContains(t, restartLog.String(), "installation=52817394")
-			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
-			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, dataFolder))
+				requireAccepted(t, postDelivery(restarted, "delivery-2", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload)))
+				requireNoDeliveryToWork(t, dataFolder)
+				require.NotContains(t, restartLog.String(), "installation=52817394")
+				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+				require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, dataFolder))
+			})
 		})
 	})
 
 	t.Run("log", func(t *testing.T) {
 		t.Run("names each installation that changed, its account, and the number of repositories that it added and removed", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := runningBoard(t, dataFolder, log)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := runningBoard(t, dataFolder, log)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
-			require.Contains(t, log.String(), "installation=52817394 account=octo-org added=2 removed=0")
-			require.Contains(t, log.String(), "installation=52817394 account=octo-org added=0 removed=1")
-			require.NotContains(t, log.String(), "level=ERROR")
+				requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+				require.Contains(t, log.String(), "installation=52817394 account=octo-org added=2 removed=0")
+				require.Contains(t, log.String(), "installation=52817394 account=octo-org added=0 removed=1")
+				require.NotContains(t, log.String(), "level=ERROR")
+			})
 		})
 	})
 }
@@ -1953,12 +2150,64 @@ func run(t *testing.T, board *server.Server) {
 func runUntilStopped(t *testing.T, board *server.Server) func() {
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
-	go func() { stopped <- board.Run(ctx) }()
+	go func() { stopped <- board.Serve(ctx, newMemoryListener()) }()
 	return func() {
 		stop()
 		require.NoError(t, within(t, stopped))
 	}
 }
+
+type memoryListener struct {
+	connections chan net.Conn
+	closed      chan struct{}
+	close       sync.Once
+}
+
+func newMemoryListener() *memoryListener {
+	return &memoryListener{connections: make(chan net.Conn), closed: make(chan struct{})}
+}
+
+func (l *memoryListener) Accept() (net.Conn, error) {
+	select {
+	case connection := <-l.connections:
+		return connection, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *memoryListener) Close() error {
+	l.close.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *memoryListener) Addr() net.Addr {
+	return memoryAddress{}
+}
+
+func (l *memoryListener) client(t *testing.T) *http.Client {
+	transport := &http.Transport{DialContext: l.dial}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func (l *memoryListener) dial(ctx context.Context, _, _ string) (net.Conn, error) {
+	board, page := net.Pipe()
+	select {
+	case l.connections <- board:
+		return page, nil
+	case <-l.closed:
+		return nil, errors.New("the board does not listen")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+type memoryAddress struct{}
+
+func (memoryAddress) Network() string { return "memory" }
+
+func (memoryAddress) String() string { return "memory" }
 
 func recordedPayload(t *testing.T, file string) string {
 	payload, err := os.ReadFile(filepath.Join("..", "github", "testdata", file))
@@ -2011,7 +2260,10 @@ func installationsIn(t *testing.T, dataFolder string) map[int64]string {
 	return installations
 }
 
-var addRetryToPayments = pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client", Author: "Mona Lisa", CommittedAt: time.Date(2026, 11, 26, 10, 1, 58, 0, time.UTC)}
+// testing/synctest starts the fake clock of each bubble at this time
+var fakeClockStart = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+var addRetryToPayments = pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client", Author: "Mona Lisa", CommittedAt: fakeClockStart.Add(-38 * time.Hour)}
 
 func boardWithCommit(t *testing.T, dataFolder string, gitHub *fakeGitHub, log io.Writer) *server.Server {
 	board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)

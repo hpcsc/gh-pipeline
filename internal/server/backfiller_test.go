@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -33,7 +34,7 @@ func TestBackfiller(t *testing.T) {
 	t.Run("backfill", func(t *testing.T) {
 		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
 		addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
-		yesterday := time.Now().UTC().Truncate(time.Second).Add(-24 * time.Hour)
+		yesterday := fakeClockStart.Add(-24 * time.Hour)
 		refundRetryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry the refund client on a timeout"}
 		refundLedgerHead := pipeline.Commit{SHA: "6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b", Subject: "Show refunds in the ledger"}
 		refundRetry := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: refundRetryHead.SHA}
@@ -56,161 +57,175 @@ func TestBackfiller(t *testing.T) {
 		}
 
 		t.Run("after the commits, the backfill keeps each open pull request with the runs and jobs of its head commit, and then the merged pull requests, and the log names the number of open pull requests", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := backfillingBoard(t, dataFolder, gitHubWithPullRequests().httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, gitHubWithPullRequests().httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=4 open_pull_requests=2`)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.PullRequest{refundRetry, refundLedger, paymentRetry, paymentLog}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.Run{ciRunAt(30433900, yesterday.Add(2*time.Hour)), deployRunAt(30433910, yesterday.Add(2*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundRetryHead.SHA))
-			require.Equal(t, []pipeline.Run{ciRunAt(30433800, yesterday.Add(time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundLedgerHead.SHA))
-			require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=4 open_pull_requests=2`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.PullRequest{refundRetry, refundLedger, paymentRetry, paymentLog}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433900, yesterday.Add(2*time.Hour)), deployRunAt(30433910, yesterday.Add(2*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundRetryHead.SHA))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433800, yesterday.Add(time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundLedgerHead.SHA))
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("the backfill keeps the workflow files of the runs of the head commit of an open pull request, read at that commit", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			ciAtRefundRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: [push, pull_request]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
-			gitHub := gitHubWithPullRequests().answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ".github/workflows/ci.yml", ciAtRefundRetry)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				ciAtRefundRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: [push, pull_request]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+				gitHub := gitHubWithPullRequests().answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ".github/workflows/ci.yml", ciAtRefundRetry)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=4 open_pull_requests=2`)
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtRefundRetry}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, refundRetryHead.SHA))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=4 open_pull_requests=2`)
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtRefundRetry}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, refundRetryHead.SHA))
+			})
 		})
 
 		t.Run("an open pull request whose head commit is a commit of the default branch keeps that commit among the commits of the default branch, with the runs that the backfill read once", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			releaseRetry := pipeline.PullRequest{Number: 60, Title: "Release the retry of the payment client", URL: "https://github.com/octo-org/payments/pull/60", HeadSHA: addRetry.SHA}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, releaseRetry).
-				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry).
-				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				releaseRetry := pipeline.PullRequest{Number: 60, Title: "Release the retry of the payment client", URL: "https://github.com/octo-org/payments/pull/60", HeadSHA: addRetry.SHA}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, releaseRetry).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=1`)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.PullRequest{releaseRetry}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.Run{ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
-			require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/commits/"+addRetry.SHA+"?per_page=1")
-			require.Equal(t, 1, strings.Count(strings.Join(gitHub.requests(), "\n"), "actions/runs?head_sha="+addRetry.SHA))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=1`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.PullRequest{releaseRetry}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/commits/"+addRetry.SHA+"?per_page=1")
+				require.Equal(t, 1, strings.Count(strings.Join(gitHub.requests(), "\n"), "actions/runs?head_sha="+addRetry.SHA))
+			})
 		})
 
 		t.Run("two open pull requests with one head commit read that commit and its runs once, and count the runs once", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			sameBranch := pipeline.PullRequest{Number: 57, Title: "Retry the refund client on a timeout, for the release branch", URL: "https://github.com/octo-org/payments/pull/57", HeadSHA: refundRetryHead.SHA}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry, sameBranch).
-				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
-				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				sameBranch := pipeline.PullRequest{Number: 57, Title: "Retry the refund client on a timeout, for the release branch", URL: "https://github.com/octo-org/payments/pull/57", HeadSHA: refundRetryHead.SHA}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry, sameBranch).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=2`)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.PullRequest{refundRetry, sameBranch}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.Run{ciRunAt(30433900, yesterday.Add(2*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundRetryHead.SHA))
-			requests := strings.Join(gitHub.requests(), "\n")
-			require.Equal(t, 1, strings.Count(requests, "commits/"+refundRetryHead.SHA+"?per_page=1"))
-			require.Equal(t, 1, strings.Count(requests, "actions/runs?head_sha="+refundRetryHead.SHA))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=2`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.PullRequest{refundRetry, sameBranch}, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433900, yesterday.Add(2*time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, refundRetryHead.SHA))
+				requests := strings.Join(gitHub.requests(), "\n")
+				require.Equal(t, 1, strings.Count(requests, "commits/"+refundRetryHead.SHA+"?per_page=1"))
+				require.Equal(t, 1, strings.Count(requests, "actions/runs?head_sha="+refundRetryHead.SHA))
+			})
 		})
 
 		t.Run("the backfill keeps no run of a head commit that GitHub created before the days to keep runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			now := time.Now().UTC().Truncate(time.Second)
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
-				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, now.Add(-29*24*time.Hour)), ciRunAt(30433890, now.Add(-31*24*time.Hour))).
-				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 30)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				now := time.Now().UTC().Truncate(time.Second)
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, now.Add(-29*24*time.Hour)), ciRunAt(30433890, now.Add(-31*24*time.Hour))).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 30)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=1 open_pull_requests=1`)
-			require.Equal(t, []pipeline.Run{ciRunAt(30433900, now.Add(-29*24*time.Hour))}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, refundRetryHead.SHA))
-			require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/actions/runs/30433890/jobs?filter=latest&per_page=100")
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=1 open_pull_requests=1`)
+				require.Equal(t, []pipeline.Run{ciRunAt(30433900, now.Add(-29*24*time.Hour))}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, refundRetryHead.SHA))
+				require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/actions/runs/30433890/jobs?filter=latest&per_page=100")
+			})
 		})
 
 		t.Run("the backfill reads the merged pull requests among the 100 closed pull requests that GitHub updated last, and no later page", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			var closed []map[string]any
-			var merged []pipeline.PullRequest
-			for number := 200; number > 100; number-- {
-				closed = append(closed, map[string]any{"number": number, "title": fmt.Sprintf("Change %d", number), "state": "closed", "merged_at": "2026-11-20T09:20:01Z", "merge_commit_sha": addRetry.SHA})
-				merged = append(merged, pipeline.PullRequest{Number: number, Title: fmt.Sprintf("Change %d", number), MergeCommitSHA: addRetry.SHA})
-			}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerWithHeader("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusOK, mustJSON(closed), http.Header{
-					"Link": {`<https://api.github.com/repositories/718302541/pulls?direction=desc&page=2&per_page=100&sort=updated&state=closed>; rel="next"`},
-				}).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				var closed []map[string]any
+				var merged []pipeline.PullRequest
+				for number := 200; number > 100; number-- {
+					closed = append(closed, map[string]any{"number": number, "title": fmt.Sprintf("Change %d", number), "state": "closed", "merged_at": "2026-11-20T09:20:01Z", "merge_commit_sha": addRetry.SHA})
+					merged = append(merged, pipeline.PullRequest{Number: number, Title: fmt.Sprintf("Change %d", number), MergeCommitSHA: addRetry.SHA})
+				}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerWithHeader("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusOK, mustJSON(closed), http.Header{
+						"Link": {`<https://api.github.com/repositories/718302541/pulls?direction=desc&page=2&per_page=100&sort=updated&state=closed>; rel="next"`},
+					}).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0`)
-			require.Equal(t, merged, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0`)
+				require.Equal(t, merged, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a merged pull request with no merge commit is not kept, and the backfill finishes", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			noMergeCommit := []map[string]any{
-				{"number": 54, "title": paymentRetry.Title, "html_url": paymentRetry.URL, "state": "closed", "merged_at": "2026-11-20T09:20:01Z", "merge_commit_sha": paymentRetry.MergeCommitSHA},
-				{"number": 12, "title": "Add the first ledger", "html_url": "https://github.com/octo-org/payments/pull/12", "state": "closed", "merged_at": "2012-03-01T10:00:00Z", "merge_commit_sha": nil},
-			}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusOK, mustJSON(noMergeCommit)).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				noMergeCommit := []map[string]any{
+					{"number": 54, "title": paymentRetry.Title, "html_url": paymentRetry.URL, "state": "closed", "merged_at": "2026-11-20T09:20:01Z", "merge_commit_sha": paymentRetry.MergeCommitSHA},
+					{"number": 12, "title": "Add the first ledger", "html_url": "https://github.com/octo-org/payments/pull/12", "state": "closed", "merged_at": "2012-03-01T10:00:00Z", "merge_commit_sha": nil},
+				}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusOK, mustJSON(noMergeCommit)).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0`)
-			require.Equal(t, []pipeline.PullRequest{paymentRetry}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0`)
+				require.Equal(t, []pipeline.PullRequest{paymentRetry}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		pullRequestRefusals := []struct {
@@ -228,78 +243,84 @@ func TestBackfiller(t *testing.T) {
 		}
 		for _, refusal := range pullRequestRefusals {
 			t.Run("a refusal of GitHub while the backfill reads "+refusal.read+" stops the backfill of that repository, and the commits, runs and pull requests that it kept stay", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				log := &runningLog{}
-				gitHub := gitHubWithPullRequests().answer(refusal.request+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-				run(t, board)
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubWithPullRequests().answer(refusal.request+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+					board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+					run(t, board)
 
-				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-				requireLogged(t, log, fmt.Sprintf(`level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=%d open_pull_requests=%d error="github.com answered 500: Server Error"`, refusal.runs, refusal.openPullRequests))
-				opened := storeIn(t, dataFolder)
-				require.Equal(t, refusal.kept, pullRequestsIn(t, opened, paymentsOfOctoOrg))
-				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
-				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+					requireLogged(t, log, fmt.Sprintf(`level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=%d open_pull_requests=%d error="github.com answered 500: Server Error"`, refusal.runs, refusal.openPullRequests))
+					opened := storeIn(t, dataFolder)
+					require.Equal(t, refusal.kept, pullRequestsIn(t, opened, paymentsOfOctoOrg))
+					require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+					requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+					require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				})
 			})
 		}
 
 		t.Run("after a backfill that finishes, the store holds only the pull requests that it read, and a pull request that an earlier backfill kept and that is no longer open is gone", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			firstLog := &runningLog{}
-			refusing := gitHubWithPullRequests().answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
-			stopFirst := runUntilStopped(t, first)
-			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
-			requireLogged(t, firstLog, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
-			requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-			stopFirst()
-			require.NoError(t, first.Close())
-			answering := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
-				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
-				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, paymentRetry)
-			restartLog := &runningLog{}
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				firstLog := &runningLog{}
+				refusing := gitHubWithPullRequests().answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
+				stopFirst := runUntilStopped(t, first)
+				postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
+				requireLogged(t, firstLog, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				stopFirst()
+				require.NoError(t, first.Close())
+				answering := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, paymentRetry)
+				restartLog := &runningLog{}
 
-			run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
+				run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
 
-			requireLogged(t, restartLog, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=1`)
-			require.Equal(t, []pipeline.PullRequest{refundRetry, paymentRetry}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireLogged(t, restartLog, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=1`)
+				require.Equal(t, []pipeline.PullRequest{refundRetry, paymentRetry}, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a store that cannot delete a pull request that the backfill did not read stops the backfill, and the repository needs a backfill again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			firstLog := &runningLog{}
-			refusing := gitHubWithPullRequests().answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
-			first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
-			stopFirst := runUntilStopped(t, first)
-			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
-			requireLogged(t, firstLog, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
-			requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-			stopFirst()
-			require.NoError(t, first.Close())
-			execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse_delete BEFORE DELETE ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses the delete'); END`)
-			answering := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
-				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
-				answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, paymentRetry)
-			restartLog := &runningLog{}
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				firstLog := &runningLog{}
+				refusing := gitHubWithPullRequests().answer("GET "+closedPullRequestsURL(paymentsOfOctoOrg)+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
+				stopFirst := runUntilStopped(t, first)
+				postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
+				requireLogged(t, firstLog, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				stopFirst()
+				require.NoError(t, first.Close())
+				execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse_delete BEFORE DELETE ON pull_requests BEGIN SELECT RAISE(ABORT, 'the store refuses the delete'); END`)
+				answering := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetry).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, refundRetryHead.SHA, ciRunAt(30433900, yesterday.Add(2*time.Hour))).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, paymentRetry)
+				restartLog := &runningLog{}
 
-			run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
+				run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
 
-			requireLogged(t, restartLog, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=2 open_pull_requests=1 error="the server cannot delete the pull requests of the repository 718302541`)
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				requireLogged(t, restartLog, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=2 open_pull_requests=1 error="the server cannot delete the pull requests of the repository 718302541`)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		storeRefusals := []struct {
@@ -314,543 +335,591 @@ func TestBackfiller(t *testing.T) {
 		}
 		for _, refusal := range storeRefusals {
 			t.Run("a store that refuses "+refusal.refused+" stops the backfill, the log names the pull request and counts only what the store kept, and the repository needs a backfill again", func(t *testing.T) {
-				dataFolder := t.TempDir()
-				log := &runningLog{}
-				board := backfillingBoard(t, dataFolder, gitHubWithPullRequests().httpClient(), log, 90)
-				execute(t, asOperator(t, dataFolder), refusal.trigger)
-				run(t, board)
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					board := backfillingBoard(t, dataFolder, gitHubWithPullRequests().httpClient(), log, 90)
+					execute(t, asOperator(t, dataFolder), refusal.trigger)
+					run(t, board)
 
-				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
-				requireLogged(t, log, fmt.Sprintf(`repository=octo-org/payments commits=1 runs=%d open_pull_requests=%d error="the server cannot keep the pull request #%d of the repository 718302541`, refusal.runs, refusal.openPullRequests, refusal.number))
-				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+					requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+					requireLogged(t, log, fmt.Sprintf(`repository=octo-org/payments commits=1 runs=%d open_pull_requests=%d error="the server cannot keep the pull request #%d of the repository 718302541`, refusal.runs, refusal.openPullRequests, refusal.number))
+					requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+					require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				})
 			})
 		}
 
 		t.Run("a repository that joins the store gets its backfill: the default branch, its last 50 commits, and the runs of each commit with their jobs, and the log names it with the number of commits and runs that it kept", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday.Add(time.Hour))).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday.Add(time.Hour))).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=2 runs=3`)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.Commit{logRetry, addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.Run{ciRunAt(30433700, yesterday.Add(time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
-			require.Equal(t, []pipeline.Run{deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=2 runs=3`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{logRetry, addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433700, yesterday.Add(time.Hour))}, runsIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
+				require.Equal(t, []pipeline.Run{deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+			})
 		})
 
 		t.Run("the backfill keeps no run that GitHub created before the days to keep runs, and reads neither its jobs nor its workflow file", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			now := time.Now().UTC().Truncate(time.Second)
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, now.Add(-29*24*time.Hour)), deployRunAt(30433600, now.Add(-31*24*time.Hour))).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 30)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				now := time.Now().UTC().Truncate(time.Second)
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, now.Add(-29*24*time.Hour)), deployRunAt(30433600, now.Add(-31*24*time.Hour))).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 30)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
-			require.Equal(t, []pipeline.Run{ciRunAt(30433642, now.Add(-29*24*time.Hour))}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetry.SHA))
-			require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/actions/runs/30433600/jobs?filter=latest&per_page=100")
-			require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref="+addRetry.SHA)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
+				require.Equal(t, []pipeline.Run{ciRunAt(30433642, now.Add(-29*24*time.Hour))}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetry.SHA))
+				require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/actions/runs/30433600/jobs?filter=latest&per_page=100")
+				require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref="+addRetry.SHA)
+			})
 		})
 
 		t.Run("the backfill keeps the workflow file of each path of the runs of a commit, read at that commit, with the commit and its runs", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			ciAtLogRetry := github.WorkflowFile{BlobSHA: "0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"}
-			ciAtAddRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
-			deployAtAddRetry := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday.Add(time.Hour))).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
-				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ".github/workflows/ci.yml", ciAtLogRetry).
-				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/ci.yml", ciAtAddRetry).
-				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/deploy.yml", deployAtAddRetry).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				ciAtLogRetry := github.WorkflowFile{BlobSHA: "0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"}
+				ciAtAddRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+				deployAtAddRetry := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday.Add(time.Hour))).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ".github/workflows/ci.yml", ciAtLogRetry).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/ci.yml", ciAtAddRetry).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/deploy.yml", deployAtAddRetry).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=2 runs=3`)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtLogRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtAddRetry, ".github/workflows/deploy.yml": deployAtAddRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=2 runs=3`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtLogRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtAddRetry, ".github/workflows/deploy.yml": deployAtAddRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+			})
 		})
 
 		t.Run("two runs of a commit with the same path cost one read of the file", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			ciAtAddRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday), ciRunAt(30433643, yesterday.Add(time.Hour))).
-				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/ci.yml", ciAtAddRetry).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				ciAtAddRetry := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday), ciRunAt(30433643, yesterday.Add(time.Hour))).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/ci.yml", ciAtAddRetry).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2`)
-			require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtAddRetry}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetry.SHA))
-			require.Equal(t, 1, strings.Count(strings.Join(gitHub.requests(), "\n"), "contents/.github/workflows/ci.yml?ref="+addRetry.SHA))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2`)
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtAddRetry}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetry.SHA))
+				require.Equal(t, 1, strings.Count(strings.Join(gitHub.requests(), "\n"), "contents/.github/workflows/ci.yml?ref="+addRetry.SHA))
+			})
 		})
 
 		t.Run("a workflow file that GitHub does not give leaves its runs with no file, and the backfill goes on", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			deployAtAddRetry := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
-				answer("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref="+addRetry.SHA+" Bearer "+tokenOfOctoOrg, http.StatusNotFound, `{"message":"Not Found","status":"404"}`).
-				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/deploy.yml", deployAtAddRetry).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				deployAtAddRetry := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)).
+					answer("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref="+addRetry.SHA+" Bearer "+tokenOfOctoOrg, http.StatusNotFound, `{"message":"Not Found","status":"404"}`).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ".github/workflows/deploy.yml", deployAtAddRetry).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2`)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, github.WorkflowFiles{".github/workflows/deploy.yml": deployAtAddRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
-			require.Equal(t, []pipeline.Run{deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, github.WorkflowFiles{".github/workflows/deploy.yml": deployAtAddRetry}, workflowFilesIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				require.Equal(t, []pipeline.Run{deployRunAt(30433650, yesterday), ciRunAt(30433642, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+			})
 		})
 
 		t.Run("a refusal of GitHub while the backfill reads a workflow file of a commit stops the backfill of that repository, and the commits and runs that it kept stay", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday)).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answer("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref="+addRetry.SHA+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday)).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answer("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref="+addRetry.SHA+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 error="github.com answered 500: Server Error"`)
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.Commit{logRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.Run{ciRunAt(30433700, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 error="github.com answered 500: Server Error"`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{logRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433700, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		t.Run("each request of a backfill ends after 30 seconds with no answer, counted from that request", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			held := &holdingGitHub{gitHub: gitHub, held: "octo-org/ledger/commits", arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			run(t, board)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			within(t, held.arrived)
-			time.Sleep(2 * time.Second)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				held := &holdingGitHub{gitHub: gitHub, held: "octo-org/ledger/commits", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, held.arrived)
+				time.Sleep(2 * time.Second)
 
-			close(held.release)
+				close(held.release)
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-			heldRequests := 0
-			for _, timeLeft := range gitHub.timesLeftOfRequests() {
-				if timeLeft < 29*time.Second {
-					heldRequests++
-					continue
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				heldRequests := 0
+				for _, timeLeft := range gitHub.timesLeftOfRequests() {
+					if timeLeft < 29*time.Second {
+						heldRequests++
+						continue
+					}
+					require.LessOrEqual(t, timeLeft, 30*time.Second)
 				}
-				require.LessOrEqual(t, timeLeft, 30*time.Second)
-			}
-			require.Equal(t, 1, heldRequests)
+				require.Equal(t, 1, heldRequests)
+			})
 		})
 
 		t.Run("a backfill that stopped is not read again at once", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answer("GET https://api.github.com/repos/octo-org/payments/commits?per_page=50&sha=trunk Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
-			requests := len(gitHub.requests())
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answer("GET https://api.github.com/repos/octo-org/payments/commits?per_page=50&sha=trunk Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				requireLogged(t, log, `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments`)
+				requests := len(gitHub.requests())
 
-			require.Never(t, func() bool { return len(gitHub.requests()) > requests }, 2*time.Second, 50*time.Millisecond)
+				require.Never(t, func() bool { return len(gitHub.requests()) > requests }, 2*time.Second, 50*time.Millisecond)
+			})
 		})
 
 		t.Run("an empty repository, and a repository with no runs and no pull request, finish their backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0`)
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
-			require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0`)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
+				require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		t.Run("a repository whose backfill finished is not read again, also after a restart", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			firstLog := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(invoicesOfOctoOrg, tokenOfOctoOrg)
-			first := backfillingBoard(t, dataFolder, gitHub.httpClient(), firstLog, 90)
-			stopFirst := runUntilStopped(t, first)
-			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
-			requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
-			postRecorded(t, first, "delivery-2", "installation_repositories", "installation_repositories_added.json")
-			requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/invoices commits=0 runs=0`)
-			stopFirst()
-			require.NoError(t, first.Close())
-			requestsBefore := len(gitHub.requests())
-			restartLog := &runningLog{}
-			restarted := backfillingBoard(t, dataFolder, gitHub.httpClient(), restartLog, 90)
-			run(t, restarted)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				firstLog := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(invoicesOfOctoOrg, tokenOfOctoOrg)
+				first := backfillingBoard(t, dataFolder, gitHub.httpClient(), firstLog, 90)
+				stopFirst := runUntilStopped(t, first)
+				postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
+				requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
+				postRecorded(t, first, "delivery-2", "installation_repositories", "installation_repositories_added.json")
+				requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/invoices commits=0 runs=0`)
+				stopFirst()
+				require.NoError(t, first.Close())
+				requestsBefore := len(gitHub.requests())
+				restartLog := &runningLog{}
+				restarted := backfillingBoard(t, dataFolder, gitHub.httpClient(), restartLog, 90)
+				run(t, restarted)
 
-			postRecorded(t, restarted, "delivery-3", "installation_repositories", "installation_repositories_removed.json")
+				postRecorded(t, restarted, "delivery-3", "installation_repositories", "installation_repositories_removed.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, paymentsOfOctoOrg})
-			require.Never(t, func() bool { return len(gitHub.requests()) > requestsBefore }, 500*time.Millisecond, 20*time.Millisecond)
-			require.NotContains(t, restartLog.String(), "backfill")
-			require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, paymentsOfOctoOrg})
+				require.Never(t, func() bool { return len(gitHub.requests()) > requestsBefore }, 500*time.Millisecond, 20*time.Millisecond)
+				require.NotContains(t, restartLog.String(), "backfill")
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a refusal of GitHub stops the backfill of that repository, the log names the repository and the cause, and a start reads the repository again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			firstLog := &runningLog{}
-			refusing := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answer("GET https://api.github.com/repos/octo-org/payments/commits?per_page=50&sha=trunk Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
-			stopFirst := runUntilStopped(t, first)
-			postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
-			requireLogged(t, firstLog, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
-			requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-			stopFirst()
-			require.NoError(t, first.Close())
-			answering := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
-			restartLog := &runningLog{}
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				firstLog := &runningLog{}
+				refusing := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answer("GET https://api.github.com/repos/octo-org/payments/commits?per_page=50&sha=trunk Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				first := backfillingBoard(t, dataFolder, refusing.httpClient(), firstLog, 90)
+				stopFirst := runUntilStopped(t, first)
+				postRecorded(t, first, "delivery-1", "installation", "installation_created.json")
+				requireLogged(t, firstLog, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
+				requireLogged(t, firstLog, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				stopFirst()
+				require.NoError(t, first.Close())
+				answering := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
+				restartLog := &runningLog{}
 
-			run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
+				run(t, backfillingBoard(t, dataFolder, answering.httpClient(), restartLog, 90))
 
-			requireLogged(t, restartLog, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
-			require.NotContains(t, restartLog.String(), "octo-org/ledger")
+				requireLogged(t, restartLog, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
+				require.NotContains(t, restartLog.String(), "octo-org/ledger")
+			})
 		})
 
 		t.Run("a rate limit stops the backfill of that repository, the log tells when the limit resets, and the commits and runs that the backfill kept stay", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday)).
-				answerWithHeader("GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha="+addRetry.SHA+"&per_page=100 Bearer "+tokenOfOctoOrg, http.StatusForbidden,
-					`{"message":"API rate limit exceeded for installation ID 52817394.","status":"403"}`,
-					http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}}).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday)).
+					answerWithHeader("GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha="+addRetry.SHA+"&per_page=100 Bearer "+tokenOfOctoOrg, http.StatusForbidden,
+						`{"message":"API rate limit exceeded for installation ID 52817394.","status":"403"}`,
+						http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}}).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1`)
-			require.Contains(t, log.String(), "rate limit of GitHub, which resets at "+time.Unix(1795588200, 0).Local().Format("15:04:05 MST"))
-			opened := storeIn(t, dataFolder)
-			require.Equal(t, []pipeline.Commit{logRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
-			require.Equal(t, []pipeline.Run{ciRunAt(30433700, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1`)
+				require.Contains(t, log.String(), "rate limit of GitHub, which resets at "+time.Unix(1795588200, 0).Local().Format("15:04:05 MST"))
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{logRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{ciRunAt(30433700, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, logRetry.SHA))
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		t.Run("the server reads one repository at a time, with one request at a time, and works deliveries during a backfill", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday)).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(invoicesOfOctoOrg, tokenOfOctoOrg)
-			held := &holdingGitHub{gitHub: gitHub, held: "actions/runs?head_sha=" + logRetry.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
-			log := &runningLog{}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			run(t, board)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			within(t, held.arrived)
-			requests := len(gitHub.requests())
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", logRetry, addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRetry.SHA, ciRunAt(30433700, yesterday)).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(invoicesOfOctoOrg, tokenOfOctoOrg)
+				held := &holdingGitHub{gitHub: gitHub, held: "actions/runs?head_sha=" + logRetry.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, held.arrived)
+				requests := len(gitHub.requests())
 
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_added.json")
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_added.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, ledgerOfOctoOrg, paymentsOfOctoOrg})
-			require.Never(t, func() bool { return len(gitHub.requests()) > requests }, 300*time.Millisecond, 10*time.Millisecond)
-			close(held.release)
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=2 runs=2`)
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/invoices`)
+				requireRepositories(t, dataFolder, []github.Repository{invoicesOfOctoOrg, ledgerOfOctoOrg, paymentsOfOctoOrg})
+				require.Never(t, func() bool { return len(gitHub.requests()) > requests }, 300*time.Millisecond, 10*time.Millisecond)
+				close(held.release)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=2 runs=2`)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/invoices`)
+			})
 		})
 
 		t.Run("a repository that leaves the store and joins it again during its backfill gets a new backfill of all its commits", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			ledgerOfRefunds := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds"}
-			ledgerOfFees := pipeline.Commit{SHA: "8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c", Subject: "Add the ledger of fees"}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(ledgerOfOctoOrg, tokenOfOctoOrg, "main").
-				answerCommits(ledgerOfOctoOrg, tokenOfOctoOrg, "main", ledgerOfRefunds, ledgerOfFees).
-				answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerOfRefunds.SHA, ciRunAt(30433800, yesterday)).
-				answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerOfFees.SHA, ciRunAt(30433790, yesterday)).
-				answerNoPullRequests(ledgerOfOctoOrg, tokenOfOctoOrg).
-				answerEmptyRepository(paymentsOfOctoOrg, tokenOfOctoOrg)
-			held := &holdingGitHub{gitHub: gitHub, held: "actions/runs?head_sha=" + ledgerOfFees.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
-			log := &runningLog{}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
-			run(t, board)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			within(t, held.arrived)
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
-			requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
-			ledgerJoins := `{"action":"added","installation":{"id":52817394,"account":{"login":"octo-org"}},"repository_selection":"selected","repositories_added":[{"id":718302588,"name":"ledger","full_name":"octo-org/ledger"}],"repositories_removed":[]}`
-			requireAccepted(t, postDelivery(board, "delivery-3", "installation_repositories", ledgerJoins, signedWith(webhookSecretOfTheApp, ledgerJoins)))
-			requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				ledgerOfRefunds := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds"}
+				ledgerOfFees := pipeline.Commit{SHA: "8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c", Subject: "Add the ledger of fees"}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(ledgerOfOctoOrg, tokenOfOctoOrg, "main").
+					answerCommits(ledgerOfOctoOrg, tokenOfOctoOrg, "main", ledgerOfRefunds, ledgerOfFees).
+					answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerOfRefunds.SHA, ciRunAt(30433800, yesterday)).
+					answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerOfFees.SHA, ciRunAt(30433790, yesterday)).
+					answerNoPullRequests(ledgerOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(paymentsOfOctoOrg, tokenOfOctoOrg)
+				held := &holdingGitHub{gitHub: gitHub, held: "actions/runs?head_sha=" + ledgerOfFees.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, held.arrived)
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
+				requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+				ledgerJoins := `{"action":"added","installation":{"id":52817394,"account":{"login":"octo-org"}},"repository_selection":"selected","repositories_added":[{"id":718302588,"name":"ledger","full_name":"octo-org/ledger"}],"repositories_removed":[]}`
+				requireAccepted(t, postDelivery(board, "delivery-3", "installation_repositories", ledgerJoins, signedWith(webhookSecretOfTheApp, ledgerJoins)))
+				requireRepositories(t, dataFolder, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg})
 
-			close(held.release)
+				close(held.release)
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=2 runs=2 open_pull_requests=0 error="the store holds 1 of the 2 commits that the backfill of the repository 718302588 kept, because the repository left the store during the backfill"`)
-			requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/ledger commits=2 runs=2`)
-			require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
-			require.ElementsMatch(t, []pipeline.Commit{ledgerOfRefunds, ledgerOfFees}, commitsIn(t, storeIn(t, dataFolder), ledgerOfOctoOrg))
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=2 runs=2 open_pull_requests=0 error="the store holds 1 of the 2 commits that the backfill of the repository 718302588 kept, because the repository left the store during the backfill"`)
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/ledger commits=2 runs=2`)
+				require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+				require.ElementsMatch(t, []pipeline.Commit{ledgerOfRefunds, ledgerOfFees}, commitsIn(t, storeIn(t, dataFolder), ledgerOfOctoOrg))
+			})
 		})
 
 		t.Run("a repository that leaves the store during its backfill keeps no commits or runs in the store", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			ledgerCommit := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds"}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(ledgerOfOctoOrg, tokenOfOctoOrg, "main").
-				answerCommits(ledgerOfOctoOrg, tokenOfOctoOrg, "main", ledgerCommit).
-				answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerCommit.SHA, ciRunAt(30433800, yesterday)).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
-			gitHub.arrived = make(chan struct{})
-			gitHub.release = make(chan struct{})
-			log := &runningLog{}
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			within(t, gitHub.arrived)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				ledgerCommit := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds"}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(ledgerOfOctoOrg, tokenOfOctoOrg, "main").
+					answerCommits(ledgerOfOctoOrg, tokenOfOctoOrg, "main", ledgerCommit).
+					answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, ledgerCommit.SHA, ciRunAt(30433800, yesterday)).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
+				gitHub.arrived = make(chan struct{})
+				gitHub.release = make(chan struct{})
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, gitHub.arrived)
 
-			postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
+				postRecorded(t, board, "delivery-2", "installation_repositories", "installation_repositories_removed.json")
 
-			requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
-			releaseEveryRequest(t, gitHub)
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
-			requireLogged(t, log, `level=INFO msg="the backfill of a repository ended, because the repository left the store" repository=octo-org/ledger`)
-			require.NotContains(t, log.String(), `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger`)
-			opened := storeIn(t, dataFolder)
-			require.Empty(t, commitsIn(t, opened, ledgerOfOctoOrg))
-			require.Empty(t, runsIn(t, opened, ledgerOfOctoOrg, ledgerCommit.SHA))
-			require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+				releaseEveryRequest(t, gitHub)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1`)
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository ended, because the repository left the store" repository=octo-org/ledger`)
+				require.NotContains(t, log.String(), `msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger`)
+				opened := storeIn(t, dataFolder)
+				require.Empty(t, commitsIn(t, opened, ledgerOfOctoOrg))
+				require.Empty(t, runsIn(t, opened, ledgerOfOctoOrg, ledgerCommit.SHA))
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+			})
 		})
 
 		t.Run("a private key of the App that does not parse stops each backfill, and the log says so without the key", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0 error="the private key of the App 1042117 does not parse`)
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the private key of the App 1042117 does not parse`)
-			require.NotContains(t, log.String(), "private key of the test App")
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0 error="the private key of the App 1042117 does not parse`)
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the private key of the App 1042117 does not parse`)
+				require.NotContains(t, log.String(), "private key of the test App")
+			})
 		})
 
 		t.Run("a refusal of the read of the default branch stops the backfill before any read of the commits", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answer("GET https://api.github.com/repos/octo-org/payments Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answer("GET https://api.github.com/repos/octo-org/payments Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
-			require.False(t, slices.ContainsFunc(gitHub.requests(), func(request string) bool { return strings.Contains(request, "octo-org/payments/commits") }))
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
+				require.False(t, slices.ContainsFunc(gitHub.requests(), func(request string) bool { return strings.Contains(request, "octo-org/payments/commits") }))
+			})
 		})
 
 		t.Run("a store that refuses a commit stops the backfill, and the repository needs a backfill again", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
-				answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
-				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
-				answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse_runs BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
-			run(t, board)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, ciRunAt(30433642, yesterday)).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse_runs BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses runs'); END`)
+				run(t, board)
 
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541`)
-			requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
-			require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="the server cannot keep the commit 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b of the repository 718302541`)
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		t.Run("a stop of the server waits for the backfill to end", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			held := &contextIgnoringGitHub{arrived: make(chan struct{}), release: make(chan struct{})}
-			board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
-			ctx, stop := context.WithCancel(context.Background())
-			returned := make(chan error, 1)
-			go func() { returned <- board.Run(ctx) }()
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			within(t, held.arrived)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				held := &contextIgnoringGitHub{arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				ctx, stop := context.WithCancel(context.Background())
+				returned := make(chan error, 1)
+				go func() { returned <- board.Serve(ctx, newMemoryListener()) }()
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, held.arrived)
 
-			stop()
+				stop()
 
-			require.Never(t, func() bool { return len(returned) > 0 }, 300*time.Millisecond, 10*time.Millisecond)
-			close(held.release)
-			require.NoError(t, within(t, returned))
+				require.Never(t, func() bool { return len(returned) > 0 }, 300*time.Millisecond, 10*time.Millisecond)
+				close(held.release)
+				require.NoError(t, within(t, returned))
+			})
 		})
 
 		t.Run("a store that cannot read the repositories after a refusal of GitHub writes the warning of a stopped backfill, and not that the repository left", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := newFakeGitHub().
-				answerInstallationToken(52817394, tokenOfOctoOrg).
-				answerDefaultBranch(ledgerOfOctoOrg, tokenOfOctoOrg, "main").
-				answer("GET https://api.github.com/repos/octo-org/ledger/commits?per_page=50&sha=main Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
-				answerEmptyRepository(paymentsOfOctoOrg, tokenOfOctoOrg)
-			gitHub.arrived = make(chan struct{})
-			gitHub.release = make(chan struct{})
-			log := &runningLog{}
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			run(t, board)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			within(t, gitHub.arrived)
-			execute(t, asOperator(t, dataFolder), `ALTER TABLE repositories RENAME TO repositories_aside`)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(ledgerOfOctoOrg, tokenOfOctoOrg, "main").
+					answer("GET https://api.github.com/repos/octo-org/ledger/commits?per_page=50&sha=main Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+					answerEmptyRepository(paymentsOfOctoOrg, tokenOfOctoOrg)
+				gitHub.arrived = make(chan struct{})
+				gitHub.release = make(chan struct{})
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, gitHub.arrived)
+				execute(t, asOperator(t, dataFolder), `ALTER TABLE repositories RENAME TO repositories_aside`)
 
-			releaseEveryRequest(t, gitHub)
+				releaseEveryRequest(t, gitHub)
 
-			requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
-			require.NotContains(t, log.String(), "left the store")
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/ledger commits=0 runs=0 open_pull_requests=0 error="github.com answered 500: Server Error"`)
+				require.NotContains(t, log.String(), "left the store")
+			})
 		})
 
 		t.Run("a stop of the server during a backfill ends the backfill with no warning in the log", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			gitHub := newFakeGitHub().answerInstallationToken(52817394, tokenOfOctoOrg)
-			gitHub.arrived = make(chan struct{})
-			gitHub.release = make(chan struct{})
-			log := &runningLog{}
-			board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
-			stop := runUntilStopped(t, board)
-			postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
-			within(t, gitHub.arrived)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := newFakeGitHub().answerInstallationToken(52817394, tokenOfOctoOrg)
+				gitHub.arrived = make(chan struct{})
+				gitHub.release = make(chan struct{})
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				stop := runUntilStopped(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, gitHub.arrived)
 
-			stop()
+				stop()
 
-			require.NotContains(t, log.String(), "backfill")
-			require.Equal(t, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				require.NotContains(t, log.String(), "backfill")
+				require.Equal(t, []github.Repository{ledgerOfOctoOrg, paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+			})
 		})
 
 		t.Run("a store that cannot read the repositories to backfill writes an error to the log", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			log := &runningLog{}
-			board := backfillingBoard(t, dataFolder, newFakeGitHub().httpClient(), log, 90)
-			execute(t, asOperator(t, dataFolder), `ALTER TABLE backfills RENAME TO backfills_aside`)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, newFakeGitHub().httpClient(), log, 90)
+				execute(t, asOperator(t, dataFolder), `ALTER TABLE backfills RENAME TO backfills_aside`)
 
-			run(t, board)
+				run(t, board)
 
-			requireLogged(t, log, `level=ERROR msg="the server cannot read the repositories to backfill, and tries again within an hour"`)
+				requireLogged(t, log, `level=ERROR msg="the server cannot read the repositories to backfill, and tries again within an hour"`)
+			})
 		})
 
 		t.Run("before the setup ends, the server reads no repository", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: "delivery-1", Event: "installation", Payload: []byte(`{}`)}, time.Now()))
-			require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{paymentsOfOctoOrg}}))
-			gitHub := newFakeGitHub()
-			log := &runningLog{}
-			board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub.httpClient()})
-			require.NoError(t, err)
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepDelivery(context.Background(), github.Delivery{ID: "delivery-1", Event: "installation", Payload: []byte(`{}`)}, time.Now()))
+				require.NoError(t, opened.MarkWorkedWith(context.Background(), "delivery-1", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{paymentsOfOctoOrg}}))
+				gitHub := newFakeGitHub()
+				log := &runningLog{}
+				board, err := newBoard(t, server.Config{DataFolder: dataFolder, PublicAddress: "https://board.example.com", Listen: "127.0.0.1:0", KeepRunsDays: 90, Log: slog.New(slog.NewTextHandler(log, nil)), HTTPClient: gitHub.httpClient()})
+				require.NoError(t, err)
 
-			run(t, board)
+				run(t, board)
 
-			require.Never(t, func() bool { return len(gitHub.requests()) > 0 }, 300*time.Millisecond, 10*time.Millisecond)
-			require.NotContains(t, log.String(), "backfill")
+				require.Never(t, func() bool { return len(gitHub.requests()) > 0 }, 300*time.Millisecond, 10*time.Millisecond)
+				require.NotContains(t, log.String(), "backfill")
+			})
 		})
 	})
 

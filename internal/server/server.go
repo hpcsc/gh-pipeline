@@ -136,7 +136,10 @@ func (s *Server) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the server cannot listen on %s: %w", s.config.Listen, err)
 	}
+	return s.Serve(ctx, listener)
+}
 
+func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	working, stopWorking := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	background.Go(func() { s.worker.run(working) })

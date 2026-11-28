@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -19,6 +18,17 @@ const (
 	backfillCallTimeout          = 30 * time.Second
 )
 
+// testing/synctest stops its fake clock while a goroutine waits on a sync.Mutex, and SQLite waits on that clock for its write lock
+type channelMutex chan struct{}
+
+func (m channelMutex) lock() {
+	m <- struct{}{}
+}
+
+func (m channelMutex) unlock() {
+	<-m
+}
+
 type backfiller struct {
 	config     Config
 	setup      *setup
@@ -26,7 +36,7 @@ type backfiller struct {
 	httpClient http.Client
 	loop       *schedule.Loop
 
-	mu                  sync.Mutex
+	mu                  channelMutex
 	markedSinceBackfill map[int64]bool
 	deliveredSinceRead  map[int64]map[int]bool
 }
@@ -34,7 +44,7 @@ type backfiller struct {
 func newBackfiller(config Config, setup *setup, store *store.Store) *backfiller {
 	httpClient := *config.HTTPClient
 	httpClient.Timeout = backfillCallTimeout
-	b := &backfiller{config: config, setup: setup, store: store, httpClient: httpClient, markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
+	b := &backfiller{config: config, setup: setup, store: store, httpClient: httpClient, mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
 	b.loop = schedule.New(time.Hour, b.backfillEach)
 	return b
 }
@@ -48,8 +58,8 @@ func (b *backfiller) signal() {
 }
 
 func (b *backfiller) markToBackfill(ctx context.Context, repositoryID int64) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mu.lock()
+	defer b.mu.unlock()
 	b.markedSinceBackfill[repositoryID] = true
 	if err := b.store.MarkToBackfill(ctx, repositoryID); err != nil {
 		return err
@@ -59,8 +69,8 @@ func (b *backfiller) markToBackfill(ctx context.Context, repositoryID int64) err
 }
 
 func (b *backfiller) writeDelivered(repositoryID int64, number int, write func() error) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mu.lock()
+	defer b.mu.unlock()
 	if delivered, recording := b.deliveredSinceRead[repositoryID]; recording {
 		delivered[number] = true
 	}
@@ -214,32 +224,32 @@ func (b *backfiller) keep(ctx context.Context, app github.App, repository github
 }
 
 func (b *backfiller) recordDeliveredPullRequests(repositoryID int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mu.lock()
+	defer b.mu.unlock()
 	b.deliveredSinceRead[repositoryID] = map[int]bool{}
 }
 
 func (b *backfiller) stopRecordingDeliveredPullRequests(repositoryID int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mu.lock()
+	defer b.mu.unlock()
 	delete(b.deliveredSinceRead, repositoryID)
 }
 
 func (b *backfiller) withDeliveredPullRequests(repositoryID int64, write func(delivered map[int]bool) error) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mu.lock()
+	defer b.mu.unlock()
 	return write(b.deliveredSinceRead[repositoryID])
 }
 
 func (b *backfiller) forgetMark(repositoryID int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mu.lock()
+	defer b.mu.unlock()
 	delete(b.markedSinceBackfill, repositoryID)
 }
 
 func (b *backfiller) markBackfilledUnlessMarkedAgain(ctx context.Context, repositoryID int64, keptSHAs []string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.mu.lock()
+	defer b.mu.unlock()
 	if b.markedSinceBackfill[repositoryID] {
 		return nil
 	}
