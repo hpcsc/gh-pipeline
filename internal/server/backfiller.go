@@ -319,9 +319,6 @@ func (b *backfiller) deploymentsWithStatusesOf(ctx context.Context, client *gith
 			return nil, err
 		}
 		read = append(read, withStatus)
-		if state, _ := withStatus.State(); state == pipeline.Success {
-			break
-		}
 	}
 	return read, nil
 }

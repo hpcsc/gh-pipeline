@@ -191,13 +191,13 @@ first success does not end the reads. `liveCommits.keepCommitsBehind` reads one 
 keeps its count for each live deployment of that SHA and branch.
 
 **Acceptance Criteria:**
-- [ ] For each environment, the backfill reads the newest status of each of its 10 newest deployments, newest first,
+- [x] For each environment, the backfill reads the newest status of each of its 10 newest deployments, newest first,
   also after a deployment with the status `success`; an environment with fewer deployments reads each of them.
-- [ ] After a backfill, each matrix value whose live deployment is among the 10 newest deployments of its environment
+- [x] After a backfill, each matrix value whose live deployment is among the 10 newest deployments of its environment
   has a row with its live commit and its count.
-- [ ] Three live deployments of one SHA and one branch read the commit and its runs once, read one compare, and each
+- [x] Three live deployments of one SHA and one branch read the commit and its runs once, read one compare, and each
   keeps the count. Two live deployments of one SHA and two branches read one compare for each branch.
-- [ ] The backfill reads the live commits of at most 50 live deployments, newest first, as before.
+- [x] The backfill reads the live commits of at most 50 live deployments, newest first, as before.
 
 **Affected Files/Modules:**
 - `internal/server/backfiller.go` — `deploymentsWithStatusesOf` reads with no stop at the first success

@@ -388,7 +388,7 @@ func TestBackfiller(t *testing.T) {
 			return live
 		}
 
-		t.Run("after the pull requests, the backfill reads the deployments of each environment and their newest statuses, newest first, until a deployment with the status success, the store keeps each deployment that the backfill read, and the log names the number of deployments", func(t *testing.T) {
+		t.Run("after the pull requests, the backfill reads the deployments of each environment and the newest status of each, newest first, also after a deployment with the status success, the store keeps each deployment that the backfill read, and the log names the number of deployments", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				log := &runningLog{}
@@ -402,11 +402,31 @@ func TestBackfiller(t *testing.T) {
 
 				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
-				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=3`)
-				require.Equal(t, withSubjectOfAddRetry(inProgress, upToDate(live), upToDate(staging)), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
-				require.NotContains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/deployments/1801/statuses?per_page=1")
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=4`)
+				require.Equal(t, withSubjectOfAddRetry(inProgress, upToDate(live), upToDate(staging), olderSuccess), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Contains(t, gitHub.requests(), "GET https://api.github.com/repos/octo-org/payments/deployments/1801/statuses?per_page=1")
 				requests := gitHub.requests()
 				require.Less(t, slices.Index(requests, "GET "+closedPullRequestsURL(paymentsOfOctoOrg)), slices.Index(requests, "GET https://api.github.com/repos/octo-org/payments/environments?per_page=100"))
+			})
+		})
+
+		t.Run("the backfill reads the newest status of each of the 10 newest deployments of an environment, also when each of them has the status success", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				var succeeded []pipeline.Deployment
+				for id := int64(1812); id >= 1801; id-- {
+					succeeded = append(succeeded, deployment(id, "production", "success"))
+				}
+				gitHub := gitHubWithDeployments([]string{"production"}, succeeded...)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=10`)
+				require.Equal(t, withSubjectOfAddRetry(append([]pipeline.Deployment{upToDate(succeeded[0])}, succeeded[1:10]...)...), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, 10, strings.Count(strings.Join(gitHub.requests(), "\n"), "/statuses?per_page=1"))
 			})
 		})
 
@@ -925,25 +945,50 @@ func TestBackfiller(t *testing.T) {
 			})
 		}
 
-		t.Run("two environments whose live deployments name one commit read the commit and its runs once, count its runs once, and read the commits behind of each deployment", func(t *testing.T) {
+		t.Run("three live deployments of one commit and one branch read the commit and its runs once, count its runs once, read one compare, and each keeps the commits behind", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				production := ofRelease(1808, "production")
+				qa := ofRelease(1807, "qa")
+				staging := ofRelease(1806, "staging")
+				gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production", "qa", "staging"}, production, qa, staging), ciRunAt(30434001, yesterday))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=0 deployments=3`)
+				require.Equal(t, 1, requestCount(gitHub, commitOfRelease))
+				require.Equal(t, 1, requestCount(gitHub, runsOfRelease))
+				require.Equal(t, 1, requestCount(gitHub, compareOfRelease))
+				behind := &pipeline.CommitsBehind{Count: 2, OnBranch: true}
+				production.Subject, production.Behind = releaseCommit.Subject, behind
+				qa.Subject, qa.Behind = releaseCommit.Subject, behind
+				staging.Subject, staging.Behind = releaseCommit.Subject, behind
+				require.Equal(t, []pipeline.Deployment{production, qa, staging}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
+		})
+
+		t.Run("two live deployments of one commit and two branches read one compare for each branch, and each keeps the commits behind of its own branch", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				log := &runningLog{}
 				production := ofRelease(1807, "production")
 				staging := ofRelease(1806, "staging")
-				gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production", "staging"}, production, staging), ciRunAt(30434001, yesterday))
+				staging.Ref = "trunk"
+				gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production", "staging"}, production, staging), ciRunAt(30434001, yesterday)).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCommit.SHA, "trunk", "ahead", 7)
 				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
 				run(t, board)
 
 				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 
 				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=0 deployments=2`)
-				require.Equal(t, 1, requestCount(gitHub, commitOfRelease))
-				require.Equal(t, 1, requestCount(gitHub, runsOfRelease))
-				require.Equal(t, 2, requestCount(gitHub, compareOfRelease))
-				behind := &pipeline.CommitsBehind{Count: 2, OnBranch: true}
-				production.Subject, production.Behind = releaseCommit.Subject, behind
-				staging.Subject, staging.Behind = releaseCommit.Subject, behind
+				require.Equal(t, 1, requestCount(gitHub, compareOfRelease))
+				require.Equal(t, 1, requestCount(gitHub, "GET https://api.github.com/repos/octo-org/payments/compare/"+releaseCommit.SHA+"...trunk?per_page=1"))
+				production.Subject, production.Behind = releaseCommit.Subject, &pipeline.CommitsBehind{Count: 2, OnBranch: true}
+				staging.Subject, staging.Behind = releaseCommit.Subject, &pipeline.CommitsBehind{Count: 7, OnBranch: true}
 				require.Equal(t, []pipeline.Deployment{production, staging}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 			})
 		})
@@ -1190,6 +1235,31 @@ func TestBackfiller(t *testing.T) {
 				require.Equal(t, 1, requestCount(gitHub, runOfWorkers))
 				require.Equal(t, 1, requestCount(gitHub, fileOfWorkers))
 				require.Equal(t, 1, rowsIn(t, dataFolder, "workflow_files"))
+			})
+		})
+
+		t.Run("after a backfill, each matrix value whose live deployment is among the 10 newest deployments of its environment has its live deployment with its commits behind, also when a newer deployment of another matrix value has the status success", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				payoutsLive := toWorkers(1812, 86210002, "success")
+				invoicesFailed := toWorkers(1811, 86210003, "failure")
+				invoicesLive := toWorkers(1810, 86210001, "success")
+				gitHub := gitHubWithDeployJobs(payoutsLive, invoicesFailed, invoicesLive).
+					answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210001, "invoices")).
+					answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210002, "payouts")).
+					answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(86210003, "invoices"))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=3`)
+				require.Equal(t, withSubjectOfAddRetry(
+					withMatrixValues(upToDate(payoutsLive), "payouts"),
+					withMatrixValues(invoicesFailed, "invoices"),
+					withMatrixValues(upToDate(invoicesLive), "invoices"),
+				), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 			})
 		})
 

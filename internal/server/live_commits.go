@@ -73,10 +73,16 @@ func (l *liveCommits) keep(ctx context.Context, client *github.Client, repositor
 }
 
 func (l *liveCommits) keepCommitsBehind(ctx context.Context, client *github.Client, repositoryID int64, deployments []pipeline.Deployment) (readErr, err error) {
+	type commitAndRef struct{ sha, ref string }
+	readInThisKeep := map[commitAndRef]pipeline.CommitsBehind{}
 	for _, live := range deployments {
-		behind, readErr := client.CommitsBehind(ctx, live.SHA, live.Ref)
-		if readErr != nil {
-			return readErr, nil
+		compared := commitAndRef{sha: live.SHA, ref: live.Ref}
+		behind, readBefore := readInThisKeep[compared]
+		if !readBefore {
+			if behind, readErr = client.CommitsBehind(ctx, live.SHA, live.Ref); readErr != nil {
+				return readErr, nil
+			}
+			readInThisKeep[compared] = behind
 		}
 		if err := l.store.KeepCommitsBehind(ctx, repositoryID, live.ID, behind); err != nil {
 			return nil, err
