@@ -23,6 +23,7 @@ type Deployment struct {
 	Status      string
 	StatusID    int64
 	StatusAt    time.Time
+	JobID       int64
 	Subject     string
 	Behind      *CommitsBehind
 }

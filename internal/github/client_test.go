@@ -2101,6 +2101,7 @@ func TestClient(t *testing.T) {
 	environmentsURL := "https://api.github.com/repos/octo-org/payments/environments?per_page=100"
 	deploymentsURL := "https://api.github.com/repos/octo-org/payments/deployments?per_page=100"
 	statusesURL := "https://api.github.com/repos/octo-org/payments/deployments/1803/statuses?per_page=1"
+	jobURL := "https://api.github.com/repos/octo-org/payments/actions/jobs/86201103"
 	productionDeployment := pipeline.Deployment{
 		ID:          1803,
 		Environment: "production",
@@ -2247,9 +2248,13 @@ func TestClient(t *testing.T) {
 	})
 
 	t.Run("deployment status if changed", func(t *testing.T) {
-		t.Run("gives the deployment with the newest status that GitHub lists for it, its state, its ID and its creation time, from a read of one status, with the ETag of the answer", func(t *testing.T) {
+		t.Run("gives the deployment with the newest status that GitHub lists for it, its state, its ID, its creation time and the job that its log_url names, from a read of one status, with the ETag of the answer", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answerJSON(statusesURL, []map[string]any{
-				{"id": 52004417, "state": "success", "created_at": "2026-11-20T09:36:12Z"},
+				{
+					"id": 52004417, "state": "success", "created_at": "2026-11-20T09:36:12Z",
+					"log_url":    "https://github.com/octo-org/payments/actions/runs/30433650/job/86201103",
+					"target_url": "https://github.com/octo-org/payments/actions/runs/30433650/job/86201103",
+				},
 			}, http.Header{"Etag": {`W/"a3c90e15"`}})
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
 			require.NoError(t, err)
@@ -2262,6 +2267,7 @@ func TestClient(t *testing.T) {
 			withStatus.Status = "success"
 			withStatus.StatusID = 52004417
 			withStatus.StatusAt = time.Date(2026, 11, 20, 9, 36, 12, 0, time.UTC)
+			withStatus.JobID = 86201103
 			require.Equal(t, withStatus, deployment)
 			require.Equal(t, `W/"a3c90e15"`, etag)
 			require.Equal(t, []string{statusesURL}, gitHub.requests)
@@ -2320,6 +2326,57 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("job", func(t *testing.T) {
+		t.Run("gives one job of the repository by its ID, with its name, its state, the ID of its run and the attempt of its run", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(jobURL, map[string]any{
+				"id": 86201103, "run_id": 30433650, "run_attempt": 2, "name": "Deploy invoices to workers",
+				"head_sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", "status": "completed", "conclusion": "success",
+				"started_at": "2026-11-20T09:31:11Z", "completed_at": "2026-11-20T09:36:12Z",
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			job, found, err := client.Job(context.Background(), 86201103)
+
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, github.JobChange{
+				RunID:      30433650,
+				RunAttempt: 2,
+				Job: pipeline.Job{
+					ID: 86201103, Name: "Deploy invoices to workers", Status: "completed", Conclusion: "success",
+					StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 36, 12, 0, time.UTC),
+				},
+			}, job)
+			require.Equal(t, []string{jobURL}, gitHub.requests)
+		})
+
+		t.Run("a job that GitHub answers with 404 gives found = false and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(jobURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			job, found, err := client.Job(context.Background(), 86201103)
+
+			require.NoError(t, err)
+			require.False(t, found)
+			require.Empty(t, job)
+		})
+
+		t.Run("a 403 that is not a rate limit gives ErrForbidden", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers[jobURL] = answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource not accessible by integration"}`)}
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			job, found, err := client.Job(context.Background(), 86201103)
+
+			require.ErrorIs(t, err, github.ErrForbidden)
+			require.False(t, found)
+			require.Empty(t, job)
+		})
+	})
+
 	t.Run("refusals of the reads of the deployments", func(t *testing.T) {
 		reads := []struct {
 			name string
@@ -2344,6 +2401,13 @@ func TestClient(t *testing.T) {
 				read: func(client *github.Client) (any, error) {
 					deployment, _, _, err := client.DeploymentStatusIfChanged(context.Background(), productionDeployment, "")
 					return deployment, err
+				},
+			},
+			{
+				name: "the job of a deployment", url: jobURL,
+				read: func(client *github.Client) (any, error) {
+					job, _, err := client.Job(context.Background(), 86201103)
+					return job, err
 				},
 			},
 		}

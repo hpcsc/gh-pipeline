@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -349,6 +351,18 @@ func (c *Client) Jobs(ctx context.Context, runID int64) ([]pipeline.Job, error) 
 	}
 
 	return jobs, nil
+}
+
+func (c *Client) Job(ctx context.Context, jobID int64) (job JobChange, found bool, err error) {
+	read, _, err := c.rest.Actions.GetWorkflowJobByID(ctx, c.owner, c.name, jobID)
+	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
+		return JobChange{}, false, nil
+	}
+	if err != nil {
+		return JobChange{}, false, c.explain(err)
+	}
+
+	return jobChange(read), true, nil
 }
 
 func (c *Client) NewestRunsIfChanged(ctx context.Context, etag string) ([]RunOfCommit, string, error) {
@@ -714,7 +728,30 @@ func deploymentWithStatus(deployment pipeline.Deployment, status *gogithub.Deplo
 	deployment.Status = status.GetState()
 	deployment.StatusID = status.GetID()
 	deployment.StatusAt = status.GetCreatedAt().Time
+	deployment.JobID = jobIDOf(status)
 	return deployment
+}
+
+var jobPath = regexp.MustCompile(`^/[^/]+/[^/]+/actions/runs/[0-9]+/job/([0-9]+)$`)
+
+func jobIDOf(status *gogithub.DeploymentStatus) int64 {
+	address := status.GetLogURL()
+	if address == "" {
+		address = status.GetTargetURL()
+	}
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return 0
+	}
+	match := jobPath.FindStringSubmatch(parsed.Path)
+	if match == nil {
+		return 0
+	}
+	jobID, err := strconv.ParseInt(match[1], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return jobID
 }
 
 func apiURLOf(host string) *url.URL {

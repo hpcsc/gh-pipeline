@@ -118,15 +118,15 @@ Both readers of a status take it from the `log_url` of the status, or from the `
 empty. `Client.Job` reads one job of the repository by its ID and gives its name, its run ID and the attempt of its run.
 
 **Acceptance Criteria:**
-- [ ] A status whose `log_url` has the path `/<owner>/<name>/actions/runs/<run ID>/job/<job ID>` gives the deployment
+- [x] A status whose `log_url` has the path `/<owner>/<name>/actions/runs/<run ID>/job/<job ID>` gives the deployment
   that job ID, in the answer of `Client.DeploymentStatusIfChanged` and in the change of `github.ReadDeploymentChange`.
   The recorded payload gives the job 86201300.
-- [ ] A status with an empty `log_url` takes the job ID from its `target_url`.
-- [ ] A status whose URL has another path gives the job ID 0: an empty URL, a path with no `job` part, a job part that
+- [x] A status with an empty `log_url` takes the job ID from its `target_url`.
+- [x] A status whose URL has another path gives the job ID 0: an empty URL, a path with no `job` part, a job part that
   is not a number, and a path with more parts after the job ID. Each of these cases has its own test, so that no mutant
   of the check lives.
-- [ ] A deployment with no status keeps the job ID 0.
-- [ ] `Client.Job` gives the name, the run ID and the attempt of the run of a job as a `github.JobChange`. A 404 gives
+- [x] A deployment with no status keeps the job ID 0.
+- [x] `Client.Job` gives the name, the run ID and the attempt of the run of a job as a `github.JobChange`. A 404 gives
   found = false with no error. A 401, a 403 and a refusal for the rate limit give the errors that the other reads of
   the client give for them.
 

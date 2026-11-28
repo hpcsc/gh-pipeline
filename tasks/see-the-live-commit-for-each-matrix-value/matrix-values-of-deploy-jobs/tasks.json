@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the deploy job that the status of a deployment names",
       "language": "Go",
       "testable": true,
@@ -48,7 +48,9 @@
         "internal/store/store_test.go:3452-3965",
         "internal/github/workflow_file.go:21-58"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/pipeline/deployment.go",
         "internal/github/workflow_file.go",
@@ -70,7 +72,9 @@
         "internal/store/store.go:1312-1327",
         "internal/store/store_test.go:3452-3723"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go"
@@ -92,7 +96,10 @@
         "internal/server/setup_test.go:1164-1188",
         "internal/server/setup_test.go:1396-1422"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/deploy_jobs.go",
         "internal/server/backfiller.go",
@@ -114,7 +121,9 @@
         "internal/server/worker_test.go:740-770",
         "task:4"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "internal/server/keeper.go",
         "internal/server/worker_test.go"
@@ -133,7 +142,9 @@
         "docs/server.md:1459-1506",
         "docs/server.md:1793-1990"
       ],
-      "depends_on": [5],
+      "depends_on": [
+        5
+      ],
       "affected_files": [
         "docs/server.md"
       ]
