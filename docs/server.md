@@ -1124,7 +1124,8 @@ job:
 The rows are sorted by the name of the environment with no regard to case, then the row with no matrix values first,
 then by the matrix values with no regard to case. GitHub matches the names of environments with no regard to case, so
 deployments whose environment names differ only in case, for example `Production` and `production`, count in the rows
-of one environment, and each of those rows has the name of the newest deployment of the environment. Each row shows:
+of one environment, and each of those rows has the name of the newest deployment of the environment whose deploy job
+the board read. Each row shows:
 
 - The name of the row: the name of the environment, then ` · ` and the matrix values as the name rule of
   [The Graph](#the-graph) gives them, for example `workers · invoices` or `workers · invoices, eu`. A row with no matrix
@@ -1134,11 +1135,11 @@ of one environment, and each of those rows has the name of the newest deployment
   production environment. A deployment with no status is never the live deployment. A deployment with the status
   `inactive` is the live deployment of its row when it is the newest deployment of the row with the status `success`
   or `inactive`, and another row of its environment, or a deployment of it whose deploy job is to read, holds the
-  status `success`. GitHub writes
-  `inactive` on the earlier successful deployments of an environment that is not a production one when a new
-  deployment of the environment succeeds, also on the deployments of the other matrix values, so without this rule the
-  success of one matrix value takes the live commit from each other row. In an environment of one row, a deployment
-  with the status `inactive` is never the live deployment. The row shows the short SHA of the commit of the live
+  status `success`. GitHub writes `inactive` on the earlier successful deployments of an environment that is not a
+  production one when a new deployment of the environment succeeds, also on the deployments of the other matrix
+  values, so without this rule the success of one matrix value takes the live commit from each other row. In an
+  environment of one row, a deployment with the status `inactive` is the live deployment only while a success of the
+  environment has its deploy job to read. The row shows the short SHA of the commit of the live
   deployment, its subject when the store holds the commit, and the time of the deploy: the time of the status
   `success`, in UTC. The store keeps only the newest status of a deployment, so it keeps no time of the success of a
   live deployment with the status `inactive`, whose status GitHub wrote at the deploy of another row. For such a
