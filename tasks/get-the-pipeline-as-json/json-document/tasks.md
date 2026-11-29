@@ -144,32 +144,32 @@ other runs on the SHA in a separate list, the jobs of each run, and the link of 
 rule that found it. A script can find a run with one filter over a list, with no walk of a tree.
 
 **Acceptance Criteria:**
-- [ ] The document is one JSON object with the keys `commit`, `pushedWith`, `runs` and `otherRuns`. `commit` has `sha`
+- [x] The document is one JSON object with the keys `commit`, `pushedWith`, `runs` and `otherRuns`. `commit` has `sha`
   (the full SHA) and `subject`. `pushedWith` has the same two keys for the newer commit of the push of a commit with no
   run, and is null for any other commit.
-- [ ] `runs` holds each run of the commit at every depth of its tree, and `otherRuns` each other run on the SHA at every
+- [x] `runs` holds each run of the commit at every depth of its tree, and `otherRuns` each other run on the SHA at every
   depth of its tree. Each list is in the order in which GitHub created the runs, and is an empty list when it holds no
   run. A `workflow_run` run under an other run is in `otherRuns`.
-- [ ] Each run object has the keys `id`, `workflowName`, `workflowPath`, `event`, `status`, `conclusion`, `attempt`,
+- [x] Each run object has the keys `id`, `workflowName`, `workflowPath`, `event`, `status`, `conclusion`, `attempt`,
   `url`, `createdAt`, `startedAt`, `endedAt`, `upstream` and `jobs`, with the values that GitHub gives. `conclusion` is
   null for a run that has not completed, and `endedAt` is null for a run that has not completed.
-- [ ] A run under another run has `upstream` with `runId`, the ID of the run that it is under, and `rule`. The rule is
+- [x] A run under another run has `upstream` with `runId`, the ID of the run that it is under, and `rule`. The rule is
   `derived` for `pipeline.EndedLast` and `earlier attempt` for `pipeline.EarlierAttempt`. When `internal/pipeline` has
   a rule for a link that the run name names (planned as `pipeline.NamedInRunName`), its word is `exact`. A run with no upstream run, also a `workflow_run` run
   whose upstream run the command did not find, has `upstream` null.
-- [ ] A run that an earlier attempt of its upstream run started has `upstream` with the ID of that upstream run and the
+- [x] A run that an earlier attempt of its upstream run started has `upstream` with the ID of that upstream run and the
   rule `earlier attempt`.
-- [ ] Each job object, in the order in which GitHub lists the jobs of the run, has the keys `id`, `name`, `yamlKey`,
+- [x] Each job object, in the order in which GitHub lists the jobs of the run, has the keys `id`, `name`, `yamlKey`,
   `matrixValues`, `environment`, `status`, `conclusion`, `url`, `createdAt`, `startedAt` and `endedAt`. `url` is the
   address that the run gives for the job (Task 1). `yamlKey`, `matrixValues` and `environment` are null when the
   command found none, also for a job of a run with no workflow file. `conclusion` is null for a job that has not
   completed.
-- [ ] Each time is a string in RFC 3339 form in UTC, for example `2026-11-20T09:14:10Z`, and a time that GitHub does not
+- [x] Each time is a string in RFC 3339 form in UTC, for example `2026-11-20T09:14:10Z`, and a time that GitHub does not
   give is null. No value is an empty string or a zero time in place of null.
-- [ ] A name or a subject keeps the characters `<`, `>` and `&`. Each control character of a name or a subject, also
+- [x] A name or a subject keeps the characters `<`, `>` and `&`. Each control character of a name or a subject, also
   DEL and the range of C1, is written as a `\u` escape, so that the document cannot move the cursor or write to a
   terminal that shows it, and a script that decodes it gets the text that GitHub gives.
-- [ ] The document is indented with two spaces, in the same form for a terminal and for a pipe. The writer writes the
+- [x] The document is indented with two spaces, in the same form for a terminal and for a pipe. The writer writes the
   document and a newline with one call, and a writer that fails gives its error.
 
 **Affected Files/Modules:**

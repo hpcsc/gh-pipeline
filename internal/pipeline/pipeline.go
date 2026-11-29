@@ -53,6 +53,14 @@ func New(commit Commit, runs []Run, pushedWith *Commit) Pipeline {
 }
 
 func (p Pipeline) RunsAtEveryDepth() []Run {
+	return p.atEveryDepth(p.Runs)
+}
+
+func (p Pipeline) OtherRunsAtEveryDepth() []Run {
+	return p.atEveryDepth(p.OtherRuns)
+}
+
+func (p Pipeline) atEveryDepth(tree []Run) []Run {
 	var runs []Run
 	var walk func(levelRuns []Run)
 	walk = func(levelRuns []Run) {
@@ -61,7 +69,7 @@ func (p Pipeline) RunsAtEveryDepth() []Run {
 			walk(run.Downstream)
 		}
 	}
-	walk(p.Runs)
+	walk(tree)
 	slices.SortStableFunc(runs, Run.CompareCreation)
 	return runs
 }

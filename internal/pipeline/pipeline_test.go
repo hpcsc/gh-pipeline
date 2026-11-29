@@ -458,6 +458,18 @@ func TestPipeline(t *testing.T) {
 		})
 	})
 
+	t.Run("other runs at every depth", func(t *testing.T) {
+		t.Run("gives the other runs on the SHA and their downstream runs at every depth, in the order of their creation times, and not the runs of the commit", func(t *testing.T) {
+			label := pipeline.Run{ID: 45, WorkflowName: "Label", Event: "workflow_run", CreatedAt: pushed.Add(3 * time.Minute)}
+			triage := withDownstream(pipeline.Run{ID: 41, WorkflowName: "Triage", Event: "issue_comment", CreatedAt: pushed.Add(time.Minute)}, label)
+			nightly := pipeline.Run{ID: 43, WorkflowName: "Nightly", Event: "schedule", CreatedAt: pushed.Add(2 * time.Minute)}
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", CreatedAt: pushed}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}, OtherRuns: []pipeline.Run{triage, nightly}}
+
+			require.Equal(t, []pipeline.Run{triage, nightly, label}, built.OtherRunsAtEveryDepth())
+		})
+	})
+
 	t.Run("state", func(t *testing.T) {
 		t.Run("a pipeline whose runs are all queued is queued", func(t *testing.T) {
 			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
