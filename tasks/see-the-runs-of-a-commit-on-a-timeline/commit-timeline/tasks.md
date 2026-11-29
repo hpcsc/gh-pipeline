@@ -348,19 +348,19 @@ update swaps, and the new version of the tables with the creation time of a job.
 table `jobs` and the controls "Show" in "The Board".
 
 **Acceptance Criteria:**
-- [ ] A section "The Timeline" under "The Page of a Commit", after "The Graph", tells the controls "Show", the rows and
+- [x] A section "The Timeline" under "The Page of a Commit", after "The Graph", tells the controls "Show", the rows and
   their order, the axis and its ticks, the two parts of the bar of a job, the column at the right, the cut of a long
   name, the frame, and that the rows link to nothing.
-- [ ] The section says that between two updates the bars and the axis stay as the page drew them and only the run times
+- [x] The section says that between two updates the bars and the axis stay as the page drew them and only the run times
   count up, and that the page does not keep the choice of the controls.
-- [ ] "Updates With No Reload" names the timeline among the parts that an update changes, with the right number of
+- [x] "Updates With No Reload" names the timeline among the parts that an update changes, with the right number of
   parts, and says that an update keeps the choice of the controls "Show".
-- [ ] "The Store" gives the column `created_at` of the table `jobs` in UTC, says that the tables of the new version
+- [x] "The Store" gives the column `created_at` of the table `jobs` in UTC, says that the tables of the new version
   are the first with the creation time of a job, and that the first start of a server with the new version on a store
   of an earlier version backfills each repository again.
-- [ ] Each sentence of `docs/server.md` that names the version before as the newest version of the tables names the
+- [x] Each sentence of `docs/server.md` that names the version before as the newest version of the tables names the
   new version, also a sentence that another change of the schema added before this change started.
-- [ ] `docs/design.md` names the creation time in the row `jobs` of "The Store", and says in "The Board" that the
+- [x] `docs/design.md` names the creation time in the row `jobs` of "The Store", and says in "The Board" that the
   controls "Show" choose the graph or the timeline with no script.
 
 **Affected Files/Modules:**

@@ -132,7 +132,7 @@
     },
     {
       "n": 6,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md and docs/design.md how the page shows the timeline",
       "language": "Markdown",
       "testable": false,

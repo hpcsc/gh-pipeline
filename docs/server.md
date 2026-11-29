@@ -484,7 +484,7 @@ these tables:
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
 | `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request or as the commit of a deployment |
 | `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `run_name`, the run name that GitHub gives as `display_title`; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
-| `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `started_at` and `ended_at` |
+| `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `created_at`, the time that GitHub created the job, `started_at` and `ended_at` |
 | `workflow_files` | `repository_id`, `path` and `blob_sha`, the SHA that GitHub gives the content of the file | `content`, the content of the workflow file as GitHub gives it |
 | `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
 | `deployments` | `repository_id` and `id`, the deployment ID | `environment`, the name of the environment of the deployment; `sha`, the commit that it deployed; `ref`, the branch of the deploy with no `refs/heads/`, or a tag or a SHA as GitHub gives it; `created_at` in UTC; and of the newest status that the board read of the deployment `status`, its state as GitHub gives it, `status_id`, its ID, and `status_at`, its time in UTC; and of the commits behind that the board read for the deployment `commits_behind`, the number of commits that the branch of the deploy holds after the commit, and `on_branch`, 1 when the branch holds the commit and 0 when it does not; and of the deploy job of the deployment `job_id`, the ID of the job of GitHub Actions that the newest status names, `job_name`, the name of that job, `run_id`, the run of the job, and `workflow_path` and `workflow_blob_sha`, which name the row of `workflow_files` that holds the workflow file of that run. A deployment of which the board read no status has an empty `status` and the `status_id` 0, and a deployment of which it read no commits behind has an empty `commits_behind` and `on_branch`. A deployment whose status names no job has the `job_id` 0. A deployment whose deploy job is to read has the `job_name` NULL, and a deploy job that GitHub did not give has an empty `job_name` |
@@ -574,12 +574,13 @@ the version of the tables that the server makes:
   store as it was, and the start stops with a message that names the file. The tables of version 4 are the first with
   `deployments`, the tables of version 5 are the first with the commits behind of a deployment, the tables of
   version 6 are the first with the deploy job of a deployment, the tables of version 7 are the first with the run
-  name of a run, and the tables of version 8 are the first with the branches of a repository and the commits of a
-  branch. So the first start of a server with version 8 on a store of version 7 or older backfills each repository
-  again, and the backfill reads the default branch and the branches of the runs of each repository, the run name of
-  each run, the deploy job of each deployment and the commit, the runs and the commits behind of each live deployment,
-  at the cost that [The Calls to GitHub](#the-calls-to-github) gives. A server of version 7 then refuses the store, as
-  the next item tells.
+  name of a run, the tables of version 8 are the first with the branches of a repository and the commits of a
+  branch, and the tables of version 9 are the first with the creation time of a job. So the first start of a server
+  with version 9 on a store of version 8 or older backfills each repository again, and the backfill reads the creation
+  time of each job, the default branch and the branches of the runs of each repository, the run name of each run, the
+  deploy job of each deployment and the commit, the runs and the commits behind of each live deployment, at the cost
+  that [The Calls to GitHub](#the-calls-to-github) gives. A server of version 8 then refuses the store, as the next
+  item tells.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -965,9 +966,9 @@ shows a change within 60 seconds while the poll waits 15 seconds between two pas
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
 carries no data. On each update, the page fetches the page of the commit that it shows, or the page of the repository
 when it shows no commit, with the rules of the page. The fetch keeps the `branch` of the address, so the page keeps its
-shown branch. Then it changes five parts: the message of a problem with the token
+shown branch. Then it changes six parts: the message of a problem with the token
 of `gh`, which only the local mode shows, the list of pushes and open pull requests, the header of the selected commit,
-the graph, and the other runs on the SHA. The list holds the Live chips. It also takes from the fetched page the address that it fetches on the next
+the graph, the timeline, and the other runs on the SHA. The list holds the Live chips. It also takes from the fetched page the address that it fetches on the next
 update. The environments page fetches its own address and changes its own parts, as
 [The Environments Page](#the-environments-page) tells.
 
@@ -975,12 +976,15 @@ update. The environments page fetches its own address and changes its own parts,
   the list. A page that shows no commit shows the newest push, selected, when the first push comes.
 - The zoom, the switch "Show how links are found" and the scroll of the graph stay, because an update does not change
   the zoom controls, the switch or the frame. A selected commit that gets its first run shows its graph, fitted.
+- The choice of the controls "Show", the graph or the timeline, stays, because an update does not change the
+  controls. The scroll of the timeline stays too, because an update does not change its frame. Each update draws the
+  bars and the axis of the timeline again, as [The Timeline](#the-timeline) tells.
 - The branch selector stays as it is, open or closed, because an update does not change it.
 - The run time of each run and job in progress, and "Running for" in the header, count up each second from the time
   of the page. The count adds to the seconds that the server gives, so a clock of the viewer that is wrong does not
   change it.
-- The time of the newest commit of each push and the time of each deploy that an update brings show in the time zone
-  of the viewer, as at the load of the page.
+- The time of the newest commit of each push, the time of each deploy and the start of the axis of the timeline that
+  an update brings show in the time zone of the viewer, as at the load of the page.
 - An answer other than 200, for example after the sign-in ends, changes nothing on the page.
 - A `deployment_status` delivery sends an update after the store keeps the deployment, before any read of GitHub,
   also when its status is older than the status that the store holds. When the worker then reads a new live commit, it
@@ -1057,7 +1061,7 @@ The selected commit shows:
   the time runs to the time of the page, as "Running for", and counts up each second.
 - The number of runs and the number of their jobs.
 
-A commit with no run shows that GitHub has no workflow run for it, and no graph.
+A commit with no run shows that GitHub has no workflow run for it, no graph and no timeline.
 
 The pipeline of a commit holds the runs of the commit and their downstream runs at every depth. The page gives each
 `workflow_run` run the upstream workflows of the workflow file that the store keeps for it, and finds its upstream run
@@ -1065,7 +1069,7 @@ with the rule of `gh pipeline`, as [The Upstream Run](cli.md#the-upstream-run) t
 `workflow_run` run whose file the store does not hold, or whose file is not YAML, has no upstream workflows, so it has
 no upstream run, unless its run name names a run of the commit that GitHub created before it. The other runs on the
 SHA, for example a `schedule` run, are not in the pipeline: they do not count for the header, and they show in a list
-under the graph, as [Other Runs on This SHA](#other-runs-on-this-sha) tells.
+under the graph and the timeline, as [Other Runs on This SHA](#other-runs-on-this-sha) tells.
 
 The overall state of a pipeline comes from the state of each of its runs:
 
@@ -1080,7 +1084,8 @@ The overall state of a pipeline comes from the state of each of its runs:
 
 ### The Graph
 
-Under the header, the page draws the graph of the pipeline:
+Under the header, the page draws the graph of the pipeline, or its timeline, as [The Timeline](#the-timeline) tells.
+The graph shows:
 
 - The start point of the commit stands at the top left. For a commit of the default branch it reads "Push": also for
   the merge commit of a merged pull request, and for a commit that an open pull request has as its head commit. For
@@ -1132,7 +1137,8 @@ script. The page does not keep the zoom: the next page opens fitted again. An up
 
 The page of a repository, the page of a commit and the environments page run only the scripts of the board: htmx, its
 SSE extension, and the script of the board. That script counts the run times, shows the time of the newest commit of
-each push and the time of each deploy in the time zone of the viewer, and shows the note of a lost connection. The server writes each of these times
+each push, the time of each deploy and the start of the axis of the timeline in the time zone of the viewer, and shows
+the note of a lost connection. The server writes each of these times
 in UTC, for example `2026-11-20 09:14 UTC`, so a browser that runs no script shows UTC. The script writes each time
 again when the page loads and after each update: the date and the time to the minute in the time zone of the browser,
 then the short name of that zone that the browser gives in its language, for example `2026-11-20 20:14 AEDT`. A
@@ -1182,18 +1188,64 @@ address names it: the next page opens with the switch off. An update keeps the s
 the controls "Zoom". The switch changes only the graph: the output of `gh pipeline` and of `gh pipeline --json` stays the
 same.
 
+### The Timeline
+
+Above the graph, the controls "Show" choose what the page shows for the selected commit: "Graph" or "Timeline".
+"Graph" is on when a page opens. With "Timeline" on, the page hides the row of the controls "Zoom" and the switch "Show
+how links are found", and the frame of the graph, and shows the timeline in their place. The controls "Show" stand
+outside that row, so they stay on the page. Radio buttons and CSS rules set the choice, so the controls need no script.
+The page does not keep the choice, and no address names it: the next page opens with the graph. An update keeps the
+choice, as [Updates With No Reload](#updates-with-no-reload) tells. While the selected commit has no graph, the
+controls "Show" hide, so the first run of the commit shows the graph.
+
+The timeline puts each run and job of the pipeline on one time axis:
+
+- The axis starts at the time that GitHub created the first run of the pipeline, and ends at the last end of a run or
+  a job. While a run has not completed, the axis ends at the time of the page. The axis spans one minute or more.
+- The start of the axis shows the date and the time to the minute, as each time of the board, in the time zone of the
+  viewer, as [The Graph](#the-graph) tells. Each other tick shows the whole minutes after the start, for example
+  `+5m`. The ticks stand at each whole step after the start: the smallest step of 1, 2, 5, 10, 15, 30, 60 or 120
+  minutes that gives no more than 10 ticks after the start. For a longer axis, the step is the smallest whole multiple
+  of 120 minutes that gives no more than 10 ticks after the start, for example `+240m` on an axis of 30 hours. So an
+  axis has 11 ticks at most, also when a manual run comes days after the push.
+- Each run of the pipeline at every depth has a row, in the order in which GitHub created the runs: a manual run and a
+  run downstream of another run too. Under the row of each run, each of its jobs has a row, in the order of the run.
+  The other runs on the SHA have no row: they stay in their list under the timeline.
+- Each row shows the icon of the state of its run or job, and its name: the name of the workflow of a run, or the name
+  of a job.
+- The bar of a run goes from the start of the run to its end, in the color of its state, as the graph colors its
+  icon. The bar of a run in progress goes to the end of the axis. A run that has not started has no bar.
+- The bar of a job has two parts. The wait part goes from the time that GitHub created the job to its start, hatched,
+  and its title gives the wait in the format of a run time, for example "waited 1m 05s for a runner". The run part
+  goes from the start of the job to its end, in the color of its state. The run part of a job in progress goes to the
+  end of the axis. A queued job shows only its wait part, which goes to the end of the axis. A skipped job shows no
+  part. A job that started at the time that GitHub created it shows no wait part, and neither does a job that GitHub
+  gave with no creation time. A note under the timeline says that the hatched part is the wait for a runner and the
+  solid part is the run time.
+- The title of a run part gives its run time, for example "run time 6m 30s".
+- The column at the right shows the run time or the status of each row, as the boxes of the graph do. The run time of
+  a run or a job in progress counts up each second.
+- A name too long for its column is cut, with "…" at the end. The whole name shows as the title of the row.
+- The rows link to nothing: the graph links each run and job to GitHub. The timeline shows no wait between two runs, no
+  label of a link and no line between two rows. The controls "Zoom" apply to the graph only.
+
+The timeline fits the width of the page. A page narrower than the least width of the timeline, 600 pixels, scrolls it
+sideways inside its frame, and the page around it does not get wider. Between two updates, the bars and the axis stay
+as the page drew them, and only the run times count up. Each update draws them again, to the time of that update.
+
 ### Other Runs on This SHA
 
 GitHub runs some events on the newest commit of the default branch, not on the commit that the event is about: a
 comment on a pull request, a schedule, and some GitHub features. These runs have the SHA of the commit, but the commit
 did not start them, as [Other Runs on This SHA](cli.md#other-runs-on-this-sha) in the CLI tells. They get no box on the
-graph. Under the graph, the list "Other runs on this SHA" shows each of them, and each run downstream of one, with:
+graph and no row on the timeline. Under the graph and the timeline, the list "Other runs on this SHA" shows each of
+them, and each run downstream of one, with:
 
 - The icon of its state, the name of its workflow and its event.
 - A link "Open on GitHub" to the page of the run.
 
 A commit with no other run shows no list. A commit with only other runs shows that GitHub has no workflow run for it,
-no graph, and the list.
+no graph, no timeline, and the list.
 
 ## The Environments Page
 

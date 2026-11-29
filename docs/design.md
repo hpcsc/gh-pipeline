@@ -416,7 +416,7 @@ decisions, so an event log is then a good record for them.
 | `commits` | repository, SHA | The subject, the author, the time |
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
 | `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, run name, actor |
-| `jobs` | job ID | The run and attempt, the name, status, conclusion, times |
+| `jobs` | job ID | The run and attempt, the name, status, conclusion, the time that GitHub created the job, and the times of its start and its end |
 | `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
 
@@ -441,7 +441,8 @@ carries no data. On each update, the page fetches the page that it shows, and ht
 touches. So the page shows only what the rules of the page let its viewer see. Plain JavaScript shows times in the
 time zone of the viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The switch "Show
 how links are found" needs no script either: a checkbox and CSS rules of its id show the labels of the lines and the
-key lines of the boxes of jobs. The board has no
+key lines of the boxes of jobs. The controls "Show" choose the graph or the timeline of a commit with no script:
+radio buttons and CSS rules of their ids hide one of the two. The board has no
 build step for the frontend: htmx, its SSE extension and the script of the board come from the binary.
 
 [prototype/board.html](prototype/board.html) is a prototype of the board, with made-up data for an example
@@ -469,8 +470,9 @@ repository. Open the file in a browser to try the views.
   upstream run, or the mark `earlier attempt`. Each label stands in the gap that its line crosses, so the gap between
   two columns of boxes of jobs holds the label `from YAML`.
 
-The timeline puts every run and job of the commit on one time axis. Each bar has two parts: the wait for a runner,
-from `created_at` to `started_at`, and the run time, from `started_at` to `completed_at`.
+`layout` also places the timeline. It puts every run and job of the commit on one time axis, and gives each part of a
+bar as a share of the axis, so the page draws the timeline at any width. The bar of a job has two parts: the wait for a
+runner, from `created_at` to `started_at`, and the run time, from `started_at` to `completed_at`.
 
 ## The Stack
 
