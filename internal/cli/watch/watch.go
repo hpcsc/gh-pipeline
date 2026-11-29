@@ -17,8 +17,8 @@ var errStopped = errors.New("the watch stopped before the pipeline ended")
 
 type output interface {
 	start()
-	show(r *refresh)
-	showError(last *refresh, err error, at time.Time)
+	refreshed(r *refresh)
+	refreshFailed(last *refresh, err error, at time.Time)
 	end(last *refresh) error
 }
 
@@ -27,8 +27,12 @@ type Watch struct {
 	output output
 }
 
-func New(read func(context.Context) (pipeline.Pipeline, error), out io.Writer, errOut io.Writer) *Watch {
-	return &Watch{read: read, output: plainOutput{out: out, errOut: errOut}}
+func InTerminal(read func(context.Context) (pipeline.Pipeline, error), out io.Writer) *Watch {
+	return &Watch{read: read, output: terminalOutput{out: out}}
+}
+
+func OutsideTerminal(read func(context.Context) (pipeline.Pipeline, error), out io.Writer, errOut io.Writer) *Watch {
+	return &Watch{read: read, output: outsideTerminalOutput{out: out, errOut: errOut}}
 }
 
 func (w *Watch) Run(ctx context.Context) (pipeline.Pipeline, error) {
@@ -40,16 +44,16 @@ func (w *Watch) Run(ctx context.Context) (pipeline.Pipeline, error) {
 		switch {
 		case ctx.Err() != nil:
 			return w.end(last, errStopped)
-		case w.ends(err):
+		case w.isEndingAnswer(err):
 			return w.end(last, err)
 		case err != nil:
-			w.output.showError(last, err, at)
+			w.output.refreshFailed(last, err, at)
 		default:
 			last = &refresh{pipeline: read, at: at}
-			if last.completed() {
+			if last.noRunQueuedOrInProgress() {
 				return w.end(last, nil)
 			}
-			w.output.show(last)
+			w.output.refreshed(last)
 		}
 
 		select {
@@ -60,7 +64,7 @@ func (w *Watch) Run(ctx context.Context) (pipeline.Pipeline, error) {
 	}
 }
 
-func (w *Watch) ends(err error) bool {
+func (w *Watch) isEndingAnswer(err error) bool {
 	_, limited := errors.AsType[*github.RateLimitRefusal](err)
 	return limited || errors.Is(err, github.ErrTokenRefused) || errors.Is(err, github.ErrForbidden) || errors.Is(err, github.ErrNotFound)
 }
@@ -81,33 +85,11 @@ type refresh struct {
 	at       time.Time
 }
 
-func (r *refresh) completed() bool {
+func (r *refresh) noRunQueuedOrInProgress() bool {
 	state, found := r.pipeline.State()
 	return !found || state.Completed()
 }
 
 func (r *refresh) write(w io.Writer) error {
 	return text.Write(w, r.pipeline, r.at)
-}
-
-type plainOutput struct {
-	out    io.Writer
-	errOut io.Writer
-}
-
-var _ output = plainOutput{}
-
-func (p plainOutput) start() {}
-
-func (p plainOutput) show(*refresh) {}
-
-func (p plainOutput) showError(_ *refresh, err error, at time.Time) {
-	_ = text.WriteRefreshError(p.errOut, err, at, refreshEvery)
-}
-
-func (p plainOutput) end(last *refresh) error {
-	if last == nil {
-		return nil
-	}
-	return last.write(p.out)
 }

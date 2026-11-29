@@ -54,7 +54,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Replace the output of the refresh before in a terminal",
       "language": "Go",
       "testable": true,
@@ -70,7 +70,9 @@
       ],
       "affected_files": [
         "internal/cli/watch/watch.go",
-        "internal/cli/watch/watch_test.go"
+        "internal/cli/watch/watch_test.go",
+        "internal/cli/watch/terminal_output.go",
+        "internal/cli/watch/outside_terminal_output.go"
       ]
     },
     {

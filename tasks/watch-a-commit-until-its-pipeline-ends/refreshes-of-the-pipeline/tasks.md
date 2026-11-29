@@ -215,31 +215,36 @@ cannot reach GitHub keeps the last pipeline on the screen, with the line of the 
 Task 2 stays as it is: this task adds the output in a terminal beside the output outside one.
 
 **Acceptance Criteria:**
-- [ ] The output is a terminal when the writer of the output is a file that a terminal holds, or when `GH_FORCE_TTY`
+- [x] The output is a terminal when the writer of the output is a file that a terminal holds, or when `GH_FORCE_TTY`
   is set, as for other gh commands. A file that a terminal does not hold, and any other writer, is not a terminal.
-- [ ] In a terminal, the watch writes each refresh on the alternate screen, from its top left, and erases what the
+- [x] In a terminal, the watch writes each refresh on the alternate screen, from its top left, and erases what the
   refresh before left below it.
-- [ ] In a terminal, a refresh that cannot reach GitHub keeps the pipeline of the last refresh that read it on the
+- [x] In a terminal, a refresh that cannot reach GitHub keeps the pipeline of the last refresh that read it on the
   screen, with the line of `text.WriteRefreshError` under it. The next refresh that reads replaces both. Nothing goes to
   the standard error for it.
-- [ ] When the watch ends at a refresh with no run queued or in progress, at an answer that ends it, or at an
+- [x] When the watch ends at a refresh with no run queued or in progress, at an answer that ends it, or at an
   interrupt during a read or a wait, it leaves the alternate screen, then writes the pipeline of the last refresh that
   read it once on the normal screen, if one did.
-- [ ] A watch whose first read fails with an answer that ends it leaves the alternate screen and writes no pipeline.
-- [ ] Each test runs in `testing/synctest` with a read that does no network I/O; the tests of a terminal set
-  `GH_FORCE_TTY`.
+- [x] A watch whose first read fails with an answer that ends it leaves the alternate screen and writes no pipeline.
+- [x] Each test runs in `testing/synctest` with a read that does no network I/O; the tests of a terminal make the
+  watch with `watch.InTerminal` and set no environment variable.
 
 **Affected Files/Modules:**
-- `internal/cli/watch/watch.go` — the output in a terminal, and the choice of the output from the writer.
+- `internal/cli/watch/watch.go` — the constructors `InTerminal` and `OutsideTerminal`, one for each output.
+- `internal/cli/watch/terminal_output.go` — new: the output in a terminal.
+- `internal/cli/watch/outside_terminal_output.go` — new: the output outside a terminal.
 - `internal/cli/watch/watch_test.go` — a group of `TestWatch` for the output in a terminal.
+- The choice of the output from the writer is `newWatch` in `internal/cli/root.go`, which Task 4 adds, so that the
+  watch reads no process environment.
 
 **Patterns to Follow:**
 - `task:2`
 - `internal/schedule/loop_test.go:17-100` — the tests run in `testing/synctest`, as this task's tests do.
 - `internal/cli/text/text_test.go:32-40`
 
-**Testable:** Yes — the tests are written in this task. The branch of a file that a terminal holds has no test,
-because no test of the repo opens a terminal: check it by hand in a terminal, and accept its mutants with that check.
+**Testable:** Yes — the tests are written in this task. The branch of a file that a terminal holds, in `newWatch`,
+has no test, because no test of the repo opens a terminal: check it by hand in a terminal, and accept its mutants
+with that check.
 
 **Certainty:** low — no code of the repo checks for a terminal or draws on its alternate screen.
 

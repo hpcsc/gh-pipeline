@@ -169,11 +169,158 @@ func TestWatch(t *testing.T) {
 				ctx, stop := context.WithCancel(t.Context())
 				defer stop()
 
-				_, err := watch.New(read.read, closedPipe{}, io.Discard).Run(ctx)
+				_, err := watch.OutsideTerminal(read.read, closedPipe{}, io.Discard).Run(ctx)
 
 				require.ErrorIs(t, err, io.ErrClosedPipe)
 			})
 		})
+
+		t.Run("a writer that fails after an answer that ends the watch gives the error of the answer and the error of the writer", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				notFound := fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound)
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: notFound}}}
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+
+				_, err := watch.OutsideTerminal(read.read, closedPipe{}, io.Discard).Run(ctx)
+
+				require.ErrorIs(t, err, github.ErrNotFound)
+				require.ErrorIs(t, err, io.ErrClosedPipe)
+			})
+		})
+	})
+
+	t.Run("output in a terminal", func(t *testing.T) {
+		const (
+			enterAlternateScreen = "\x1b[?1049h\x1b[?7l"
+			leaveAlternateScreen = "\x1b[?7h\x1b[?1049l"
+			topLeft              = "\x1b[H"
+			eraseLine            = "\x1b[2K"
+			eraseToScreenEnd     = "\x1b[J"
+		)
+		drawn := func(lines ...string) string {
+			screen := topLeft
+			for _, line := range lines {
+				screen += eraseLine + line + "\n"
+			}
+			return screen + eraseToScreenEnd
+		}
+		commitLines := []string{"3f2a1c9  Add a retry to the payment client", ""}
+		ciAt := func(runTime string) string {
+			return "● CI  [push]  " + runTime + "  https://github.com/octo-org/payments/actions/runs/30433642"
+		}
+		unreachable := errors.New("github.com answered 502: Bad Gateway")
+		unreachableLine := func(at time.Time) string {
+			return at.Local().Format("15:04:05") + "  the refresh cannot reach GitHub: github.com answered 502: Bad Gateway; the next refresh tries again in 15s"
+		}
+
+		t.Run("each refresh is drawn on the alternate screen with the wrap of long lines off, so a line wider than the screen takes one row, from its top left, with each line erased before it is drawn and the screen erased below the pipeline", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}}}
+
+				watching := startWatchInTerminal(t, read)
+
+				synctest.Wait()
+				first := enterAlternateScreen + drawn(append(commitLines, ciAt("3m 00s"))...)
+				require.Equal(t, first, watching.out.String())
+				synctest.Sleep(15 * time.Second)
+				require.Equal(t, first+drawn(append(commitLines, ciAt("3m 15s"))...), watching.out.String())
+			})
+		})
+
+		t.Run("a refresh that cannot reach GitHub keeps the pipeline of the last refresh that read it on the screen with the line of the error under it, and the next refresh that reads replaces both", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: unreachable}, {pipeline: inProgress}}}
+
+				watching := startWatchInTerminal(t, read)
+
+				synctest.Sleep(30 * time.Second)
+				require.Equal(t, enterAlternateScreen+
+					drawn(append(commitLines, ciAt("3m 00s"))...)+
+					drawn(append(commitLines, ciAt("3m 00s"), unreachableLine(start.Add(15*time.Second)))...)+
+					drawn(append(commitLines, ciAt("3m 30s"))...), watching.out.String())
+			})
+		})
+
+		t.Run("a refresh that cannot reach GitHub before any refresh read draws only the line of the error", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{err: unreachable}}}
+
+				watching := startWatchInTerminal(t, read)
+
+				synctest.Wait()
+				require.Equal(t, enterAlternateScreen+drawn(unreachableLine(start)), watching.out.String())
+			})
+		})
+
+		t.Run("at a refresh with no run queued or in progress, the watch leaves the alternate screen, then writes the pipeline of that refresh once on the normal screen", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: succeeded}}}
+
+				watching := startWatchInTerminal(t, read)
+
+				watching.waitForEnd(t)
+				require.Equal(t, enterAlternateScreen+drawn(append(commitLines, ciAt("3m 00s"))...)+leaveAlternateScreen+commitLine+ciSucceededLine, watching.out.String())
+			})
+		})
+
+		t.Run("at an answer that ends the watch, the watch leaves the alternate screen, then writes the pipeline of the last refresh that read it", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				notFound := fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound)
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: notFound}}}
+
+				watching := startWatchInTerminal(t, read)
+
+				require.ErrorIs(t, watching.waitForEnd(t).err, github.ErrNotFound)
+				require.Equal(t, enterAlternateScreen+drawn(append(commitLines, ciAt("3m 00s"))...)+leaveAlternateScreen+commitLine+ciInProgressLine, watching.out.String())
+			})
+		})
+
+		interrupts := []struct {
+			name    string
+			answers []readAnswer
+			drawn   string
+			last    string
+		}{
+			{
+				name:    "during a wait",
+				answers: []readAnswer{{pipeline: inProgress}},
+				drawn:   drawn(append(commitLines, ciAt("3m 00s"))...) + drawn(append(commitLines, ciAt("3m 15s"))...),
+				last:    ciAt("3m 15s") + "\n",
+			},
+			{
+				name:    "during a read",
+				answers: []readAnswer{{pipeline: inProgress}, {untilInterrupt: true}},
+				drawn:   drawn(append(commitLines, ciAt("3m 00s"))...),
+				last:    ciInProgressLine,
+			},
+		}
+		for _, interrupt := range interrupts {
+			t.Run("at an interrupt "+interrupt.name+", the watch leaves the alternate screen, then writes the pipeline of the last refresh that read it", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					read := &fakeRead{answers: interrupt.answers}
+					watching := startWatchInTerminal(t, read)
+					synctest.Sleep(20 * time.Second)
+
+					watching.stop()
+
+					require.EqualError(t, watching.waitForEnd(t).err, "the watch stopped before the pipeline ended")
+					require.Equal(t, enterAlternateScreen+interrupt.drawn+leaveAlternateScreen+commitLine+interrupt.last, watching.out.String())
+				})
+			})
+		}
+
+		t.Run("a first read that fails with an answer that ends the watch leaves the alternate screen and writes no pipeline", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{err: fmt.Errorf("github.com %w: Bad credentials", github.ErrTokenRefused)}}}
+
+				watching := startWatchInTerminal(t, read)
+
+				watching.waitForEnd(t)
+				require.Equal(t, enterAlternateScreen+leaveAlternateScreen, watching.out.String())
+			})
+		})
+
 	})
 
 	t.Run("refresh that cannot reach GitHub", func(t *testing.T) {
@@ -241,31 +388,24 @@ func TestWatch(t *testing.T) {
 			})
 		}
 
-		t.Run("a rate limit gives the time when the limit resets", func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				read := &fakeRead{answers: []readAnswer{{err: fmt.Errorf("read the runs: %w", rateLimit)}}}
+		firstReads := map[string]error{
+			"an answer 404": fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound),
+			"a rate limit":  fmt.Errorf("read the runs: %w", rateLimit),
+		}
+		for name, err := range firstReads {
+			t.Run(name+" that ends the watch at its first read writes no pipeline", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					read := &fakeRead{answers: []readAnswer{{err: err}}}
 
-				watching := startWatch(t, read)
+					watching := startWatch(t, read)
 
-				refusal, limited := errors.AsType[*github.RateLimitRefusal](watching.waitForEnd(t).err)
-				require.True(t, limited)
-				require.Equal(t, rateLimit.Until, refusal.Until)
+					ended := watching.waitForEnd(t)
+					require.ErrorIs(t, ended.err, err)
+					require.Equal(t, pipeline.Pipeline{}, ended.pipeline)
+					require.Empty(t, watching.out.String())
+				})
 			})
-		})
-
-		t.Run("an answer that ends the watch at its first read writes no pipeline", func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				notFound := fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound)
-				read := &fakeRead{answers: []readAnswer{{err: notFound}}}
-
-				watching := startWatch(t, read)
-
-				ended := watching.waitForEnd(t)
-				require.ErrorIs(t, ended.err, github.ErrNotFound)
-				require.Equal(t, pipeline.Pipeline{}, ended.pipeline)
-				require.Empty(t, watching.out.String())
-			})
-		})
+		}
 	})
 
 	t.Run("interrupt", func(t *testing.T) {
@@ -392,14 +532,25 @@ type watching struct {
 }
 
 func startWatch(t *testing.T, read *fakeRead) *watching {
+	w := &watching{ended: make(chan ending, 1)}
+	w.start(t, watch.OutsideTerminal(read.read, &w.out, &w.errOut))
+	return w
+}
+
+func startWatchInTerminal(t *testing.T, read *fakeRead) *watching {
+	w := &watching{ended: make(chan ending, 1)}
+	w.start(t, watch.InTerminal(read.read, &w.out))
+	return w
+}
+
+func (w *watching) start(t *testing.T, running *watch.Watch) {
 	ctx, stop := context.WithCancel(t.Context())
-	w := &watching{stop: stop, ended: make(chan ending, 1)}
+	w.stop = stop
 	go func() {
-		p, err := watch.New(read.read, &w.out, &w.errOut).Run(ctx)
+		p, err := running.Run(ctx)
 		w.ended <- ending{pipeline: p, err: err, at: time.Since(start)}
 	}()
 	t.Cleanup(stop)
-	return w
 }
 
 func (w *watching) waitForEnd(t *testing.T) ending {
