@@ -1861,6 +1861,23 @@ func TestStore(t *testing.T) {
 	t.Run("keep job", func(t *testing.T) {
 		production := pipeline.Job{ID: 86201099, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 16, 0, time.UTC)}
 
+		t.Run("a job as kept is the job that the runs give back after the keep, with no creation time, environment or matrix values", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			read := pipeline.Job{
+				ID: 86201099, Name: "Deploy invoices", Status: "completed", Conclusion: "success",
+				CreatedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 16, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 34, 2, 0, time.UTC),
+				Environment: "workers", MatrixValues: "invoices",
+			}
+
+			_, _, err := opened.KeepJob(context.Background(), deployRun().ID, 2, read)
+
+			require.NoError(t, err)
+			kept := runsIn(t, opened, payments.ID, retryCommit.SHA)[0].Jobs
+			require.Equal(t, opened.JobAsKept(read), kept[len(kept)-1])
+		})
+
 		t.Run("a job of a run that the store does not hold changes nothing, with no error", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			opened := openStore(t, path)

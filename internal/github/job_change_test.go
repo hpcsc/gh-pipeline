@@ -13,7 +13,7 @@ import (
 
 func TestJobChange(t *testing.T) {
 	t.Run("read", func(t *testing.T) {
-		t.Run("a workflow_job delivery with the action queued gives the queued job, with the ID and the attempt of its run", func(t *testing.T) {
+		t.Run("a workflow_job delivery with the action queued gives the queued job, with its creation time and the ID and the attempt of its run", func(t *testing.T) {
 			change, found, err := github.ReadJobChange(recordedDelivery(t, "workflow_job", "workflow_job_queued.json"))
 
 			require.NoError(t, err)
@@ -21,11 +21,11 @@ func TestJobChange(t *testing.T) {
 			require.Equal(t, github.JobChange{
 				RunID:      30433642,
 				RunAttempt: 1,
-				Job:        pipeline.Job{ID: 86200950, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)},
+				Job:        pipeline.Job{ID: 86200950, Name: "build", Status: "queued", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)},
 			}, change)
 		})
 
-		t.Run("a workflow_job delivery with the action completed gives the job with its conclusion and its end", func(t *testing.T) {
+		t.Run("a workflow_job delivery with the action completed gives the job with its conclusion, its creation time apart from its start, and its end", func(t *testing.T) {
 			change, found, err := github.ReadJobChange(recordedDelivery(t, "workflow_job", "workflow_job_completed.json"))
 
 			require.NoError(t, err)
@@ -38,6 +38,7 @@ func TestJobChange(t *testing.T) {
 					Name:       "build",
 					Status:     "completed",
 					Conclusion: "success",
+					CreatedAt:  time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC),
 					StartedAt:  time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC),
 					EndedAt:    time.Date(2026, 11, 26, 10, 8, 41, 0, time.UTC),
 				},

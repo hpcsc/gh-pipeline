@@ -1609,14 +1609,20 @@ func TestRepositoryPoller(t *testing.T) {
 	})
 
 	t.Run("passes with answers that hold what the store holds", func(t *testing.T) {
-		t.Run("a changed answer of the newest runs or of the jobs of a run that holds only what the store holds keeps nothing and sends no update", func(t *testing.T) {
+		t.Run("a changed answer of the newest runs or of the jobs of a run that holds only what the store holds, apart from the creation time of each job that the store does not keep, keeps nothing and sends no update", func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
+				deployWithCreatedJobs := deploy
+				deployWithCreatedJobs.Jobs = nil
+				for _, job := range deploy.Jobs {
+					job.CreatedAt = job.StartedAt.Add(-4 * time.Second)
+					deployWithCreatedJobs.Jobs = append(deployWithCreatedJobs.Jobs, job)
+				}
 				gitHub := gitHubOfPolledPayments().
 					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, ofRetry(ci), ofRetry(deploy)).
 					answerWithHeader(newestRunsRequest(paymentsOfOctoOrg, tokenOfOctoOrg)+` If-None-Match W/"newest-1"`, http.StatusOK, mustJSON(map[string]any{"total_count": 2, "workflow_runs": []any{runJSON(ofRetry(ci)), runJSON(ofRetry(deploy))}}), http.Header{"Etag": {`W/"newest-2"`}}).
-					answerJobsOf(paymentsOfOctoOrg, tokenOfOctoOrg, deploy, `W/"jobs-1"`)
+					answerJobsOf(paymentsOfOctoOrg, tokenOfOctoOrg, deployWithCreatedJobs, `W/"jobs-1"`)
 				gitHub.answerWithHeader(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, deploy.ID)+` If-None-Match W/"jobs-1"`, http.StatusOK, gitHub.answers[jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, deploy.ID)].body, http.Header{"Etag": {`W/"jobs-2"`}})
 				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
 				keepRun(t, dataFolder, ci)

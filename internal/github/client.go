@@ -741,6 +741,7 @@ func pipelineJob(job *gogithub.WorkflowJob) pipeline.Job {
 		Name:       job.GetName(),
 		Status:     job.GetStatus(),
 		Conclusion: job.GetConclusion(),
+		CreatedAt:  job.GetCreatedAt().Time,
 		StartedAt:  job.GetStartedAt().Time,
 		EndedAt:    job.GetCompletedAt().Time,
 	}

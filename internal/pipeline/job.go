@@ -7,6 +7,7 @@ type Job struct {
 	Name         string
 	Status       string
 	Conclusion   string
+	CreatedAt    time.Time
 	StartedAt    time.Time
 	EndedAt      time.Time
 	YAMLJob      *YAMLJob

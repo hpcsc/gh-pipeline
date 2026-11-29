@@ -658,7 +658,7 @@ func (p *RepositoryPoller) pollJobs(ctx context.Context, client *github.Client, 
 		return nil, err
 	}
 	for _, job := range jobs {
-		if held[job.Job.ID] == job.Job {
+		if held[job.Job.ID] == p.store.JobAsKept(job.Job) {
 			continue
 		}
 		if err := p.keeper.KeepJob(ctx, job); err != nil {

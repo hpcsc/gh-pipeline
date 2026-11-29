@@ -60,8 +60,10 @@ Story acceptance criteria that this change covers:
   `jobs_30433650_page_*.json`, `workflow_job_*.json`) hold `created_at`, so the full-struct tests of
   `internal/github/client_test.go` (runs `:484-648`, jobs `:649-707`, jobs if changed `:1636-1694`) and
   `internal/github/job_change_test.go` change with the new field (learning "A new field of a run from the API goes in
-  the full-struct runs test"). The fakes of `internal/server` and `internal/poll` serve jobs with no `created_at`, and
-  the store keeps no creation time, so their tests do not change.
+  the full-struct runs test"). The store keeps no creation time, and `RepositoryPoller.pollJobs`
+  (`internal/poll/repository_poller.go`) skips a job only when the job that the store holds equals the job that GitHub
+  gave, so the poll compares a job from GitHub as the store keeps it. The fake of `internal/poll` serves `created_at`,
+  as GitHub does; the fake of `internal/server` serves jobs with no `created_at`, so its tests do not change.
 - Checked live on cli/cli run 46219607881 on 2026-11-29: the job `no-response / noResponse` has `created_at` 03:16:33
   and `started_at` 03:16:35; the skipped jobs `stale` and `pitch-surface` have `created_at` equal to `started_at`, and
   `pitch-surface` has `completed_at` before `created_at`.
@@ -102,12 +104,13 @@ Story acceptance criteria that this change covers:
 it. A job that GitHub gives no creation time has none.
 
 **Acceptance Criteria:**
-- [ ] The jobs of the runs of a commit, of a read of the jobs of a run, and of a read of a job by its ID each have the
+- [x] The jobs of the runs of a commit, of a read of the jobs of a run, and of a read of a job by its ID each have the
   creation time that GitHub gives; the full-struct tests of the runs and the jobs give each job its creation time from
   the fixtures.
-- [ ] The job of a `workflow_job` delivery has its creation time.
-- [ ] A job that GitHub gives no `created_at` has no creation time.
-- [ ] No test of `internal/server`, `internal/poll` or `internal/store` changes.
+- [x] The job of a `workflow_job` delivery has its creation time.
+- [x] A job that GitHub gives no `created_at` has no creation time.
+- [x] A job that differs from the job that the store holds only by its creation time causes no keep and no update of
+  the poll; no test of `internal/server` changes.
 
 **Affected Files/Modules:**
 - `internal/pipeline/job.go` — the creation time of a job.

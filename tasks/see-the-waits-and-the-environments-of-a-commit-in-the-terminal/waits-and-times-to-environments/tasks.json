@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each job the time when GitHub created it",
       "language": "Go",
       "testable": true,

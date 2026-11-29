@@ -800,6 +800,10 @@ func (s *Store) readRunTimes(run *pipeline.Run, createdAt, startedAt, endedAt st
 	return err
 }
 
+func (s *Store) JobAsKept(job pipeline.Job) pipeline.Job {
+	return pipeline.Job{ID: job.ID, Name: job.Name, Status: job.Status, Conclusion: job.Conclusion, StartedAt: job.StartedAt, EndedAt: job.EndedAt}
+}
+
 func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, name, status, conclusion, started_at, ended_at FROM jobs WHERE run_id = ? AND run_attempt = ? ORDER BY position`,

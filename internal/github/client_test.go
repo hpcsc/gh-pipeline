@@ -559,7 +559,7 @@ func TestClient(t *testing.T) {
 			require.ElementsMatch(t, []string{runsURL + "&per_page=100", runsURL + "&page=2&per_page=100", jobsURL(30433677)}, gitHub.requests)
 		})
 
-		t.Run("gives each run the jobs of its last attempt, each with the ID that GitHub gives it, over every page of the answer", func(t *testing.T) {
+		t.Run("gives each run the jobs of its last attempt, each with the ID and the creation time that GitHub gives it, over every page of the answer", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", nil).
 				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
@@ -580,6 +580,7 @@ func TestClient(t *testing.T) {
 						Name:       "gate",
 						Status:     "completed",
 						Conclusion: "success",
+						CreatedAt:  time.Date(2026, 11, 20, 9, 31, 3, 0, time.UTC),
 						StartedAt:  time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC),
 						EndedAt:    time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC),
 					},
@@ -587,12 +588,14 @@ func TestClient(t *testing.T) {
 						ID:        86201102,
 						Name:      "staging",
 						Status:    "in_progress",
+						CreatedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC),
 						StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC),
 					},
 					{
 						ID:        86201103,
 						Name:      "production",
 						Status:    "queued",
+						CreatedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC),
 						StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC),
 					},
 				},
@@ -602,6 +605,7 @@ func TestClient(t *testing.T) {
 						Name:       "build",
 						Status:     "completed",
 						Conclusion: "success",
+						CreatedAt:  time.Date(2026, 11, 20, 9, 14, 12, 0, time.UTC),
 						StartedAt:  time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC),
 						EndedAt:    time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC),
 					},
@@ -647,7 +651,7 @@ func TestClient(t *testing.T) {
 	})
 
 	t.Run("jobs", func(t *testing.T) {
-		t.Run("gives the jobs of the last attempt of one run, each with the ID that GitHub gives it, over every page of the answer", func(t *testing.T) {
+		t.Run("gives the jobs of the last attempt of one run, each with the ID and the creation time that GitHub gives it, over every page of the answer", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
 					"Link": {`<https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs/30433650/jobs?filter=latest&page=2&per_page=100>; rel="last"`},
@@ -660,9 +664,25 @@ func TestClient(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Job{
-				{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)},
-				{ID: 86201102, Name: "staging", Status: "in_progress", StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)},
-				{ID: 86201103, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC)},
+				{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", CreatedAt: time.Date(2026, 11, 20, 9, 31, 3, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)},
+				{ID: 86201102, Name: "staging", Status: "in_progress", CreatedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)},
+				{ID: 86201103, Name: "production", Status: "queued", CreatedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC)},
+			}, jobs)
+		})
+
+		t.Run("a job that GitHub gives no created_at has no creation time", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(jobsURL(30433650), map[string]any{
+				"total_count": 1,
+				"jobs":        []any{map[string]any{"id": 86201104, "run_id": 30433650, "run_attempt": 2, "name": "smoke", "status": "in_progress", "started_at": "2026-11-20T09:31:12Z"}},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433650)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{
+				{ID: 86201104, Name: "smoke", Status: "in_progress", StartedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC)},
 			}, jobs)
 		})
 
@@ -1778,7 +1798,7 @@ func TestClient(t *testing.T) {
 	})
 
 	t.Run("jobs if changed", func(t *testing.T) {
-		t.Run("gives the jobs of the last attempt of the run, each with the ID that GitHub gives it, and with the ID and the attempt of its run", func(t *testing.T) {
+		t.Run("gives the jobs of the last attempt of the run, each with the ID and the creation time that GitHub gives it, and with the ID and the attempt of its run", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer(jobsURL(30433642), http.StatusOK, "jobs_30433642.json", http.Header{"Etag": {`W/"a90c3e57"`}})
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
@@ -1787,7 +1807,7 @@ func TestClient(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, []github.JobChange{
-				{RunID: 30433642, RunAttempt: 1, Job: pipeline.Job{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC)}},
+				{RunID: 30433642, RunAttempt: 1, Job: pipeline.Job{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: time.Date(2026, 11, 20, 9, 14, 12, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC)}},
 			}, jobs)
 		})
 
@@ -1803,7 +1823,7 @@ func TestClient(t *testing.T) {
 				}).
 				answerJSON("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650/jobs?filter=latest&page=3&per_page=100", map[string]any{
 					"total_count": 4,
-					"jobs":        []any{map[string]any{"id": 86201104, "run_id": 30433650, "run_attempt": 2, "name": "smoke", "status": "queued", "started_at": "2026-11-20T09:31:12Z"}},
+					"jobs":        []any{map[string]any{"id": 86201104, "run_id": 30433650, "run_attempt": 2, "name": "smoke", "status": "queued", "created_at": "2026-11-20T09:31:12Z", "started_at": "2026-11-20T09:31:12Z"}},
 				}, nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
@@ -1812,10 +1832,10 @@ func TestClient(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, []github.JobChange{
-				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)}},
-				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201102, Name: "staging", Status: "in_progress", StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)}},
-				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201103, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC)}},
-				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201104, Name: "smoke", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC)}},
+				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201101, Name: "gate", Status: "completed", Conclusion: "success", CreatedAt: time.Date(2026, 11, 20, 9, 31, 3, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 5, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 31, 10, 0, time.UTC)}},
+				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201102, Name: "staging", Status: "in_progress", CreatedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)}},
+				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201103, Name: "production", Status: "queued", CreatedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC)}},
+				{RunID: 30433650, RunAttempt: 2, Job: pipeline.Job{ID: 86201104, Name: "smoke", Status: "queued", CreatedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC)}},
 			}, jobs)
 			require.Empty(t, etag)
 		})
@@ -2471,11 +2491,11 @@ func TestClient(t *testing.T) {
 	})
 
 	t.Run("job", func(t *testing.T) {
-		t.Run("gives one job of the repository by its ID, with its name, its state, the ID of its run and the attempt of its run", func(t *testing.T) {
+		t.Run("gives one job of the repository by its ID, with its name, its state, its creation time, the ID of its run and the attempt of its run", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answerJSON(jobURL, map[string]any{
 				"id": 86201103, "run_id": 30433650, "run_attempt": 2, "name": "Deploy invoices to workers",
 				"head_sha": "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", "status": "completed", "conclusion": "success",
-				"started_at": "2026-11-20T09:31:11Z", "completed_at": "2026-11-20T09:36:12Z",
+				"created_at": "2026-11-20T09:31:04Z", "started_at": "2026-11-20T09:31:11Z", "completed_at": "2026-11-20T09:36:12Z",
 			}, nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
 			require.NoError(t, err)
@@ -2489,6 +2509,7 @@ func TestClient(t *testing.T) {
 				RunAttempt: 2,
 				Job: pipeline.Job{
 					ID: 86201103, Name: "Deploy invoices to workers", Status: "completed", Conclusion: "success",
+					CreatedAt: time.Date(2026, 11, 20, 9, 31, 4, 0, time.UTC),
 					StartedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 36, 12, 0, time.UTC),
 				},
 			}, job)

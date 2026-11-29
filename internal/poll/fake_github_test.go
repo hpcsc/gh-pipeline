@@ -441,7 +441,7 @@ func runJSON(run github.RunOfCommit) map[string]any {
 }
 
 func jobJSON(runID int64, runAttempt int, job pipeline.Job) map[string]any {
-	return map[string]any{"id": job.ID, "run_id": runID, "run_attempt": runAttempt, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "started_at": job.StartedAt, "completed_at": job.EndedAt}
+	return map[string]any{"id": job.ID, "run_id": runID, "run_attempt": runAttempt, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "created_at": job.CreatedAt, "started_at": job.StartedAt, "completed_at": job.EndedAt}
 }
 
 func pullRequestJSON(pullRequest pipeline.PullRequest, state string) map[string]any {
