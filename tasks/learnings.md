@@ -1226,3 +1226,31 @@
 - Observed: task 3 — us-010-details-panel
 - Learning: clerk finish stages tasks.json and tasks.md with the code of each task, and the commit agent of details-panel task 3 ended its message with 'The task list marks this task as done.'; it took a filter-branch --msg-filter before the land to remove it. The prompts that said 'Do not write a line about the task list in the message' gave clean messages for tasks 4 and 5.
 - Apply when: Writing the prompt for the commit agent or the pcommit skill after clerk finish in an implement run of gh-pipeline
+
+## A rebase during a run leaves clerk at the old base
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: us-018-branch-backfills
+- Learning: clerk keeps the start commit of a run in its run record, and no command moves it. After branch-backfills rebased onto a main that two other deliverables had moved, clerk finish listed 13 of their types and fields as unplanned design changes of the run, and each note asked for a design check; clerk fixup, clerk audit run, clerk mutants and clerk design show also default to the old base, so each call needs --base <the new base>, and the range from the old base holds the commits of the other deliverables.
+- Apply when: Rebasing the branch of an implement run of gh-pipeline onto main before its land, for example after the orchestrator says that another deliverable landed, or reading findings of clerk finish that name types that the run did not write
+
+## A read of GitHub that a page starts needs a stop at a share of the rate limit, also with a GitHub App
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 2 — us-018-branch-backfills
+- Learning: Only the local mode holds every read at a share of the rate limit; with a GitHub App the board reads until GitHub refuses. The backfill of a branch, which the first page of a branch starts and which costs about 452 calls, could spend the hour of an installation in one pass and starve the worker (audit round 1, medium). Before the reads of each item, read the rate limit (GitHub counts no call for GET /rate_limit) and stop with github.RateLimit.Refusal at a named unused share; a GitHub Enterprise Server with no rate limit answers 404.
+- Apply when: Planning or building a read of GitHub in gh-pipeline that a viewer, a page or a delivery can start, such as the backfill of a branch, a read on demand or a retry, above all one that costs more than a few calls; write the stop at a share of the rate limit as a criterion
+
+## A keep of rows under a parent row must check the parent in the write lock, because a rejoin of the repository does not make the parent again
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 1 — us-018-branch-backfills
+- Learning: branch_commits hangs off a row of branches. When a repository leaves the store and joins it again during the backfill of a branch, the repository comes back but the row of the branch does not, and a later keep failed on the foreign key with an error that did not say that the repository left, so the backfill logged that it starts again within an hour and never did (audit rounds 1 and 2, medium). Each keep of such rows checks the parent row inside writeLocked and wraps store.ErrLeftTheStore, and the caller logs that the backfill ended.
+- Apply when: Adding a keep, a mark or a log line of gh-pipeline for rows that hang off a row that a backfill, a page or a delivery creates, such as the branches and branch_commits that branch-pushes keeps after a push, or a log line that promises a retry
+
+## boardAfterSetupWith gives the App a private key that does not parse
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 3 — us-018-branch-backfills
+- Learning: The test helper boardAfterSetupWith writes credentials whose private key does not parse, so each installation token fails and each backfill stops with that error. A test of internal/server that signs a viewer in and also reads GitHub through the App, such as a page that starts the backfill of a branch and waits for its update, uses backfillingBoard, which writes a key that parses, with a fake that answers the sign-in and the installations of the viewer.
+- Apply when: Writing a test of internal/server that signs a viewer in and also needs a read of GitHub with an installation token, such as an end-to-end test of a page and a backfill
