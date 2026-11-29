@@ -1,0 +1,94 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. Run.UpstreamWaitTime takes the times of two runs
+# that the caller gives and reads no clock. The page reads the time of the page once in commitsView.show, as it does
+# today, and the labels need no time of the page.
+#
+# The places of the labels are in the pixels of the graph, as the ends of a line are. The layout keeps a width free for
+# a label in each gap that a line crosses: the gap between two columns of job boxes holds the label "from YAML", and
+# the gaps of runs hold "earlier attempt". The template gives each label the font size for which those widths hold.
+types:
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one workflow run of a commit, with its jobs, its rule and its downstream runs
+    owns:
+      - the wait after the upstream run is the time from the end of the upstream run to the time that GitHub created the run
+      - a run has no wait after an upstream run that has not completed, or that ended after GitHub created the run
+    fields: []
+    methods: [UpstreamWaitTime]
+  - name: Line
+    package: internal/layout
+    change: changed
+    does: one line of the graph, between a start point, a run or a box of jobs and the next
+    owns:
+      - the label of a line from a start point or from an upstream run stands at the middle of the line
+      - the label of a line of a need stands on the line, at the middle of the gap to the left of the box that needs
+      - no label stands inside a box or a start point
+      - a line from an upstream run carries the two runs that it joins; a line from a start point and a line of a need carry none
+    fields: [LabelX, LabelY, RunLink]
+    methods: []
+  - name: RunLink
+    package: internal/layout
+    change: new
+    does: the two runs that a line from an upstream run joins
+    owns:
+      - the downstream run is a run in the Downstream of the upstream run
+    fields: [Upstream, Downstream]
+    methods: []
+  - name: shownGraph
+    package: internal/server
+    change: changed
+    does: the template data of the graph of the selected commit
+    owns:
+      - each line from a start point or from an upstream run carries its label
+    fields: [Lines]
+    methods: []
+  - name: shownRunBox
+    package: internal/server
+    change: changed
+    does: the template data of the box of one run, with the boxes of its jobs
+    owns:
+      - each line of a need carries the label from YAML
+    fields: [Lines]
+    methods: []
+  - name: shownLine
+    package: internal/server
+    change: new
+    does: the template data of one line of the graph, with its label
+    owns:
+      - the label is recorded on a line from a start point, from YAML on a line of a need, exact on a line to a run whose run name names its upstream run, derived and the wait on a line of the rule ended last, and derived and earlier attempt on a line of the rule earlier attempt
+      - the marks of a line between runs are the marks that gh pipeline prints, from text.UpstreamMarks
+    fields: [FromX, FromY, ToX, ToY, Dashed, LabelX, LabelY, Label]
+    methods: []
+  - name: shownJobBox
+    package: internal/server
+    change: changed
+    does: the template data of the box of one or more jobs of one YAML key
+    owns:
+      - the key line is jobs.<key>, then " · needs " and at most 10 needed keys in the order of the YAML job, then "and N more"
+      - a box whose job has no YAML key has the key line "no YAML key found"
+      - the cut key line fits the box, and the whole key line is in the title of the box
+    fields: [YAMLKeyAndNeeds, CutYAMLKeyAndNeeds]
+    methods: []
+functions:
+  - "text.UpstreamMarks(run pipeline.Run) []string"
+words:
+  - concept: the checkbox "Show how links are found" above the graph
+    word: switch
+    not: [toggle, explain mode, checkbox, filter]
+  - concept: the text on a line of the graph that tells how the board found the link of that line
+    word: label
+    not: [mark, chip, badge, tag, annotation]
+  - concept: a word that gh pipeline prints after a run, for example derived or exact
+    word: mark
+    not: [label, flag, tag]
+  - concept: the time from the end of an upstream run to the time that GitHub created its downstream run
+    word: wait after the upstream run
+    not: [gap, delay, lag, latency, queue time]
+  - concept: what a line of the graph draws between a start point, a run or a box of jobs and the next
+    word: link
+    not: [edge, connection, arrow, relation]
+  - concept: the text in a box of jobs with its YAML key and its needs
+    word: key line
+    not: [meta line, subtitle, explain text]
+dependencies: []

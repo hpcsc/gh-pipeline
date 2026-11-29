@@ -1,0 +1,124 @@
+{
+  "story": "The switch Show how links are found shows how the board found each line of the graph",
+  "story_id": "gh-pipeline/US-010",
+  "tasks_file": "tasks/see-why-each-run-started-and-how-the-board-found-each-link/link-labels/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Add the wait of a run after its upstream run, and share the marks of that link",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/job.go:29-41",
+        "internal/pipeline/job_test.go:48-112",
+        "internal/pipeline/run_test.go:121-147",
+        "internal/cli/text/text.go:67-77",
+        "internal/cli/text/text_test.go:202-230"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go",
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Place the label of each line of the graph in the gap that the line crosses",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/layout/graph.go:124-131",
+        "internal/layout/graph.go:193-240",
+        "internal/layout/graph_test.go:87-130",
+        "internal/layout/graph_test.go:292-308",
+        "internal/layout/graph_test.go:410-427",
+        "internal/layout/graph_test.go:578-602",
+        "internal/layout/graph_test.go:651-670"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/layout/graph.go",
+        "internal/layout/graph_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Label each line of the graph while the switch Show how links are found is on",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/templates/commits.html:41-54",
+        "internal/server/templates/commits.html:141-148",
+        "internal/server/commits_view.go:391-413",
+        "internal/server/commits_view.go:469-488",
+        "internal/server/commits_view_test.go:1225-1284",
+        "internal/server/commits_view_test.go:1843-1885",
+        "internal/server/commits_view_test.go:2033-2060",
+        "internal/server/commits_view_test.go:2338-2340"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show the YAML key and the needs of each box of jobs while the switch is on",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/commits_view.go:503-531",
+        "internal/server/commits_view.go:544-560",
+        "internal/server/templates/commits.html:149-151",
+        "internal/server/commits_view_test.go:1563-1612",
+        "internal/server/commits_view_test.go:1726-1774",
+        "internal/server/commits_view_test.go:1821-1842",
+        "internal/layout/graph.go:47-55",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the switch shows each link",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1010-1072",
+        "docs/server.md:889-950",
+        "docs/design.md:61-79",
+        "docs/design.md:437-463"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-why-each-run-started-and-how-the-board-found-each-link/link-labels/design.yaml"
+}

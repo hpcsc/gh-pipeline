@@ -1,0 +1,129 @@
+{
+  "story": "The page of a commit shows the details of a run or a job that the viewer selects in the graph",
+  "story_id": "gh-pipeline/US-010",
+  "tasks_file": "tasks/see-why-each-run-started-and-how-the-board-found-each-link/details-panel/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Select a run of the graph by the address of the page of its commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/server/server.go:301-305",
+        "internal/server/commits_view.go:114-136",
+        "internal/server/commits_view.go:263-273",
+        "internal/server/commits_view.go:469-488",
+        "internal/server/templates/commits.html:108",
+        "internal/server/templates/commits.html:147",
+        "internal/server/templates/commits.html:154-159",
+        "internal/server/commits_view_test.go:813-841",
+        "internal/server/commits_view_test.go:995-1070",
+        "internal/server/commits_view_test.go:1451-1476",
+        "internal/server/commits_view_test.go:1978-2032",
+        "internal/server/local_viewer_test.go:63-93"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/commits_view.go",
+        "internal/server/details.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Tell in the details of the selected run why it started",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pipeline.go:55-75",
+        "internal/pipeline/pipeline_test.go:439-471",
+        "internal/cli/document/document.go:79-92",
+        "internal/server/commits_view_test.go:1225-1311",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/pipeline/pipeline.go",
+        "internal/pipeline/pipeline_test.go",
+        "internal/server/details.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Select a box of jobs of the graph by the address of one of its jobs",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/server/commits_view.go:503-531",
+        "internal/server/templates/commits.html:149-151",
+        "internal/server/commits_view_test.go:1613-1691",
+        "internal/layout/graph.go:47-55"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/commits_view.go",
+        "internal/server/details.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "List each job of the selected box with its times and its link to GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:3",
+        "internal/pipeline/job.go:18-41",
+        "internal/cli/text/text.go:156-175",
+        "internal/server/commits_view.go:503-514",
+        "internal/server/commits_view_test.go:1900-1958"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/server/details.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the page shows the details of a run or a job",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:952-975",
+        "docs/server.md:1010-1072",
+        "docs/server.md:889-950",
+        "docs/design.md:437-466"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-why-each-run-started-and-how-the-board-found-each-link/details-panel/design.yaml"
+}

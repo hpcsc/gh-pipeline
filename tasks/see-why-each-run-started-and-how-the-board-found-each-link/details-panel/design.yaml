@@ -1,0 +1,116 @@
+design: planned
+# Time: no type of this design waits or sets a timer. commitsView.show reads the time of the page once, as it does
+# today, and gives that time to the graph and to the details: the wait of a queued job and the run time of a job in
+# progress run to it, and the page sends their seconds so that the script of the board counts them up. The tests run
+# the board in testing/synctest and read the time of the page on its fake clock, as the tests of the durations that
+# count up do, so no test waits on the real clock and the design names no clock.
+#
+# The details reuse these types of internal/server as they are when this change starts: shownTime for each clock time,
+# shownDuration for each duration that counts up, and shownState for the icon and the word of a state.
+types:
+  - name: Pipeline
+    package: internal/pipeline
+    change: changed
+    does: the runs of a commit as trees of upstream and downstream runs, and the other runs on the SHA
+    owns:
+      - the upstream run of a run is the run whose Downstream holds it, at every depth of the runs and of the other runs
+      - a run at the top level has no upstream run
+    fields: []
+    methods: [UpstreamOf]
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: serves the page of a repository and the page of a commit
+    owns:
+      - the page of a commit with runs/{run ID} selects the box of a run of its pipeline at every depth
+      - the page of a commit with jobs/{job ID} selects the box of jobs that holds a job of a run of its pipeline at every depth
+      - an ID of no run or job of the graph gets 404 with no data of the commit
+      - the address that the page fetches on each update is the address of the selection
+      - each link of a box to its details keeps the values of the address that the other links of the page keep
+    fields: []
+    methods: []
+  - name: selectedCommit
+    package: internal/server
+    change: changed
+    does: the header, the drawing, the details and the other runs of the selected commit of a page
+    owns:
+      - at most one of the details of a run and the details of a job is set
+    fields: [Run, Job]
+    methods: []
+  - name: shownRunBox
+    package: internal/server
+    change: changed
+    does: the template data of the box of one run, with the boxes of its jobs
+    owns:
+      - the box links to the details of its run, and Address stays the run on GitHub for the link ↗
+      - the box of the selected run is marked
+    fields: [DetailsAddress, Selected]
+    methods: []
+  - name: shownJobBox
+    package: internal/server
+    change: changed
+    does: the template data of the box of one or more jobs of one YAML key
+    owns:
+      - the box links to the details of its first job, in place of its job on GitHub; each icon keeps its link to its job on GitHub
+      - the box that holds the selected job is marked
+    fields: [DetailsAddress, Selected]
+    methods: []
+  - name: runDetails
+    package: internal/server
+    change: new
+    does: the template data of the details of the selected run
+    owns:
+      - a run with an upstream run tells that run; any other run tells its event and the login of the person who started it
+      - the marks are the marks of the link that gh pipeline prints, from text.UpstreamMarks
+    fields: [Name, State, Address, Event, Actor, Upstream, Marks]
+    methods: []
+  - name: shownUpstream
+    package: internal/server
+    change: new
+    does: the template data of the upstream run in the details of a run
+    owns:
+      - the end is a time of the board, and only a completed upstream run has one
+      - the wait after the upstream run is in the format of a run time, and only a run that the pipeline gives a wait has one
+    fields: [Name, ID, Attempt, State, EndedAt, WaitTime, DetailsAddress]
+    methods: []
+  - name: jobDetails
+    package: internal/server
+    change: new
+    does: the template data of the details of the selected box of jobs
+    owns:
+      - the YAML key reads jobs.<key>, or "no YAML key found"
+      - the needs are at most 10 needed keys in the order of the YAML job, then "and N more"; a box with no YAML key has none
+      - one row for each job of the box, in the order of the run
+    fields: [Name, State, WorkflowName, RunDetailsAddress, YAMLKey, Needs, MoreNeeds, Rows]
+    methods: []
+  - name: jobRow
+    package: internal/server
+    change: new
+    does: the template data of one job in the details of a box of jobs
+    owns:
+      - the start time is a time of the board, and a job that has not started or is skipped has none
+      - the wait counts up while the job is queued, and the run time while it is in progress
+      - the address is the job on GitHub
+    fields: [Name, State, MatrixValues, Environment, StartedAt, WaitTime, RunTime, Address]
+    methods: []
+functions: []
+words:
+  - concept: the part under the drawing of a commit that shows one selected run or one selected box of jobs
+    word: details
+    not: [panel, inspector, sidebar, drawer, info]
+  - concept: the run that the address of the page names
+    word: selected run
+    not: [focused run, active run, current run, chosen run]
+  - concept: the job that the address of the page names, whose box of jobs the page marks
+    word: selected job
+    not: [focused job, active job, current job]
+  - concept: the reason that a run started, its upstream run or its event and person
+    word: why the run started
+    not: [trigger, cause, origin, source]
+  - concept: the time from the end of an upstream run to the time that GitHub created its downstream run
+    word: wait after the upstream run
+    not: [gap, delay, lag, queue time]
+  - concept: a clock time that a page of the board shows in the time zone of the viewer
+    word: time of the board
+    not: [timestamp, local time, datetime]
+dependencies: []
