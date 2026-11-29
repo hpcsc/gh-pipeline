@@ -16,5 +16,9 @@ func runsWithWorkflowFiles(ctx context.Context, client *github.Client, sha strin
 	if err != nil {
 		return nil, err
 	}
-	return files.GiveYAMLJobs(files.GiveUpstreamWorkflows(runs)), nil
+	reusableFiles, err := client.ReusableWorkflowFiles(ctx, sha, files.Uses())
+	if err != nil {
+		return nil, err
+	}
+	return reusableFiles.GiveEnvironments(files, files.GiveYAMLJobs(files.GiveUpstreamWorkflows(runs))), nil
 }

@@ -67,7 +67,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Show the environment of each job of a reusable workflow in the output of gh pipeline",
       "language": "Go",
       "testable": true,

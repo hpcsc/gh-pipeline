@@ -229,17 +229,17 @@ run what the file of the run says, and `WorkflowFile.GiveYAMLJobs` at `:21-34` p
 each job of a reusable workflow shows its environment, for example `deploy-staging / deploy  5m 22s  → staging`.
 
 **Acceptance Criteria:**
-- [ ] The command prints the environment of a job of a reusable workflow of the repository, from the `with` of its
+- [x] The command prints the environment of a job of a reusable workflow of the repository, from the `with` of its
   caller job.
-- [ ] The command prints the environment of a job of a reusable workflow of another repository, read from that
+- [x] The command prints the environment of a job of a reusable workflow of another repository, read from that
   repository at the ref of `uses`, on the host of the session, with the token that `gh` holds for that host.
-- [ ] A skipped caller job prints `skipped` and the environment of its reusable workflow.
-- [ ] The command reads each reusable workflow once, also when more than one job or run calls it.
-- [ ] A reusable workflow that GitHub answers with 404, or with a 403 that is not a rate limit, prints its jobs with no
+- [x] A skipped caller job prints `skipped` and the environment of its reusable workflow.
+- [x] The command reads each reusable workflow once, also when more than one job or run calls it.
+- [x] A reusable workflow that GitHub answers with 404, or with a 403 that is not a rate limit, prints its jobs with no
   environment, and the command exits with 0.
-- [ ] A rate limit while the command reads a reusable workflow prints when the limit resets, nothing to the standard
+- [x] A rate limit while the command reads a reusable workflow prints when the limit resets, nothing to the standard
   output, and exits with 1.
-- [ ] Each test serves its own runs, jobs, workflow files and reusable workflows, and `printPipeline` does not change.
+- [x] Each test serves its own runs, jobs, workflow files and reusable workflows, and `printPipeline` does not change.
 
 **Affected Files/Modules:**
 - `internal/cli/workflow_files.go` — the read of the reusable workflows, and their environments for the jobs; when

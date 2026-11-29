@@ -223,7 +223,7 @@ func TestRun(t *testing.T) {
 			}
 		})
 
-		t.Run("prints the environment of each deploy job of a push run from the workflow file of the run, with the matrix values of a job of a matrix after a dot, and no environment for a job of a reusable workflow", func(t *testing.T) {
+		t.Run("prints the environment of each deploy job of a push run from the workflow file of the run, with the matrix values of a job of a matrix after a dot, and no environment for a job of a reusable workflow that GitHub does not give", func(t *testing.T) {
 			servicesFile := `name: Services
 on: push
 jobs:
@@ -278,6 +278,136 @@ jobs:
 				"    ✓ Deploy api         2m 10s  → workers · api\n"+
 				"    ✓ Deploy invoices    2m 05s  → workers · invoices\n"+
 				"    ✓ release / Publish     45s\n", stdout)
+		})
+
+		t.Run("prints the environment of each job of a reusable workflow of the repository from the with of its caller job, and a skipped caller job with skipped and the environment of its reusable workflow", func(t *testing.T) {
+			deployFile := "name: Deploy\non: push\njobs:\n  deploy-staging:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: staging\n  deploy-production:\n    needs: deploy-staging\n    if: github.ref == 'refs/heads/main'\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: production\n"
+			rollOutFile := "on:\n  workflow_call:\n    inputs:\n      environment:\n        type: string\njobs:\n  roll-out:\n    environment: ${{ inputs.environment }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./roll-out\n"
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433691,"name":"Deploy","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/deploy.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433691","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433691/jobs", http.StatusOK, `{"total_count":2,"jobs":[`+
+					`{"id":86201301,"run_id":30433691,"name":"deploy-staging / roll-out","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:19:42Z"},`+
+					`{"id":86201302,"run_id":30433691,"name":"deploy-production","status":"completed","conclusion":"skipped","started_at":"2026-11-20T09:19:45Z","completed_at":"2026-11-20T09:19:45Z"}`+
+					`]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(deployFile), nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/roll-out.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(rollOutFile), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ Deploy  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433691\n"+
+				"    ✓ deploy-staging / roll-out   5m 22s  → staging\n"+
+				"    – deploy-production          skipped  → production\n", stdout)
+		})
+
+		t.Run("prints the environment of a job of a reusable workflow of another repository, read from that repository at the ref of uses on the host of the session, with the token that gh holds for that host", func(t *testing.T) {
+			releaseFile := "name: Release\non: push\njobs:\n  release:\n    uses: octo-org/shared-workflows/.github/workflows/release.yml@v3\n    with:\n      environment: production\n"
+			publishFile := "on: workflow_call\njobs:\n  publish:\n    environment: ${{ inputs.environment }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./publish\n"
+			gitHub := newFakeGitHub(t).
+				answer("ghe.example.com", "/api/v3/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("ghe.example.com", "/api/v3/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433692,"name":"Release","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/release.yml","html_url":"https://ghe.example.com/octo-org/payments/actions/runs/30433692","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"}]}`, nil).
+				answer("ghe.example.com", "/api/v3/repos/octo-org/payments/actions/runs/30433692/jobs", http.StatusOK, `{"total_count":1,"jobs":[{"id":86201303,"run_id":30433692,"name":"release / publish","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:16:50Z"}]}`, nil).
+				answer("ghe.example.com", "/api/v3/repos/octo-org/payments/contents/.github/workflows/release.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(releaseFile), nil).
+				answer("ghe.example.com", "/api/v3/repos/octo-org/shared-workflows/contents/.github/workflows/release.yml?ref=v3", http.StatusOK, contentsBody(publishFile), nil)
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token", "GH_ENTERPRISE_TOKEN": "ghe_enterprise_token"})
+
+			code, stdout, stderr := run(t, "--repo", "ghe.example.com/octo-org/payments", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ Release  [push]  6m 00s  https://ghe.example.com/octo-org/payments/actions/runs/30433692\n"+
+				"    ✓ release / publish  2m 30s  → production\n", stdout)
+			require.Equal(t, []string{"ghe.example.com token ghe_enterprise_token"}, hostsAndTokens(gitHub.requests()))
+		})
+
+		t.Run("reads each reusable workflow once, also when more than one job or run calls it", func(t *testing.T) {
+			deployFile := "name: Deploy\non: push\njobs:\n  deploy-staging:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: staging\n  deploy-production:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: production\n"
+			rehearseFile := "name: Rehearse\non: push\njobs:\n  rehearse:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: rehearsal\n"
+			rollOutFile := "on: workflow_call\njobs:\n  roll-out:\n    environment: ${{ inputs.environment }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./roll-out\n"
+			gitHub := newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":2,"workflow_runs":[`+
+					`{"id":30433691,"name":"Deploy","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/deploy.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433691","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"},`+
+					`{"id":30433693,"name":"Rehearse","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/rehearse.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433693","created_at":"2026-11-20T09:14:11Z","updated_at":"2026-11-20T09:18:12Z","run_started_at":"2026-11-20T09:14:13Z"}`+
+					`]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433691/jobs", http.StatusOK, `{"total_count":2,"jobs":[`+
+					`{"id":86201301,"run_id":30433691,"name":"deploy-staging / roll-out","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:19:42Z"},`+
+					`{"id":86201304,"run_id":30433691,"name":"deploy-production / roll-out","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:19:40Z"}`+
+					`]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433693/jobs", http.StatusOK, `{"total_count":1,"jobs":[{"id":86201305,"run_id":30433693,"name":"rehearse / roll-out","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:17:20Z"}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(deployFile), nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/rehearse.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(rehearseFile), nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/roll-out.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(rollOutFile), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, "    ✓ deploy-staging / roll-out     5m 22s  → staging\n    ✓ deploy-production / roll-out  5m 20s  → production\n")
+			require.Contains(t, stdout, "    ✓ rehearse / roll-out  3m 00s  → rehearsal\n")
+			var workflowFiles []string
+			for _, r := range gitHub.requests() {
+				if strings.HasPrefix(r.path, "/repos/octo-org/payments/contents/") {
+					workflowFiles = append(workflowFiles, r.path)
+				}
+			}
+			require.ElementsMatch(t, []string{
+				"/repos/octo-org/payments/contents/.github/workflows/deploy.yml",
+				"/repos/octo-org/payments/contents/.github/workflows/rehearse.yml",
+				"/repos/octo-org/payments/contents/.github/workflows/roll-out.yml",
+			}, workflowFiles)
+		})
+
+		t.Run("a reusable workflow that GitHub answers with 404, or with a 403 that is not a rate limit, prints its jobs with no environment, and the command exits with 0", func(t *testing.T) {
+			refusals := map[string]struct {
+				status int
+				body   string
+			}{
+				"404": {status: http.StatusNotFound, body: `{"message":"Not Found","status":"404"}`},
+				"403": {status: http.StatusForbidden, body: `{"message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.","status":"403"}`},
+			}
+			for name, refusal := range refusals {
+				t.Run(name, func(t *testing.T) {
+					releaseFile := "name: Release\non: push\njobs:\n  release:\n    uses: octo-org/shared-workflows/.github/workflows/release.yml@v3\n    with:\n      environment: production\n"
+					newFakeGitHub(t).
+						answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+						answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433692,"name":"Release","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/release.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433692","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"}]}`, nil).
+						answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433692/jobs", http.StatusOK, `{"total_count":1,"jobs":[{"id":86201303,"run_id":30433692,"name":"release / publish","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:16:50Z"}]}`, nil).
+						answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/release.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(releaseFile), nil).
+						answer("api.github.com", "/repos/octo-org/shared-workflows/contents/.github/workflows/release.yml?ref=v3", refusal.status, refusal.body, nil)
+					useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+					code, stdout, stderr := run(t, "main")
+
+					require.Equal(t, 0, code, stderr)
+					require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+						"\n"+
+						"✓ Release  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433692\n"+
+						"    ✓ release / publish  2m 30s\n", stdout)
+				})
+			}
+		})
+
+		t.Run("a rate limit while the command reads a reusable workflow prints when the limit resets, nothing to the standard output, and exits with 1", func(t *testing.T) {
+			releaseFile := "name: Release\non: push\njobs:\n  release:\n    uses: octo-org/shared-workflows/.github/workflows/release.yml@v3\n    with:\n      environment: production\n"
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433692,"name":"Release","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/release.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433692","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433692/jobs", http.StatusOK, `{"total_count":1,"jobs":[{"id":86201303,"run_id":30433692,"name":"release / publish","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:16:50Z"}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/release.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(releaseFile), nil).
+				answer("api.github.com", "/repos/octo-org/shared-workflows/contents/.github/workflows/release.yml?ref=v3", http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
 		})
 
 		t.Run("a run and a job in progress show their run times up to the time of the read", func(t *testing.T) {
@@ -2008,6 +2138,10 @@ func commitHead(t *testing.T) string {
 	head, err := exec.Command("git", "rev-parse", "HEAD").Output()
 	require.NoError(t, err)
 	return strings.TrimSpace(string(head))
+}
+
+func contentsBody(content string) string {
+	return fmt.Sprintf(`{"type":"file","encoding":"base64","content":%q}`, base64.StdEncoding.EncodeToString([]byte(content)))
 }
 
 func readBody(t *testing.T, file string) string {
