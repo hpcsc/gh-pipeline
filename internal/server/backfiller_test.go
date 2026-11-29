@@ -2373,6 +2373,7 @@ func credentialsWithAKeyThatParses(t *testing.T) string {
 func ciRunAt(id int64, createdAt time.Time) pipeline.Run {
 	return pipeline.Run{
 		ID:           id,
+		RunName:      "Build the payment client",
 		WorkflowName: "CI",
 		WorkflowPath: ".github/workflows/ci.yml",
 		Event:        "push",
@@ -2393,6 +2394,7 @@ func ciRunAt(id int64, createdAt time.Time) pipeline.Run {
 func deployRunAt(id int64, createdAt time.Time) pipeline.Run {
 	return pipeline.Run{
 		ID:           id,
+		RunName:      "Deploy the payment client",
 		WorkflowName: "Deploy",
 		WorkflowPath: ".github/workflows/deploy.yml",
 		Event:        "push",
