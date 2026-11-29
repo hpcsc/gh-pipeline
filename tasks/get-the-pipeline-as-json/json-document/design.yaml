@@ -1,0 +1,104 @@
+design: planned
+# Time: this change adds no wait, no timer and no read of the time. document.Write writes the times that GitHub gives,
+# and reads no clock. The JSON output of the watch goes through the waits of Watch as they are: its tests run in
+# testing/synctest with a read function that does no network I/O, as TestWatch in internal/cli/watch/watch_test.go
+# does, so the design names no clock. The --watch --json tests of internal/cli serve runs that ended more than one
+# minute before the real clock, so the watch ends at its first refresh and no test waits.
+#
+# The JSON keys of the document are camelCase, as the --json output of gh itself is. Each Go field below carries the
+# key that docs/cli.md lists: Commit commit, PushedWith pushedWith, Runs runs, OtherRuns otherRuns; SHA sha, Subject
+# subject; ID id, WorkflowName workflowName, WorkflowPath workflowPath, Event event, Status status, Conclusion
+# conclusion, Attempt attempt, URL url, CreatedAt createdAt, StartedAt startedAt, EndedAt endedAt, Upstream upstream,
+# Jobs jobs; RunID runId, Rule rule; Name name, YAMLKey yamlKey, MatrixValues matrixValues, Environment environment.
+types:
+  - name: pipelineObject
+    package: internal/cli/document
+    change: new
+    does: the pipeline of one commit as the JSON document that gh pipeline --json prints
+    owns:
+      - the runs of the commit and the other runs on the SHA are two lists, each with the runs at every depth of their tree, in the order in which GitHub created them
+      - a commit with no run that came in one push with a newer commit names that newer commit; any other document names none
+      - runs and otherRuns are lists also when they hold no run
+    fields: [Commit, PushedWith, Runs, OtherRuns]
+    methods: []
+  - name: commitObject
+    package: internal/cli/document
+    change: new
+    does: the commit of the document, or the newer commit of its push
+    owns: []
+    fields: [SHA, Subject]
+    methods: []
+  - name: runObject
+    package: internal/cli/document
+    change: new
+    does: one run of the document, with its jobs and its link to its upstream run
+    owns:
+      - a value that GitHub does not give, such as the conclusion of a run that has not completed or the end of a run that has not completed, is null, never an empty string or a zero time
+      - each time is in RFC 3339 form in UTC, as GitHub gives it
+      - the jobs are in the order in which GitHub lists them
+    fields: [ID, WorkflowName, WorkflowPath, Event, Status, Conclusion, Attempt, URL, CreatedAt, StartedAt, EndedAt, Upstream, Jobs]
+    methods: []
+  - name: upstreamObject
+    package: internal/cli/document
+    change: new
+    does: the link of a run to the run whose end started it
+    owns:
+      - the rule is derived for pipeline.EndedLast and earlier attempt for pipeline.EarlierAttempt, and exact for the rule of a link that the run name names (planned as pipeline.NamedInRunName) when internal/pipeline has that rule
+      - a run with no upstream run has no upstream object
+    fields: [RunID, Rule]
+    methods: []
+  - name: jobObject
+    package: internal/cli/document
+    change: new
+    does: one job of a run of the document
+    owns:
+      - the address of a job is the one that pipeline.Run.JobURL gives
+      - a YAML key, matrix values or an environment that the command did not find is null
+    fields: [ID, Name, YAMLKey, MatrixValues, Environment, Status, Conclusion, URL, CreatedAt, StartedAt, EndedAt]
+    methods: []
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one workflow run of a commit at its last attempt, with its jobs and the runs that it started
+    owns:
+      - the address of a job of the run on GitHub is the address of the run, /job/ and the ID of the job
+    fields: []
+    methods: [JobURL]
+  - name: Watch
+    package: internal/cli/watch
+    change: changed
+    does: shows the pipeline of one commit again every 15 seconds until the pipeline ends
+    owns:
+      - with the JSON output, it writes nothing to its output before the pipeline ends, then the document of the last refresh once, with no result line
+      - with the JSON output, a watch that stops at an interrupt or at an answer of GitHub that ends it writes no document
+    fields: []
+    methods: [Run]
+  - name: jsonOutput
+    package: internal/cli/watch
+    change: new
+    does: the output of a watch whose caller asked for the JSON document
+    owns:
+      - a refresh that cannot reach GitHub writes its line to the error output at once
+      - it writes no control sequence of a terminal, also when the output is a terminal
+    fields: []
+    methods: []
+functions:
+  - "document.Write(w io.Writer, p pipeline.Pipeline) error"
+  - "watch.AsJSON(read func(context.Context) (pipeline.Pipeline, error), out io.Writer, errOut io.Writer) *Watch"
+words:
+  - concept: the JSON form of the pipeline of one commit that gh pipeline --json prints
+    word: document
+    not: [payload, report, export, JSON output]
+  - concept: the JSON value of the commit, of one run, of the link of a run or of one job inside the document
+    word: object
+    not: [entry, record, item, node, element]
+  - concept: the word in the document for the rule that linked a run to its upstream run (derived, earlier attempt, exact)
+    word: rule
+    not: [mark, kind, link type, reason]
+  - concept: the run whose end started a workflow_run run
+    word: upstream run
+    not: [parent, trigger, source run]
+dependencies:
+  - internal/cli/document -> internal/pipeline
+  - internal/cli/watch -> internal/cli/document
+  - internal/cli -> internal/cli/document
