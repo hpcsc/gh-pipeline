@@ -100,16 +100,16 @@ names in the file. The YAML job of the name is found with the rule of the YAML k
 name of a skipped job of a matrix get the environment of their YAML job.
 
 **Acceptance Criteria:**
-- [ ] A job whose file names its environment as a name alone gives that name, and a job whose file names it as a map
+- [x] A job whose file names its environment as a name alone gives that name, and a job whose file names it as a map
   with a name gives that name.
-- [ ] Each job of a matrix gives the environment of its YAML job, and so does the raw name that GitHub keeps for a
+- [x] Each job of a matrix gives the environment of its YAML job, and so does the raw name that GitHub keeps for a
   skipped job of a matrix.
-- [ ] A job whose environment name holds an expression gives no environment, for example `${{ matrix.env }}` and
+- [x] A job whose environment name holds an expression gives no environment, for example `${{ matrix.env }}` and
   `prod-${{ inputs.region }}`.
-- [ ] A job that names no environment, a job that calls a reusable workflow, and a name that matches no job give no
+- [x] A job that names no environment, a job that calls a reusable workflow, and a name that matches no job give no
   environment.
-- [ ] The environment keeps the spelling of the file.
-- [ ] When two jobs match one name, the first job in the order of the file gives the environment; the test gives the
+- [x] The environment keeps the spelling of the file.
+- [x] When two jobs match one name, the first job in the order of the file gives the environment; the test gives the
   job that must win a key that sorts after the other.
 
 **Affected Files/Modules:**

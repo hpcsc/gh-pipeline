@@ -50,12 +50,22 @@ func Parse(content []byte) (Workflow, error) {
 }
 
 func (w Workflow) YAMLJobOf(jobName string) (pipeline.YAMLJob, string, bool) {
+	pattern, matrixValues, found := w.patternOf(jobName)
+	return pattern.yamlJob, matrixValues, found
+}
+
+func (w Workflow) EnvironmentOf(jobName string) string {
+	pattern, _, _ := w.patternOf(jobName)
+	return pattern.environment
+}
+
+func (w Workflow) patternOf(jobName string) (jobPattern, string, bool) {
 	for _, pattern := range w.patterns {
 		if matrixValues, matched := pattern.match(jobName); matched {
-			return pattern.yamlJob, matrixValues, true
+			return pattern, matrixValues, true
 		}
 	}
-	return pipeline.YAMLJob{}, "", false
+	return jobPattern{}, "", false
 }
 
 func (w *Workflow) add(jobInFile *actionlint.Job, jobsByLowerKey map[string]*actionlint.Job) {
@@ -81,13 +91,17 @@ func (w *Workflow) add(jobInFile *actionlint.Job, jobsByLowerKey map[string]*act
 }
 
 type jobPattern struct {
-	yamlJob pipeline.YAMLJob
-	matrix  bool
-	forms   []*regexp.Regexp
+	yamlJob     pipeline.YAMLJob
+	matrix      bool
+	environment string
+	forms       []*regexp.Regexp
 }
 
 func newJobPattern(yamlJob pipeline.YAMLJob, rawName string, jobInFile *actionlint.Job) jobPattern {
 	pattern := jobPattern{yamlJob: yamlJob, matrix: jobInFile.Strategy != nil && jobInFile.Strategy.Matrix != nil}
+	if environment := jobInFile.Environment; environment != nil && environment.Name != nil && !actionlint.ContainsExpression(environment.Name.Value) {
+		pattern.environment = environment.Name.Value
+	}
 	parts := expression.Split(rawName, -1)
 	if len(parts)-1 > maxWildcards {
 		return pattern

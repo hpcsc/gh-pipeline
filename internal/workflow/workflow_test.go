@@ -394,6 +394,148 @@ jobs:
 			require.Equal(t, match{}, yamlJobOf(parsed, "Build the app"))
 		})
 	})
+
+	t.Run("environment of", func(t *testing.T) {
+		t.Run("a job gives the environment that it names as a name alone or as a map with a name, in the spelling of the file", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  staging:
+    environment: Staging-EU
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy staging
+  production:
+    environment:
+      name: Production
+      url: https://example.com
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy production
+`)
+
+			require.Equal(t, []string{"Staging-EU", "Production"}, []string{parsed.EnvironmentOf("staging"), parsed.EnvironmentOf("production")})
+		})
+
+		t.Run("each job of a matrix and the raw name of a skipped job of a matrix give the environment of their YAML job", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  deploy:
+    name: Deploy ${{ matrix.service }}
+    strategy:
+      matrix:
+        service: [api, invoices]
+    environment: workers
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  migrate:
+    strategy:
+      matrix:
+        database: [orders, ledger]
+    environment: databases
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./migrate
+`)
+
+			require.Equal(t, []string{"workers", "workers", "workers", "databases"}, []string{
+				parsed.EnvironmentOf("Deploy api"),
+				parsed.EnvironmentOf("Deploy invoices"),
+				parsed.EnvironmentOf("Deploy ${{ matrix.service }}"),
+				parsed.EnvironmentOf("migrate (ledger)"),
+			})
+		})
+
+		t.Run("a job whose environment name holds an expression gives no environment", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  deploy:
+    strategy:
+      matrix:
+        env: [staging, production]
+    environment: ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  regional:
+    environment:
+      name: prod-${{ inputs.region }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy region
+  staging:
+    environment: staging
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy staging
+`)
+
+			require.Equal(t, []string{"", "", "staging"}, []string{
+				parsed.EnvironmentOf("deploy (staging)"),
+				parsed.EnvironmentOf("regional"),
+				parsed.EnvironmentOf("staging"),
+			})
+		})
+
+		t.Run("a job that names no environment, a map of an environment with no name, a job that calls a reusable workflow, and a name that matches no job give no environment", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  preview:
+    environment:
+      url: https://preview.example.com
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy preview
+  release:
+    uses: octo-org/workflows/.github/workflows/release.yml@v1
+    with:
+      environment: production
+  staging:
+    environment: staging
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy staging
+`)
+
+			require.Equal(t, []string{"", "", "", "", "", "staging"}, []string{
+				parsed.EnvironmentOf("build"),
+				parsed.EnvironmentOf("preview"),
+				parsed.EnvironmentOf("release"),
+				parsed.EnvironmentOf("release / Publish"),
+				parsed.EnvironmentOf("Deploy production"),
+				parsed.EnvironmentOf("staging"),
+			})
+		})
+
+		t.Run("the first job in the order of the file whose pattern matches the full name gives the environment", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  rollout:
+    name: Deploy ${{ inputs.target }}
+    environment: staging
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  deploy-production:
+    name: Deploy production
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy production
+`)
+
+			require.Equal(t, "staging", parsed.EnvironmentOf("Deploy production"))
+		})
+	})
 }
 
 type match struct {

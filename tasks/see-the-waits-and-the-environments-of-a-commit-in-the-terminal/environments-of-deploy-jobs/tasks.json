@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read from the workflow file the environment that each job names",
       "language": "Go",
       "testable": true,
