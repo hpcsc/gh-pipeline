@@ -270,22 +270,22 @@ branch waits and the pushes after the update.
 `docs/design.md` names the tables of the branches and the read of the branches of runs.
 
 **Acceptance Criteria:**
-- [ ] "The Backfill" has a section on the backfill of a branch: when it starts and how long a branch waits, the reads,
+- [x] "The Backfill" has a section on the backfill of a branch: when it starts and how long a branch waits, the reads,
   the commits that cost no read, a name of which GitHub holds no branch, a stop and its log line, the end of a
   repository that leaves the store, the log line of a finish, and the update at the end.
-- [ ] "The Calls to GitHub" gives the calls of the backfill of a branch, with an example sum.
-- [ ] "The Page of a Repository" and "The Pushes" tell the list of a backfilled branch, its note while it waits, and
+- [x] "The Calls to GitHub" gives the calls of the backfill of a branch, with an example sum.
+- [x] "The Page of a Repository" and "The Pushes" tell the list of a backfilled branch, its note while it waits, and
   that the rule of the pushes reads the first-parent chain of the shown branch.
-- [ ] "The Page of a Commit" and "The Graph" say that a commit of a backfilled branch opens by its address and reads
+- [x] "The Page of a Commit" and "The Graph" say that a commit of a backfilled branch opens by its address and reads
   "Push" at its start point.
-- [ ] "The Store" tells the rows of `branch_commits`, that the removals of commits leave a commit of a backfilled
+- [x] "The Store" tells the rows of `branch_commits`, that the removals of commits leave a commit of a backfilled
   branch, and that a repository that leaves the store takes the commits of its branches.
-- [ ] Each sentence that lists where a commit comes into the store, also "a commit comes into the store only from" in
+- [x] Each sentence that lists where a commit comes into the store, also "a commit comes into the store only from" in
   "The Work of a Delivery", names the backfill of a branch (learning "A new page or table of the board makes the lists of
   docs/server.md short").
-- [ ] "Updates With No Reload" says that the backfill of a branch sends an update when it ends, where the backfill of a
+- [x] "Updates With No Reload" says that the backfill of a branch sends an update when it ends, where the backfill of a
   repository sends none.
-- [ ] `docs/design.md` lists `branches` and `branch_commits` in "The Store", the read of the runs of an event since a
+- [x] `docs/design.md` lists `branches` and `branch_commits` in "The Store", the read of the runs of an event since a
   time in "The Data From GitHub", and the backfill of a branch at its first selection in "Webhooks".
 
 **Affected Files/Modules:**

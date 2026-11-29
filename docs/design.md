@@ -51,6 +51,8 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | The deployments to an environment | `GET /repos/{owner}/{repo}/deployments?environment={name}` | `deployment_status` |
 | The newest status of a deployment | `GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses?per_page=1` | `deployment_status` |
 | The newest commit of a branch | `GET /repos/{owner}/{repo}/commits/heads/{branch}`, as a SHA | `push` |
+| The last commits of a branch, from its newest commit | `GET /repos/{owner}/{repo}/commits?sha={sha}` | `push` |
+| The runs of an event since a time, for the branches of the runs | `GET /repos/{owner}/{repo}/actions/runs?event={event}&created=>={time}` | `workflow_run` |
 | The commits behind the branch of a deploy | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | `push`, which moves the branch |
 | The open pull requests | `GET /repos/{owner}/{repo}/pulls` | `pull_request` |
 
@@ -295,6 +297,9 @@ sequenceDiagram
   store does not hold.
 - When a user installs the App on a repository, the worker reads the last 50 commits of the default branch. It
   also reads their runs through the REST API.
+- When a viewer selects a branch other than the default branch for the first time, the backfill of the branch reads
+  the last 50 commits of that branch, with their runs, and keeps them as the commits of the branch. Commits from before the install
+  of the App then show too.
 - Every 5 minutes, the worker reads again each run that stays `queued` or `in_progress` for more than one hour.
 
 ### Poll Mode
@@ -419,6 +424,8 @@ decisions, so an event log is then a good record for them.
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, the time that GitHub created the job, and the times of its start and its end |
 | `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
+| `branches` | repository, name | Whether it is the default branch, the time of its newest run of a push or a manual run, and the time of the newest mark of the branch to backfill and the time that its newest backfill finished |
+| `branch_commits` | repository, branch, SHA | Nothing more: the commit is a commit of the branch, which the backfill of the branch kept |
 
 The database is SQLite in WAL mode, through `modernc.org/sqlite`. That driver needs no cgo, so the release
 binaries stay static. The server deletes runs older than 90 days. A flag changes that number.
