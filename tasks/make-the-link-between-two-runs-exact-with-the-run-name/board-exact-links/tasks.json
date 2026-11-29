@@ -1,0 +1,75 @@
+{
+  "story": "The board draws the exact link to the upstream run that a run name names",
+  "story_id": "gh-pipeline/US-012",
+  "tasks_file": "tasks/make-the-link-between-two-runs-exact-with-the-run-name/board-exact-links/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Keep the run name of each run in the store of the board",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:67-85",
+        "internal/store/store.go:450-500",
+        "internal/store/store.go:730-789",
+        "internal/store/store.go:1451-1475",
+        "internal/store/store_test.go:205-227",
+        "internal/store/store_test.go:280-298",
+        "internal/server/worker_test.go:3118-3139",
+        "internal/server/setup_test.go:1369-1375"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/worker_test.go",
+        "internal/server/setup_test.go",
+        "internal/poll/repository_poller_test.go",
+        "internal/poll/fake_github_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Draw the line to an upstream run that the run name names solid",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/layout/graph.go:193-232",
+        "internal/layout/graph_test.go:87-103",
+        "internal/server/commits_view_test.go:1225-1244"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/layout/graph.go",
+        "internal/layout/graph_test.go",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Tell in docs/server.md that the board keeps the run name and draws the exact link solid",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:557-572",
+        "docs/server.md:1015-1026",
+        "docs/design.md:395-412"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/make-the-link-between-two-runs-exact-with-the-run-name/board-exact-links/design.yaml"
+}

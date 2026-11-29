@@ -1,0 +1,32 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock.
+# No new type, field, method or exported name: the store gets a column, and the graph sets an existing field from the
+# rule of the link. The types are listed for the rules that they now own.
+types:
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the table runs keeps the run name of each run in the column run_name, and a keep of a run at a newer state keeps the run name of that state
+      - Runs and RunsNotCompleted give each run its run name
+      - the tables of version 7 are the first with the run name, so the first open of a store of version 6 or older drops and creates the tables of the backfill, and every repository backfills again
+    fields: []
+    methods: [Runs, RunsNotCompleted]
+  - name: Graph
+    package: internal/layout
+    change: changed
+    does: the places of the start points, the boxes and the lines of the graph of one pipeline
+    owns:
+      - the line from an upstream run to its downstream run is solid when the rule of the downstream run is named in run name, and dashed for the rules ended last and earlier attempt
+    fields: []
+    methods: []
+functions: []
+words:
+  - concept: the column of the table runs that holds the run name of a run
+    word: run_name
+    not: [display_title, title]
+  - concept: a link whose upstream run the run name of the downstream run names
+    word: exact link
+    not: [explicit link, named link, recorded link]
+dependencies: []

@@ -1,0 +1,47 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock.
+# The text "after run <id>" is read only inside internal/pipeline, by New, so no exported method of Run gives it.
+types:
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one workflow run of a commit, at its last attempt
+    owns:
+      - RunName is the run name that GitHub gives the run as display_title; a workflow with no run-name gives a workflow_run run the workflow name
+      - the run name of a workflow_run run names a run when it holds the lower-case text "after run ", then digits; the ID ends at the first character that is not a digit, and the first such text counts
+      - a run name whose text has no digits, is in another case, or has digits that do not fit an int64 names no run
+    fields: [RunName]
+    methods: []
+  - name: Rule
+    package: internal/pipeline
+    change: changed
+    does: the rule that found the upstream run of a run
+    owns:
+      - NamedInRunName is the rule of a link that the run name of the run names; EndedLast and EarlierAttempt stay the rules of the derived links
+    fields: []
+    methods: []
+  - name: Pipeline
+    package: internal/pipeline
+    change: changed
+    does: the runs of one commit, each workflow_run run under its upstream run, with the other runs on the SHA apart
+    owns:
+      - New puts a workflow_run run under the run that its run name names, with the rule NamedInRunName, when that run is a run of the commit that comes before the run in the order of creation; the named run needs no status and no upstream workflow
+      - New gives a workflow_run run whose run name names no run of the commit before it, or names the run itself, the upstream run of the derived rule, as for a run name with no such text
+      - a run with another event gets no upstream run from its run name
+    fields: []
+    methods: []
+functions: []
+words:
+  - concept: the name that the run-name of a workflow gives one run, which the REST API gives as display_title
+    word: run name
+    not: [display title, title, run title]
+  - concept: the rule of a link whose upstream run the run name of the run names
+    word: named in run name
+    not: [exact rule, explicit rule, by ID]
+  - concept: the mark of gh pipeline on the run line of a run whose run name names its upstream run
+    word: exact
+    not: [explicit, named, recorded, confirmed]
+  - concept: the mark of gh pipeline on the run line of a run that the rules ended last or earlier attempt linked
+    word: derived
+    not: [guessed, inferred, heuristic]
+dependencies: []

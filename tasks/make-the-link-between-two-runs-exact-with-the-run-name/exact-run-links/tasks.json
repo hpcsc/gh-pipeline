@@ -1,0 +1,94 @@
+{
+  "story": "gh pipeline links a run to the upstream run that its run name names",
+  "story_id": "gh-pipeline/US-012",
+  "tasks_file": "tasks/make-the-link-between-two-runs-exact-with-the-run-name/exact-run-links/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each run the run name that GitHub gives it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:715-736",
+        "internal/github/client_test.go:484-560",
+        "internal/github/client_test.go:1718-1800",
+        "internal/github/run_change_test.go:15-48"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/run.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/run_change_test.go",
+        "internal/server/commits_view.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Link a workflow_run run to the run that its run name names",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pipeline.go:224-254",
+        "internal/pipeline/pipeline.go:18-53",
+        "internal/pipeline/pipeline_test.go:47-210",
+        "internal/pipeline/run.go:9-14"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/pipeline/run.go",
+        "internal/pipeline/pipeline.go",
+        "internal/pipeline/pipeline_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Mark the run line of a link that the run name names as exact",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:57-83",
+        "internal/cli/text/text_test.go:175-215",
+        "internal/cli/root_test.go:434-455",
+        "internal/cli/root_test.go:127-149"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go",
+        "internal/cli/document/document.go",
+        "internal/cli/document/document_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Tell in docs/cli.md how a run name makes the link to the upstream run exact",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:161-223",
+        "docs/design.md:112-143",
+        "docs/design.md:61-79"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/cli.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/make-the-link-between-two-runs-exact-with-the-run-name/exact-run-links/design.yaml"
+}
