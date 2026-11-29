@@ -317,6 +317,157 @@ func TestWatch(t *testing.T) {
 		})
 	})
 
+	t.Run("output as JSON", func(t *testing.T) {
+		ciWithPath := ciSucceeded
+		ciWithPath.WorkflowPath = ".github/workflows/ci.yml"
+		succeededWithPath := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciWithPath}}
+		const succeededDocument = `{
+  "commit": {
+    "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "subject": "Add a retry to the payment client"
+  },
+  "pushedWith": null,
+  "runs": [
+    {
+      "id": 30433642,
+      "workflowName": "CI",
+      "workflowPath": ".github/workflows/ci.yml",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "attempt": 1,
+      "url": "https://github.com/octo-org/payments/actions/runs/30433642",
+      "createdAt": "1999-12-31T23:57:00Z",
+      "startedAt": "1999-12-31T23:57:00Z",
+      "endedAt": "1999-12-31T23:59:00Z",
+      "upstream": null,
+      "jobs": []
+    }
+  ],
+  "otherRuns": []
+}
+`
+
+		t.Run("writes nothing until the pipeline ends, then only the document of the pipeline of the last refresh once, with no result line and no control sequence of a terminal, and gives its caller that pipeline", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: succeededWithPath}}}
+
+				watching := startWatchAsJSON(t, read)
+
+				synctest.Wait()
+				require.Empty(t, watching.out.String())
+				require.Equal(t, ending{pipeline: succeededWithPath, at: 15 * time.Second}, watching.waitForEnd(t))
+				require.Equal(t, succeededDocument, watching.out.String())
+				require.Empty(t, watching.errOut.String())
+			})
+		})
+
+		t.Run("a watch of a commit with no run ends after 5 minutes with the document of its last refresh, with no run", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				noRun := pipeline.Pipeline{Commit: commit}
+				read := &fakeRead{answers: []readAnswer{{pipeline: noRun}}}
+
+				watching := startWatchAsJSON(t, read)
+
+				require.Equal(t, ending{pipeline: noRun, at: 5 * time.Minute}, watching.waitForEnd(t))
+				require.Equal(t, `{
+  "commit": {
+    "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "subject": "Add a retry to the payment client"
+  },
+  "pushedWith": null,
+  "runs": [],
+  "otherRuns": []
+}
+`, watching.out.String())
+			})
+		})
+
+		t.Run("a watch of a commit that came in one push with a newer commit ends at the first refresh that names that commit, with the document that names it in pushedWith", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				newer := pipeline.Commit{SHA: "9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c", Subject: "Log the retry of the payment client"}
+				pushedWith := pipeline.Pipeline{Commit: commit, PushedWith: &newer}
+				read := &fakeRead{answers: []readAnswer{{pipeline: pipeline.Pipeline{Commit: commit}}, {pipeline: pushedWith}}}
+
+				watching := startWatchAsJSON(t, read)
+
+				require.Equal(t, ending{pipeline: pushedWith, at: 15 * time.Second}, watching.waitForEnd(t))
+				require.Equal(t, `{
+  "commit": {
+    "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "subject": "Add a retry to the payment client"
+  },
+  "pushedWith": {
+    "sha": "9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c",
+    "subject": "Log the retry of the payment client"
+  },
+  "runs": [],
+  "otherRuns": []
+}
+`, watching.out.String())
+			})
+		})
+
+		t.Run("a refresh that cannot reach GitHub writes its line to the error output at once and nothing to the output", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				unreachable := errors.New("github.com answered 502: Bad Gateway")
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: unreachable}, {pipeline: succeededWithPath}}}
+
+				watching := startWatchAsJSON(t, read)
+
+				synctest.Sleep(15 * time.Second)
+				synctest.Wait()
+				require.Equal(t, start.Add(15*time.Second).Local().Format("15:04:05")+"  the refresh cannot reach GitHub: github.com answered 502: Bad Gateway; the next refresh tries again in 15s\n", watching.errOut.String())
+				require.Empty(t, watching.out.String())
+				watching.waitForEnd(t)
+				require.Equal(t, succeededDocument, watching.out.String())
+			})
+		})
+
+		t.Run("an interrupt after a refresh that read the pipeline writes no document, and says that the watch stopped before the pipeline ended", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}}}
+				watching := startWatchAsJSON(t, read)
+				synctest.Sleep(20 * time.Second)
+
+				watching.stop()
+
+				ended := watching.waitForEnd(t)
+				require.EqualError(t, ended.err, "the watch stopped before the pipeline ended")
+				require.Equal(t, inProgress, ended.pipeline)
+				require.Empty(t, watching.out.String())
+				require.Empty(t, watching.errOut.String())
+			})
+		})
+
+		t.Run("an answer that ends the watch after a refresh that read the pipeline writes no document, and gives the error of the answer", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				notFound := fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound)
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: notFound}}}
+
+				watching := startWatchAsJSON(t, read)
+
+				ended := watching.waitForEnd(t)
+				require.ErrorIs(t, ended.err, github.ErrNotFound)
+				require.Equal(t, inProgress, ended.pipeline)
+				require.Empty(t, watching.out.String())
+				require.Empty(t, watching.errOut.String())
+			})
+		})
+
+		t.Run("a writer that fails at the end gives its error", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: succeeded}}}
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+
+				_, err := watch.AsJSON(read.read, closedPipe{}, io.Discard).Run(ctx)
+
+				require.ErrorIs(t, err, io.ErrClosedPipe)
+			})
+		})
+	})
+
 	t.Run("output in a terminal", func(t *testing.T) {
 		const (
 			enterAlternateScreen = "\x1b[?1049h\x1b[?7l"
@@ -707,6 +858,12 @@ func startWatch(t *testing.T, read *fakeRead) *watching {
 func startWatchInTerminal(t *testing.T, read *fakeRead) *watching {
 	w := &watching{ended: make(chan ending, 1)}
 	w.start(t, watch.InTerminal(read.read, &w.out))
+	return w
+}
+
+func startWatchAsJSON(t *testing.T, read *fakeRead) *watching {
+	w := &watching{ended: make(chan ending, 1)}
+	w.start(t, watch.AsJSON(read.read, &w.out, &w.errOut))
 	return w
 }
 

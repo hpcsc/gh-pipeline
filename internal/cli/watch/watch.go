@@ -41,6 +41,10 @@ func OutsideTerminal(read func(context.Context) (pipeline.Pipeline, error), out 
 	return &Watch{read: read, output: outsideTerminalOutput{out: out, errOut: errOut}}
 }
 
+func AsJSON(read func(context.Context) (pipeline.Pipeline, error), out io.Writer, errOut io.Writer) *Watch {
+	return &Watch{read: read, output: jsonOutput{out: out, errOut: errOut}}
+}
+
 func (w *Watch) Run(ctx context.Context) (pipeline.Pipeline, error) {
 	started := time.Now()
 	w.output.start()

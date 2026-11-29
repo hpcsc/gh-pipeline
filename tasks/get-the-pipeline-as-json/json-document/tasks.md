@@ -206,17 +206,17 @@ When the pipeline ends, it writes the document of the last refresh once, with no
 reach GitHub still writes its line to the error output at once.
 
 **Acceptance Criteria:**
-- [ ] With the JSON output, the watch writes nothing to its output before the pipeline ends. At its end, it writes the
+- [x] With the JSON output, the watch writes nothing to its output before the pipeline ends. At its end, it writes the
   document of the pipeline of the last refresh once, and no result line.
-- [ ] A watch that ends with no run of the commit, after 5 minutes or for a commit that came in one push with a newer
+- [x] A watch that ends with no run of the commit, after 5 minutes or for a commit that came in one push with a newer
   commit, writes the document of its last refresh: with `pushedWith` for the newer commit, else with no run.
-- [ ] A refresh that cannot reach GitHub writes its line to the error output at once, and nothing to the output.
-- [ ] A watch that stops at an interrupt or at an answer of GitHub that ends it writes no document, also when a refresh
+- [x] A refresh that cannot reach GitHub writes its line to the error output at once, and nothing to the output.
+- [x] A watch that stops at an interrupt or at an answer of GitHub that ends it writes no document, also when a refresh
   read the pipeline before, and gives the same error as a watch outside a terminal.
-- [ ] The JSON output writes no control sequence of a terminal.
-- [ ] The watch gives its caller the pipeline of its last refresh, as it does for the other outputs.
-- [ ] A writer that fails at the end gives its error.
-- [ ] The tests of the terminal output and of the output outside a terminal pass with no change.
+- [x] The JSON output writes no control sequence of a terminal.
+- [x] The watch gives its caller the pipeline of its last refresh, as it does for the other outputs.
+- [x] A writer that fails at the end gives its error.
+- [x] The tests of the terminal output and of the output outside a terminal pass with no change.
 
 **Affected Files/Modules:**
 - `internal/cli/watch/watch.go` — the constructor of a watch with the JSON output.
