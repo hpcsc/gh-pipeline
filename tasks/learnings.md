@@ -751,11 +751,10 @@
 
 ## Rename a word across the commits of a run with git filter-branch, and run gofmt in the same filter
 - Type: pattern
-- Recorded: 2026-11-28
-- Observed: task 2 — run-the-board-on-my-own-machine-with-my-gh-login-token-that-gh-holds-now
-- Learning: A design-check rename that touches lines of several task commits (Refused, then CannotRead, then TokenProblem over session.go, the server files, the templates and the tests) folds into each commit at once with FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --tree-filter '<a perl -pi script over the changed files>' --msg-filter '<perl>' <base>..HEAD, then git update-ref -d refs/original/refs/heads/<branch>: each commit keeps its own lines, and no replay conflicts. The tree filter must also run $(mise which gofmt) -w, because a longer name changes the alignment of a struct: the first rename left session.go and sign_in.go unformatted, and only a later design check saw it. Stash the uncommitted work first, and build and test each commit in a temporary worktree after the rewrite.
-- Apply when: Renaming an identifier, a test name or an HTML id that several task commits of a gh-pipeline run added or use, above all after a design check and before the audit
-
+- Recorded: 2026-11-29
+- Observed: task 3 — us-010-details-panel
+- Learning: A design-check rename that touches lines of several task commits (Refused, then CannotRead, then TokenProblem over session.go, the server files, the templates and the tests) folds into each commit at once with FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --tree-filter '<a perl -pi script over the changed files>' --msg-filter '<perl>' <base>..HEAD, then git update-ref -d refs/original/refs/heads/<branch>: each commit keeps its own lines, and no replay conflicts. The tree filter must also run $(mise which gofmt) -w, because a longer name changes the alignment of a struct: the first rename left session.go and sign_in.go unformatted, and only a later design check saw it. The same filter can split a file across the commits (details-panel: details.go into run_details.go and job_details.go): a python -I script cuts the file at the first declaration of the second group, writes each part with the imports that it uses, and removes the old file, and each task commit then touches only its own part. Stash the uncommitted work first, and build and test each commit in a temporary worktree after the rewrite.
+- Apply when: Renaming an identifier, a test name or an HTML id that several task commits of a gh-pipeline run added or use, or splitting a file that several task commits changed, above all after a design check or as an audit fix
 ## The HTTP client of serve keeps the unix socket of the gh config, and a test of an http hop names a host under .invalid
 - Type: constraint
 - Recorded: 2026-11-28
@@ -1183,10 +1182,9 @@
 ## Plan the values that a page control holds, and its rules, as one type of internal/server
 - Type: pattern
 - Recorded: 2026-11-29
-- Observed: task 4 — us-018-branch-selector
-- Learning: The plan of branch-selector gave the page of a repository the default branch and the other branches as two loose values, and three methods of commitsView worked out from them which branch the page shows, which branch the address names and the entries of the selector. The audit and three design checks raised the loose pair four times, until the type selectorBranches (isDefault, shownBranchOf, queryOf, names) held the values and answered each question once; each raise cost a reviewer, a fold and a suite run.
-- Apply when: Decomposing or designing a page of internal/server with a control that a query of the address sets, such as a branch selector, a filter or a range of time; name in design.yaml the type that holds the values of the control and answers its questions, such as which value the page shows and what the address of each value is
-
+- Observed: task 1 — us-010-details-panel
+- Learning: The plan of branch-selector gave the page of a repository the default branch and the other branches as two loose values, and three methods of commitsView worked out from them which branch the page shows, which branch the address names and the entries of the selector. The audit and three design checks raised the loose pair four times, until the type selectorBranches (isDefault, shownBranchOf, queryOf, names) held the values and answered each question once; each raise cost a reviewer, a fold and a suite run. A selection that a path value of the address names is the same case: details-panel planned no type for the run ID or the job ID of the path, and the design check of the type selection that the build added found the follow path and the link of a box built two ways, until selection gave both from one belowCommit.
+- Apply when: Decomposing or designing a page of internal/server with a control that a query or a path value of the address sets, such as a branch selector, a filter, a range of time or the selected run or job of the details; name in design.yaml the type that holds the values of the control and answers its questions, such as which value the page shows and what the address of each value is
 ## A keep that starts to write for an input that it ignored makes the tests that say it changes nothing false in internal/server and internal/poll
 - Type: recurring-finding
 - Recorded: 2026-11-29
@@ -1207,3 +1205,24 @@
 - Observed: task 1 — us-011-commit-timeline
 - Learning: The plan of commit-timeline gave the ticks of the timeline a step of 120 minutes for any axis longer than 20 hours, with no bound, so a manual run days after the push gave hundreds of ticks. The server tests keep runs with no creation time (runOf in commits_view_test.go), so an in-progress pipeline there spans from year 1 to now, Pipeline.Duration saturates time.Duration, and a loop that added the step to a time until the end overflowed and hung TestCommitsView for 10 minutes. The orchestrator chose a step that is the smallest whole multiple of 120 minutes with at most 10 ticks, and the loop counts the ticks from length/step.
 - Apply when: Decomposing or building code of gh-pipeline that places one tick, column, row or other item for each step of a time span of a pipeline, a run or a deployment, such as the axis of the timeline; write the bound on the count as a criterion, loop over a count rather than add a step to a time, and test a span that saturates time.Duration
+
+## In internal/server, a box of jobs is a job box, and job names one job
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: task 3 — us-010-details-panel
+- Learning: The audit of details-panel raised jobDetails, the details of a box of jobs that holds one jobRow for each job, as one word for two concepts: layout.JobBox, shownJobBox and selectsBoxOf already say job box, and a reader of selected.Job.State expected the state of one job. The code now says jobBoxDetails, newJobBoxDetails and selectedCommit.JobBox.
+- Apply when: Naming a type, a field, a method or a docs word of internal/server or internal/layout about a box of jobs of the graph and its details, or planning one in a design.yaml
+
+## A planned file of template data whose type groups never refer to each other is two files
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 1 — us-010-details-panel
+- Learning: The plan of details-panel put the details of a run (runDetails, shownUpstream) and of a box of jobs (jobBoxDetails, jobRow) in one new file internal/server/details.go. The two groups never refer to each other, so the audit raised the file under architecture-principles §7, and the fix split it into run_details.go and job_details.go across four task commits with a filter-branch rewrite. Plan one file for each group of types that refer to each other, named for its main type.
+- Apply when: Decomposing a story of gh-pipeline that adds template data types to internal/server, such as the details of two kinds of selection, and writing the affected files of its tasks or its design.yaml
+
+## Tell the commit agent of an implement run to write no line about the task list
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 3 — us-010-details-panel
+- Learning: clerk finish stages tasks.json and tasks.md with the code of each task, and the commit agent of details-panel task 3 ended its message with 'The task list marks this task as done.'; it took a filter-branch --msg-filter before the land to remove it. The prompts that said 'Do not write a line about the task list in the message' gave clean messages for tasks 4 and 5.
+- Apply when: Writing the prompt for the commit agent or the pcommit skill after clerk finish in an implement run of gh-pipeline
