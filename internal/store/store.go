@@ -23,7 +23,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 8
+const version = 9
 
 const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2
 	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)
@@ -93,6 +93,7 @@ var schema = []string{
 		name TEXT NOT NULL,
 		status TEXT NOT NULL,
 		conclusion TEXT NOT NULL,
+		created_at TEXT NOT NULL,
 		started_at TEXT NOT NULL,
 		ended_at TEXT NOT NULL,
 		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
@@ -585,10 +586,10 @@ func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAtt
 	err := conn.QueryRowContext(ctx, `SELECT status FROM jobs WHERE id = ?`, job.ID).Scan(&held.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err := conn.ExecContext(ctx,
-			`INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, started_at, ended_at)
-				SELECT ?, id, attempt, (SELECT coalesce(max(position) + 1, 0) FROM jobs WHERE run_id = runs.id AND run_attempt = runs.attempt), ?, ?, ?, ?, ?
+			`INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, created_at, started_at, ended_at)
+				SELECT ?, id, attempt, (SELECT coalesce(max(position) + 1, 0) FROM jobs WHERE run_id = runs.id AND run_attempt = runs.attempt), ?, ?, ?, ?, ?, ?
 				FROM runs WHERE id = ? AND attempt = ?`,
-			job.ID, job.Name, job.Status, job.Conclusion, s.timeText(job.StartedAt), s.timeText(job.EndedAt), runID, runAttempt,
+			job.ID, job.Name, job.Status, job.Conclusion, s.timeText(job.CreatedAt), s.timeText(job.StartedAt), s.timeText(job.EndedAt), runID, runAttempt,
 		)
 		return err
 	}
@@ -599,8 +600,8 @@ func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAtt
 		return nil
 	}
 	_, err = conn.ExecContext(ctx,
-		`UPDATE jobs SET name = ?, status = ?, conclusion = ?, started_at = ?, ended_at = ? WHERE id = ?`,
-		job.Name, job.Status, job.Conclusion, s.timeText(job.StartedAt), s.timeText(job.EndedAt), job.ID,
+		`UPDATE jobs SET name = ?, status = ?, conclusion = ?, created_at = ?, started_at = ?, ended_at = ? WHERE id = ?`,
+		job.Name, job.Status, job.Conclusion, s.timeText(job.CreatedAt), s.timeText(job.StartedAt), s.timeText(job.EndedAt), job.ID,
 	)
 	return err
 }
@@ -822,12 +823,12 @@ func (s *Store) readRunTimes(run *pipeline.Run, createdAt, startedAt, endedAt st
 }
 
 func (s *Store) JobAsKept(job pipeline.Job) pipeline.Job {
-	return pipeline.Job{ID: job.ID, Name: job.Name, Status: job.Status, Conclusion: job.Conclusion, StartedAt: job.StartedAt, EndedAt: job.EndedAt}
+	return pipeline.Job{ID: job.ID, Name: job.Name, Status: job.Status, Conclusion: job.Conclusion, CreatedAt: job.CreatedAt, StartedAt: job.StartedAt, EndedAt: job.EndedAt}
 }
 
 func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, status, conclusion, started_at, ended_at FROM jobs WHERE run_id = ? AND run_attempt = ? ORDER BY position`,
+		`SELECT id, name, status, conclusion, created_at, started_at, ended_at FROM jobs WHERE run_id = ? AND run_attempt = ? ORDER BY position`,
 		run.ID, run.Attempt,
 	)
 	if err != nil {
@@ -838,8 +839,11 @@ func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, err
 	var jobs []pipeline.Job
 	for rows.Next() {
 		var job pipeline.Job
-		var startedAt, endedAt string
-		if err := rows.Scan(&job.ID, &job.Name, &job.Status, &job.Conclusion, &startedAt, &endedAt); err != nil {
+		var createdAt, startedAt, endedAt string
+		if err := rows.Scan(&job.ID, &job.Name, &job.Status, &job.Conclusion, &createdAt, &startedAt, &endedAt); err != nil {
+			return nil, err
+		}
+		if job.CreatedAt, err = s.timeOf(createdAt); err != nil {
 			return nil, err
 		}
 		if job.StartedAt, err = s.timeOf(startedAt); err != nil {

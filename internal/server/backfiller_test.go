@@ -2613,7 +2613,7 @@ func ciRunAt(id int64, createdAt time.Time) pipeline.Run {
 		StartedAt:    createdAt.Add(2 * time.Second),
 		EndedAt:      createdAt.Add(6 * time.Minute),
 		Jobs: []pipeline.Job{
-			{ID: id*10 + 1, Name: "build", Status: "completed", Conclusion: "success", StartedAt: createdAt.Add(5 * time.Second), EndedAt: createdAt.Add(5 * time.Minute)},
+			{ID: id*10 + 1, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: createdAt.Add(3 * time.Second), StartedAt: createdAt.Add(5 * time.Second), EndedAt: createdAt.Add(5 * time.Minute)},
 		},
 	}
 }
@@ -2632,8 +2632,8 @@ func deployRunAt(id int64, createdAt time.Time) pipeline.Run {
 		CreatedAt:    createdAt,
 		StartedAt:    createdAt.Add(10 * time.Minute),
 		Jobs: []pipeline.Job{
-			{ID: id*10 + 1, Name: "gate", Status: "completed", Conclusion: "success", StartedAt: createdAt.Add(11 * time.Minute), EndedAt: createdAt.Add(12 * time.Minute)},
-			{ID: id*10 + 2, Name: "production", Status: "in_progress", StartedAt: createdAt.Add(13 * time.Minute)},
+			{ID: id*10 + 1, Name: "gate", Status: "completed", Conclusion: "success", CreatedAt: createdAt.Add(10*time.Minute + 30*time.Second), StartedAt: createdAt.Add(11 * time.Minute), EndedAt: createdAt.Add(12 * time.Minute)},
+			{ID: id*10 + 2, Name: "production", Status: "in_progress", CreatedAt: createdAt.Add(12*time.Minute + 10*time.Second), StartedAt: createdAt.Add(13 * time.Minute)},
 		},
 	}
 }

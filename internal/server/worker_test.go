@@ -375,7 +375,7 @@ func TestWorker(t *testing.T) {
 				postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
 
 				requested := recordedCI(createdAt)
-				requested.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}}
+				requested.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "queued", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}}
 				requireRuns(t, dataFolder, []pipeline.Run{requested})
 				page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetryToPayments.SHA, signIn(t, board, "a1b2c3"))
 				require.Contains(t, titlesOf(graphOf(page.Body.String())), "build: queued")
@@ -455,7 +455,7 @@ func TestWorker(t *testing.T) {
 	})
 
 	t.Run("new run", func(t *testing.T) {
-		build := pipeline.Job{ID: 86200950, Name: "build", Status: "in_progress", StartedAt: time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC)}
+		build := pipeline.Job{ID: 86200950, Name: "build", Status: "in_progress", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC)}
 		lint := pipeline.Job{ID: 86200951, Name: "lint", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
 		ciWorkflow := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  lint:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: make lint\n"}
 		gitHubWithCI := func() *fakeGitHub {
@@ -667,7 +667,7 @@ func TestWorker(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				rebuild := pipeline.Job{ID: 86201200, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 3, 0, time.UTC)}
-				relint := pipeline.Job{ID: 86201201, Name: "lint", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 20, 4, 0, time.UTC)}
+				relint := pipeline.Job{ID: 86201201, Name: "lint", Status: "queued", CreatedAt: time.Date(2026, 11, 26, 10, 20, 1, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 20, 4, 0, time.UTC)}
 				board := boardWithCommit(t, dataFolder, gitHubOfPayments().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, rebuild), io.Discard)
 				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 				firstAttempt := completedCI(createdAt)
@@ -676,7 +676,7 @@ func TestWorker(t *testing.T) {
 				run(t, board)
 				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"run_attempt": 2, "created_at": createdAt.Format(time.RFC3339)})
 
-				postJobWith(t, board, "delivery-2", "workflow_job_queued.json", map[string]any{"id": 86201201, "name": "lint", "run_attempt": 2, "started_at": "2026-11-26T10:20:04Z"})
+				postJobWith(t, board, "delivery-2", "workflow_job_queued.json", map[string]any{"id": 86201201, "name": "lint", "run_attempt": 2, "created_at": "2026-11-26T10:20:01Z", "started_at": "2026-11-26T10:20:04Z"})
 
 				requireNoDeliveryToWork(t, dataFolder)
 				secondAttempt := recordedCI(createdAt)
@@ -907,7 +907,7 @@ func TestWorker(t *testing.T) {
 		pushedAt := fakeClockStart
 		readScheme := pipeline.Commit{SHA: "6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d", Subject: "Read the card scheme from the token", Author: "Mona Lisa", CommittedAt: pushedAt.Add(-2 * time.Minute), Parents: []string{addRetryToPayments.SHA}}
 		retryDeclined := pipeline.Commit{SHA: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", Subject: "Retry a declined card once", Author: "Grace Hopper", CommittedAt: pushedAt.Add(-time.Minute), Parents: []string{readScheme.SHA}}
-		queuedBuild := pipeline.Job{ID: 86200950, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
+		queuedBuild := pipeline.Job{ID: 86200950, Name: "build", Status: "queued", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
 		ciWorkflow := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
 		queuedCI := func(createdAt time.Time) pipeline.Run {
 			queued := recordedCI(createdAt)
@@ -1546,7 +1546,7 @@ func TestWorker(t *testing.T) {
 		pushedHead := pipeline.Commit{SHA: "8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e", Subject: "Send the receipt to the card holder"}
 		receiptAtPushedHead := receiptByEmail
 		receiptAtPushedHead.HeadSHA = pushedHead.SHA
-		queuedBuild := pipeline.Job{ID: 86200950, Name: "build", Status: "queued", StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
+		queuedBuild := pipeline.Job{ID: 86200950, Name: "build", Status: "queued", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
 		ciWorkflow := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: pull_request\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
 		queuedCI := func(createdAt time.Time) pipeline.Run {
 			queued := recordedCI(createdAt)
@@ -3259,6 +3259,7 @@ func completedBuild() pipeline.Job {
 		Name:       "build",
 		Status:     "completed",
 		Conclusion: "success",
+		CreatedAt:  time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC),
 		StartedAt:  time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC),
 		EndedAt:    time.Date(2026, 11, 26, 10, 8, 41, 0, time.UTC),
 	}

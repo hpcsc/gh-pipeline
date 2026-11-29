@@ -77,7 +77,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Keep the time that GitHub created each job in the store of the board",
       "language": "Go",
       "testable": true,

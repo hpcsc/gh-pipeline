@@ -252,20 +252,20 @@ and gives it back with the runs of a commit. The tables get the next version, so
 and creates the tables of the backfill on its first open, and every repository backfills again.
 
 **Acceptance Criteria:**
-- [ ] A job that the store keeps comes back from `Runs` with its creation time, and a newer state of a job keeps the
+- [x] A job that the store keeps comes back from `Runs` with its creation time, and a newer state of a job keeps the
   creation time of that state.
-- [ ] A backfill keeps each job with the creation time that GitHub gives: the job fixtures of the backfill tests have a
+- [x] A backfill keeps each job with the creation time that GitHub gives: the job fixtures of the backfill tests have a
   creation time, so a backfill that loses it fails a test.
-- [ ] The job of a `workflow_job` delivery reaches the store with the creation time of its payload, through the worker.
+- [x] The job of a `workflow_job` delivery reaches the store with the creation time of its payload, through the worker.
   The fake GitHub of `internal/server` serves the creation time of each job as `created_at`.
-- [ ] A pass of the poll keeps each job with the creation time that GitHub gives. `JobAsKept` gives a job with its
+- [x] A pass of the poll keeps each job with the creation time that GitHub gives. `JobAsKept` gives a job with its
   creation time, so a pass whose answer of the jobs holds only what the store holds, the creation time included, keeps
   nothing and sends no update. The test of the poll about the creation time that the store does not keep becomes this
   test.
-- [ ] A store of the version that main holds when this change starts opens with no commit, run, job, workflow file,
+- [x] A store of the version that main holds when this change starts opens with no commit, run, job, workflow file,
   deployment or backfill, its installations, repositories and deliveries as they were, every repository to backfill,
   and the next version.
-- [ ] A store whose version is above the new version is refused with a message that names the file and its version,
+- [x] A store whose version is above the new version is refused with a message that names the file and its version,
   and the open changes nothing in it.
 
 **Affected Files/Modules:**

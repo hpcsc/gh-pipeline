@@ -1663,7 +1663,7 @@ func TestRepositoryPoller(t *testing.T) {
 	})
 
 	t.Run("passes with answers that hold what the store holds", func(t *testing.T) {
-		t.Run("a changed answer of the newest runs or of the jobs of a run that holds only what the store holds, apart from the creation time of each job that the store does not keep, keeps nothing and sends no update", func(t *testing.T) {
+		t.Run("a changed answer of the newest runs or of the jobs of a run that holds only what the store holds, the creation time of each job included, keeps nothing and sends no update", func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
@@ -1680,7 +1680,7 @@ func TestRepositoryPoller(t *testing.T) {
 				gitHub.answerWithHeader(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, deploy.ID)+` If-None-Match W/"jobs-1"`, http.StatusOK, gitHub.answers[jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, deploy.ID)].body, http.Header{"Etag": {`W/"jobs-2"`}})
 				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
 				keepRun(t, dataFolder, ci)
-				keepRun(t, dataFolder, deploy)
+				keepRun(t, dataFolder, deployWithCreatedJobs)
 				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
 				defer stream.close(t)
 				waitOneSecondAfterTheFirstUpdate(t, stream)
@@ -1695,7 +1695,7 @@ func TestRepositoryPoller(t *testing.T) {
 				require.Equal(t, []string{"", `W/"newest-1"`}, gitHub.ifNoneMatchOf(newestRunsOfPayments))
 				require.Equal(t, []string{"", `W/"jobs-1"`}, gitHub.ifNoneMatchOf(jobsOfPayments(deploy.ID)))
 				require.Empty(t, updatesAfter(stream, afterTheFirstPass))
-				requireRuns(t, dataFolder, []pipeline.Run{ci, deploy})
+				requireRuns(t, dataFolder, []pipeline.Run{ci, deployWithCreatedJobs})
 			})
 		})
 
@@ -3390,6 +3390,7 @@ func completedBuild() pipeline.Job {
 		Name:       "build",
 		Status:     "completed",
 		Conclusion: "success",
+		CreatedAt:  time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC),
 		StartedAt:  time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC),
 		EndedAt:    time.Date(2026, 11, 26, 10, 8, 41, 0, time.UTC),
 	}
