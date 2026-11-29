@@ -74,3 +74,7 @@ func (d Deployment) succeeded() bool {
 	state, _ := d.State()
 	return state == Success
 }
+
+func (d Deployment) inactive() bool {
+	return d.Status == "inactive"
+}

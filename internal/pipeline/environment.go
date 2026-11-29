@@ -58,7 +58,7 @@ func environmentOf(name string, newestFirst []Deployment, otherMatrixValuesSucce
 	environment := Environment{Name: name, MatrixValues: newestFirst[0].MatrixValues}
 	live := slices.IndexFunc(newestFirst, func(d Deployment) bool {
 		// GitHub marks a successful deployment inactive when another deployment of its environment succeeds
-		return d.succeeded() || otherMatrixValuesSucceeded && d.Status == "inactive"
+		return d.succeeded() || otherMatrixValuesSucceeded && d.inactive()
 	})
 	if live >= 0 {
 		environment.Live = &newestFirst[live]
