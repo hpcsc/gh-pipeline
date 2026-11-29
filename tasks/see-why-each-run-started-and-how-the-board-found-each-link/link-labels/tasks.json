@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Place the label of each line of the graph in the gap that the line crosses",
       "language": "Go",
       "testable": true,

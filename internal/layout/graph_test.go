@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hpcsc/gh-pipeline/internal/layout"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -407,7 +408,7 @@ func TestGraph(t *testing.T) {
 			require.LessOrEqual(t, commitBand.y+commitBand.height, releaseBand.y)
 		})
 
-		t.Run("needs that name each other in a loop do not stop the layout", func(t *testing.T) {
+		t.Run("needs that name each other in a loop do not stop the layout, and the label of each line of the loop stands inside the box of its run", func(t *testing.T) {
 			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(
 				keyedJob(101, "a", "b"),
 				keyedJob(102, "b", "a"),
@@ -423,6 +424,175 @@ func TestGraph(t *testing.T) {
 			}
 			require.Len(t, box.JobBoxes, 4)
 			requireApart(t, places)
+			require.Len(t, box.Lines, 4)
+			for _, line := range box.Lines {
+				requireInside(t, labelPlace(line, "from YAML"), runPlace(box))
+			}
+		})
+
+		t.Run("the label of a line of a loop that goes back to the last box of a column stands inside the box of its run", func(t *testing.T) {
+			jobs := []pipeline.Job{keyedJob(101, "setup")}
+			for i := range 10 {
+				jobs = append(jobs, keyedJob(int64(110+i), fmt.Sprintf("check %d", i), "setup"))
+			}
+			jobs = append(jobs, keyedJob(120, "a", "b"), keyedJob(121, "b", "a"))
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(jobs...)}, nil))
+
+			box := graph.RunBoxes[0]
+			boxes := jobBoxesByName(box)
+			require.Equal(t, 2, columnsOf(box)["a"])
+			require.Equal(t, 1, columnsOf(box)["b"])
+			require.Greater(t, boxes["b"].Y, boxes["check 9"].Y)
+			for _, line := range box.Lines {
+				requireInside(t, labelPlace(line, "from YAML"), runPlace(box))
+			}
+		})
+
+		t.Run("the label of a line from a start point, and of a line from an upstream run, stands at the middle of the line", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ci, codeQL, deploy, notify, release, releaseNotes}, nil))
+
+			require.Len(t, graph.Lines, 6)
+			for _, line := range graph.Lines {
+				require.InDelta(t, float64(line.FromX+line.ToX)/2, float64(line.LabelX), 1)
+				require.InDelta(t, float64(line.FromY+line.ToY)/2, float64(line.LabelY), 1)
+			}
+		})
+
+		t.Run("the label of a line from an upstream run narrower than its column stands on the line in the gap between the two columns, and not over a wider box of the column", func(t *testing.T) {
+			scan := pipeline.Run{ID: 15, WorkflowName: "Scan", Event: "push", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(-time.Second), EndedAt: pushed.Add(4 * time.Minute),
+				Jobs: []pipeline.Job{{ID: 151, Name: "scan"}}}
+			wideCI := ciWith(keyedJob(101, "build"), keyedJob(102, "test", "build"), keyedJob(103, "package", "test"), keyedJob(104, "lint"), keyedJob(105, "docs"), keyedJob(106, "format"))
+			var reportJobs []pipeline.Job
+			for i := range 10 {
+				reportJobs = append(reportJobs, pipeline.Job{ID: int64(170 + i), Name: fmt.Sprintf("report %d", i)})
+			}
+			scanReport := pipeline.Run{ID: 17, WorkflowName: "Scan report", Event: "workflow_run", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(5 * time.Minute), EndedAt: pushed.Add(8 * time.Minute), UpstreamWorkflows: []string{"Scan"}, Jobs: reportJobs}
+			scanUpload := pipeline.Run{ID: 18, WorkflowName: "Scan upload", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(5*time.Minute + 10*time.Second), UpstreamWorkflows: []string{"Scan"}}
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{scan, wideCI, scanReport, scanUpload}, nil))
+
+			boxes := boxesByName(graph)
+			require.Less(t, boxes["Scan"].Width, boxes["CI"].Width)
+			upload := lineTo(t, graph, "Scan upload")
+			requireOnTheLine(t, upload)
+			requireApart(t, []place{labelPlace(upload, "earlier attempt"), runPlace(boxes["CI"])})
+			require.LessOrEqual(t, boxes["CI"].X+boxes["CI"].Width, upload.LabelX-labelWidth("earlier attempt")/2)
+		})
+
+		t.Run("the label of a line of a need stands on the line, at the middle of the gap to the left of the box that needs, also when the line crosses a column of boxes", func(t *testing.T) {
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ciWith(
+				keyedJob(101, "build"),
+				keyedJob(102, "lint"),
+				keyedJob(103, "test", "build"),
+				keyedJob(104, "package", "test", "lint"),
+			)}, nil))
+
+			box := graph.RunBoxes[0]
+			jobs := jobBoxesByName(box)
+			require.ElementsMatch(t, []string{"build to test, solid", "test to package, solid", "lint to package, solid"}, jobLinesOf(box))
+			gapMiddles := map[string]float64{
+				"test":    float64(jobs["build"].X+jobs["build"].Width+jobs["test"].X) / 2,
+				"package": float64(jobs["test"].X+jobs["test"].Width+jobs["package"].X) / 2,
+			}
+			for _, line := range box.Lines {
+				to := "test"
+				if line.ToX == jobs["package"].X {
+					to = "package"
+				}
+				requireOnTheLine(t, line)
+				require.InDelta(t, gapMiddles[to], float64(line.LabelX), 1)
+			}
+		})
+
+		t.Run("no label stands inside the box of a run, the box of a job or a start point, and each label has half its width free on each side inside its gap", func(t *testing.T) {
+			scan := pipeline.Run{ID: 15, WorkflowName: "Scan", Event: "push", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(-time.Second), EndedAt: pushed.Add(4 * time.Minute),
+				Jobs: []pipeline.Job{{ID: 151, Name: "scan"}}}
+			wideCI := ciWith(keyedJob(101, "build"), keyedJob(102, "lint"), keyedJob(103, "test", "build"), keyedJob(104, "package", "test", "lint", "build"), keyedJob(105, "docs"), keyedJob(106, "format"))
+			var reportJobs []pipeline.Job
+			for i := range 10 {
+				reportJobs = append(reportJobs, pipeline.Job{ID: int64(170 + i), Name: fmt.Sprintf("report %d", i)})
+			}
+			scanReport := pipeline.Run{ID: 17, WorkflowName: "Scan report", Event: "workflow_run", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(5 * time.Minute), EndedAt: pushed.Add(8 * time.Minute), UpstreamWorkflows: []string{"Scan"}, Jobs: reportJobs}
+			scanUpload := pipeline.Run{ID: 18, WorkflowName: "Scan upload", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(5*time.Minute + 10*time.Second), UpstreamWorkflows: []string{"Scan"}}
+			wideRelease := release
+			wideRelease.Jobs = []pipeline.Job{keyedJob(211, "publish"), keyedJob(212, "announce", "publish")}
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{scan, wideCI, scanReport, scanUpload, deploy, notify, wideRelease, releaseNotes, rollback}, nil))
+
+			var boxPlaces []place
+			for _, start := range graph.StartPoints {
+				boxPlaces = append(boxPlaces, startPlace(start))
+			}
+			for _, box := range graph.RunBoxes {
+				boxPlaces = append(boxPlaces, runPlace(box))
+			}
+			require.Len(t, graph.Lines, 9)
+			for _, line := range graph.Lines {
+				label := labelPlace(line, "earlier attempt")
+				requireApart(t, append([]place{label}, boxPlaces...))
+				require.LessOrEqual(t, label.x+label.width, line.ToX)
+			}
+			var needLines int
+			for _, box := range graph.RunBoxes {
+				var jobPlaces []place
+				for _, job := range box.JobBoxes {
+					jobPlaces = append(jobPlaces, jobPlace(job))
+				}
+				for _, line := range box.Lines {
+					needLines++
+					label := labelPlace(line, "from YAML")
+					requireInside(t, label, runPlace(box))
+					requireApart(t, append([]place{label}, jobPlaces...))
+					require.LessOrEqual(t, label.x+label.width, line.ToX)
+				}
+			}
+			require.Equal(t, 5, needLines)
+		})
+
+		t.Run("the gap between two columns of job boxes holds the label from YAML, and the gap between two columns of runs, and between a start point and its first column, holds the label earlier attempt", func(t *testing.T) {
+			wideCI := ciWith(keyedJob(101, "build"), keyedJob(102, "test", "build"))
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{wideCI, deploy}, nil))
+
+			boxes := boxesByName(graph)
+			jobs := jobBoxesByName(boxes["CI"])
+			start := graph.StartPoints[0]
+			require.GreaterOrEqual(t, jobs["test"].X-(jobs["build"].X+jobs["build"].Width), labelWidth("from YAML"))
+			require.GreaterOrEqual(t, boxes["CI"].X-(start.X+start.Width), labelWidth("earlier attempt"))
+			require.GreaterOrEqual(t, boxes["Deploy"].X-(boxes["CI"].X+boxes["CI"].Width), labelWidth("earlier attempt"))
+		})
+
+		t.Run("a line to a run carries that run, a line from an upstream run also carries the upstream run, and a line of a need carries no run", func(t *testing.T) {
+			keyedCI := ciWith(keyedJob(101, "build"), keyedJob(102, "test", "build"))
+			namedDeploy := deploy
+			namedDeploy.RunName = "Deploy after run 12"
+
+			graph := layout.Place(pipeline.New(commit, []pipeline.Run{keyedCI, codeQL, namedDeploy, notify, release, releaseNotes}, nil))
+
+			var links []string
+			for i, name := range linesOf(graph) {
+				link := "no run"
+				if runLink := graph.Lines[i].RunLink; runLink != nil {
+					upstream := "no upstream run"
+					if runLink.Upstream != nil {
+						upstream = fmt.Sprintf("%d", runLink.Upstream.ID)
+					}
+					link = fmt.Sprintf("%s to %d, %q", upstream, runLink.Run.ID, runLink.Run.Rule)
+				}
+				links = append(links, name+": "+link)
+			}
+			require.ElementsMatch(t, []string{
+				`start 0 to CI, solid: no upstream run to 12, ""`,
+				`start 0 to CodeQL, solid: no upstream run to 16, ""`,
+				`CI to Deploy, solid: 12 to 13, "named in run name"`,
+				`Deploy to Notify, dashed: 13 to 19, "ended last"`,
+				`start 1 to Release, solid: no upstream run to 21, ""`,
+				`Release to Release notes, dashed: 21 to 22, "ended last"`,
+			}, links)
+			ciBox := boxesByName(graph)["CI"]
+			require.Len(t, ciBox.Lines, 1)
+			require.Nil(t, ciBox.Lines[0].RunLink)
 		})
 
 		t.Run("a run with no job gets a box with no box of a job", func(t *testing.T) {
@@ -506,6 +676,38 @@ func jobPlace(box layout.JobBox) place {
 
 func iconPlace(icon layout.Icon) place {
 	return place{x: icon.X, y: icon.Y, width: icon.Width, height: icon.Height}
+}
+
+// the page writes a label in at most two lines of 11px text, and each character is at most 7 pixels wide
+const labelCharacterWidth, labelHeight = 7, 26
+
+func labelWidth(label string) int {
+	return labelCharacterWidth * utf8.RuneCountInString(label)
+}
+
+func labelPlace(line layout.Line, label string) place {
+	width := labelWidth(label)
+	return place{x: line.LabelX - width/2, y: line.LabelY - labelHeight/2, width: width, height: labelHeight}
+}
+
+func requireOnTheLine(t *testing.T, line layout.Line) {
+	t.Helper()
+	require.Greater(t, line.LabelX, line.FromX)
+	require.Less(t, line.LabelX, line.ToX)
+	y := float64(line.FromY) + float64(line.ToY-line.FromY)*float64(line.LabelX-line.FromX)/float64(line.ToX-line.FromX)
+	require.InDelta(t, y, float64(line.LabelY), 1, "the label of %+v is not on the line", line)
+}
+
+func lineTo(t *testing.T, graph layout.Graph, run string) layout.Line {
+	t.Helper()
+	box := boxesByName(graph)[run]
+	for _, line := range graph.Lines {
+		if line.ToX == box.X && line.ToY > box.Y && line.ToY < box.Y+box.Height {
+			return line
+		}
+	}
+	require.Fail(t, "no line goes to "+run)
+	return layout.Line{}
 }
 
 func requireApart(t *testing.T, places []place) {

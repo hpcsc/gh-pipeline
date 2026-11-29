@@ -20,7 +20,7 @@ const (
 	jobHeight        = 48
 	jobMiddle        = jobHeight / 2
 	jobGap           = 10
-	jobColumnGap     = 30
+	jobColumnGap     = 70
 	jobPadding       = 10
 	iconTop          = 28
 	iconSize         = 14
@@ -78,12 +78,29 @@ func (b JobBox) needs() []string {
 	return b.YAMLJob.Needs
 }
 
+type RunLink struct {
+	Upstream *pipeline.Run
+	Run      pipeline.Run
+}
+
 type Line struct {
-	FromX  int
-	FromY  int
-	ToX    int
-	ToY    int
-	Dashed bool
+	FromX   int
+	FromY   int
+	ToX     int
+	ToY     int
+	Dashed  bool
+	LabelX  int
+	LabelY  int
+	RunLink *RunLink
+}
+
+func newLine(fromX, fromY, toX, toY, gapBeforeTo int) Line {
+	labelX := toX - gapBeforeTo/2
+	labelY := toY
+	if fromX < labelX {
+		labelY = fromY + (toY-fromY)*(labelX-fromX)/(toX-fromX)
+	}
+	return Line{FromX: fromX, FromY: fromY, ToX: toX, ToY: toY, LabelX: labelX, LabelY: labelY}
 }
 
 type RunBox struct {
@@ -125,7 +142,7 @@ func newRunBox(run pipeline.Run, x, y int) RunBox {
 		for _, need := range to.needs() {
 			if i, found := jobBoxOfKey[need]; found {
 				from := box.JobBoxes[i]
-				box.Lines = append(box.Lines, Line{FromX: from.X + from.Width, FromY: from.Y + jobMiddle, ToX: to.X, ToY: to.Y + jobMiddle})
+				box.Lines = append(box.Lines, newLine(from.X+from.Width, from.Y+jobMiddle, to.X, to.Y+jobMiddle, jobColumnGap))
 			}
 		}
 	}
@@ -214,7 +231,10 @@ func (g *Graph) placeBand(manual *pipeline.Run, firstColumnRuns []pipeline.Run, 
 			if each.upstream == nil {
 				firstColumn = append(firstColumn, box)
 			} else {
-				g.Lines = append(g.Lines, Line{FromX: each.upstream.X + each.upstream.Width, FromY: each.upstream.Y + runHeadMiddle, ToX: box.X, ToY: box.Y + runHeadMiddle, Dashed: each.run.Rule != pipeline.NamedInRunName})
+				line := newLine(each.upstream.X+each.upstream.Width, each.upstream.Y+runHeadMiddle, box.X, box.Y+runHeadMiddle, runGapX)
+				line.Dashed = each.run.Rule != pipeline.NamedInRunName
+				line.RunLink = &RunLink{Upstream: &each.upstream.Run, Run: box.Run}
+				g.Lines = append(g.Lines, line)
 			}
 			for _, downstream := range slices.SortedFunc(slices.Values(each.run.Downstream), pipeline.Run.CompareCreation) {
 				nextColumn = append(nextColumn, waiting{run: downstream, upstream: &box})
@@ -234,7 +254,9 @@ func (g *Graph) placeBand(manual *pipeline.Run, firstColumnRuns []pipeline.Run, 
 	}
 	g.StartPoints = append(g.StartPoints, start)
 	for _, box := range firstColumn {
-		g.Lines = append(g.Lines, Line{FromX: start.X + start.Width, FromY: start.Y + start.Height/2, ToX: box.X, ToY: box.Y + runHeadMiddle})
+		line := newLine(start.X+start.Width, start.Y+start.Height/2, box.X, box.Y+runHeadMiddle, runGapX)
+		line.RunLink = &RunLink{Run: box.Run}
+		g.Lines = append(g.Lines, line)
 	}
 	return max(bottom, start.Y+start.Height)
 }

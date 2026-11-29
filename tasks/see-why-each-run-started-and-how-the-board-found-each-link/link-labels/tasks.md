@@ -161,20 +161,20 @@ the line crosses. Each line from an upstream run carries the two runs that it jo
 job boxes is wide enough for a label.
 
 **Acceptance Criteria:**
-- [ ] The label of a line from a start point, and of a line from an upstream run, stands at the middle of the line, in
+- [x] The label of a line from a start point, and of a line from an upstream run, stands at the middle of the line, in
   the gap between the two boxes that it joins.
-- [ ] The label of a line of a need stands on the line, at the middle of the gap to the left of the box that needs,
+- [x] The label of a line of a need stands on the line, at the middle of the gap to the left of the box that needs,
   also when the line crosses a column of boxes.
-- [ ] No label stands inside the box of a run, the box of a job or a start point. Each label has half the width of a
+- [x] No label stands inside the box of a run, the box of a job or a start point. Each label has half the width of a
   label free on each side, inside its gap.
-- [ ] The gap between two columns of job boxes holds the label `from YAML` at the font size of a label. The gap
+- [x] The gap between two columns of job boxes holds the label `from YAML` at the font size of a label. The gap
   between two columns of runs, and between a start point and its first column, holds the longest label of a line
   between runs, `earlier attempt`.
-- [ ] Each other rule of the placement still holds: no two boxes over each other, the same margins in the box of a run,
+- [x] Each other rule of the placement still holds: no two boxes over each other, the same margins in the box of a run,
   and no empty column between two columns.
-- [ ] A line from an upstream run carries that run and its downstream run. A line from a start point and a line of a
+- [x] A line from an upstream run carries that run and its downstream run. A line from a start point and a line of a
   need carry no run.
-- [ ] Needs that name each other in a loop do not stop the layout, and the label of each line of the loop stands inside
+- [x] Needs that name each other in a loop do not stop the layout, and the label of each line of the loop stands inside
   the box of its run.
 
 **Affected Files/Modules:**
