@@ -1230,10 +1230,9 @@
 ## A rebase during a run leaves clerk at the old base
 - Type: constraint
 - Recorded: 2026-11-29
-- Observed: us-018-branch-backfills
-- Learning: clerk keeps the start commit of a run in its run record, and no command moves it. After branch-backfills rebased onto a main that two other deliverables had moved, clerk finish listed 13 of their types and fields as unplanned design changes of the run, and each note asked for a design check; clerk fixup, clerk audit run, clerk mutants and clerk design show also default to the old base, so each call needs --base <the new base>, and the range from the old base holds the commits of the other deliverables.
-- Apply when: Rebasing the branch of an implement run of gh-pipeline onto main before its land, for example after the orchestrator says that another deliverable landed, or reading findings of clerk finish that name types that the run did not write
-
+- Observed: us-018-branch-pushes
+- Learning: clerk keeps the start commit of a run in its run record, and no command moves it. After branch-backfills rebased onto a main that two other deliverables had moved, clerk finish listed 13 of their types and fields as unplanned design changes of the run, and each note asked for a design check; clerk fixup, clerk audit run, clerk mutants and clerk design show also default to the old base, so each call needs --base <the new base>, and the range from the old base holds the commits of the other deliverables. A rebase by hand after the audit, before clerk land, is worse: branch-pushes rebased onto main in its worktree, and clerk then read the acceptance of the audit and the match of the request as stale, and clerk audit accept asked for a mutants run over the files that main brought in (74 mutants of another deliverable, two of them live). The permission mode refused git reset --hard to undo the rebase. clerk land --integrate rebases itself and then asks only for a new suite receipt.
+- Apply when: Rebasing the branch of an implement run of gh-pipeline onto main before its land, for example after the orchestrator says that another deliverable landed and asks the run to fix the conflicts, or reading findings of clerk finish that name types that the run did not write; after the audit, leave the rebase to clerk land --integrate
 ## A read of GitHub that a page starts needs a stop at a share of the rate limit, also with a GitHub App
 - Type: recurring-finding
 - Recorded: 2026-11-29
@@ -1275,3 +1274,17 @@
 - Observed: task 2 — us-011-reached-environments
 - Learning: selectedCommitOf builds one pipeline, and the header, the graph, the timeline and the details of a run or a box of jobs all read its jobs. reached-environments gave the jobs their environments from deployments for the header and the timeline, and the details table of a box of jobs changed with them: docs/server.md still said that a job of a reusable workflow shows no environment there, and no task named the docs sentence or a test. The run found it only after task 3.
 - Apply when: Decomposing a story of gh-pipeline that gives the jobs or the runs of the selected commit new data in selectedCommitOf, such as an environment, a matrix value, a time or a link; name each page part that reads them, with its docs sentence and a test, in the affected files
+
+## A keep that skips an item because its backfill reads it must give the mark a new time first, with one write that says whether it marked
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 3 — us-018-branch-pushes
+- Learning: The plan of branch-pushes made a push to a branch that waits for its backfill keep nothing, because the backfill reads the newest commits. The audit (rounds 2 and 3, medium runtime) showed that with webhooks a push that comes after the backfill read the head and before MarkBranchBackfilled is lost for good, because the next push compares from its own Before. The fix gives the mark a new time with one conditional UPDATE before the check (Store.MarkWaitingBranchToBackfill says whether it marked a row), so MarkBranchBackfilled keeps the branch waiting and the backfiller backfills it again. A check first and a mark after lost the same push when the backfill committed between them, and a signal of the backfiller for a row that the write did not mark started each failed backfill again at each push to any branch.
+- Apply when: Planning or building a keep of gh-pipeline that skips an item because a backfill that waits or runs reads it, such as a push, a run or a pull request of a branch or of a repository that waits for its backfill, or a boundary of a breakdown that says such an item keeps nothing
+
+## A poll read that a second keep starts to use asks once with no SHA before when that keep starts
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 4 — us-018-branch-pushes
+- Learning: The read of the newest commit of a branch serves both the commits behind of live deployments and the keep of a branch push, with one SHA before in answersBefore.branchSHAs. A branch that the poll read as the branch of a live deployment while it waited for its backfill got a 304 at the first pass after the backfill, so the push that came during the backfill stayed out (audit round 1, medium runtime, reproduced with the real board). answersBefore.readForPushes now records each branch that a pass read for pushes; a branch that is not in it asks with no SHA before, and forgetReadsForPushesExcept drops a branch that leaves the set, after a new mark or past the bound of 50.
+- Apply when: Adding a keep to a conditional read of the poll of gh-pipeline that another keep already uses, or changing which items a pass reads for a keep, such as the branches of live deployments and the backfilled branches, or the ETag of a list that two keeps share
