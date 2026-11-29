@@ -91,7 +91,8 @@ Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  
   chain of runs, such as CI, then Deploy, then Notify, shows as a tree. The runs under one run are in the order in
   which GitHub created them.
 - GitHub does not record which run started a `workflow_run` run. The command finds the upstream run with a rule, so
-  each run under another run has the mark `derived`. [The upstream run](#the-upstream-run) gives the rule.
+  each run under another run has the mark `derived`, or `exact` when its run name names its upstream run.
+  [The upstream run](#the-upstream-run) gives the rule.
 - A run with the event `workflow_dispatch` is a manual run: a person started it on the commit. Its run line has the
   mark `manual run by <login>`, with the login of the person who started the run. When another person re-runs it,
   the login stays that of the person who started the first attempt.
@@ -160,18 +161,66 @@ This commit reached no environment, because each deploy job failed, was cancelle
 
 ### The Upstream Run
 
+A workflow can name the upstream run of each of its `workflow_run` runs in its `run-name`. This workflow starts at
+the end of a CI run, and a person can also start it by hand:
+
+```yaml
+name: Deploy
+run-name: >-
+  ${{ github.event_name == 'workflow_run'
+      && format('Deploy after run {0}', github.event.workflow_run.id)
+      || 'Deploy' }}
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+```
+
+A `workflow_run` run of this workflow gets the run name `Deploy after run <id>`, with the ID of the run whose end
+started it. A `workflow_dispatch` run gets the run name `Deploy`, and stays a manual run. GitHub shows the run name in
+its list of runs.
+
 The workflows in the `on.workflow_run.workflows` list of the workflow file of a `workflow_run` run, at the commit, are
 the upstream workflows of the run. Then the command finds the upstream run with
 the rule in [the design](design.md#the-upstream-run):
 
-1. The candidates are the completed runs of the commit whose workflow is an upstream workflow of the run.
-2. The upstream run is the candidate that ended last, at or before the time when GitHub created the run.
-3. When no candidate ended by then, a person re-ran the upstream run, and GitHub shows only its last attempt. The
+1. When the run name holds the lower-case text `after run <id>`, the first such text names the run `<id>`. When that
+   run is a run of the commit that GitHub created before the run, it is the upstream run, whatever its status and its
+   workflow. The run line has the mark `exact`.
+2. Else, the candidates are the completed runs of the commit whose workflow is an upstream workflow of the run.
+3. The upstream run is the candidate that ended last, at or before the time when GitHub created the run. The run line
+   has the mark `derived`.
+4. When no candidate ended by then, a person re-ran the upstream run, and GitHub shows only its last attempt. The
    upstream run is then the candidate with an attempt above 1 that GitHub created last before the run. The run line
    also has the mark `earlier attempt`.
 
-In this example, the first attempt of Deploy failed, and its end started a Notify run, which skipped its job. A
-person re-ran Deploy. The second attempt passed and started a second Notify run:
+In this example, the run name of Deploy is `Deploy after run 30460311`:
+
+```shell
+$ gh pipeline 9a0b1c2
+9a0b1c2  Retry the refund client on a timeout
+
+✓ CI  [push]  5m 52s  https://github.com/octo-org/payments/actions/runs/30460311
+    ✓ build  2m 41s
+    ✓ test   1m 47s
+  └ ✓ Deploy  [workflow_run]  6m 12s  exact  https://github.com/octo-org/payments/actions/runs/30460342
+        ✓ gate            4s
+        ✓ staging     2m 08s  → staging
+        ✓ production  3m 51s  → production
+
+Live after  staging 8m 14s  production 12m 09s
+```
+
+- The text `after run` with no digits after it, or in another case, names no run. The ID ends at the first character
+  that is not a digit.
+- A run name that names a run that is not a run of the commit, the run itself, or a run that GitHub created after the
+  run, gives the rule of steps 2 to 4.
+- Only a run with the event `workflow_run` reads its run name. A workflow with no `run-name` gives each of its
+  `workflow_run` runs the workflow name as its run name.
+
+In the next example, Deploy has no `run-name`. The first attempt of Deploy failed, and its end started a Notify run,
+which skipped its job. A person re-ran Deploy. The second attempt passed and started a second Notify run:
 
 ```shell
 $ gh pipeline 7b8c9d0
@@ -210,17 +259,18 @@ $ gh pipeline 5d6e7f8
 Live after  staging 5m 35s
 ```
 
-- A `workflow_run` run gets the mark `upstream run not found` when no completed run of its upstream workflows is on
-  the commit, when its workflow file is not at the commit or is not YAML, and when its candidates all ended after
-  GitHub created it at attempt 1. A run with another event does not get this mark.
+- A `workflow_run` run whose run name names no run of the commit before it gets the mark `upstream run not found` when
+  no completed run of its upstream workflows is on the commit, when its workflow file is not at the commit or is not
+  YAML, and when its candidates all ended after GitHub created it at attempt 1. A run with another event does not get
+  this mark.
 - While a person re-runs the upstream run, its last attempt is not completed, so it is not a candidate. The run that
-  an earlier attempt started shows at the top level, with the mark `upstream run not found`, until the re-run ends.
+  an earlier attempt started shows at the top level, with the mark `upstream run not found`, until the re-run ends. A
+  run whose run name names the upstream run stays under it, with the mark `exact`.
 - The command reads the workflow files each time it runs. It keeps no copy of them.
 - A `workflow_run` run that a run of another commit started, for example a run of a pull request, has the SHA of the
   newest commit of the default branch. The command can then show it under a run of that commit, with the mark
-  `derived` or `earlier attempt`, or at the top level, with the mark `upstream run not found`. The design gives a way
-  to make the link exact: the text `after run <id>` in the run name of the workflow
-  ([the upstream run](design.md#the-upstream-run)). The command does not read that text yet.
+  `derived` or `earlier attempt`, or at the top level, with the mark `upstream run not found`. Its run name names the
+  run of the other commit, which the command does not read, so the rule of steps 2 to 4 finds its upstream run.
 
 GitHub runs the workflows of a push for the newest commit of the push only. When a commit has no runs, the command
 prints why, and the exit status is 0. A commit that came in one push with a newer commit gets the commit line of that

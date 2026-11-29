@@ -235,20 +235,20 @@ where a link of the derived rule prints `derived`.
 rule.
 
 **Acceptance Criteria:**
-- [ ] "The Upstream Run" of `docs/cli.md` shows a workflow that starts on `workflow_run` and on `workflow_dispatch`,
+- [x] "The Upstream Run" of `docs/cli.md` shows a workflow that starts on `workflow_run` and on `workflow_dispatch`,
   with the `run-name` of `docs/design.md:136-142`. It tells that a `workflow_run` run then gets the run name
   `Deploy after run <id>` with the ID of its upstream run, that a `workflow_dispatch` run gets `Deploy` and stays a
   manual run, and that GitHub shows the run name in its list of runs.
-- [ ] The rule in `docs/cli.md` gives the run name first: the lower-case text `after run <id>`, the first one in the
+- [x] The rule in `docs/cli.md` gives the run name first: the lower-case text `after run <id>`, the first one in the
   name, and a run of the commit that GitHub created before the run, whatever its status and its workflow. Then it gives
   the steps of the derived rule. An example of the output shows a run with the mark `exact`.
-- [ ] The bullet of the mark `derived` in "The Pipeline of a Commit" says that a run under another run has the mark
+- [x] The bullet of the mark `derived` in "The Pipeline of a Commit" says that a run under another run has the mark
   `derived`, or `exact` when its run name names its upstream run.
-- [ ] The bullet about a run that a run of another commit started says that a run name that names a run of another
+- [x] The bullet about a run that a run of another commit started says that a run name that names a run of another
   commit gives the derived rule. The sentence "The command does not read that text yet." is not in the file.
-- [ ] In `docs/design.md`, the row "Run to run" of "How gh-pipeline Finds Each Link" names the rule of the run name, and
+- [x] In `docs/design.md`, the row "Run to run" of "How gh-pipeline Finds Each Link" names the rule of the run name, and
   "The Upstream Run" gives that rule before the steps of the derived rule, with the cases that give the derived rule.
-- [ ] Only when `docs/cli.md` has a section of the JSON document as this run starts: its list of the words of the rule
+- [x] Only when `docs/cli.md` has a section of the JSON document as this run starts: its list of the words of the rule
   holds `exact`, for a link whose upstream run the run name names.
 
 **Affected Files/Modules:**

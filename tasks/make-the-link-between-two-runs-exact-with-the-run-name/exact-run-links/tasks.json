@@ -76,7 +76,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/cli.md how a run name makes the link to the upstream run exact",
       "language": "Markdown",
       "testable": false,

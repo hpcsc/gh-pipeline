@@ -70,7 +70,7 @@ GitHub records some links. gh-pipeline derives the others from the workflow YAML
 | Job to job | `needs` in the workflow file at the `head_sha` of the run. | From YAML |
 | Job to reusable workflow | `uses` in the workflow file. The run lists each reusable workflow in `referenced_workflows`, with its SHA. | From YAML |
 | Job to environment | `environment` in the workflow file. See [the environment of a reusable workflow](#the-environment-of-a-reusable-workflow). | From YAML |
-| Run to run | The rule in [the upstream run](#the-upstream-run). | Derived |
+| Run to run | The run that the text `after run <id>` in the run name of the run names, else the rule in [the upstream run](#the-upstream-run). | From the run name, else derived |
 | Push to commits | The `push` webhook lists the commits of the push. Only the newest commit gets runs. | Recorded |
 | Deployment to job | The `log_url` of the newest status of the deployment, or its `target_url` when the `log_url` is empty, names the deploy job by the path `/<owner>/<name>/actions/runs/<run ID>/job/<job ID>`. | Recorded |
 | Environment and matrix values to commit | The newest deployment with the status `success` of the environment and of the matrix values of its deploy job, which the rule of [the YAML key of a job](#the-yaml-key-of-a-job) reads from the name of the job. A deployment with the status `inactive` counts too, when another set of matrix values of the environment, or a deployment of it whose deploy job is to read, holds a deployment with the status `success`, because GitHub writes `inactive` on the earlier successful deployments of the environment. A deployment with no matrix values counts for the environment alone. | From YAML |
@@ -111,27 +111,8 @@ no name, so a workflow file cannot make the pattern of a name large.
 
 ### The Upstream Run
 
-A run with the event `workflow_run` has an upstream run, but GitHub does not record which run it is.
-`pipeline` finds it with this rule:
-
-1. The candidates are the runs with the same `head_sha` and the status `completed`. Their workflow must be in the
-   `on.workflow_run.workflows` list of the workflow of the run.
-2. The upstream run is the candidate that ended last, at or before the time when GitHub created the run.
-3. When no candidate ended before that time, a person re-ran the upstream run, and the API shows only its last
-   attempt. A re-run keeps the `created_at` of its first attempt. The upstream run is then the candidate with an
-   attempt above 1 that GitHub created last before the run. The link shows "earlier attempt".
-4. When there is no candidate, the run has no upstream run on this commit. The graph puts it at the start, with
-   the label "upstream run not found".
-
-A `workflow_run` run has the `head_sha` of its upstream run when the upstream run is on the default branch. When the
-upstream run is on another branch, for example the run of a pull request, GitHub gives the `workflow_run` run the SHA
-of the newest commit of the default branch. The rule can then link the run to a run of that commit, which did not
-start it. The tests on the demo repository must check the case where the default branch gets a newer commit during
-the upstream run.
-
-The rule fails when two candidates end in the same few seconds. A repository can make the link exact with the
-`run-name` of the workflow. GitHub keeps the run name as `display_title`, and `pipeline` reads the ID of the
-upstream run from the text `after run <id>`:
+A run with the event `workflow_run` has an upstream run, but GitHub does not record which run it is. A repository can
+name it with the `run-name` of the workflow. GitHub keeps the run name as `display_title`:
 
 ```yaml
 name: Deploy
@@ -140,6 +121,40 @@ run-name: >-
       && format('Deploy after run {0}', github.event.workflow_run.id)
       || 'Deploy' }}
 ```
+
+`pipeline` finds the upstream run with this rule:
+
+1. When the run name holds the lower-case text `after run `, then digits, the first such text names the run with that
+   ID. The ID ends at the first character that is not a digit. When the named run has the same `head_sha` and GitHub
+   created it before the run, it is the upstream run, whatever its status and its workflow. The rule is "named in
+   run name", and the link shows "exact".
+2. Else, the candidates are the runs with the same `head_sha` and the status `completed`. Their workflow must be in
+   the `on.workflow_run.workflows` list of the workflow of the run.
+3. The upstream run is the candidate that ended last, at or before the time when GitHub created the run.
+4. When no candidate ended before that time, a person re-ran the upstream run, and the API shows only its last
+   attempt. A re-run keeps the `created_at` of its first attempt. The upstream run is then the candidate with an
+   attempt above 1 that GitHub created last before the run. The link shows "earlier attempt".
+5. When there is no candidate, the run has no upstream run on this commit. The graph puts it at the start, with
+   the label "upstream run not found".
+
+Steps 2 to 5 are the derived rule. A run gets the derived rule when its run name holds no `after run ` with digits,
+holds the text in another case, or has digits that do not fit an int64. It also gets the derived rule when its run
+name names a run of another commit, the run itself, or a run that GitHub created after the run. A link to the run
+itself or to a later run can make a loop in the tree. Only a run with the event `workflow_run` reads its run name, so
+a `workflow_dispatch` run of the workflow above gets the run name `Deploy` and stays a manual run. A workflow with no
+`run-name` gives a `workflow_run` run the workflow name as its run name, not the subject of the commit.
+
+The named run needs no status, so the link holds while a person re-runs the named run. It needs no upstream workflow
+either, so the link holds when the workflow file of the run is not at the commit. The store of the board keeps no run
+name, so the board links each run with the derived rule.
+
+A `workflow_run` run has the `head_sha` of its upstream run when the upstream run is on the default branch. When the
+upstream run is on another branch, for example the run of a pull request, GitHub gives the `workflow_run` run the SHA
+of the newest commit of the default branch. Its run name then names a run of another commit, so the derived rule can
+link the run to a run of the newest commit, which did not start it. The tests on the demo repository must check the
+case where the default branch gets a newer commit during the upstream run.
+
+The derived rule fails when two candidates end in the same few seconds. The run name makes that link exact.
 
 ### The Environment of a Reusable Workflow
 
