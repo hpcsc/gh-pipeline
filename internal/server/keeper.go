@@ -37,7 +37,11 @@ func newKeeper(config Config, clients repositoryClients, store *store.Store, bac
 }
 
 func (k *keeper) KeepRun(ctx context.Context, change github.RunChange) (readErr, err error) {
-	if change.Run.CreatedAt.Before(k.config.oldestRunToKeep(time.Now())) {
+	now := time.Now()
+	if err := k.keepBranch(ctx, change, now); err != nil {
+		return nil, err
+	}
+	if change.Run.CreatedAt.Before(k.config.oldestRunToKeep(now)) {
 		return nil, nil
 	}
 	_, commitHeld, err := k.store.Commit(ctx, change.Repository.ID, change.HeadSHA)
@@ -78,6 +82,13 @@ func (k *keeper) KeepRun(ctx context.Context, change github.RunChange) (readErr,
 	}
 	k.updates.send(change.Repository.ID)
 	return readErr, nil
+}
+
+func (k *keeper) keepBranch(ctx context.Context, change github.RunChange, now time.Time) error {
+	if change.Branch == "" || change.Run.CreatedAt.Before(now.Add(-branchSelectorPeriod)) {
+		return nil
+	}
+	return k.store.KeepBranches(ctx, change.Repository.ID, []pipeline.Branch{{Name: change.Branch, NewestRunAt: change.Run.CreatedAt}})
 }
 
 func (k *keeper) mustReadFromGitHub(ctx context.Context, change github.RunChange) (bool, error) {

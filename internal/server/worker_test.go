@@ -106,6 +106,13 @@ func TestWorker(t *testing.T) {
 	})
 
 	t.Run("workflow_run", func(t *testing.T) {
+		const paymentsUpdates = "/repositories/octo-org/payments/updates"
+		otherBranchesIn := func(t *testing.T, dataFolder string) []pipeline.Branch {
+			branches, err := storeIn(t, dataFolder).OtherBranchesWithRunsSince(context.Background(), paymentsOfOctoOrg.ID, time.Time{}, 100)
+			require.NoError(t, err)
+			return branches
+		}
+
 		t.Run("a workflow_run delivery of a commit that the store holds keeps the run within a few seconds, and the page of the commit shows its box with the icon of its state", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
@@ -178,7 +185,7 @@ func TestWorker(t *testing.T) {
 			})
 		})
 
-		t.Run("a delivery of a commit that the store does not hold changes nothing, reads nothing from GitHub, and counts as worked", func(t *testing.T) {
+		t.Run("a delivery of a commit that the store does not hold keeps only the branch of its run, with the time that GitHub created the run: it keeps no run, reads nothing from GitHub, sends no update, and counts as worked", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				gitHub := gitHubOfPayments()
@@ -187,12 +194,41 @@ func TestWorker(t *testing.T) {
 				installRepositories(t, opened, paymentsOfOctoOrg)
 				require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, nil))
 				run(t, board)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postedAt := time.Now()
+				createdAt := postedAt.Add(-time.Hour).UTC().Truncate(time.Second)
 
-				postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"head_branch": "release/2.0", "created_at": createdAt.Format(time.RFC3339)})
 
 				requireNoDeliveryToWork(t, dataFolder)
+				time.Sleep(1500 * time.Millisecond)
+				require.Empty(t, updatesAfter(stream, postedAt))
+				require.Equal(t, []pipeline.Branch{{Name: "release/2.0", NewestRunAt: createdAt}}, otherBranchesIn(t, dataFolder))
 				require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
-				require.Empty(t, gitHub.requests())
+				require.Empty(t, requestsOf(gitHub, "/repos/"))
+			})
+		})
+
+		t.Run("the first push to a new release branch puts the branch in the branch selector of the next page of the repository, also when the store holds no commit of the branch", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const paymentsAddress = "https://board.example.com/repositories/octo-org/payments"
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				require.NoError(t, storeIn(t, dataFolder).KeepDefaultBranch(context.Background(), paymentsOfOctoOrg.ID, "main"))
+
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{
+					"head_branch": "release/2.0", "head_sha": "7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f", "created_at": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339),
+				})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Equal(t, branchSelector{shown: "Branch main", entries: []selectorEntry{
+					{name: "main", address: paymentsAddress, shown: true},
+					{name: "release/2.0", address: paymentsAddress + "?branch=release%2F2.0"},
+				}}, branchSelectorOf(t, page.Body.String()))
 			})
 		})
 
@@ -207,6 +243,84 @@ func TestWorker(t *testing.T) {
 				requireNoDeliveryToWork(t, dataFolder)
 				require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
 				require.Empty(t, gitHub.requests())
+			})
+		})
+
+		t.Run("a run that GitHub created before the days to keep runs, and in the 30 days before the keep, keeps its branch and no run, and reads nothing from GitHub", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments()
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 7)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				createdAt := time.Now().Add(-10 * 24 * time.Hour).UTC().Truncate(time.Second)
+
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"head_branch": "release/2.0", "created_at": createdAt.Format(time.RFC3339)})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.Branch{{Name: "release/2.0", NewestRunAt: createdAt}}, otherBranchesIn(t, dataFolder))
+				require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
+				require.Empty(t, gitHub.requests())
+			})
+		})
+
+		t.Run("a run that GitHub created more than 30 days before the keep keeps no branch, also when the days to keep runs are more than 30, and the store keeps the run", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				createdAt := time.Now().Add(-31 * 24 * time.Hour).UTC().Truncate(time.Second)
+
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"head_branch": "release/2.0", "created_at": createdAt.Format(time.RFC3339)})
+
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				require.Empty(t, otherBranchesIn(t, dataFolder))
+			})
+		})
+
+		t.Run("a run that names no branch, such as a run of a pull request, keeps no branch, and the store keeps the run", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"event": "pull_request", "head_branch": "retry-refunds", "created_at": createdAt.Format(time.RFC3339)})
+
+				ofPullRequest := recordedCI(createdAt)
+				ofPullRequest.Event = "pull_request"
+				requireRuns(t, dataFolder, []pipeline.Run{ofPullRequest})
+				require.Empty(t, otherBranchesIn(t, dataFolder))
+			})
+		})
+
+		t.Run("a run of a repository that the store does not hold keeps no branch, and the delivery counts as worked", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+
+				postRunOf(t, board, "delivery-1", ledgerOfOctoOrg, map[string]any{"head_branch": "release/2.0", "created_at": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Zero(t, rowsIn(t, dataFolder, "branches"))
+			})
+		})
+
+		t.Run("an error of the store at the keep of the branch of a run makes the worker try the delivery again after 1 second, and the branch is kept when the store works again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardWithCommit(t, dataFolder, gitHubOfPayments(), log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_branches BEFORE INSERT ON branches BEGIN SELECT RAISE(ABORT, 'the store refuses branches'); END`)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"head_branch": "release/2.0", "created_at": createdAt.Format(time.RFC3339)})
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, "1s", waitsAfterErrors(log)[0])
+				execute(t, operator, `DROP TRIGGER refuse_branches`)
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.Branch{{Name: "release/2.0", NewestRunAt: createdAt}}, otherBranchesIn(t, dataFolder))
 			})
 		})
 

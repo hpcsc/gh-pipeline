@@ -132,11 +132,11 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
-		t.Run("a run of a commit that the store does not hold, and a run that GitHub created before the days to keep runs, change nothing, and the pass reads nothing of them", func(t *testing.T) {
+		t.Run("a run of a commit that the store does not hold keeps only its branch, a run that GitHub created before the days to keep runs keeps nothing, and the pass reads nothing of them", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
-				ofAnotherCommit := github.RunOfCommit{HeadSHA: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", Run: notCompleted(ciRunAt(30433700, createdAt))}
-				old := ofRetry(notCompleted(ciRunAt(30433710, time.Now().Add(-91*24*time.Hour))))
+				ofAnotherCommit := github.RunOfCommit{HeadSHA: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", Branch: "release/2.0", Run: notCompleted(ciRunAt(30433700, createdAt))}
+				old := github.RunOfCommit{HeadSHA: addRetryToPayments.SHA, Branch: "release/1.0", Run: notCompleted(ciRunAt(30433710, time.Now().Add(-91*24*time.Hour)))}
 				gitHub := gitHubOfPolledPayments().answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, ofAnotherCommit, old)
 				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
 
@@ -144,6 +144,7 @@ func TestRepositoryPoller(t *testing.T) {
 
 				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(newestRunsOfPayments)) == 1 }, 5*time.Second, 10*time.Millisecond)
 				synctest.Sleep(500 * time.Millisecond)
+				requireOtherBranches(t, dataFolder, []pipeline.Branch{{Name: "release/2.0", NewestRunAt: createdAt}})
 				require.Zero(t, rowsIn(t, dataFolder, "runs"))
 				require.Empty(t, requestsOf(gitHub, "/jobs"))
 				require.Empty(t, requestsOf(gitHub, "/contents/"))
@@ -189,6 +190,59 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
+		newRelease := github.RunOfCommit{HeadSHA: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", Branch: "release/2.0", Run: ciRunAt(30433700, createdAt.Add(time.Minute))}
+
+		t.Run("in the poll mode, a run of the newest runs and a run of the runs in progress that a pass keeps each put their branch in the branch selector, with the time that GitHub created the run, also a run of a commit that the store does not hold", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				building := notCompleted(ci)
+				gitHub := gitHubOfPolledPayments().
+					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, newRelease).
+					answerRunsInProgress(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"in-progress-1"`, github.RunOfCommit{HeadSHA: addRetryToPayments.SHA, Branch: "hotfix/refunds", Run: building}).
+					answerJobsOf(paymentsOfOctoOrg, tokenOfOctoOrg, building, `W/"jobs-of-ci"`)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepRun(t, dataFolder, building)
+
+				run(t, board)
+
+				requireOtherBranches(t, dataFolder, []pipeline.Branch{
+					{Name: "release/2.0", NewestRunAt: createdAt.Add(time.Minute)},
+					{Name: "hotfix/refunds", NewestRunAt: createdAt},
+				})
+			})
+		})
+
+		t.Run("a pass whose answers give a run as the pass before gave it does not keep its branch again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPolledPayments().answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, newRelease)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				run(t, board)
+				requireOtherBranches(t, dataFolder, []pipeline.Branch{{Name: "release/2.0", NewestRunAt: createdAt.Add(time.Minute)}})
+
+				execute(t, asOperator(t, dataFolder), `DELETE FROM branches`)
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(newestRunsOfPayments)) == 2 }, 20*time.Second, 50*time.Millisecond)
+				time.Sleep(1500 * time.Millisecond)
+
+				requireOtherBranches(t, dataFolder, nil)
+			})
+		})
+
+		t.Run("in the local mode, a run that GitHub records after a pass puts its branch in the branch selector within the time of a pass", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfLocalPayments()
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				run(t, board)
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(newestRunsOfPayments)) == 1 }, 5*time.Second, 10*time.Millisecond)
+				synctest.Wait()
+
+				gitHub.answerNewestRuns(paymentsOfOctoOrg, tokenOfTheSession, `W/"newest-2"`, newRelease)
+				time.Sleep(15 * time.Second)
+
+				requireOtherBranches(t, dataFolder, []pipeline.Branch{{Name: "release/2.0", NewestRunAt: createdAt.Add(time.Minute)}})
+			})
+		})
 	})
 
 	t.Run("runs not completed", func(t *testing.T) {
@@ -3350,6 +3404,20 @@ func requireRuns(t *testing.T, dataFolder string, expected []pipeline.Run) {
 	runs, err := opened.Runs(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA)
 	require.NoError(t, err)
 	require.Equal(t, expected, runs)
+}
+
+func requireOtherBranches(t *testing.T, dataFolder string, expected []pipeline.Branch) {
+	opened := storeIn(t, dataFolder)
+	otherBranches := func() ([]pipeline.Branch, error) {
+		return opened.OtherBranchesWithRunsSince(context.Background(), paymentsOfOctoOrg.ID, time.Time{}, 100)
+	}
+	assert.Eventually(t, func() bool {
+		branches, err := otherBranches()
+		return err == nil && assert.ObjectsAreEqual(expected, branches)
+	}, 5*time.Second, 10*time.Millisecond)
+	branches, err := otherBranches()
+	require.NoError(t, err)
+	require.Equal(t, expected, branches)
 }
 
 func requireCommits(t *testing.T, dataFolder string, expected []pipeline.Commit) {

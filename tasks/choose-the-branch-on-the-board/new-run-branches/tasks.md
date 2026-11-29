@@ -123,20 +123,20 @@ decides whether to keep the run. So with webhooks a `workflow_run` delivery, and
 run that a pass keeps, puts its branch in the branch selector.
 
 **Acceptance Criteria:**
-- [ ] A `workflow_run` delivery of a run that GitHub created in the 30 days before the keep keeps its branch with that
+- [x] A `workflow_run` delivery of a run that GitHub created in the 30 days before the keep keeps its branch with that
   time, before the checks of the days to keep runs and of the commit. So a run of a commit that the store does not hold,
   for example the first push to a new release branch, puts its branch in the selector of the next page.
-- [ ] The delivery of a run of a commit that the store does not hold still reads nothing from GitHub, sends no update,
+- [x] The delivery of a run of a commit that the store does not hold still reads nothing from GitHub, sends no update,
   and counts as worked.
-- [ ] A run older than 30 days, and a run with no branch, keep no branch.
-- [ ] A run of a repository that the store does not hold keeps no branch, and the delivery counts as worked.
-- [ ] A store error at the keep of the branch makes the worker try the delivery again, and the branch is kept when the
+- [x] A run older than 30 days, and a run with no branch, keep no branch.
+- [x] A run of a repository that the store does not hold keeps no branch, and the delivery counts as worked.
+- [x] A store error at the keep of the branch makes the worker try the delivery again, and the branch is kept when the
   store works again.
-- [ ] In the poll mode, a run of the newest runs or of the runs in progress that a pass keeps puts its branch in the
+- [x] In the poll mode, a run of the newest runs or of the runs in progress that a pass keeps puts its branch in the
   selector within the time of a pass; a pass in which the run did not change keeps nothing again. The same holds in the
   local mode.
-- [ ] The fakes of GitHub of `internal/server` and `internal/poll` serve the branch of each run as `head_branch`.
-- [ ] Each test runs in `testing/synctest`, and a test of a recorded payload sets the time of the run relative to the
+- [x] The fakes of GitHub of `internal/server` and `internal/poll` serve the branch of each run as `head_branch`.
+- [x] Each test runs in `testing/synctest`, and a test of a recorded payload sets the time of the run relative to the
   clock of the test.
 
 **Affected Files/Modules:**
