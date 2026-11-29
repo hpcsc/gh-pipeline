@@ -1193,3 +1193,17 @@
 - Observed: task 2 — us-018-new-run-branches
 - Learning: new-run-branches made KeepRun keep the branch of a run of a commit that the store does not hold. The run renamed the worker test that said such a delivery changes nothing, but the poll test at repository_poller_test.go:135 kept its name and stayed green only because its push run had no head_branch, which GitHub always gives (audit round 1, low, naming). The poll fakes build a RunOfCommit with ofRetry or a literal, so a new field is empty in every older fixture.
 - Apply when: Changing a keep of internal/server (KeepRun, KeepPush, KeepPullRequest, KeepDeployment) so that it writes for a case that it returned early for, such as a commit, a branch or a repository that the store does not hold; before the commit, search the t.Run names of worker_test.go and repository_poller_test.go for 'changes nothing', 'keeps nothing' and 'keeps no' for that case, and give their fixtures the value that GitHub gives
+
+## A rebase onto main during the build makes clerk finish judge the code against the start commit of the run
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 3 — us-011-commit-timeline
+- Learning: After the orchestrator asked commit-timeline to rebase onto main between tasks, clerk finish still compared the design and the exported names with the start commit of the run (8dba883), while clerk step gave the new merge base. It refused task 3 for the types Branch, selectorEntry and selectorBranches, and task 6 for the fields Address and Shown, which branch-selector had landed on main. Each refusal needs clerk design note <name> with the reason that the name came from main at the rebase, and each note gets a design check that costs about 100k tokens of an agent, so give one reviewer the prompts of all such notes.
+- Apply when: An orchestrator asks an implement run of gh-pipeline to rebase onto main before its last task, or main moves under a run during the build and the run rebases to take a store version or a shared file; expect clerk finish to refuse the names that main added
+
+## A rule that places one item for each step of a time span needs a bound on the count of items
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 1 — us-011-commit-timeline
+- Learning: The plan of commit-timeline gave the ticks of the timeline a step of 120 minutes for any axis longer than 20 hours, with no bound, so a manual run days after the push gave hundreds of ticks. The server tests keep runs with no creation time (runOf in commits_view_test.go), so an in-progress pipeline there spans from year 1 to now, Pipeline.Duration saturates time.Duration, and a loop that added the step to a time until the end overflowed and hung TestCommitsView for 10 minutes. The orchestrator chose a step that is the smallest whole multiple of 120 minutes with at most 10 ticks, and the loop counts the ticks from length/step.
+- Apply when: Decomposing or building code of gh-pipeline that places one tick, column, row or other item for each step of a time span of a pipeline, a run or a deployment, such as the axis of the timeline; write the bound on the count as a criterion, loop over a count rather than add a step to a time, and test a span that saturates time.Duration
