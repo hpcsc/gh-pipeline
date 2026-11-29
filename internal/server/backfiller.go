@@ -23,6 +23,7 @@ const (
 	deployJobsToBackfill            = statusesOfEnvironmentToBackfill * environmentsToBackfill
 	backfillCallTimeout             = 30 * time.Second
 	branchSelectorPeriod            = 30 * 24 * time.Hour
+	unusedShareOfABranchBackfill    = 0.5
 )
 
 // testing/synctest stops its fake clock while a goroutine waits on a sync.Mutex, and SQLite waits on that clock for its write lock
@@ -41,6 +42,7 @@ type backfiller struct {
 	ready       func() bool
 	clients     repositoryClients
 	store       *store.Store
+	updates     *updates
 	deployJobs  *deployJobs
 	liveCommits *liveCommits
 	loop        *schedule.Loop
@@ -50,8 +52,8 @@ type backfiller struct {
 	deliveredSinceRead  map[int64]map[int]bool
 }
 
-func newBackfiller(config Config, ready func() bool, clients repositoryClients, store *store.Store) *backfiller {
-	b := &backfiller{config: config, ready: ready, clients: clients, store: store, deployJobs: newDeployJobs(config, store, deployJobsToBackfill), liveCommits: newLiveCommits(config, store), mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
+func newBackfiller(config Config, ready func() bool, clients repositoryClients, store *store.Store, updates *updates) *backfiller {
+	b := &backfiller{config: config, ready: ready, clients: clients, store: store, updates: updates, deployJobs: newDeployJobs(config, store, deployJobsToBackfill), liveCommits: newLiveCommits(config, store), mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
 	b.loop = schedule.New(time.Hour, b.backfillEach)
 	return b
 }
@@ -96,9 +98,113 @@ func (b *backfiller) backfillEach(ctx context.Context) {
 		}
 		return
 	}
+	triedBranches := map[store.BranchToBackfill]bool{}
 	for _, repository := range repositories {
+		b.backfillBranches(ctx, triedBranches)
 		b.backfill(ctx, repository)
 	}
+	b.backfillBranches(ctx, triedBranches)
+}
+
+func (b *backfiller) backfillBranches(ctx context.Context, tried map[store.BranchToBackfill]bool) {
+	branches, err := b.store.BranchesToBackfill(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			b.config.Log.Error("the server cannot read the branches to backfill, and tries again within an hour", "error", err)
+		}
+		return
+	}
+	for _, branch := range branches {
+		if tried[branch] {
+			continue
+		}
+		tried[branch] = true
+		b.backfillBranch(ctx, branch)
+	}
+}
+
+func (b *backfiller) backfillBranch(ctx context.Context, branch store.BranchToBackfill) {
+	kept, foundOnGitHub, err := b.keepBranchCommits(ctx, branch, time.Now())
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		if errors.Is(err, store.ErrLeftTheStore) || b.leftTheStore(ctx, branch.Repository) {
+			b.config.Log.Info("the backfill of a branch ended, because the repository left the store", "repository", branch.Repository.FullName(), "branch", branch.Branch)
+			return
+		}
+		b.config.Log.Warn("the backfill of a branch stopped, and starts again within an hour", "repository", branch.Repository.FullName(), "branch", branch.Branch, "commits", kept.commits, "runs", kept.runs, "error", err)
+		return
+	}
+	if foundOnGitHub {
+		b.config.Log.Info("the backfill of a branch finished", "repository", branch.Repository.FullName(), "branch", branch.Branch, "commits", kept.commits, "runs", kept.runs)
+	} else {
+		b.config.Log.Info("the backfill of a branch found no branch with its name on GitHub, and keeps no commit", "repository", branch.Repository.FullName(), "branch", branch.Branch)
+	}
+	b.updates.send(branch.Repository.ID)
+}
+
+func (b *backfiller) keepBranchCommits(ctx context.Context, branch store.BranchToBackfill, startedAt time.Time) (kept keptCounts, foundOnGitHub bool, err error) {
+	repositoryID := branch.Repository.ID
+	client, err := b.clients.ForRepository(branch.Repository)
+	if err != nil {
+		return kept, false, err
+	}
+	if err := b.refuseAtHalfOfTheLimit(ctx, client); err != nil {
+		return kept, false, err
+	}
+	newest, err := client.NewestCommitOfBranchIfChanged(ctx, branch.Branch, "")
+	if err != nil {
+		return kept, false, err
+	}
+	if newest == "" {
+		return kept, false, b.store.MarkBranchBackfilled(ctx, repositoryID, branch.Branch, startedAt, nil)
+	}
+	commits, err := client.Commits(ctx, newest, commitsToBackfill)
+	if err != nil {
+		return kept, true, err
+	}
+
+	oldestKept := b.config.oldestRunToKeep(time.Now())
+	var keptSHAs []string
+	for _, commit := range commits {
+		held, err := b.store.KeepBranchCommitIfHeld(ctx, repositoryID, branch.Branch, commit.SHA)
+		if err != nil {
+			return kept, true, err
+		}
+		if !held {
+			runs, err := client.Runs(ctx, commit.SHA, oldestKept)
+			if err != nil {
+				return kept, true, err
+			}
+			files, err := client.WorkflowFiles(ctx, commit.SHA, b.workflowPathsOf(runs))
+			if err != nil {
+				return kept, true, err
+			}
+			if err := b.store.KeepBranchCommit(ctx, repositoryID, branch.Branch, commit, runs, files); err != nil {
+				return kept, true, err
+			}
+			kept.runs += len(runs)
+		}
+		keptSHAs = append(keptSHAs, commit.SHA)
+		kept.commits++
+	}
+	return kept, true, b.store.MarkBranchBackfilled(ctx, repositoryID, branch.Branch, startedAt, keptSHAs)
+}
+
+func (b *backfiller) refuseAtHalfOfTheLimit(ctx context.Context, client *github.Client) error {
+	limit, err := client.RateLimit(ctx)
+	if errors.Is(err, github.ErrNotFound) {
+		// a GitHub Enterprise Server with no rate limit answers 404
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if refusal := limit.Refusal(unusedShareOfABranchBackfill, time.Now()); refusal != nil {
+		return refusal
+	}
+	return nil
 }
 
 func (b *backfiller) backfill(ctx context.Context, repository github.Repository) {

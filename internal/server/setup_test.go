@@ -1138,6 +1138,10 @@ func (f *fakeGitHub) answerJobsOf(repository github.Repository, token string, ru
 	return f.answerWithHeader(jobsRequest(repository, token, run.ID), http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "jobs": listed}), http.Header{"Etag": {etag}})
 }
 
+func (f *fakeGitHub) answerNewestCommitOfBranch(repository github.Repository, token, branch, sha string) *fakeGitHub {
+	return f.answerWithHeader(newestCommitOfBranchRequest(repository, token, branch), http.StatusOK, sha, http.Header{"Etag": {`"` + sha + `"`}})
+}
+
 func (f *fakeGitHub) answerNewestCommit(repository github.Repository, token, sha string) *fakeGitHub {
 	return f.answerWithHeader(newestCommitRequest(repository, token), http.StatusOK, sha, http.Header{"Etag": {`"` + sha + `"`}})
 }
@@ -1396,6 +1400,10 @@ func pullRequestJSON(pullRequest pipeline.PullRequest, state string) map[string]
 
 func newestCommitRequest(repository github.Repository, token string) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/commits/HEAD Bearer %s", repository.FullName(), token)
+}
+
+func newestCommitOfBranchRequest(repository github.Repository, token, branch string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/commits/heads/%s Bearer %s", repository.FullName(), branch, token)
 }
 
 func polledPullRequestsRequest(repository github.Repository, token string) string {

@@ -158,29 +158,29 @@ branch, the last 50 commits from it, and the runs of each commit that the store 
 commits of the branch. When the backfill of a branch ends, the open pages of its repository get an update.
 
 **Acceptance Criteria:**
-- [ ] The backfiller backfills each branch that waits, one at a time, at start, after a signal and every hour. It
+- [x] The backfiller backfills each branch that waits, one at a time, at start, after a signal and every hour. It
   backfills the branches that wait before each backfill of a repository and after the last one, so a branch waits at
   most for the backfill of one repository.
-- [ ] The backfill of a branch reads the newest commit of the branch by its name as a branch, then the last 50 commits
+- [x] The backfill of a branch reads the newest commit of the branch by its name as a branch, then the last 50 commits
   from that SHA, newest first, so a tag with the same name does not answer.
-- [ ] For each commit that the store does not hold, it reads the runs of the commit with the jobs of the last attempt
+- [x] For each commit that the store does not hold, it reads the runs of the commit with the jobs of the last attempt
   of each run, and the workflow file of each path once, and keeps no run that GitHub created before the days to keep
   runs; the store keeps the commit with them in one step. A commit that the store holds, for example a commit of the
   default branch from which the branch started, costs no read: the store keeps it as a commit of the branch.
-- [ ] A commit from before the install of the App, or from before the start of the board, is kept, because the
+- [x] A commit from before the install of the App, or from before the start of the board, is kept, because the
   backfill reads it from GitHub.
-- [ ] A name of which GitHub holds no branch, for example a branch deleted after its runs or a tag whose push started a
+- [x] A name of which GitHub holds no branch, for example a branch deleted after its runs or a tag whose push started a
   run, keeps no commit, the branch is marked backfilled, and the log tells it.
-- [ ] A refusal of GitHub, a read with no answer within 30 seconds, or in the local mode the stop at one half of the
+- [x] A refusal of GitHub, a read with no answer within 30 seconds, or in the local mode the stop at one half of the
   rate limit, stops the backfill of the branch. The commits that it kept stay, the branch waits for its backfill again,
   and the log names the repository, the branch, the commits and runs that it kept, and the cause. A later pass reads the
   branch again from its newest commit.
-- [ ] A repository that leaves the store during the backfill of a branch keeps nothing of it, and the log tells it.
-- [ ] The log names each branch whose backfill finished, with the commits and the runs that it kept, each counted once
+- [x] A repository that leaves the store during the backfill of a branch keeps nothing of it, and the log tells it.
+- [x] The log names each branch whose backfill finished, with the commits and the runs that it kept, each counted once
   after the store kept it.
-- [ ] When the backfill of a branch finishes, or finds no branch on GitHub, the server sends an update to each open page
+- [x] When the backfill of a branch finishes, or finds no branch on GitHub, the server sends an update to each open page
   of its repository; a backfill that stops sends none.
-- [ ] Each test runs the board in `testing/synctest`.
+- [x] Each test runs the board in `testing/synctest`.
 
 **Affected Files/Modules:**
 - `internal/server/backfiller.go` — the backfill of each branch that waits, its log lines and its update.

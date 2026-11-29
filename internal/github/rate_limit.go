@@ -21,6 +21,13 @@ func (r RateLimit) waitAfterPass(now time.Time, countedInThePass int, unusedShar
 	return min(untilReset, untilReset*time.Duration(countedInThePass)/time.Duration(leftAboveUnused))
 }
 
+func (r RateLimit) Refusal(unusedShare float64, now time.Time) *RateLimitRefusal {
+	if r.callsAboveUnusedShare(unusedShare) > 0 || !now.Before(r.Reset) {
+		return nil
+	}
+	return &RateLimitRefusal{Until: r.Reset, unusedShare: unusedShare}
+}
+
 func (r RateLimit) callsAboveUnusedShare(unusedShare float64) int {
 	return r.Remaining - int(unusedShare*float64(r.Limit))
 }

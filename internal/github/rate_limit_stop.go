@@ -28,10 +28,7 @@ func (s *RateLimitStop) Transport(base http.RoundTripper) http.RoundTripper {
 func (s *RateLimitStop) refusal(now time.Time) *RateLimitRefusal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.last.callsAboveUnusedShare(s.unusedShare) > 0 || !now.Before(s.last.Reset) {
-		return nil
-	}
-	return &RateLimitRefusal{Until: s.last.Reset, unusedShare: s.unusedShare}
+	return s.last.Refusal(s.unusedShare, now)
 }
 
 func (s *RateLimitStop) read(header http.Header) {
