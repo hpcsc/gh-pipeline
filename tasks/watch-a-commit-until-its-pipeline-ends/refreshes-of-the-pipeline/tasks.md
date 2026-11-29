@@ -104,21 +104,21 @@ GitHub answers that nothing changed, the command uses the answer before, and Git
 read of the CLI that repeats then costs one call only when its answer changed.
 
 **Acceptance Criteria:**
-- [ ] The transport keeps each answer 200 with an ETag to a GET, by its URL with its query. The next GET of that URL
+- [x] The transport keeps each answer 200 with an ETag to a GET, by its URL with its query. The next GET of that URL
   carries the ETag in If-None-Match.
-- [ ] An answer 304 to such a GET gives the kept answer: its status 200, its headers and its whole body, which the caller
+- [x] An answer 304 to such a GET gives the kept answer: its status 200, its headers and its whole body, which the caller
   can read in full each time.
-- [ ] An answer 200 to such a GET replaces the kept answer and its ETag.
-- [ ] An answer with no ETag is not kept, and the next GET of its URL carries no If-None-Match.
-- [ ] Any other answer, such as a 404, a 5xx or a rate limit, and an error of the connection pass through to the caller,
+- [x] An answer 200 to such a GET replaces the kept answer and its ETag.
+- [x] An answer with no ETag is not kept, and the next GET of its URL carries no If-None-Match.
+- [x] Any other answer, such as a 404, a 5xx or a rate limit, and an error of the connection pass through to the caller,
   and the kept answer stays for the next GET of its URL.
-- [ ] A request that is not a GET, and a GET that already carries If-None-Match, pass through as they are and change no
+- [x] A request that is not a GET, and a GET that already carries If-None-Match, pass through as they are and change no
   kept answer.
-- [ ] Two URLs keep two answers. Reads from more than one goroutine at a time are safe under `-race`.
-- [ ] The HTTP client of the gh session of `gh pipeline` goes through the transport: with `GH_REPO`, no ref and a commit
+- [x] Two URLs keep two answers. Reads from more than one goroutine at a time are safe under `-race`.
+- [x] The HTTP client of the gh session of `gh pipeline` goes through the transport: with `GH_REPO`, no ref and a commit
   with no run, the second read of the repository carries the ETag of the first, and an answer 304 to it gives the same
   output as an answer 200.
-- [ ] Each request still carries the token that gh holds for its host, and goes only to that host.
+- [x] Each request still carries the token that gh holds for its host, and goes only to that host.
 
 **Affected Files/Modules:**
 - `internal/github/if_changed_transport.go` — new: the transport that keeps answers and asks again with their ETags.

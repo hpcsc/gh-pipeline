@@ -13,6 +13,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/config"
+	"github.com/hpcsc/gh-pipeline/internal/github"
 )
 
 // go-gh adds the token only to a request for host or a subdomain of host
@@ -26,6 +27,7 @@ func sessionHTTPClient(host string) (*http.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("make an HTTP client from the gh session for %s: %w", host, err)
 	}
+	httpClient.Transport = github.NewIfChangedTransport(httpClient.Transport)
 	return httpClient, nil
 }
 

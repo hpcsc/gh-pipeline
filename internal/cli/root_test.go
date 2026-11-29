@@ -700,6 +700,24 @@ jobs:
 			require.Contains(t, stderr, "gh auth login --hostname ghe.example.com")
 			require.Empty(t, gitHub.requests())
 		})
+		t.Run("with GH_REPO, no ref and a commit with no run, the second read of the repository carries the ETag of the first, and its answer 304 gives the same output as an answer 200", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), http.Header{"ETag": {`W/"4e1d"`}}).
+				answerNotChanged("api.github.com", "/repos/octo-org/payments", `W/"4e1d"`).
+				answer("api.github.com", "/repos/octo-org/payments/commits/trunk", http.StatusOK, `{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d","commit":{"message":"Log the retry of the payment client"}}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs?head_sha=2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/compare/2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d...trunk", http.StatusOK, `{"status":"identical","commits":[]}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t)
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, []string{"", `W/"4e1d"`}, ifNoneMatchOf(gitHub.requests(), "/repos/octo-org/payments"))
+			require.Equal(t, "2c3d4e5  Log the retry of the payment client\n"+
+				"\n"+
+				"GitHub has no workflow run for this commit yet.\n", stdout)
+			require.Equal(t, []string{"api.github.com token gho_github_token"}, hostsAndTokens(gitHub.requests()))
+		})
 	})
 
 	t.Run("refusal", func(t *testing.T) {
@@ -1827,6 +1845,16 @@ func paths(requests []request) []string {
 	return read
 }
 
+func ifNoneMatchOf(requests []request, path string) []string {
+	var sent []string
+	for _, r := range requests {
+		if r.path == path {
+			sent = append(sent, r.ifNoneMatch)
+		}
+	}
+	return sent
+}
+
 func hostsAndTokens(requests []request) []string {
 	var pairs []string
 	for _, r := range requests {
@@ -1843,6 +1871,7 @@ type request struct {
 	path          string
 	query         string
 	authorization string
+	ifNoneMatch   string
 }
 
 type answer struct {
@@ -1852,17 +1881,18 @@ type answer struct {
 }
 
 type fakeGitHub struct {
-	t        *testing.T
-	mu       sync.Mutex
-	answers  map[string]answer
-	received []request
+	t          *testing.T
+	mu         sync.Mutex
+	answers    map[string]answer
+	notChanged map[string]string
+	received   []request
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
 	listener, err := net.Listen("unix", gitHubSocket)
 	require.NoError(t, err)
 
-	gitHub := &fakeGitHub{t: t, answers: map[string]answer{}}
+	gitHub := &fakeGitHub{t: t, answers: map[string]answer{}, notChanged: map[string]string{}}
 	server := httptest.NewUnstartedServer(gitHub)
 	require.NoError(t, server.Listener.Close())
 	server.Listener = listener
@@ -1875,6 +1905,13 @@ func (f *fakeGitHub) answer(host, path string, status int, body string, header h
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.answers[host+path] = answer{status: status, body: body, header: header}
+	return f
+}
+
+func (f *fakeGitHub) answerNotChanged(host, path, etag string) *fakeGitHub {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notChanged[host+path] = etag
 	return f
 }
 
@@ -1922,9 +1959,15 @@ func (f *fakeGitHub) find(r *http.Request) (answer, bool) {
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	f.received = append(f.received, request{host: r.Host, path: r.URL.EscapedPath(), query: r.URL.RawQuery, authorization: r.Header.Get("Authorization")})
+	f.received = append(f.received, request{host: r.Host, path: r.URL.EscapedPath(), query: r.URL.RawQuery, authorization: r.Header.Get("Authorization"), ifNoneMatch: r.Header.Get("If-None-Match")})
 	found, ok := f.find(r)
+	etag, registered := f.notChanged[r.Host+r.URL.EscapedPath()]
 	f.mu.Unlock()
+
+	if registered && r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if !ok {
