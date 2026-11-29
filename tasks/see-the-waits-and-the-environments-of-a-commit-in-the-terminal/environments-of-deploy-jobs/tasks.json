@@ -94,7 +94,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/cli.md which job is a deploy job and how its line shows the environment",
       "language": "Markdown",
       "testable": false,

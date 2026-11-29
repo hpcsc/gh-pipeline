@@ -29,9 +29,11 @@ $ gh pipeline 3f2a1c9
     ✓ build  2m 49s
     ✓ test   1m 43s
   └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/octo-org/payments/actions/runs/30433650
-        ✓ gate            5s
-        ✓ staging     5m 22s
-        ✓ production  1m 50s
+        ✓ gate                 5s
+        ✓ staging          5m 22s  → staging
+        ✓ Deploy api       1m 12s  → workers · api
+        ✓ Deploy invoices  1m 08s  → workers · invoices
+        ✓ production       1m 50s  → production
       └ ● Notify  [workflow_run]  12s  derived  https://github.com/octo-org/payments/actions/runs/30433677
             – slack  skipped
             ● email      12s
@@ -47,6 +49,18 @@ $ gh pipeline 3f2a1c9
   attempt above 1 also shows its attempt number. The run shows only its last attempt.
 - The jobs of the last attempt of a run are under the run. A job line shows the status icon, the name of the job and
   its run time. The run times of the jobs of one run are in one column.
+- A deploy job is a job whose workflow file names an environment, as `environment: production` or as a map with a
+  `name`. Its job line shows `→` and the name of the environment after the run time, in the spelling of the file. A
+  job of a matrix also shows its matrix values after ` · `, for example `→ workers · invoices`. The rule of
+  [the YAML key of a job](design.md#the-yaml-key-of-a-job) finds the job of the file and reads the matrix values from
+  the name that GitHub gives the job. The environments of the jobs of one run are in one column. A skipped deploy
+  job shows `skipped` and its environment.
+- A job whose environment name holds an expression, for example `environment: ${{ matrix.env }}`, shows no
+  environment, because GitHub gives the name its value only when the job runs. A job that calls a reusable workflow
+  names no environment of its own, so it and the jobs of the reusable workflow show no environment.
+- The command reads the workflow file of each run of the commit at the commit, and of each other run on the SHA. It
+  reads a path once when more than one run has it. A job whose run has no workflow file at the commit, or a file that
+  is not YAML, shows no environment.
 - A run with the event `workflow_run` shows under its upstream run, the run whose end started it. It comes after the
   jobs of its upstream run, one level further in, with `└` before its status icon, and its own jobs are under it. A
   chain of runs, such as CI, then Deploy, then Notify, shows as a tree. The runs under one run are in the order in
@@ -73,8 +87,8 @@ $ gh pipeline 3f2a1c9
 
 ### The Upstream Run
 
-For each `workflow_run` run, the command reads the workflow file of the run at the commit. The workflows in its
-`on.workflow_run.workflows` list are the upstream workflows of the run. Then the command finds the upstream run with
+The workflows in the `on.workflow_run.workflows` list of the workflow file of a `workflow_run` run, at the commit, are
+the upstream workflows of the run. Then the command finds the upstream run with
 the rule in [the design](design.md#the-upstream-run):
 
 1. The candidates are the completed runs of the commit whose workflow is an upstream workflow of the run.
@@ -95,8 +109,8 @@ $ gh pipeline 7b8c9d0
     ✓ test   1m 51s
   └ ✓ Deploy  [workflow_run]  6m 20s  attempt 2  derived  https://github.com/octo-org/payments/actions/runs/30440120
         ✓ gate            4s
-        ✓ staging     2m 10s
-        ✓ production  3m 58s
+        ✓ staging     2m 10s  → staging
+        ✓ production  3m 58s  → production
       └ – Notify  [workflow_run]  skipped  derived  earlier attempt  https://github.com/octo-org/payments/actions/runs/30440187
             – notify  skipped
       └ ✓ Notify  [workflow_run]  9s  derived  https://github.com/octo-org/payments/actions/runs/30440263
@@ -115,8 +129,8 @@ $ gh pipeline 5d6e7f8
     ⊘ analyze (go)  40s
 ✗ Deploy  [workflow_run]  1h 07m  upstream run not found  https://github.com/octo-org/payments/actions/runs/30450236
     ✓ gate            5s
-    ✓ staging     5m 22s
-    ✗ production  1h 01m
+    ✓ staging     5m 22s  → staging
+    ✗ production  1h 01m  → production
 ```
 
 - A `workflow_run` run gets the mark `upstream run not found` when no completed run of its upstream workflows is on

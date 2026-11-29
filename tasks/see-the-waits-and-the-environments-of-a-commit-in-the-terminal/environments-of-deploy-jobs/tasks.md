@@ -263,11 +263,11 @@ one column, with the widths of `uniseg` and the names without their control char
 is a deploy job, where its environment comes from, and which jobs show none.
 
 **Acceptance Criteria:**
-- [ ] An example of the output shows deploy jobs with `→ <environment>`, and a job of a matrix with its matrix values
+- [x] An example of the output shows deploy jobs with `→ <environment>`, and a job of a matrix with its matrix values
   after ` · `.
-- [ ] The notes say that a job whose workflow file names an environment is a deploy job, and that a job whose
+- [x] The notes say that a job whose workflow file names an environment is a deploy job, and that a job whose
   environment name holds an expression shows no environment.
-- [ ] The notes say that the command reads the workflow file of each run at the commit, in place of the file of each
+- [x] The notes say that the command reads the workflow file of each run at the commit, in place of the file of each
   `workflow_run` run only.
 
 **Affected Files/Modules:**
