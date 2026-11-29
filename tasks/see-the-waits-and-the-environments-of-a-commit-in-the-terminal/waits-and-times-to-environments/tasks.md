@@ -292,12 +292,12 @@ blank line and a heading, only when the pipeline has such runs.
 the command measures each and when the line of no environment shows.
 
 **Acceptance Criteria:**
-- [ ] An example of the output shows jobs with their waits, deploy jobs with their environments, and the line
+- [x] An example of the output shows jobs with their waits, deploy jobs with their environments, and the line
   `Live after`.
-- [ ] The notes say that the wait is from the creation of a job to its start, that it shows from 2 seconds, that a job
+- [x] The notes say that the wait is from the creation of a job to its start, that it shows from 2 seconds, that a job
   that has not started shows its wait so far, and that the wait includes the time that a job waits for the approval of
   its environment.
-- [ ] The notes say what each entry of `Live after` measures, that one entry stands for each environment and matrix
+- [x] The notes say what each entry of `Live after` measures, that one entry stands for each environment and matrix
   values, how the entries sort, when the line of no environment shows, and that a pipeline with no deploy job shows
   neither line.
 

@@ -26,21 +26,23 @@ $ gh pipeline 3f2a1c9
 3f2a1c9  Add a retry to the payment client
 
 ✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642
-    ✓ build  2m 49s
+    ✓ build  2m 49s  wait 3s
     ✓ test   1m 43s
   └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/octo-org/payments/actions/runs/30433650
         ✓ gate                       5s
-        ✓ staging                5m 22s  → staging
-        ✓ Deploy api             1m 12s  → workers · api
-        ✓ Deploy invoices        1m 08s  → workers · invoices
-        ✓ production / roll-out  1m 50s  → production
+        ✓ staging                5m 22s               → staging
+        ✓ Deploy api             1m 12s  wait 14s     → workers · api
+        ✓ Deploy invoices        1m 08s  wait 1m 05s  → workers · invoices
+        ✓ production / roll-out  1m 50s  wait 12s     → production
       └ ● Notify  [workflow_run]  12s  derived  https://github.com/octo-org/payments/actions/runs/30433677
             – slack  skipped
             ● email      12s
 ⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644
     ⊘ analyze (go)  40s
 ○ Release  [workflow_dispatch]  queued  manual run by octocat  https://github.com/octo-org/payments/actions/runs/30433681
-    ○ release  queued
+    ○ release  queued  wait 25s
+
+Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  production 13m 38s
 ```
 
 - The first line is the commit line: the short SHA of 7 characters, two spaces, and the subject of the commit.
@@ -49,12 +51,18 @@ $ gh pipeline 3f2a1c9
   attempt above 1 also shows its attempt number. The run shows only its last attempt.
 - The jobs of the last attempt of a run are under the run. A job line shows the status icon, the name of the job and
   its run time. The run times of the jobs of one run are in one column.
+- A job line shows `wait` and the wait of the job after its run time, for example `wait 1m 05s`, when the wait is 2
+  seconds or more. The wait is the time from the creation of the job to its start, in which the job waits for a
+  runner. A job that has not started shows its wait so far, at the time when the command reads it. A skipped job shows
+  no wait. The waits of the jobs of one run are in one column.
+- The wait includes the time in which a job waits for the approval of its environment, because GitHub gives a job no
+  time of the approval. So a deploy job that waited 20 minutes for a reviewer shows a wait of 20 minutes.
 - A deploy job is a job whose workflow file names an environment, as `environment: production` or as a map with a
-  `name`. Its job line shows `→` and the name of the environment after the run time, in the spelling of the file. A
-  job of a matrix also shows its matrix values after ` · `, for example `→ workers · invoices`. The rule of
-  [the YAML key of a job](design.md#the-yaml-key-of-a-job) finds the job of the file and reads the matrix values from
-  the name that GitHub gives the job. The environments of the jobs of one run are in one column. A skipped deploy
-  job shows `skipped` and its environment.
+  `name`. Its job line shows `→` and the name of the environment after the run time and the wait, in the spelling of
+  the file. A job of a matrix also shows its matrix values after ` · `, for example `→ workers · invoices`. The rule
+  of [the YAML key of a job](design.md#the-yaml-key-of-a-job) finds the job of the file and reads the matrix values
+  from the name that GitHub gives the job. The environments of the jobs of one run are in one column. A skipped
+  deploy job shows `skipped` and its environment.
 - A job whose environment name holds an expression, for example `environment: ${{ matrix.env }}`, shows no
   environment, because GitHub gives the name its value only when the job runs.
 - A caller job calls a reusable workflow with `uses`, and GitHub names each job of the reusable workflow
@@ -102,6 +110,54 @@ $ gh pipeline 3f2a1c9
 | `●` | In progress, also a run that waits for an approval after one of its jobs started or ended |
 | `○` | Not started: queued, waiting, requested or pending |
 
+### Live After
+
+After the runs of the commit and a blank line, the line `Live after` lists each environment that a deploy job of the
+pipeline deployed to with success, with the time from the first queued run. The example at the top of this section
+shows it:
+
+```text
+Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  production 13m 38s
+```
+
+- Each entry is an environment, with the matrix values of its deploy job after ` · `, and a time in the format of a
+  run time. The time is from the creation of the first run of the pipeline to the end of the deploy job.
+- One entry stands for each environment and each set of matrix values. GitHub matches environment names with no
+  regard to case, so `Production` and `production` give one entry. When more than one deploy job of an entry passed,
+  for example in a run and in a later run, the entry takes the time and the spelling of the job that ended last.
+- The entries sort by their time, then by the name of the environment with no regard to case, then by the matrix
+  values.
+- The deploy jobs of the runs under other runs count, at every level of the tree. The jobs of the
+  [other runs on this SHA](#other-runs-on-this-sha) do not count.
+- A deploy job that failed, was cancelled, was skipped or has not ended gives no entry.
+- A deploy job is a job whose environment the command finds in the workflow files, as the job lines show it. The
+  command reads no deployment record of GitHub.
+
+When every run of the pipeline has completed, the pipeline has a deploy job, and no deploy job passed, the same place
+says that the commit reached no environment:
+
+```shell
+$ gh pipeline 8e9f0a1
+8e9f0a1  Read the retry limit from the config
+
+✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433688
+    ✓ build  2m 49s  wait 3s
+    ✓ test   1m 43s
+  └ ✗ Deploy  [workflow_run]  3m 05s  derived  https://github.com/octo-org/payments/actions/runs/30433690
+        ✓ gate             5s
+        ✗ staging      2m 56s  → staging
+        – production  skipped  → production
+
+This commit reached no environment, because each deploy job failed, was cancelled or was skipped.
+```
+
+- While a run of the pipeline has not completed and no deploy job passed, the output shows neither line, because a
+  run that has not completed can still get a deploy job, for example a queued run whose jobs GitHub does not list
+  yet.
+- A pipeline with no deploy job, for example that of a pull request, shows neither line.
+- Both lines read only the runs that GitHub created at the time of the read. A run that GitHub creates later, for
+  example a deploy after CI, is not in them until the next read.
+
 ### The Upstream Run
 
 The workflows in the `on.workflow_run.workflows` list of the workflow file of a `workflow_run` run, at the commit, are
@@ -132,6 +188,8 @@ $ gh pipeline 7b8c9d0
             – notify  skipped
       └ ✓ Notify  [workflow_run]  9s  derived  https://github.com/octo-org/payments/actions/runs/30440263
             ✓ notify  7s
+
+Live after  staging 22m 17s  production 26m 18s
 ```
 
 A `workflow_run` run with no upstream run on the commit shows at the top level, with the mark
@@ -148,6 +206,8 @@ $ gh pipeline 5d6e7f8
     ✓ gate            5s
     ✓ staging     5m 22s  → staging
     ✗ production  1h 01m  → production
+
+Live after  staging 5m 35s
 ```
 
 - A `workflow_run` run gets the mark `upstream run not found` when no completed run of its upstream workflows is on
@@ -275,6 +335,8 @@ $ gh pipeline --watch 9e0f1a2
         ✓ gate            4s
         ✓ staging     2m 10s  → staging
         ✓ production  3m 58s  → production
+
+Live after  staging 8m 02s  production 12m 05s
 
 ✓ success  First queued run to last job: 12m 05s
 ```

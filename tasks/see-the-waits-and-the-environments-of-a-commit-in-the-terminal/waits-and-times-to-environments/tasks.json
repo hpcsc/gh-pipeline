@@ -111,7 +111,7 @@
     },
     {
       "n": 6,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/cli.md how the waits and the line Live after show where the time went",
       "language": "Markdown",
       "testable": false,
