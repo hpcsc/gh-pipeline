@@ -141,19 +141,19 @@ job of the pipeline deployed to with success, its matrix values, and the time fr
 of `gh pipeline`.
 
 **Acceptance Criteria:**
-- [ ] The header shows "Live after" and each environment, with its matrix values after " · ", and its time from the
+- [x] The header shows "Live after" and each environment, with its matrix values after " · ", and its time from the
   first queued run in the format of a run time, in the order of the rule, for example
   "Live after staging 8m 14s production 12m 09s".
-- [ ] A job of a reusable workflow whose environment comes from an input, and whose deployment the store holds, gives
+- [x] A job of a reusable workflow whose environment comes from an input, and whose deployment the store holds, gives
   an entry with the environment of its deployment.
-- [ ] A deploy job of a run under another run counts; a deploy job of another run on the SHA does not.
-- [ ] A deploy job that failed, was cancelled, was skipped or has not ended gives no entry, also when the status of its
+- [x] A deploy job of a run under another run counts; a deploy job of another run on the SHA does not.
+- [x] A deploy job that failed, was cancelled, was skipped or has not ended gives no entry, also when the status of its
   deployment is `success`, and a commit with no entry shows no line.
-- [ ] A job with no environment in the stored workflow file and no deployment in the store gives no entry.
-- [ ] The page reads the deployments of the repository once, as it does for the Live chips.
-- [ ] Each name from a workflow file or a deployment shows as text, never as markup.
-- [ ] The entries are text, not chips: the header holds no element with the class `chip`.
-- [ ] An update swaps the header, so the fetched page of a commit whose deploy job ended since shows its entry.
+- [x] A job with no environment in the stored workflow file and no deployment in the store gives no entry.
+- [x] The page reads the deployments of the repository once, as it does for the Live chips.
+- [x] Each name from a workflow file or a deployment shows as text, never as markup.
+- [x] The entries are text, not chips: the header holds no element with the class `chip`.
+- [x] An update swaps the header, so the fetched page of a commit whose deploy job ended since shows its entry.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go` — the environments of the jobs from the deployments, and the environments that the

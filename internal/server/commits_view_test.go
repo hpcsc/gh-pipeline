@@ -1610,6 +1610,165 @@ func TestCommitsView(t *testing.T) {
 			require.Contains(t, text, "1 run 1 job")
 		})
 
+		t.Run("the header shows Live after and each environment that a deploy job of the pipeline deployed to with success, with its matrix values after · and its time from the first queued run, in the order of that time, as text and not as chips", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			started := addRetry.CommittedAt
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started.Add(5*time.Second), started.Add(3*time.Minute)
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: ci.StartedAt, EndedAt: ci.EndedAt}}
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started.Add(4*time.Minute), started.Add(4*time.Minute), started.Add(12*time.Minute+9*time.Second)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201102, Name: "staging", Status: "completed", Conclusion: "success", StartedAt: deploy.StartedAt, EndedAt: started.Add(8*time.Minute + 14*time.Second)},
+				{ID: 86201103, Name: "workers (invoices)", Status: "completed", Conclusion: "success", StartedAt: deploy.StartedAt, EndedAt: started.Add(10 * time.Minute)},
+				{ID: 86201104, Name: "call-deploy / netlify-deploy", Status: "completed", Conclusion: "success", StartedAt: deploy.StartedAt, EndedAt: deploy.EndedAt},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy, ci}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n" +
+					"  staging:\n    environment: staging\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy staging\n" +
+					"  workers:\n    strategy:\n      matrix:\n        service: [invoices]\n    environment: workers\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy workers\n" +
+					"  call-deploy:\n    uses: ./.github/workflows/netlify.yml\n    with:\n      environment: production\n"},
+			}))
+			ofReusableJob := deployed(1805, "production", addRetry.SHA, "inactive")
+			ofReusableJob.JobID = 86201104
+			keepDeployments(t, opened, ofReusableJob)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			header := partOf(t, page.Body.String(), "commit-header")
+			require.Contains(t, textOf(header), "Live after staging 8m 14s workers · invoices 10m 00s production 12m 09s")
+			require.NotContains(t, header, `class="chip`)
+		})
+
+		t.Run("a deploy job that failed, was cancelled, was skipped or has not ended gives no entry, also when its deployment has the status success", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			started := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
+			deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+			deploy.CreatedAt, deploy.StartedAt = started, started
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "deploy to production", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{ID: 86201102, Name: "deploy to canary", Status: "completed", Conclusion: "cancelled", StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{ID: 86201103, Name: "deploy to preview", Status: "completed", Conclusion: "skipped", StartedAt: started, EndedAt: started},
+				{ID: 86201104, Name: "deploy to staging", Status: "in_progress", StartedAt: started},
+				{ID: 86201105, Name: "deploy to development", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 30*time.Second)},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, nil))
+			var deployments []pipeline.Deployment
+			for i, environment := range []string{"production", "canary", "preview", "staging", "development"} {
+				deployment := deployed(int64(1801+i), environment, addRetry.SHA, "success")
+				deployment.JobID = int64(86201101 + i)
+				deployments = append(deployments, deployment)
+			}
+			keepDeployments(t, opened, deployments...)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			header := textOf(partOf(t, page.Body.String(), "commit-header"))
+			require.Contains(t, header, "Live after development 2m 30s")
+			for _, environment := range []string{"production", "canary", "preview", "staging"} {
+				require.NotContains(t, header, environment)
+			}
+		})
+
+		t.Run("a commit whose deploy jobs reached no environment shows no line Live after", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "failure")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", addRetry.CommittedAt, addRetry.CommittedAt, addRetry.CommittedAt.Add(time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "production", Status: "completed", Conclusion: "failure", StartedAt: deploy.StartedAt, EndedAt: deploy.EndedAt}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  production:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			header := textOf(partOf(t, page.Body.String(), "commit-header"))
+			require.Contains(t, header, "✗ failure")
+			require.NotContains(t, header, "Live after")
+		})
+
+		t.Run("a deploy job of a run under another run gives an entry, and a deploy job of another run on the SHA gives none", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			started := addRetry.CommittedAt
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started, started.Add(2*time.Minute)
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = "Deploy after run 30433701", started.Add(3*time.Minute), started.Add(3*time.Minute), started.Add(5*time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201102, Name: "production", Status: "completed", Conclusion: "success", StartedAt: deploy.StartedAt, EndedAt: deploy.EndedAt}}
+			nightly := runOf(30433703, "Nightly", "schedule", "completed", "success")
+			nightly.CreatedAt, nightly.StartedAt, nightly.EndedAt = started.Add(time.Minute), started.Add(time.Minute), started.Add(4*time.Minute)
+			nightly.Jobs = []pipeline.Job{{ID: 86201103, Name: "reports", Status: "completed", Conclusion: "success", StartedAt: nightly.StartedAt, EndedAt: nightly.EndedAt}}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{nightly, deploy, ci}, nil))
+			ofDeploy, ofNightly := deployed(1801, "production", addRetry.SHA, "success"), deployed(1802, "reports", addRetry.SHA, "success")
+			ofDeploy.JobID, ofNightly.JobID = 86201102, 86201103
+			keepDeployments(t, opened, ofDeploy, ofNightly)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			header := textOf(partOf(t, page.Body.String(), "commit-header"))
+			require.Contains(t, header, "Live after production 5m 00s")
+			require.NotContains(t, header, "reports")
+		})
+
+		t.Run("a job whose stored workflow file names no environment and whose deployment the store does not hold gives no entry", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", addRetry.CommittedAt, addRetry.CommittedAt, addRetry.CommittedAt.Add(3*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "staging", Status: "completed", Conclusion: "success", StartedAt: deploy.StartedAt, EndedAt: addRetry.CommittedAt.Add(2 * time.Minute)},
+				{ID: 86201102, Name: "call-deploy / netlify-deploy", Status: "completed", Conclusion: "success", StartedAt: deploy.StartedAt, EndedAt: deploy.EndedAt},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n" +
+					"  staging:\n    environment: staging\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n" +
+					"  call-deploy:\n    uses: ./.github/workflows/netlify.yml\n    with:\n      environment: production\n"},
+			}))
+			ofJobOfAnotherCommit := deployed(1801, "production", "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", "success")
+			ofJobOfAnotherCommit.JobID = 86209999
+			keepDeployments(t, opened, ofJobOfAnotherCommit)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			header := textOf(partOf(t, page.Body.String(), "commit-header"))
+			require.Contains(t, header, "Live after staging 2m 00s")
+			require.NotContains(t, header, "production")
+		})
+
+		t.Run("each environment from a workflow file or a deployment shows in the header as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", addRetry.CommittedAt, addRetry.CommittedAt, addRetry.CommittedAt.Add(3*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "staging", Status: "completed", Conclusion: "success", StartedAt: deploy.StartedAt, EndedAt: addRetry.CommittedAt.Add(2 * time.Minute)},
+				{ID: 86201102, Name: "call-deploy / netlify-deploy", Status: "completed", Conclusion: "success", StartedAt: deploy.StartedAt, EndedAt: deploy.EndedAt},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n" +
+					"  staging:\n    environment: \"<u>staging</u>\"\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n" +
+					"  call-deploy:\n    uses: ./.github/workflows/netlify.yml\n"},
+			}))
+			ofReusableJob := deployed(1801, "<b>production</b>", addRetry.SHA, "success")
+			ofReusableJob.JobID = 86201102
+			keepDeployments(t, opened, ofReusableJob)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			header := partOf(t, page.Body.String(), "commit-header")
+			require.Contains(t, textOf(header), "Live after <u>staging</u> 2m 00s <b>production</b> 3m 00s")
+			require.NotContains(t, header, "<u>")
+			require.NotContains(t, header, "<b>production")
+		})
+
 		t.Run("the header names the open pull request whose head commit the commit is, with a link to it, and no other pull request", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
@@ -4061,6 +4220,25 @@ jobs:
 				require.NotContains(t, details, markup)
 			}
 		})
+
+		t.Run("a job whose workflow file names no environment shows the environment of its deployment in its row", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started
+			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "call-deploy / netlify-deploy", Status: "completed", Conclusion: "success"}}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c", Content: "on: push\njobs:\n  call-deploy:\n    uses: ./.github/workflows/netlify.yml\n    with:\n      environment: production\n"},
+			}))
+			ofReusableJob := deployed(1801, "production", retry.SHA, "inactive")
+			ofReusableJob.JobID = 86201101
+			keepDeployments(t, opened, ofReusableJob)
+
+			page := getAs(board, commitPath+"/jobs/86201101", viewer)
+
+			require.Equal(t, []string{"✓ call-deploy / netlify-deploy ↗ – production – – 0s"}, jobRowsOf(partOf(t, page.Body.String(), "details")))
+		})
 	})
 
 	t.Run("updates", func(t *testing.T) {
@@ -4098,6 +4276,31 @@ jobs:
 			requireInOrder(t, partOf(t, fetched, "commits"), "Log the retry of the payment client", "Add a retry to the payment client")
 			require.Equal(t, []string{"3f2a1c9"}, markedRows(fetched))
 			require.Contains(t, textOf(partOf(t, fetched, "commit-header")), "Add a retry to the payment client")
+		})
+
+		t.Run("the header that each update swaps lists the environment of a deploy job that ended with success after the page loaded", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			started := addRetry.CommittedAt
+			deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+			deploy.CreatedAt, deploy.StartedAt = started, started.Add(10*time.Second)
+			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "call-deploy / netlify-deploy", Status: "in_progress", StartedAt: deploy.StartedAt}}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, nil))
+			ofReusableJob := deployed(1801, "production", addRetry.SHA, "in_progress")
+			ofReusableJob.JobID = 86201101
+			keepDeployments(t, opened, ofReusableJob)
+			page := getAs(board, paymentsPath+"/commits/"+addRetry.SHA, viewer).Body.String()
+			require.NotContains(t, textOf(partOf(t, page, "commit-header")), "Live after")
+
+			deploy.Status, deploy.Conclusion, deploy.EndedAt = "completed", "success", started.Add(4*time.Minute+10*time.Second)
+			deploy.Jobs[0].Status, deploy.Jobs[0].Conclusion, deploy.Jobs[0].EndedAt = "completed", "success", deploy.EndedAt
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, nil))
+
+			fetched := getAs(board, followOf(t, page).fetch, viewer).Body.String()
+
+			require.Contains(t, followOf(t, page).parts, "#commit-header")
+			require.Contains(t, textOf(partOf(t, fetched, "commit-header")), "Live after production 4m 10s")
 		})
 
 		t.Run("the page of a repository with no commit fetches the page of the repository, so the first push shows selected, and the follow that comes with it fetches the page of that commit", func(t *testing.T) {

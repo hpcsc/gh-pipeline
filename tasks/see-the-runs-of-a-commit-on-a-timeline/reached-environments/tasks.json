@@ -24,7 +24,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "List in the header of a commit each environment that it reached",
       "language": "Go",
       "testable": true,

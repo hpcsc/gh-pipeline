@@ -33,6 +33,9 @@
   .commit h3 { margin: 4px 0 8px; font-size: 18px; }
   .meta, .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
   .stats { margin: 12px 0; color: var(--ink); }
+  .live-after { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+  .live-after span { overflow-wrap: anywhere; }
+  .live-after b { color: var(--ink); font-weight: 600; }
   .pill { padding: 2px 10px; border: 1px solid var(--line); border-radius: 12px; }
   .pill.success { color: #1a7f37; }
   .pill.failure { color: var(--alert); }
@@ -207,7 +210,8 @@
   <span><b>{{.RunCount}}</b> {{if eq .RunCount 1}}run{{else}}runs{{end}}</span>
   <span><b>{{.JobCount}}</b> {{if eq .JobCount 1}}job{{else}}jobs{{end}}</span>
 </div>
-{{else}}<p>GitHub has no workflow run for this commit.</p>
+{{with .ReachedEnvironments}}<p class="live-after">Live after{{range .}} <span><b>{{.Name}}</b> {{.TimeToReach}}</span>{{end}}</p>
+{{end}}{{else}}<p>GitHub has no workflow run for this commit.</p>
 {{end}}{{end}}</div>
 <div class="graph-or-timeline">
 <fieldset class="show"><legend>Show</legend><input type="radio" name="show" id="show-graph" checked><label for="show-graph">Graph</label><input type="radio" name="show" id="show-timeline"><label for="show-timeline">Timeline</label></fieldset>

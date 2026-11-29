@@ -164,13 +164,14 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
-	liveIn, err := v.liveEnvironmentsOf(r.Context(), repository)
+	deployments, err := v.store.Deployments(r.Context(), repository.ID)
 	if err != nil {
 		v.config.Log.Error("the board cannot read the deployments of a repository", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the deployments of this repository from its store."
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
+	liveIn := v.liveEnvironmentsOf(deployments)
 
 	selectedSHA := r.PathValue("sha")
 	if selectedSHA == "" && len(pushes) > 0 {
@@ -178,7 +179,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	}
 	selection := selection{commitAddress: v.commitAddressOf(repository, selectedSHA), query: query, runID: r.PathValue("run"), jobID: r.PathValue("job")}
 	if selectedSHA != "" {
-		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pullRequests, selection, now)
+		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pullRequests, deployments, selection, now)
 		if err != nil {
 			v.config.Log.Error("the board cannot read the selected commit of a repository", "repository", repository.FullName(), "sha", selectedSHA, "error", err)
 			data.Message = "The board cannot read this commit from its store."
@@ -266,18 +267,14 @@ func (v *commitsView) runsOf(ctx context.Context, repository github.Repository, 
 	return files.GiveUpstreamWorkflows(runs), files, nil
 }
 
-func (v *commitsView) liveEnvironmentsOf(ctx context.Context, repository github.Repository) (map[string][]string, error) {
-	deployments, err := v.store.Deployments(ctx, repository.ID)
-	if err != nil {
-		return nil, err
-	}
+func (v *commitsView) liveEnvironmentsOf(deployments pipeline.Deployments) map[string][]string {
 	liveIn := map[string][]string{}
 	for _, environment := range pipeline.Environments(deployments) {
 		if environment.Live != nil {
 			liveIn[environment.Live.SHA] = append(liveIn[environment.Live.SHA], environment.NameWithMatrixValues())
 		}
 	}
-	return liveIn, nil
+	return liveIn
 }
 
 func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline.Push, runs map[string][]pipeline.Run, selectedSHA string, liveIn map[string][]string, query string) []pushRow {
@@ -312,7 +309,7 @@ func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository gith
 	return rows, nil
 }
 
-func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Repository, sha string, pullRequests []pipeline.PullRequest, selection selection, now time.Time) (selectedCommit, bool, error) {
+func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Repository, sha string, pullRequests []pipeline.PullRequest, deployments pipeline.Deployments, selection selection, now time.Time) (selectedCommit, bool, error) {
 	held, found, err := v.store.Commit(ctx, repository.ID, sha)
 	if err != nil {
 		return selectedCommit{}, false, err
@@ -325,14 +322,15 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		return selectedCommit{}, false, err
 	}
 
-	p := pipeline.New(held.Commit, files.GiveYAMLJobs(runs), nil)
+	p := pipeline.New(held.Commit, deployments.GiveEnvironments(files.GiveYAMLJobs(runs)), nil)
 	selected := selectedCommit{
-		SHA:       held.SHA,
-		Subject:   held.Subject,
-		Author:    held.Author,
-		RunCount:  p.RunCount(),
-		JobCount:  p.JobCount(),
-		OtherRuns: newOtherRunRows(p.OtherRuns),
+		SHA:                 held.SHA,
+		Subject:             held.Subject,
+		Author:              held.Author,
+		RunCount:            p.RunCount(),
+		JobCount:            p.JobCount(),
+		ReachedEnvironments: newShownReachedEnvironments(p.ReachedEnvironments()),
+		OtherRuns:           newOtherRunRows(p.OtherRuns),
 	}
 	if pullRequest, found := pipeline.PullRequestOf(sha, pullRequests); found {
 		selected.PullRequest = &pullRequest
@@ -538,20 +536,34 @@ func newShownTime(at time.Time) shownTime {
 }
 
 type selectedCommit struct {
-	SHA         string
-	Subject     string
-	Author      string
-	PullRequest *pipeline.PullRequest
-	State       shownState
-	RunCount    int
-	JobCount    int
-	Duration    shownDuration
-	Completed   bool
-	Graph       shownGraph
-	Timeline    shownTimeline
-	Run         *runDetails
-	JobBox      *jobBoxDetails
-	OtherRuns   []otherRunRow
+	SHA                 string
+	Subject             string
+	Author              string
+	PullRequest         *pipeline.PullRequest
+	State               shownState
+	RunCount            int
+	JobCount            int
+	Duration            shownDuration
+	Completed           bool
+	ReachedEnvironments []shownReachedEnvironment
+	Graph               shownGraph
+	Timeline            shownTimeline
+	Run                 *runDetails
+	JobBox              *jobBoxDetails
+	OtherRuns           []otherRunRow
+}
+
+type shownReachedEnvironment struct {
+	Name        string
+	TimeToReach string
+}
+
+func newShownReachedEnvironments(reached []pipeline.ReachedEnvironment) []shownReachedEnvironment {
+	var shown []shownReachedEnvironment
+	for _, entry := range reached {
+		shown = append(shown, shownReachedEnvironment{Name: entry.Environment.NameWithMatrixValues(), TimeToReach: text.Duration(entry.TimeToReach)})
+	}
+	return shown
 }
 
 type otherRunRow struct {
