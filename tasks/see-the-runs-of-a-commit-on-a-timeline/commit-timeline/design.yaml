@@ -1,0 +1,138 @@
+design: planned
+# Time: this change adds no wait, no timer and no new read of the clock. PlaceOnTimeline takes the time of the page as
+# an argument and reads no clock. commitsView.show reads time.Now once for each page, as it does today, and gives that
+# time to the graph and to the timeline. The tests of internal/layout give the time directly. The tests of the page
+# check that a part in progress ends at the end of the axis, which holds for each time of the page, so no test waits on
+# the clock and the design names no clock.
+#
+# The shares of BarPart and Tick are between 0, the start of the axis, and 1, its end. The shown types turn them into
+# percentages of the width of the axis for the inline style attributes that the content policy allows. Each shown type
+# of the timeline is in the new file internal/server/timeline.go.
+types:
+  - name: Timeline
+    package: internal/layout
+    change: new
+    does: the axis of the pipeline of one commit, its ticks, and the bar of each run and job on that axis
+    owns:
+      - the axis starts at the creation of the first run of the pipeline at every depth
+      - the axis ends at the last end of a run or a job, or at the time of the page while a run has not completed, and it spans one minute or more
+      - one run bar stands for each run of the pipeline at every depth, in the order of creation; the other runs on the SHA have none
+    fields: [Start, Length, Ticks, RunBars]
+    methods: []
+  - name: Tick
+    package: internal/layout
+    change: new
+    does: one place on the axis, with its time after the start of the axis
+    owns:
+      - the ticks stand at the start and at each whole step after it, at the smallest step of 1, 2, 5, 10, 15, 30, 60 or 120 minutes that gives no more than 10 ticks after the start, and 120 minutes for a longer axis
+    fields: [After, At]
+    methods: []
+  - name: RunBar
+    package: internal/layout
+    change: new
+    does: the bar of one run on the axis, with the bars of its jobs
+    owns:
+      - the run part goes from the start of the run to its end, or to the time of the page while the run is in progress; a run that has not started has none
+      - the job bars are in the order of the run
+    fields: [Run, RunPart, JobBars]
+    methods: []
+  - name: JobBar
+    package: internal/layout
+    change: new
+    does: the bar of one job on the axis, in two parts
+    owns:
+      - the wait part goes from the creation of the job to its start, or to the time of the page while it waits; a job with no creation time, a skipped job and a job with no wait have none
+      - the run part goes from the start of the job to its end, or to the time of the page while it is in progress; a job that has not started and a skipped job have none
+    fields: [Job, WaitPart, RunPart]
+    methods: []
+  - name: BarPart
+    package: internal/layout
+    change: new
+    does: one part of a bar, as two shares of the axis
+    owns:
+      - each share is between 0 and 1, and From is never after To
+    fields: [From, To]
+    methods: []
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the table jobs keeps the time that GitHub created each job in the column created_at, and a keep of a job at a newer state keeps the creation time of that state
+      - Runs gives each job its creation time, and JobAsKept gives a job with its creation time
+      - the tables of the version after the one on main when this change starts are the first with the creation time of a job, so the first open of a store of an earlier version drops and creates the tables of the backfill, and every repository backfills again
+    fields: []
+    methods: [Runs, JobAsKept, KeepJob]
+  - name: selectedCommit
+    package: internal/server
+    change: changed
+    does: the header, the graph, the timeline and the other runs of the selected commit of a page
+    owns:
+      - the timeline of a commit with runs comes from the same pipeline and the same time of the page as its graph
+    fields: [Timeline]
+    methods: []
+  - name: shownTimeline
+    package: internal/server
+    change: new
+    does: the template data of the timeline of the selected commit
+    owns:
+      - the start of the axis is a time of the board
+    fields: [Start, Ticks, RunBars]
+    methods: []
+  - name: shownTick
+    package: internal/server
+    change: new
+    does: the template data of one tick of the axis
+    owns:
+      - each tick after the start reads its whole minutes after the start, for example +5m
+    fields: [Text, Left]
+    methods: []
+  - name: shownRunBar
+    package: internal/server
+    change: new
+    does: the template data of the row of one run on the timeline, with the rows of its jobs
+    owns:
+      - the run time or the status is the one that the box of the run in the graph shows, and it counts up while the run is in progress
+    fields: [Name, State, RunPart, RunTime, JobBars]
+    methods: []
+  - name: shownJobBar
+    package: internal/server
+    change: new
+    does: the template data of the row of one job on the timeline
+    owns:
+      - the run time or the status is the one that the box of the job in the graph shows, and it counts up while the job is in progress
+    fields: [Name, State, WaitPart, RunPart, RunTime]
+    methods: []
+  - name: shownBarPart
+    package: internal/server
+    change: new
+    does: the template data of one part of a bar, as percentages of the width of the axis
+    owns:
+      - the title of a wait part reads waited and the wait for a runner, and the title of a run part gives the run time, each in the format of a run time
+    fields: [Left, Width, Title]
+    methods: []
+functions:
+  - "layout.PlaceOnTimeline(p pipeline.Pipeline, now time.Time) Timeline"
+words:
+  - concept: the drawing of the runs and jobs of the pipeline of a commit on one time axis
+    word: timeline
+    not: [gantt, waterfall, time view, chart]
+  - concept: the line of one run or one job on the axis of the timeline
+    word: bar
+    not: [span, segment, strip, lane]
+  - concept: the part of the bar of a job from its creation to its start
+    word: wait part
+    not: [queue part, queued segment, hatched part, idle part]
+  - concept: the part of a bar from the start of a run or a job to its end
+    word: run part
+    not: [solid part, run segment, active part]
+  - concept: a place on the axis of the timeline with its text
+    word: tick
+    not: [mark, gridline, label, step]
+  - concept: the radio buttons above the graph that choose the graph or the timeline
+    word: the controls Show
+    not: [view, views, tab, mode, toggle]
+  - concept: the time that GitHub created a job
+    word: creation time
+    not: [queued time, created time, enqueue time]
+dependencies: []

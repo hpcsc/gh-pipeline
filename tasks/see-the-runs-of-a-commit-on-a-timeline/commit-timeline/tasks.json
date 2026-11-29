@@ -1,0 +1,148 @@
+{
+  "story": "The page of a commit shows each run and job of its pipeline on one time axis",
+  "story_id": "gh-pipeline/US-011",
+  "tasks_file": "tasks/see-the-runs-of-a-commit-on-a-timeline/commit-timeline/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Place each run and job of a pipeline on one time axis",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/layout/graph.go:158-191",
+        "internal/layout/graph_test.go:15-60",
+        "internal/pipeline/pipeline.go:145-176",
+        "internal/pipeline/job.go:18-41",
+        "internal/pipeline/run.go:45-54"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/layout/timeline.go",
+        "internal/layout/timeline_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Show the timeline of the selected commit on its page",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/commits_view.go:223-261",
+        "internal/server/commits_view.go:391-413",
+        "internal/server/commits_view.go:469-488",
+        "internal/server/templates/commits.html:108",
+        "internal/server/templates/commits.html:141-153",
+        "internal/server/commits_view_test.go:1429-1450",
+        "internal/server/commits_view_test.go:1886-1898",
+        "internal/server/commits_view_test.go:1900-1926",
+        "internal/server/commits_view_test.go:1978-1997"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/timeline.go",
+        "internal/server/commits_view.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Choose the graph or the timeline with controls that need no script",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/templates/commits.html:41-54",
+        "internal/server/templates/commits.html:141-142",
+        "internal/server/commits_view_test.go:1843-1885",
+        "internal/server/commits_view_test.go:2033-2059"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Keep the time that GitHub created each job in the store of the board",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:88-100",
+        "internal/store/store.go:563-586",
+        "internal/store/store.go:804-834",
+        "internal/store/store.go:1453-1477",
+        "internal/store/store_test.go:230-252",
+        "internal/store/store_test.go:304-322",
+        "internal/store/store_test.go:1891-1906",
+        "internal/server/setup_test.go:1377-1379",
+        "internal/server/backfiller_test.go:2373-2412",
+        "internal/server/worker_test.go:254-287",
+        "internal/poll/repository_poller_test.go:1612-1646"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/setup_test.go",
+        "internal/server/backfiller_test.go",
+        "internal/server/worker_test.go",
+        "internal/poll/repository_poller_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Show the wait of each job for a runner as the first part of its bar",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:2",
+        "task:4",
+        "internal/cli/text/text.go:100-102"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "internal/server/timeline.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the page shows the timeline",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1010-1073",
+        "docs/server.md:889-911",
+        "docs/server.md:556-573",
+        "docs/design.md:411-421",
+        "docs/design.md:437-466"
+      ],
+      "depends_on": [5],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-runs-of-a-commit-on-a-timeline/commit-timeline/design.yaml"
+}

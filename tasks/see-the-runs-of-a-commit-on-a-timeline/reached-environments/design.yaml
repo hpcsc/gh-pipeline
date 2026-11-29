@@ -1,0 +1,66 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. Pipeline.ReachedEnvironments gives each time
+# from the times that GitHub gave, with no time of the page.
+#
+# Where the rules live: Pipeline.ReachedEnvironments and Job.EnvironmentWithMatrixValues stay the one rule of the
+# environments that a commit reached, for gh pipeline and for the board. Each screen gives the jobs their environments
+# from the data that it has, before it builds the pipeline: gh pipeline from the workflow files and the reusable workflow
+# files that it reads from GitHub (github.ReusableWorkflowFiles.GiveEnvironments), and the board from the workflow files
+# that its store keeps and then from the deployments that its store keeps (pipeline.Deployments.GiveEnvironments). The
+# board needs the second source because it keeps no reusable workflow file. To read one at each page, the page must call
+# GitHub, and the page calls GitHub only for the list of the viewer. The rule of the deployment is in
+# internal/pipeline with no I/O, so gh pipeline can call it too if it ever reads deployments; it reads none now
+# (docs/cli.md, "Live After").
+#
+# shownJobBar is a type of internal/server/timeline.go that the page of a commit has when this change starts; this
+# change adds one field to it.
+types:
+  - name: Deployments
+    package: internal/pipeline
+    change: new
+    does: the deployments that the store holds of one repository, as one value with a rule over the jobs of runs
+    owns:
+      - a job with no environment takes the environment of its deployment, the deployment whose job ID is the ID of the job, in the spelling of the deployment
+      - a job that has an environment keeps it, a deployment with no job ID gives nothing, and the matrix values and the order of the jobs do not change
+    fields: []
+    methods: [GiveEnvironments]
+  - name: selectedCommit
+    package: internal/server
+    change: changed
+    does: the header, the graph, the timeline and the other runs of the selected commit of a page
+    owns:
+      - the jobs of the selected commit get their environments from the stored workflow files and then from the deployments that the page already reads for the Live chips
+      - the environments that the commit reached are the entries of Pipeline.ReachedEnvironments of that pipeline, in their order
+    fields: [ReachedEnvironments]
+    methods: []
+  - name: shownReachedEnvironment
+    package: internal/server
+    change: new
+    does: the template data of one entry of the line Live after in the header
+    owns:
+      - the name is the environment with its matrix values after " · ", and the time is the time from the first queued run in the format of a run time
+    fields: [Name, TimeToReach]
+    methods: []
+  - name: shownJobBar
+    package: internal/server
+    change: changed
+    does: the template data of the row of one job on the timeline
+    owns:
+      - a job whose state is success and that has an environment, from its workflow file or from its deployment, has the chip "<environment> live", with its matrix values; any other job has none
+    fields: [LiveChip]
+    methods: []
+functions: []
+words:
+  - concept: an environment and set of matrix values that a deploy job of the pipeline deployed to with success
+    word: environment that the commit reached
+    not: [live environment, deployed environment, target]
+  - concept: the line of the header that lists the environments that the commit reached
+    word: Live after
+    not: [reached, deployed to, environments line]
+  - concept: the deployment whose deploy job is a given job, the job that its statuses name
+    word: deployment of the job
+    not: [job deployment, deploy record, deployment record]
+  - concept: a label on a row or a bar of a page of the board
+    word: chip
+    not: [mark, flag, badge, tag, pill]
+dependencies: []

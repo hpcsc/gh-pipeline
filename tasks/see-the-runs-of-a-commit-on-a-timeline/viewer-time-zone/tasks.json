@@ -1,0 +1,69 @@
+{
+  "story": "The board shows each clock time in the time zone of the viewer",
+  "story_id": "gh-pipeline/US-011",
+  "tasks_file": "tasks/see-the-runs-of-a-commit-on-a-timeline/viewer-time-zone/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Show the time of each push in the time zone of the viewer",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/scripts/board.js:20-46",
+        "internal/server/commits_view.go:191-202",
+        "internal/server/commits_view.go:351-359",
+        "internal/server/commits_view_test.go:272-290",
+        "internal/server/commits_view_test.go:1900-1926"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/server/scripts/board.js",
+        "internal/server/commits_view.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Show the time of each deploy on the environments page in the time zone of the viewer",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/environments_view.go:96-101",
+        "internal/server/environments_view_test.go:115-140",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/environments_view.go",
+        "internal/server/templates/environments.html",
+        "internal/server/environments_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Tell in docs/server.md that the board shows each time in the time zone of the viewer",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:799",
+        "docs/server.md:1062-1068",
+        "docs/server.md:1144-1150"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-runs-of-a-commit-on-a-timeline/viewer-time-zone/design.yaml"
+}

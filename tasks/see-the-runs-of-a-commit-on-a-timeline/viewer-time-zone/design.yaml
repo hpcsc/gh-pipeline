@@ -1,0 +1,41 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. The server writes a time that the store holds,
+# and the script of the board writes that same time in the time zone of the browser; it reads no clock for it.
+# The script of the board (internal/server/scripts/board.js) is not a Go type: it gets the rule that writes each time
+# element of the page in the time zone of the browser, at the load of the page and on htmx:oobAfterSwap, beside
+# countDurations.
+types:
+  - name: shownTime
+    package: internal/server
+    change: new
+    does: a clock time that a page of the board shows, for the time element of the page
+    owns:
+      - the datetime is the time in UTC in RFC 3339 form, whatever the zone of the time that it is made from
+      - the text is the time in UTC in the one layout of the board, 2006-01-02 15:04 UTC, which a browser with no script shows
+    fields: [Datetime, Text]
+    methods: []
+  - name: pushRow
+    package: internal/server
+    change: changed
+    does: one push to the default branch in the list of the page of a repository
+    owns:
+      - the time of the newest commit of the push is a time of the board
+    fields: [CommittedAt]
+    methods: []
+  - name: shownLiveCommit
+    package: internal/server
+    change: changed
+    does: the live commit of one row of the environments page
+    owns:
+      - the time of the deploy is a time of the board
+    fields: [DeployedAt]
+    methods: []
+functions: []
+words:
+  - concept: a clock time that a page of the board shows, as a time element that the script writes in the time zone of the browser
+    word: time of the board
+    not: [timestamp, date, datetime, local time]
+  - concept: the time zone of the browser that shows a page of the board
+    word: time zone of the viewer
+    not: [local time zone, user time zone, browser zone, client zone]
+dependencies: []

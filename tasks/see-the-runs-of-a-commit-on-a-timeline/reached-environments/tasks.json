@@ -1,0 +1,93 @@
+{
+  "story": "The page of a commit shows each environment that its commit reached",
+  "story_id": "gh-pipeline/US-011",
+  "tasks_file": "tasks/see-the-runs-of-a-commit-on-a-timeline/reached-environments/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each job that its workflow file names no environment for the environment of its deployment",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/workflow_file.go:83-101",
+        "internal/pipeline/deployment.go:17-31",
+        "internal/pipeline/deployment_test.go:13-85"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/deployment.go",
+        "internal/pipeline/deployment_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "List in the header of a commit each environment that it reached",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:125-137",
+        "internal/server/commits_view.go:177-189",
+        "internal/server/commits_view.go:223-261",
+        "internal/server/templates/commits.html:130-140",
+        "internal/server/commits_view_test.go:880-901",
+        "internal/server/commits_view_test.go:527-544",
+        "internal/server/environments_view_test.go:568-579",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Show the chip \"<environment> live\" on the bar of each deploy job that ended with success",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/commits_view.go:304-320",
+        "internal/server/templates/commits.html:83-84",
+        "internal/server/templates/commits.html:167",
+        "internal/server/commits_view_test.go:501-512",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/timeline.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Tell in docs/server.md where the page of a commit shows the environments that its commit reached",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:976-1009",
+        "docs/server.md:813",
+        "docs/server.md:515-540",
+        "docs/cli.md:114-161"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-runs-of-a-commit-on-a-timeline/reached-environments/design.yaml"
+}
