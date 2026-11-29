@@ -1388,7 +1388,7 @@ func TestBackfiller(t *testing.T) {
 			})
 		}
 
-		t.Run("the backfill reads the deploy jobs of at most 50 deployments, the newest first, and logs how many it left out", func(t *testing.T) {
+		t.Run("the backfill reads the deploy jobs of at most 500 deployments, 10 for each of the 50 environments that it reads, the newest first, and logs how many it left out", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				log := &runningLog{}
@@ -1398,8 +1398,10 @@ func TestBackfiller(t *testing.T) {
 				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
 				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
 				var queued []pipeline.Deployment
-				for n := int64(0); n <= 50; n++ {
-					queued = append(queued, toWorkers(1900+n, 86230000+n, "queued"))
+				for n := int64(0); n <= 500; n++ {
+					deployed := toWorkers(1900+n, 86230000+n, "queued")
+					deployed.Environment = fmt.Sprintf("workers-%d", n%6)
+					queued = append(queued, deployed)
 				}
 				opened := storeIn(t, dataFolder)
 				require.NoError(t, opened.KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, queued))
@@ -1408,13 +1410,51 @@ func TestBackfiller(t *testing.T) {
 				time.Sleep(time.Hour)
 				synctest.Wait()
 
-				requireLogged(t, log, `level=WARN msg="the board reads the deploy jobs of only some deployments of a repository: the newest first" repository=octo-org/payments read=50 left_out=1`)
+				requireLogged(t, log, `level=WARN msg="the board reads the deploy jobs of only some deployments of a repository: the newest first" repository=octo-org/payments read=500 left_out=1`)
 				require.Equal(t, 1, strings.Count(log.String(), "the board reads the deploy jobs of only some deployments"))
 				requests := strings.Join(gitHub.requests(), "\n")
-				require.Equal(t, 50, strings.Count(requests, "/actions/jobs/"))
+				require.Equal(t, 500, strings.Count(requests, "/actions/jobs/"))
 				require.NotContains(t, requests, jobOf(86230000))
 				require.Contains(t, requests, jobOf(86230001))
-				require.Contains(t, requests, jobOf(86230050))
+				require.Contains(t, requests, jobOf(86230500))
+			})
+		})
+
+		t.Run("after a backfill of 6 environments of 10 deployments each, whose deploy jobs the store does not hold, each environment has its row with its live deployment", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				oldestEnvironmentFirst := []string{"dr", "dev", "production", "qa", "staging", "uat"}
+				var newestFirst []pipeline.Deployment
+				for n := int64(59); n >= 0; n-- {
+					deployed := toWorkers(1800+n, 86240000+n, "success")
+					deployed.Environment = oldestEnvironmentFirst[n/10]
+					newestFirst = append(newestFirst, deployed)
+				}
+				gitHub := gitHubWithDeployments(oldestEnvironmentFirst, newestFirst...).
+					answerRun(paymentsOfOctoOrg, tokenOfOctoOrg, workersRun).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, workersPath, workersFile)
+				for _, deployed := range newestFirst {
+					gitHub.answerJob(paymentsOfOctoOrg, tokenOfOctoOrg, deployJobOf(deployed.JobID, "invoices"))
+				}
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=60`)
+				var rows []string
+				for _, environment := range pipeline.Environments(deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg)) {
+					rows = append(rows, fmt.Sprintf("%s live %d", environment.NameWithMatrixValues(), environment.Live.ID))
+				}
+				require.Equal(t, []string{
+					"dev · invoices live 1819",
+					"dr · invoices live 1809",
+					"production · invoices live 1829",
+					"qa · invoices live 1839",
+					"staging · invoices live 1849",
+					"uat · invoices live 1859",
+				}, rows)
 			})
 		})
 
@@ -2228,6 +2268,45 @@ func TestBackfiller(t *testing.T) {
 
 				require.Contains(t, log.String(), `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0`)
 				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+			})
+		})
+
+		t.Run("in the local mode, a backfill that the half of the rate limit stops among the deploy jobs keeps the deploy jobs that it read, and the backfill after the reset reads only the others and finishes", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				reset := time.Now().Add(30 * time.Minute)
+				atHalf := http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"2500"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)}}
+				newest := toWorkers(1813, 86250013, "success")
+				atTheHalf := toWorkers(1812, 86250012, "success")
+				oldest := toWorkers(1811, 86250011, "success")
+				gitHub := newFakeGitHub().
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfTheSession, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfTheSession, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfTheSession, addRetry.SHA).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfTheSession).
+					answerDeployments(paymentsOfOctoOrg, tokenOfTheSession, []string{"workers"}, newest, atTheHalf, oldest).
+					answerJob(paymentsOfOctoOrg, tokenOfTheSession, deployJobOf(newest.JobID, "invoices")).
+					answerWithHeader(jobRequest(paymentsOfOctoOrg, tokenOfTheSession, atTheHalf.JobID), http.StatusOK, mustJSON(jobJSON(workersRun.Run.ID, 1, deployJobOf(atTheHalf.JobID, "invoices").Job)), atHalf).
+					answerJob(paymentsOfOctoOrg, tokenOfTheSession, deployJobOf(oldest.JobID, "invoices")).
+					answerRun(paymentsOfOctoOrg, tokenOfTheSession, workersRun).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfTheSession, addRetry.SHA, workersPath, workersFile).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfTheSession, addRetry.SHA, "trunk", "identical", 0)
+				board := localBackfillingBoard(t, dataFolder, gitHub, "github.com", log, paymentsOfOctoOrg)
+				run(t, board)
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0 deployments=3 error="the token has no calls left above the 50% of its rate limit`)
+				toRead := oldest
+				toRead.JobToRead = true
+				require.Equal(t, withSubjectOfAddRetry(withMatrixValues(newest, "invoices"), withMatrixValues(atTheHalf, "invoices"), toRead), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+
+				time.Sleep(time.Until(reset) + 31*time.Minute)
+				synctest.Wait()
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0 deployments=3`)
+				require.Equal(t, 1, requestCount(gitHub, strings.TrimSuffix(jobRequest(paymentsOfOctoOrg, tokenOfTheSession, newest.JobID), " Bearer "+tokenOfTheSession)))
+				require.Equal(t, 1, requestCount(gitHub, strings.TrimSuffix(jobRequest(paymentsOfOctoOrg, tokenOfTheSession, atTheHalf.JobID), " Bearer "+tokenOfTheSession)))
+				require.Equal(t, 1, requestCount(gitHub, strings.TrimSuffix(jobRequest(paymentsOfOctoOrg, tokenOfTheSession, oldest.JobID), " Bearer "+tokenOfTheSession)))
+				require.Equal(t, withSubjectOfAddRetry(withMatrixValues(upToDate(newest), "invoices"), withMatrixValues(atTheHalf, "invoices"), withMatrixValues(oldest, "invoices")), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 			})
 		})
 

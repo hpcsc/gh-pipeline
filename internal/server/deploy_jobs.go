@@ -9,15 +9,14 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
-const deployJobsToRead = 50
-
 type deployJobs struct {
 	config Config
 	store  *store.Store
+	atMost int
 }
 
-func newDeployJobs(config Config, store *store.Store) *deployJobs {
-	return &deployJobs{config: config, store: store}
+func newDeployJobs(config Config, store *store.Store, atMost int) *deployJobs {
+	return &deployJobs{config: config, store: store, atMost: atMost}
 }
 
 func (d *deployJobs) toRead(ctx context.Context, repository github.Repository) ([]pipeline.Deployment, error) {
@@ -31,9 +30,9 @@ func (d *deployJobs) toRead(ctx context.Context, repository github.Repository) (
 			toRead = append(toRead, deployment)
 		}
 	}
-	if leftOut := toRead[min(len(toRead), deployJobsToRead):]; len(leftOut) > 0 {
-		d.config.Log.Warn("the board reads the deploy jobs of only some deployments of a repository: the newest first", "repository", repository.FullName(), "read", deployJobsToRead, "left_out", len(leftOut))
-		toRead = toRead[:deployJobsToRead]
+	if leftOut := toRead[min(len(toRead), d.atMost):]; len(leftOut) > 0 {
+		d.config.Log.Warn("the board reads the deploy jobs of only some deployments of a repository: the newest first", "repository", repository.FullName(), "read", d.atMost, "left_out", len(leftOut))
+		toRead = toRead[:d.atMost]
 	}
 	return toRead, nil
 }

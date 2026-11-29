@@ -1537,8 +1537,8 @@ environments page shows the new status within a few seconds, as fast as a new jo
 [Updates With No Reload](#updates-with-no-reload) tells.
 
 Then the worker reads the deploy job of each deployment of the repository whose deploy job is to read, for example the
-deployment of this status, with the same reads and the same bound of 50 as the backfill, as
-[The Backfill](#the-backfill) tells: the job, and, when the store holds no workflow file of its run, the run and the
+deployment of this status, with the same reads as the backfill, as [The Backfill](#the-backfill) tells, and at most 50
+deploy jobs, the newest first: the job, and, when the store holds no workflow file of its run, the run and the
 workflow file at the head SHA of the run. A deployment whose job the store holds as a job of a run that it keeps with
 its workflow file costs no read. The store keeps each deploy job.
 
@@ -1980,13 +1980,14 @@ Then the backfill reads the deploy job of each deployment that the store holds w
 
 A deployment whose job the store holds as a job of a run that the backfill kept, with its workflow file, takes its
 deploy job in the keep of the deployment and costs no read. The store keeps each deploy job, and a deployment that
-leaves the store during the reads keeps none. The backfill reads at most 50 deploy jobs in this way, the newest
-deployments first, and the log names the number that it left out. A refusal of one of these reads stops the backfill
+leaves the store during the reads keeps none. The backfill reads at most 500 deploy jobs in this way, 10 for each of
+the 50 environments whose deployments it reads, the newest deployments first, so the deploy job of each deployment
+that it read has its read too, and the log names the number that it left out. A refusal of one of these reads stops the backfill
 before the live commits, and the deploy jobs that it did not keep stay to read until the backfill starts again, as
 [A Backfill That Stops](#a-backfill-that-stops) tells:
 
 ```
-level=WARN msg="the board reads the deploy jobs of only some deployments of a repository: the newest first" repository=octo-org/payments read=50 left_out=3
+level=WARN msg="the board reads the deploy jobs of only some deployments of a repository: the newest first" repository=octo-org/payments read=500 left_out=3
 ```
 
 Then the backfill reads the commit of each live deployment, as [The Environments Page](#the-environments-page) tells.
@@ -2063,7 +2064,7 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 | The 100 newest deployments of the repository | 1 |
 | The 100 newest deployments of each environment | 1 for each environment that GitHub lists or that the 100 newest deployments of the repository name, at most 50 |
 | The newest status of each deployment | 1 for each of the 10 newest deployments of each environment, newest first, and 1 for each deployment of an environment with fewer |
-| The deploy job of each deployment | 1 for each deployment whose deploy job is to read, at most 50. None for a deployment whose job the store holds as a job of a run that it keeps with its workflow file. |
+| The deploy job of each deployment | 1 for each deployment whose deploy job is to read, at most 500. None for a deployment whose job the store holds as a job of a run that it keeps with its workflow file. |
 | The run of each deploy job | 1 for each run of a deploy job whose workflow file the store does not hold, once for each run |
 | The workflow file of the run of each deploy job | 1 for each run that the backfill reads for a deploy job |
 | The commit of each live deployment | 1 for each live deployment with no commits behind whose commit the store does not hold, at most 50 |
@@ -2089,7 +2090,10 @@ only for a deployment whose job the store does not hold. The deploy jobs of `sta
 the last 50 commits, which the store holds with their workflow files, so they cost none. The deploy jobs of
 `production` are jobs of runs of `release/1.2`, so each costs 1 + 1 + 1 = 3 calls: the job, its run and the workflow
 file of the run. Its 10 deployments cost 30 calls when each comes from a run of its own. The most that the deploy jobs
-of one backfill cost is 150 calls: 50 deploy jobs, each of a run of its own. The most that the live commits of one
+of one backfill cost is 1,500 calls: 500 deploy jobs, each of a run of its own that the store does not keep. The deploy
+jobs of the matrix values of one run cost 1 call each, and 2 calls once for the run and its file. The most that the
+deployments, their deploy jobs and the live commits of one backfill cost together is about 2 + 50 + 500 + 1,500 + 550
+= 2,602 calls, with 1 more for each 100 environments after the first 100 that GitHub lists. The most that the live commits of one
 backfill cost is 50 times the cost of one live commit that the store does not hold: about 550 calls when each has 4
 runs from 4 workflow files. The live deployments of the matrix values that deploy one commit from one branch cost the
 calls of one live commit, because the store holds the commit with its runs after the first of them and the backfill
@@ -2111,6 +2115,12 @@ same refusal until the reset, and its backfill stops in the same way. The poll a
 hour after the reset, the backfill reads each repository whose backfill did not finish again, from its first commit.
 So the first backfill of many busy repositories can take more than one hour, and the board still leaves one half of the
 limit to the other `gh` commands of the developer.
+
+One repository can reach the stop alone, because its deployments, its deploy jobs and its live commits can cost about
+2,602 calls. The backfill after the reset reads its commits, its pull requests and the statuses of its deployments
+again, but no deploy job and no live commit that the store kept before the stop. So each try keeps more, and the
+backfill ends. For example, a repository with no open pull request reads about 1,000 calls again in each try, so a
+backfill of about 3,060 calls stops among its deploy jobs and ends in its second try, after the reset.
 
 A push costs these calls, through the same installation token. Only a push to the default branch reads its commits
 and their runs:

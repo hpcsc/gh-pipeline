@@ -19,6 +19,7 @@ const (
 	closedPullRequestsToBackfill    = 100
 	statusesOfEnvironmentToBackfill = 10
 	environmentsToBackfill          = 50
+	deployJobsToBackfill            = statusesOfEnvironmentToBackfill * environmentsToBackfill
 	backfillCallTimeout             = 30 * time.Second
 )
 
@@ -48,7 +49,7 @@ type backfiller struct {
 }
 
 func newBackfiller(config Config, ready func() bool, clients repositoryClients, store *store.Store) *backfiller {
-	b := &backfiller{config: config, ready: ready, clients: clients, store: store, deployJobs: newDeployJobs(config, store), liveCommits: newLiveCommits(config, store), mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
+	b := &backfiller{config: config, ready: ready, clients: clients, store: store, deployJobs: newDeployJobs(config, store, deployJobsToBackfill), liveCommits: newLiveCommits(config, store), mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
 	b.loop = schedule.New(time.Hour, b.backfillEach)
 	return b
 }

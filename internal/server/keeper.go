@@ -10,6 +10,8 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
+const deployJobsOfAKeep = 50
+
 var _ poll.Keeper = (*keeper)(nil)
 
 type keeper struct {
@@ -29,7 +31,7 @@ func newKeeper(config Config, clients repositoryClients, store *store.Store, bac
 		clients:     clients,
 		backfiller:  backfiller,
 		updates:     updates,
-		deployJobs:  newDeployJobs(config, store),
+		deployJobs:  newDeployJobs(config, store, deployJobsOfAKeep),
 		liveCommits: newLiveCommits(config, store),
 	}
 }
