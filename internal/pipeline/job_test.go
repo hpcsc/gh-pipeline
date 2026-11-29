@@ -45,6 +45,71 @@ func TestJob(t *testing.T) {
 		})
 	})
 
+	t.Run("wait", func(t *testing.T) {
+		created := started.Add(-7 * time.Second)
+
+		t.Run("a job in progress or completed waits from its creation to its start", func(t *testing.T) {
+			jobs := []pipeline.Job{
+				{Name: "test", Status: "in_progress", CreatedAt: created, StartedAt: started},
+				{Name: "build", Status: "completed", Conclusion: "success", CreatedAt: created, StartedAt: started, EndedAt: started.Add(169 * time.Second)},
+			}
+			for _, job := range jobs {
+				t.Run(job.Status, func(t *testing.T) {
+					wait, ok := job.WaitTime(started.Add(time.Hour))
+
+					require.True(t, ok)
+					require.Equal(t, 7*time.Second, wait)
+				})
+			}
+		})
+
+		t.Run("a job that has not started waits from its creation to the time that the caller gives, also when GitHub gives it a start time", func(t *testing.T) {
+			for _, status := range []string{"queued", "waiting", "requested", "pending"} {
+				t.Run(status, func(t *testing.T) {
+					job := pipeline.Job{Name: "production", Status: status, CreatedAt: created, StartedAt: created}
+
+					wait, ok := job.WaitTime(created.Add(95 * time.Second))
+
+					require.True(t, ok)
+					require.Equal(t, 95*time.Second, wait)
+				})
+			}
+		})
+
+		t.Run("a skipped job has no wait", func(t *testing.T) {
+			job := pipeline.Job{Name: "production", Status: "completed", Conclusion: "skipped", CreatedAt: created, StartedAt: started, EndedAt: started}
+
+			_, ok := job.WaitTime(started.Add(time.Hour))
+
+			require.False(t, ok)
+		})
+
+		t.Run("a job that GitHub gives no creation time has no wait", func(t *testing.T) {
+			job := pipeline.Job{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(169 * time.Second)}
+
+			_, ok := job.WaitTime(started.Add(time.Hour))
+
+			require.False(t, ok)
+		})
+
+		t.Run("a job that started at its creation waits 0s", func(t *testing.T) {
+			job := pipeline.Job{Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(time.Minute)}
+
+			wait, ok := job.WaitTime(started.Add(time.Hour))
+
+			require.True(t, ok)
+			require.Equal(t, time.Duration(0), wait)
+		})
+
+		t.Run("a job whose start is before its creation has no wait", func(t *testing.T) {
+			job := pipeline.Job{Name: "build", Status: "completed", Conclusion: "failure", CreatedAt: started, StartedAt: created, EndedAt: started.Add(time.Minute)}
+
+			_, ok := job.WaitTime(started.Add(time.Hour))
+
+			require.False(t, ok)
+		})
+	})
+
 	t.Run("skipped", func(t *testing.T) {
 		t.Run("a job with the conclusion skipped is skipped", func(t *testing.T) {
 			job := pipeline.Job{Name: "production", Status: "completed", Conclusion: "skipped"}

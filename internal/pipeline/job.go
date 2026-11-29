@@ -26,6 +26,20 @@ func (j Job) RunTime(now time.Time) (time.Duration, bool) {
 	}
 }
 
+func (j Job) WaitTime(now time.Time) (time.Duration, bool) {
+	if j.Skipped() || j.CreatedAt.IsZero() {
+		return 0, false
+	}
+	waitEnd := now
+	if j.started() {
+		waitEnd = j.StartedAt
+	}
+	if waitEnd.Before(j.CreatedAt) {
+		return 0, false
+	}
+	return waitEnd.Sub(j.CreatedAt), true
+}
+
 func (j Job) State() State {
 	return newState(j.Conclusion, j.started())
 }

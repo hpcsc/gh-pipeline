@@ -26,7 +26,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Give each job its wait for a runner",
       "language": "Go",
       "testable": true,

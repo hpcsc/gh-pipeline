@@ -141,10 +141,10 @@ creation to the time that the caller gives for a job that has not started. A ski
 and a job whose start is before its creation have no wait.
 
 **Acceptance Criteria:**
-- [ ] A job in progress or completed waits from its creation to its start.
-- [ ] A queued, waiting, requested or pending job waits from its creation to the time that the caller gives.
-- [ ] A skipped job has no wait.
-- [ ] A job with no creation time, and a job whose start is before its creation, have no wait.
+- [x] A job in progress or completed waits from its creation to its start.
+- [x] A queued, waiting, requested or pending job waits from its creation to the time that the caller gives.
+- [x] A skipped job has no wait.
+- [x] A job with no creation time, and a job whose start is before its creation, have no wait.
 
 **Affected Files/Modules:**
 - `internal/pipeline/job.go` — the wait of a job.
