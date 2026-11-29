@@ -1,6 +1,8 @@
 package github
 
 import (
+	"slices"
+
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/workflow"
 )
@@ -57,4 +59,43 @@ func (f WorkflowFiles) GiveYAMLJobs(runs []pipeline.Run) []pipeline.Run {
 	return given
 }
 
+func (f WorkflowFiles) Uses() []string {
+	var uses []string
+	for _, parsed := range f.parsed() {
+		uses = append(uses, parsed.Uses()...)
+	}
+	slices.Sort(uses)
+	return slices.Compact(uses)
+}
+
+func (f WorkflowFiles) parsed() map[string]workflow.Workflow {
+	parsed := map[string]workflow.Workflow{}
+	for key, file := range f {
+		if parsedFile, err := workflow.Parse([]byte(file.Content)); err == nil {
+			parsed[key] = parsedFile
+		}
+	}
+	return parsed
+}
+
 type ReusableWorkflowFiles map[string]WorkflowFile
+
+func (r ReusableWorkflowFiles) GiveEnvironments(files WorkflowFiles, runs []pipeline.Run) []pipeline.Run {
+	workflows := files.parsed()
+	reusableWorkflows := WorkflowFiles(r).parsed()
+	var given []pipeline.Run
+	for _, run := range runs {
+		if workflowOfRun, held := workflows[run.WorkflowPath]; held {
+			var jobs []pipeline.Job
+			for _, job := range run.Jobs {
+				if job.Environment == "" {
+					job.Environment = workflowOfRun.EnvironmentOfCalledJob(job.Name, reusableWorkflows)
+				}
+				jobs = append(jobs, job)
+			}
+			run.Jobs = jobs
+		}
+		given = append(given, run)
+	}
+	return given
+}

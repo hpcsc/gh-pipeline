@@ -195,13 +195,13 @@ reusable workflows, they give each job of a reusable workflow the environment of
 workflow file, and parse each file once.
 
 **Acceptance Criteria:**
-- [ ] The workflow files give the uses value of each caller job of each file, each once, sorted; a file that is not
+- [x] The workflow files give the uses value of each caller job of each file, each once, sorted; a file that is not
   YAML gives none.
-- [ ] Each job of a reusable workflow that has no environment gets the environment of its called job, from the file of
+- [x] Each job of a reusable workflow that has no environment gets the environment of its called job, from the file of
   its run and the reusable workflow that its caller job calls; a job that has an environment keeps it.
-- [ ] A job whose run has no file in the workflow files, whose reusable workflow is not held, or whose file is not
+- [x] A job whose run has no file in the workflow files, whose reusable workflow is not held, or whose file is not
   YAML gets no environment.
-- [ ] Each workflow file and each reusable workflow is parsed once, also when more than one run or job uses it.
+- [x] Each workflow file and each reusable workflow is parsed once, also when more than one run or job uses it.
 
 **Affected Files/Modules:**
 - `internal/github/workflow_file.go` — the uses values of the workflow files, and the environments of the jobs of

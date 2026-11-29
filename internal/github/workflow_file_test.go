@@ -115,4 +115,87 @@ func TestWorkflowFiles(t *testing.T) {
 			}
 		})
 	})
+
+	t.Run("uses", func(t *testing.T) {
+		t.Run("gives the uses value of each caller job of each file once, sorted, and a file that is not YAML gives none", func(t *testing.T) {
+			files := github.WorkflowFiles{
+				".github/workflows/ci.yml":      {Content: "on: push\njobs:\n  build:\n    uses: ./.github/workflows/build.yml\n"},
+				".github/workflows/release.yml": {Content: "on: push\njobs:\n  publish:\n    uses: octo-org/workflows/.github/workflows/publish.yml@v1\n  build:\n    uses: ./.github/workflows/build.yml\n"},
+				".github/workflows/deploy.yml":  {Content: "on: push\njobs:\n  deploy:\n    uses: ./.github/workflows/deploy.yml\n"},
+				".github/workflows/broken.yml":  {Content: "on: [push\njobs: {"},
+			}
+
+			require.Equal(t, []string{
+				"./.github/workflows/build.yml",
+				"./.github/workflows/deploy.yml",
+				"octo-org/workflows/.github/workflows/publish.yml@v1",
+			}, files.Uses())
+		})
+	})
+}
+
+func TestReusableWorkflowFiles(t *testing.T) {
+	deployFile := "name: Deploy\non: push\njobs:\n  smoke:\n    environment: smoke-tests\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./smoke\n  deploy-staging:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: staging\n  deploy-production:\n    uses: octo-org/workflows/.github/workflows/release.yml@v2\n    with:\n      environment: production\n  deploy-canary:\n    if: false\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: canary\n  deploy-preview:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: ${{ github.head_ref }}\n"
+	nightlyFile := "name: Nightly\non: schedule\njobs:\n  rehearse:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: rehearsal\n"
+	reusable := github.ReusableWorkflowFiles{
+		"./.github/workflows/roll-out.yml":                    {Content: "on: workflow_call\njobs:\n  roll-out:\n    environment: ${{ inputs.environment }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./roll-out\n"},
+		"octo-org/workflows/.github/workflows/release.yml@v2": {Content: "on: workflow_call\njobs:\n  release:\n    environment: ${{ inputs.environment }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./release\n"},
+	}
+
+	t.Run("give environments", func(t *testing.T) {
+		t.Run("gives each job of a reusable workflow the environment that its caller job sends and a skipped caller job the environment of its reusable workflow, a with value with an expression gives none, and a job that has an environment keeps it", func(t *testing.T) {
+			files := github.WorkflowFiles{
+				".github/workflows/deploy.yml":  {Content: deployFile},
+				".github/workflows/nightly.yml": {Content: nightlyFile},
+			}
+			runs := []pipeline.Run{
+				{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{
+					{ID: 86201106, Name: "smoke", Environment: "smoke-tests"},
+					{ID: 86201107, Name: "deploy-staging / roll-out"},
+					{ID: 86201108, Name: "deploy-production / release"},
+					{ID: 86201110, Name: "deploy-canary"},
+					{ID: 86201111, Name: "deploy-preview / roll-out"},
+				}},
+				{ID: 30433704, WorkflowName: "Nightly", WorkflowPath: ".github/workflows/nightly.yml", Event: "schedule", Jobs: []pipeline.Job{
+					{ID: 86201109, Name: "rehearse / roll-out"},
+				}},
+			}
+
+			given := reusable.GiveEnvironments(files, runs)
+
+			require.Equal(t, []pipeline.Run{
+				{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{
+					{ID: 86201106, Name: "smoke", Environment: "smoke-tests"},
+					{ID: 86201107, Name: "deploy-staging / roll-out", Environment: "staging"},
+					{ID: 86201108, Name: "deploy-production / release", Environment: "production"},
+					{ID: 86201110, Name: "deploy-canary", Environment: "canary"},
+					{ID: 86201111, Name: "deploy-preview / roll-out"},
+				}},
+				{ID: 30433704, WorkflowName: "Nightly", WorkflowPath: ".github/workflows/nightly.yml", Event: "schedule", Jobs: []pipeline.Job{
+					{ID: 86201109, Name: "rehearse / roll-out", Environment: "rehearsal"},
+				}},
+			}, given)
+		})
+
+		t.Run("a job whose run has no workflow file, whose reusable workflow is not held, or whose file is not YAML gets no environment", func(t *testing.T) {
+			cases := map[string]struct {
+				files    github.WorkflowFiles
+				reusable github.ReusableWorkflowFiles
+			}{
+				"no workflow file":                {files: github.WorkflowFiles{".github/workflows/nightly.yml": {Content: deployFile}}, reusable: reusable},
+				"no reusable workflow":            {files: github.WorkflowFiles{".github/workflows/deploy.yml": {Content: deployFile}}, reusable: github.ReusableWorkflowFiles{}},
+				"a workflow file not in YAML":     {files: github.WorkflowFiles{".github/workflows/deploy.yml": {Content: "on: [push\njobs: {"}}, reusable: reusable},
+				"a reusable workflow not in YAML": {files: github.WorkflowFiles{".github/workflows/deploy.yml": {Content: deployFile}}, reusable: github.ReusableWorkflowFiles{"./.github/workflows/roll-out.yml": {Content: "on: [workflow_call\njobs: {"}}},
+			}
+			for name, noEnvironment := range cases {
+				t.Run(name, func(t *testing.T) {
+					runs := []pipeline.Run{{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201107, Name: "deploy-staging / roll-out"}, {ID: 86201110, Name: "deploy-canary"}}}}
+
+					given := noEnvironment.reusable.GiveEnvironments(noEnvironment.files, runs)
+
+					require.Equal(t, runs, given)
+				})
+			}
+		})
+	})
 }
