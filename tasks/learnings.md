@@ -33,11 +33,10 @@
 - Apply when: Reading workflow runs, a compare or check suites through internal/github, or planning a rule that links runs by their head_sha
 ## The gh session on this machine cannot read hpcsc/gh-pipeline
 - Type: constraint
-- Recorded: 2026-11-25
-- Observed: show-which-run-started-which-runs-under-their-upstream-run
-- Learning: task cli -- main in this clone fails with 'the repository hpcsc/gh-pipeline on github.com does not exist, or the token cannot read it', because the gh account of this machine has no access to the repository. A manual check of runs and jobs works with go run ./cmd/gh-pipeline -R cli/cli trunk, a public repository with many runs; for workflow_run runs under their upstream run, use -R facebook/react main, where (Runtime) Build and Test starts (Runtime) Commit Artifacts for Meta WWW and fbsource V2 and (Runtime) Sizebot Comment.
-- Apply when: A task's verification runs gh pipeline against this clone, or needs a public repository with workflow_run runs
-
+- Recorded: 2026-11-29
+- Observed: task 4 — watch-a-commit-until-its-pipeline-ends-refreshes-of-the-pipeline
+- Learning: task cli -- main in this clone fails with 'the repository hpcsc/gh-pipeline on github.com does not exist, or the token cannot read it', because the gh account of this machine has no access to the repository. A manual check of runs and jobs works with go run ./cmd/gh-pipeline -R cli/cli <ref>, a public repository with many runs; for workflow_run runs under their upstream run, use -R facebook/react main, where (Runtime) Build and Test starts (Runtime) Commit Artifacts for Meta WWW and fbsource V2 and (Runtime) Sizebot Comment. The newest commit of cli/cli trunk carries about 300 runs of issues and issue_comment events, and one read of it takes about two minutes, so a check of --watch on trunk sees no refresh end in 90 seconds; use an older commit, such as the parent of trunk, with about 25 runs.
+- Apply when: A task's verification runs gh pipeline against this clone, or needs a public repository with workflow_run runs, or a manual check of gh pipeline --watch
 ## Name a pipeline value for its rule, not for the mark that shows it
 - Type: convention
 - Recorded: 2026-11-25
@@ -123,11 +122,10 @@
 
 ## clerk fixup refuses new files and does not fold amend commits
 - Type: constraint
-- Recorded: 2026-11-25
-- Observed: run-a-board-for-the-repositories-of-a-team-repositories-the-viewer-can-read
-- Learning: clerk fixup mark refuses a file that no commit in range touches, such as a new test data file or a test of another package that the branch broke: stage the new files with git add first, then mark the tracked files with --onto, and the fixup commit takes both. When no file of the fix is touched in range, --onto refuses too; make the commit with git commit --fixup=<sha> and run clerk fixup replay, which folds every fixup! commit. clerk fixup replay folds only fixup! commits: a reword made with git commit --fixup=reword:<sha> needs GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base>. To add a paragraph to a task commit's message after the replay, run git rebase -i <base> with GIT_SEQUENCE_EDITOR="/opt/homebrew/bin/gsed -i 's/^pick <sha>/reword <sha>/'" and GIT_EDITOR set to a script that appends the paragraph: git runs the editor through /bin/sh, where sed is the BSD sed, which refuses -i with no suffix. In zsh, write the paths out, because an unquoted variable reaches clerk as one argument, and write >| to overwrite a file, because noclobber refuses >.
-- Apply when: Folding an audit fix or a suite fix that adds a file or changes a file no commit of the branch touches, or correcting the message of a task commit after its fixes, with clerk fixup
-
+- Recorded: 2026-11-29
+- Observed: watch-a-commit-until-its-pipeline-ends-refreshes-of-the-pipeline
+- Learning: clerk fixup mark refuses a file that no commit in range touches, such as a new test data file or a test of another package that the branch broke: stage the new files with git add first, then mark the tracked files with --onto, and the fixup commit takes both. The fixup commit takes the whole index, so unstage each staged change of another target first: a git mv staged for the commit of one task went into the fixup of the next task that was marked. When no file of the fix is touched in range, --onto refuses too; make the commit with git commit --fixup=<sha> and run clerk fixup replay, which folds every fixup! commit. clerk fixup replay folds only fixup! commits: a reword made with git commit --fixup=reword:<sha> needs GIT_SEQUENCE_EDITOR=true git rebase --autosquash <base>. To add a paragraph to a task commit's message after the replay, run git rebase -i <base> with GIT_SEQUENCE_EDITOR="/opt/homebrew/bin/gsed -i 's/^pick <sha>/reword <sha>/'" and GIT_EDITOR set to a script that appends the paragraph: git runs the editor through /bin/sh, where sed is the BSD sed, which refuses -i with no suffix. In zsh, write the paths out, because an unquoted variable reaches clerk as one argument, and write >| to overwrite a file, because noclobber refuses >.
+- Apply when: Folding an audit fix or a suite fix that adds a file, renames a file or changes a file no commit of the branch touches, or correcting the message of a task commit after its fixes, with clerk fixup
 ## A change to / or /signin of internal/server breaks the serve tests of internal/cli
 - Type: constraint
 - Recorded: 2026-11-25
@@ -986,3 +984,24 @@
 - Observed: task 3 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-deploy-jobs
 - Learning: Client.WorkflowFiles reads each distinct path with one contents request after the other, and the performance lens of the audit of environments-of-deploy-jobs measured one round trip for each path and raised it as medium runtime, which alone earns a second round. The run declined it, because Client.Runs already reads the jobs of each run in sequence and the keeper and the backfill of the board share and pace that method; a plan that adds reads there must state the sequential cost and that decision in the breakdown or the brief.
 - Apply when: Planning or building a change of gh-pipeline that adds paths or reads to Client.WorkflowFiles or another one-at-a-time read of github.Client, such as the reusable workflows of environments-of-reusable-workflows, a read for each run of the CLI, or a refresh of --watch
+
+## Draw a view in place on the alternate screen with auto-wrap off and each line erased before it
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 3 — watch-a-commit-until-its-pipeline-ends-refreshes-of-the-pipeline
+- Learning: terminalOutput of internal/cli/watch writes ESC[?1049h ESC[?7l at the start, ESC[H, then ESC[2K before each line and ESC[J after the last one at each refresh, and ESC[?7h ESC[?1049l at the end. ESC[K after a line erased the last character of a line as wide as the screen, and with auto-wrap on a line wider than the screen left characters of the refresh before on its second row; each was a medium runtime finding that earned an audit round.
+- Apply when: Drawing a view of gh-pipeline again in place in a terminal, such as a change of the output of gh pipeline --watch in a terminal or a new live view of the CLI
+
+## A test of gh pipeline --watch reaches the path after a refresh with a writer that interrupts at its first write
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 4 — watch-a-commit-until-its-pipeline-ends-refreshes-of-the-pipeline
+- Learning: The tests of internal/cli cannot move a fake clock, so a test through cli.Run of the path after a refresh, such as a refresh that cannot reach GitHub, gives cli.Run a context with a guard timeout and a standard error writer that cancels that context at its first write: the watch writes the line, sees the interrupt in its wait, and ends at once. The audit raised the missing test of where that line goes, because the build had accepted the path as one that a cli test cannot reach without a wait of 15 seconds.
+- Apply when: Writing a test of internal/cli for gh pipeline --watch that needs the output of a refresh that cannot reach GitHub, or any path of the watch after its first read
+
+## internal/cli decides whether the output is a terminal and gives the decision to the package below it
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: task 3 — watch-a-commit-until-its-pipeline-ends-refreshes-of-the-pipeline
+- Learning: newWatch in internal/cli/root.go reads GH_FORCE_TTY and term.IsTerminal of the standard output and calls watch.InTerminal or watch.OutsideTerminal; the audit raised a watch.New that read the process environment itself, because a hidden global then decided a dependency of the type, and its tests had to set GH_FORCE_TTY. Like GH_REPO and the gh token, a process variable is read in internal/cli.
+- Apply when: Adding code of gh-pipeline below internal/cli that needs to know whether its output is a terminal, or that reads an environment variable such as GH_FORCE_TTY, NO_COLOR or a GH_PIPELINE_* setting
