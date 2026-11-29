@@ -11,6 +11,7 @@ type Job struct {
 	EndedAt      time.Time
 	YAMLJob      *YAMLJob
 	MatrixValues string
+	Environment  string
 }
 
 func (j Job) RunTime(now time.Time) (time.Duration, bool) {
@@ -34,4 +35,11 @@ func (j Job) started() bool {
 
 func (j Job) Skipped() bool {
 	return j.Conclusion == "skipped"
+}
+
+func (j Job) EnvironmentWithMatrixValues() (Environment, bool) {
+	if j.Environment == "" {
+		return Environment{}, false
+	}
+	return Environment{Name: j.Environment, MatrixValues: j.MatrixValues}, true
 }

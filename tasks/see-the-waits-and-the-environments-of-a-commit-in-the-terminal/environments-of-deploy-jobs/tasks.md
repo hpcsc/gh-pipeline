@@ -141,13 +141,13 @@ with its matrix values as one `pipeline.Environment`, which names itself `worker
 matrix values.
 
 **Acceptance Criteria:**
-- [ ] Each job of each run gets the environment of its YAML job, with its YAML job and its matrix values, and the file
+- [x] Each job of each run gets the environment of its YAML job, with its YAML job and its matrix values, and the file
   is parsed once for all the jobs of a run.
-- [ ] A job whose name matches no job of the file, and each job of a run whose file the files do not hold or whose
+- [x] A job whose name matches no job of the file, and each job of a run whose file the files do not hold or whose
   file is not YAML, gets no environment.
-- [ ] A job with an environment is a deploy job, and gives its environment with its matrix values; a job with no
+- [x] A job with an environment is a deploy job, and gives its environment with its matrix values; a job with no
   environment is not a deploy job.
-- [ ] The name of the environment of a deploy job with matrix values is the environment, ` · ` and the matrix values,
+- [x] The name of the environment of a deploy job with matrix values is the environment, ` · ` and the matrix values,
   and with no matrix values the environment alone, by the rule that names the rows of the environments page.
 
 **Affected Files/Modules:**

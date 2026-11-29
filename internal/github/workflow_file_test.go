@@ -56,11 +56,13 @@ func TestWorkflowFiles(t *testing.T) {
 	t.Run("give YAML jobs", func(t *testing.T) {
 		ciFile := "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  test:\n    needs: build\n    strategy:\n      matrix:\n        go: [\"1.26\", \"1.27\"]\n    runs-on: ubuntu-latest\n    steps:\n      - run: go test ./...\n"
 		lintFile := "name: Lint\non: push\njobs:\n  setup:\n    name: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: make tools\n  lint:\n    name: Lint ${{ matrix.linter }}\n    needs: setup\n    strategy:\n      matrix:\n        linter: [vet, staticcheck]\n    runs-on: ubuntu-latest\n    steps:\n      - run: make lint\n"
+		deployFile := "name: Deploy\non: push\njobs:\n  migrate:\n    environment: databases\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./migrate\n  deploy:\n    name: Deploy ${{ matrix.service }}\n    needs: migrate\n    strategy:\n      matrix:\n        service: [api, invoices]\n    environment:\n      name: workers\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"
 
-		t.Run("gives each job of each run the YAML job and the matrix values that the workflow file of its run gives its name, and a job whose name matches no job of the file none", func(t *testing.T) {
+		t.Run("gives each job of each run the YAML job, the matrix values and the environment that the workflow file of its run gives its name, and a job whose name matches no job of the file none", func(t *testing.T) {
 			files := github.WorkflowFiles{
-				".github/workflows/ci.yml":   {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile},
-				".github/workflows/lint.yml": {BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: lintFile},
+				".github/workflows/ci.yml":     {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile},
+				".github/workflows/lint.yml":   {BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: lintFile},
+				".github/workflows/deploy.yml": {BlobSHA: "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f", Content: deployFile},
 			}
 			runs := []pipeline.Run{
 				{ID: 30433701, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Jobs: []pipeline.Job{
@@ -71,6 +73,10 @@ func TestWorkflowFiles(t *testing.T) {
 				{ID: 30433702, WorkflowName: "Lint", WorkflowPath: ".github/workflows/lint.yml", Event: "push", Jobs: []pipeline.Job{
 					{ID: 86201105, Name: "build"},
 					{ID: 86201104, Name: "Lint staticcheck"},
+				}},
+				{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{
+					{ID: 86201106, Name: "migrate"},
+					{ID: 86201107, Name: "Deploy invoices"},
 				}},
 			}
 
@@ -86,17 +92,21 @@ func TestWorkflowFiles(t *testing.T) {
 					{ID: 86201105, Name: "build", YAMLJob: &pipeline.YAMLJob{Key: "setup", Name: "build"}},
 					{ID: 86201104, Name: "Lint staticcheck", YAMLJob: &pipeline.YAMLJob{Key: "lint", Name: "Lint", Needs: []string{"setup"}}, MatrixValues: "staticcheck"},
 				}},
+				{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{
+					{ID: 86201106, Name: "migrate", YAMLJob: &pipeline.YAMLJob{Key: "migrate", Name: "migrate"}, Environment: "databases"},
+					{ID: 86201107, Name: "Deploy invoices", YAMLJob: &pipeline.YAMLJob{Key: "deploy", Name: "Deploy", Needs: []string{"migrate"}}, MatrixValues: "invoices", Environment: "workers"},
+				}},
 			}, given)
 		})
 
 		t.Run("a run whose workflow file the files do not hold, or whose file is not YAML, keeps its jobs as they are", func(t *testing.T) {
 			stored := map[string]github.WorkflowFiles{
-				"no file":            {".github/workflows/lint.yml": {BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: lintFile}},
+				"no file":            {".github/workflows/deploy.yml": {BlobSHA: "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f", Content: deployFile}},
 				"a file not in YAML": {".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: [push\njobs: {"}},
 			}
 			for name, files := range stored {
 				t.Run(name, func(t *testing.T) {
-					runs := []pipeline.Run{{ID: 30433701, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201101, Name: "build"}}}}
+					runs := []pipeline.Run{{ID: 30433701, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201101, Name: "build"}, {ID: 86201106, Name: "migrate"}}}}
 
 					given := files.GiveYAMLJobs(runs)
 

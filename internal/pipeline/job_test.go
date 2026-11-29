@@ -63,6 +63,35 @@ func TestJob(t *testing.T) {
 		})
 	})
 
+	t.Run("environment with matrix values", func(t *testing.T) {
+		t.Run("a deploy job of a matrix gives its environment with its matrix values, named with the matrix values after a dot", func(t *testing.T) {
+			job := pipeline.Job{Name: "Deploy invoices, eu", Environment: "workers", MatrixValues: "invoices, eu"}
+
+			environment, deployJob := job.EnvironmentWithMatrixValues()
+
+			require.True(t, deployJob)
+			require.Equal(t, pipeline.Environment{Name: "workers", MatrixValues: "invoices, eu"}, environment)
+			require.Equal(t, "workers · invoices, eu", environment.NameWithMatrixValues())
+		})
+
+		t.Run("a deploy job with no matrix values gives its environment alone", func(t *testing.T) {
+			job := pipeline.Job{Name: "production", Environment: "Production"}
+
+			environment, deployJob := job.EnvironmentWithMatrixValues()
+
+			require.True(t, deployJob)
+			require.Equal(t, "Production", environment.NameWithMatrixValues())
+		})
+
+		t.Run("a job with no environment is not a deploy job, also when it has matrix values", func(t *testing.T) {
+			job := pipeline.Job{Name: "test (1.27)", MatrixValues: "1.27"}
+
+			_, deployJob := job.EnvironmentWithMatrixValues()
+
+			require.False(t, deployJob)
+		})
+	})
+
 	t.Run("state", func(t *testing.T) {
 		t.Run("a completed job takes its state from its conclusion, with neutral as skipped and every conclusion other than success, skipped, neutral and cancelled as failure", func(t *testing.T) {
 			states := map[string]pipeline.State{

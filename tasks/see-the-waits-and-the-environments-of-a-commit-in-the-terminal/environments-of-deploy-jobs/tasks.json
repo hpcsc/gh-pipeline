@@ -25,7 +25,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Give each job of a run the environment of its YAML job",
       "language": "Go",
       "testable": true,

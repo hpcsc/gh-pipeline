@@ -26,7 +26,7 @@ func (f WorkflowFile) GiveYAMLJobs(jobs []pipeline.Job) []pipeline.Job {
 	var given []pipeline.Job
 	for _, job := range jobs {
 		if yamlJob, matrixValues, found := parsed.YAMLJobOf(job.Name); found {
-			job.YAMLJob, job.MatrixValues = &yamlJob, matrixValues
+			job.YAMLJob, job.MatrixValues, job.Environment = &yamlJob, matrixValues, parsed.EnvironmentOf(job.Name)
 		}
 		given = append(given, job)
 	}
