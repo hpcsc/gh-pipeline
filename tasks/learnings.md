@@ -1186,3 +1186,10 @@
 - Observed: task 4 — us-018-branch-selector
 - Learning: The plan of branch-selector gave the page of a repository the default branch and the other branches as two loose values, and three methods of commitsView worked out from them which branch the page shows, which branch the address names and the entries of the selector. The audit and three design checks raised the loose pair four times, until the type selectorBranches (isDefault, shownBranchOf, queryOf, names) held the values and answered each question once; each raise cost a reviewer, a fold and a suite run.
 - Apply when: Decomposing or designing a page of internal/server with a control that a query of the address sets, such as a branch selector, a filter or a range of time; name in design.yaml the type that holds the values of the control and answers its questions, such as which value the page shows and what the address of each value is
+
+## A keep that starts to write for an input that it ignored makes the tests that say it changes nothing false in internal/server and internal/poll
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 2 — us-018-new-run-branches
+- Learning: new-run-branches made KeepRun keep the branch of a run of a commit that the store does not hold. The run renamed the worker test that said such a delivery changes nothing, but the poll test at repository_poller_test.go:135 kept its name and stayed green only because its push run had no head_branch, which GitHub always gives (audit round 1, low, naming). The poll fakes build a RunOfCommit with ofRetry or a literal, so a new field is empty in every older fixture.
+- Apply when: Changing a keep of internal/server (KeepRun, KeepPush, KeepPullRequest, KeepDeployment) so that it writes for a case that it returned early for, such as a commit, a branch or a repository that the store does not hold; before the commit, search the t.Run names of worker_test.go and repository_poller_test.go for 'changes nothing', 'keeps nothing' and 'keeps no' for that case, and give their fixtures the value that GitHub gives
