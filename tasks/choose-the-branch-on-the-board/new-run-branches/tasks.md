@@ -170,13 +170,13 @@ run that a pass keeps, puts its branch in the branch selector.
 the limit that only the backfill adds a branch.
 
 **Acceptance Criteria:**
-- [ ] "The Page of a Repository" says that a run that a delivery or a pass of the poll gives adds its branch to the
+- [x] "The Page of a Repository" says that a run that a delivery or a pass of the poll gives adds its branch to the
   selector, and no longer names the limit that a branch that a run names after the backfill is not listed.
-- [ ] "The Work of a Delivery" says that a `workflow_run` delivery keeps the branch of its run, also for a commit that
+- [x] "The Work of a Delivery" says that a `workflow_run` delivery keeps the branch of its run, also for a commit that
   the store does not hold, and that this sends no update.
-- [ ] "The Poll of the Repositories" says that each run that a pass keeps keeps its branch, and that a re-run of an old
+- [x] "The Poll of the Repositories" says that each run that a pass keeps keeps its branch, and that a re-run of an old
   run keeps none.
-- [ ] Each sentence that says that a delivery of a commit that the store does not hold changes nothing says that it
+- [x] Each sentence that says that a delivery of a commit that the store does not hold changes nothing says that it
   keeps the branch of its run.
 
 **Affected Files/Modules:**

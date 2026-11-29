@@ -875,6 +875,13 @@ A run of any other event names no branch. A `pull_request` or `pull_request_targ
 request, which the list of open pull requests shows. A `merge_group` run names a branch of the merge queue. A
 `schedule` or `workflow_run` run names the default branch.
 
+The selector learns of a branch from the backfill of its repository, as [The Backfill](#the-backfill) tells. After the
+backfill, it learns of a branch from each run that the board gets. With webhooks, that is the run of each
+`workflow_run` delivery, as [The Work of a Delivery](#the-work-of-a-delivery) tells. In the poll mode and in the local
+mode, that is each run of the newest runs or of the runs in progress that a pass keeps, as
+[The Poll of the Repositories](#the-poll-of-the-repositories) tells. So the first push to a new release branch puts that
+branch in the selector, also when the store holds no commit of it.
+
 Each entry links to the page of the repository with that branch. The address names the branch in its query `branch`,
 for example `https://board.example.com/repositories/octo-org/payments?branch=release%2F1.2`, so a link opens the same
 branch. The entry of the default branch has no `branch` in its address, and the name of the default branch in the query
@@ -890,7 +897,8 @@ under the list for every branch, and each row links to the page of its head comm
 address. The list of repositories, the environments page and the links of the graph name no branch.
 
 The selector needs no script. It stands outside the parts that an update swaps, so an open selector stays open, and it
-shows the branches of the time of the page: a new branch shows at the next load of the page. A long name wraps inside
+shows the branches of the time of the page. The keep of a branch sends no update, so a new branch shows at the next load
+of the page. A long name wraps inside
 the selector. The page reads the branches from the store and calls GitHub for nothing more. A repository whose store
 holds no default branch yet, for example before its first backfill, shows no selector, and the heading of its list
 reads "Pushes to the default branch". Until the backfill keeps its branches, a name in the query `branch` of its
@@ -898,8 +906,6 @@ address gets the answer 404, also the name of the default branch.
 
 The selector has these limits:
 
-- It learns of a branch only from the backfill of its repository, as [The Backfill](#the-backfill) tells. A run that a
-  delivery or a pass of the poll gives after the backfill adds no branch.
 - A re-run keeps the time that GitHub created its first attempt, so a re-run does not move its branch up.
 - GitHub gives the name of a tag as the head branch of a run of a push of that tag, so the selector lists a tag whose
   push started a run.
@@ -981,7 +987,8 @@ update. The environments page fetches its own address and changes its own parts,
   sends one more update after the reads, as [A Deployment Status](#a-deployment-status) tells.
 - A delivery of a run of a commit that the store does not hold, of a job of a run that the store does not hold, of
   a push whose compare lists no commit and whose branch has no live deployment that the worker reads again, or of a
-  deployment of a repository that the store does not hold, sends no update. A delivery of an older state of a run or a job that the store holds still sends an update, and the page then
+  deployment of a repository that the store does not hold, sends no update. The keep of the branch of a run sends no
+  update either, also for a run of a commit that the store does not hold. A delivery of an older state of a run or a job that the store holds still sends an update, and the page then
   fetches the same state. A backfill sends no update: a reload shows what it kept.
 - In the poll mode and in the local mode, a pass sends a repository an update only after it keeps a change. A pass in
   which GitHub answers 304 to each read of the repository sends it no update, and so does a newest commit, a list of
@@ -1444,13 +1451,21 @@ each run and each job at the newer state, so deliveries that come in any order e
 - The backfill keeps each run and each job by the same rule. So a backfill that read a run on GitHub before a webhook
   changed it does not put back the older state, and the jobs that the store holds stay.
 
-A `workflow_run` delivery of a commit that the store does not hold changes nothing: a commit comes into the store only
-from the backfill, from a push to the default branch, as the head commit of a pull request, and as the commit of a live
-deployment, from the worker with webhooks and from the poll in the poll mode and the local mode, as
-[A Deployment Status](#a-deployment-status) tells. A `workflow_job`
-delivery of a run, or of an attempt of a run, that the store does not hold changes nothing too, and so does a run that
-GitHub created before the days to keep runs. A reload of the page of a commit shows each new
-run and job, and the state of each, within a few seconds after GitHub sends the webhook.
+A `workflow_run` delivery keeps the branch of its run for [The Branch Selector](#the-branch-selector), before the
+checks of the commit and of the days to keep runs. A run of the event `push` or `workflow_dispatch` keeps the branch that
+it names as its head branch, with the time that GitHub created the run. A run of another event keeps no branch, and
+neither does a run that GitHub created more than 30 days before the keep. The keep of the branch sends no update,
+and it keeps nothing for a repository that the store does not hold.
+
+A `workflow_run` delivery of a commit that the store does not hold keeps only the branch of its run: a commit comes into
+the store only from the backfill, from a push to the default branch, as the head commit of a pull request, and as the
+commit of a live deployment, from the worker with webhooks and from the poll in the poll mode and the local mode, as
+[A Deployment Status](#a-deployment-status) tells. So the first push to a new release branch puts that branch in the
+selector, and keeps no commit and no run. The delivery of a run that GitHub created before the days to keep runs keeps
+no run either. It keeps the branch of the run only when GitHub created the run in the 30 days before the keep, so only
+when the days to keep runs are fewer than 30. A `workflow_job` delivery of a run, or of an attempt of a run, that the store does not hold changes nothing. A
+reload of the page of a commit shows each new run and job, and the state of each, within a few seconds after GitHub
+sends the webhook.
 
 A delivery of another event, for example `ping`, changes nothing, and so does another action of
 an installation delivery, for example `suspend`, or of a `pull_request` delivery, for example `labeled`, `assigned`,
@@ -1771,6 +1786,12 @@ A run is not completed when its status is not `completed`. The poll keeps the ne
 kept the jobs of the run. So a run that ends between two passes shows its end and the end of each of its jobs, also when
 it is no longer among the newest 100 runs, and a run whose jobs the poll cannot read stays not completed until a pass
 reads them.
+
+A pass keeps the branch of each run that it keeps, as for a `workflow_run` delivery. A run of a commit that the store
+does not hold keeps only its branch. So a new branch shows in the selector at the next load of the page after the pass that keeps its run. A
+pass keeps no run that did not change since the answer before, so it does not keep the branch of that run again. GitHub lists
+a re-run of an old run at the place of its first attempt, so a re-run that is not among the newest 100 runs and that no
+pass reads in progress keeps no branch, as it keeps no run.
 
 The reads of the deployments and of the branches follow these rules:
 
@@ -2153,8 +2174,9 @@ to the default branch brings its commits, as [A Push](#a-push) tells, the open p
 [A Pull Request](#a-pull-request) tells, and the runs and the jobs of the commits follow their webhooks, as
 [The Work of a Delivery](#the-work-of-a-delivery) tells. The deployments follow their `deployment_status` webhooks, as
 [A Deployment Status](#a-deployment-status) tells. In the poll mode and in the local mode, the passes of the poll bring
-the same changes, also the deployments and the commits behind, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. The branches of the selector come only from the
-backfill: a run that a delivery or a pass of the poll gives after it adds no branch. The store keeps the last attempt of each run, with
+the same changes, also the deployments and the commits behind, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. After the backfill, each run that a
+delivery or a pass of the poll gives adds its branch to the selector, as [The Branch Selector](#the-branch-selector)
+tells. The store keeps the last attempt of each run, with
 the workflow file at its commit. A repository that leaves the store and joins it again during its backfill is not marked
 backfilled, and gets a new backfill of all its commits. A repository that leaves the store during its backfill keeps no
 commits, runs, pull requests, deployments or branches in the store, and the log tells it:

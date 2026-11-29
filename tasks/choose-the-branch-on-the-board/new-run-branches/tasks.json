@@ -51,7 +51,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md that each new run puts its branch in the branch selector",
       "language": "Markdown",
       "testable": false,
