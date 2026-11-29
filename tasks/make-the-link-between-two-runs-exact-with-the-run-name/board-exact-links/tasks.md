@@ -91,14 +91,14 @@ gives it back with the runs of a commit and with the runs that have not complete
 and creates the tables of the backfill on its first open, so every repository backfills again.
 
 **Acceptance Criteria:**
-- [ ] A run that the store keeps comes back from `Runs` with its run name, and `RunsNotCompleted` gives the run name of
+- [x] A run that the store keeps comes back from `Runs` with its run name, and `RunsNotCompleted` gives the run name of
   a run that has not completed.
-- [ ] A newer state of a run that the store holds keeps the run name of that state.
-- [ ] A store of version 6 opens with no commit, run, job, workflow file, deployment or backfill, its installations,
+- [x] A newer state of a run that the store holds keeps the run name of that state.
+- [x] A store of version 6 opens with no commit, run, job, workflow file, deployment or backfill, its installations,
   repositories and deliveries as they were, every repository to backfill, and version 7.
-- [ ] A store whose version is above 7 is refused with a message that names the file and its version, and the open
+- [x] A store whose version is above 7 is refused with a message that names the file and its version, and the open
   changes nothing in it.
-- [ ] The run of a `workflow_run` delivery reaches the store with the run name of its payload, through the worker and
+- [x] The run of a `workflow_run` delivery reaches the store with the run name of its payload, through the worker and
   through the board in the poll mode; the fakes of GitHub serve the run name of each run as `display_title`.
 
 **Affected Files/Modules:**

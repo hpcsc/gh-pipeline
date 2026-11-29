@@ -3317,6 +3317,7 @@ func requestsOf(gitHub *fakeGitHub, part string) []string {
 func recordedCI(createdAt time.Time) pipeline.Run {
 	return pipeline.Run{
 		ID:           30433642,
+		RunName:      "Add a retry to the payment client",
 		WorkflowName: "CI",
 		WorkflowPath: ".github/workflows/ci.yml",
 		Event:        "push",

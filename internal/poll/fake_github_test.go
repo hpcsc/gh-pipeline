@@ -434,7 +434,7 @@ const (
 
 func runJSON(run github.RunOfCommit) map[string]any {
 	return map[string]any{
-		"id": run.Run.ID, "name": run.Run.WorkflowName, "path": run.Run.WorkflowPath, "event": run.Run.Event, "status": run.Run.Status, "conclusion": run.Run.Conclusion,
+		"id": run.Run.ID, "display_title": run.Run.RunName, "name": run.Run.WorkflowName, "path": run.Run.WorkflowPath, "event": run.Run.Event, "status": run.Run.Status, "conclusion": run.Run.Conclusion,
 		"run_attempt": run.Run.Attempt, "html_url": run.Run.URL, "head_sha": run.HeadSHA, "actor": map[string]any{"login": run.Run.Actor},
 		"created_at": run.Run.CreatedAt, "run_started_at": run.Run.StartedAt, "updated_at": run.Run.EndedAt,
 	}

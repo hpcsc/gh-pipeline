@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Keep the run name of each run in the store of the board",
       "language": "Go",
       "testable": true,
@@ -44,7 +44,9 @@
         "internal/layout/graph_test.go:87-103",
         "internal/server/commits_view_test.go:1225-1244"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/layout/graph.go",
         "internal/layout/graph_test.go",
@@ -64,7 +66,9 @@
         "docs/server.md:1015-1026",
         "docs/design.md:395-412"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"
