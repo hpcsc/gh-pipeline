@@ -302,10 +302,10 @@
 
 ## Look at a page of internal/server with a dump test and headless Chrome
 - Type: pattern
-- Recorded: 2026-11-27
-- Observed: task 4 — see-the-board-change-while-runs-work-updates-with-no-reload
-- Learning: The board needs a GitHub App and a sign-in, and Chrome through claude-in-chrome opens neither file:// nor a server on 127.0.0.1 that the sandboxed shell starts. For a static look, a temporary unit test in internal/server writes getAs(board, path, viewer).Body to the scratchpad, then '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless=new --screenshot --window-size=W,H file://... shows it; a minimum window width near 500 crops a screenshot at 420, so use 540 or more. For the scripts of the board (htmx, the stream, the count), a temporary unit test runs a board on freeAddress, posts deliveries from a small control httptest server, and starts node (no packages: Node 26 has fetch and WebSocket) with a script that starts headless Chrome with --remote-debugging-port, sets the sign-in cookie with Network.setCookie and the url of the page, and reads the DOM with Runtime.evaluate after each step; a TCP proxy that closes its connections checks the reconnect, and an httputil.ReverseProxy that holds the htmx fetches (header HX-Request) checks overlapping updates. Remove each temporary test with /bin/rm -f.
-- Apply when: Looking at a page of the board in a browser to check a layout, a graph, a narrow screen, or the behaviour of its scripts (htmx swaps, the stream of updates, the count of run times), as the build step asks for UI
+- Recorded: 2026-11-29
+- Observed: task 1 — us-011-viewer-time-zone
+- Learning: The board needs a GitHub App and a sign-in, and Chrome through claude-in-chrome opens neither file:// nor a server on 127.0.0.1 that the sandboxed shell starts. For a static look, a temporary unit test in internal/server writes getAs(board, path, viewer).Body to the scratchpad, then '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless=new --screenshot --window-size=W,H file://... shows it; a minimum window width near 500 crops a screenshot at 420, so use 540 or more. For the scripts of the board (htmx, the stream, the count, the times), a temporary unit test runs a board on freeAddress, posts deliveries from a small control httptest server, and starts node (no packages: Node 26 has fetch and WebSocket) with a script that starts headless Chrome with --remote-debugging-port, sets the sign-in cookie with Network.setCookie and the url of the page, and reads the DOM with Runtime.evaluate after each step; a TCP proxy that closes its connections checks the reconnect, and an httputil.ReverseProxy that holds the htmx fetches (header HX-Request) checks overlapping updates. The stream sends one update at once, and its swap runs the htmx:oobAfterSwap listeners, so a check of what a script does at the load blocks the stream with Network.setBlockedURLs (urls ['*/updates*']): without the block, the check passes with the call at the load removed (viewer-time-zone). Emulation.setTimezoneOverride and Emulation.setLocaleOverride set the time zone and the language of the page. The go test that starts Chrome runs with the sandbox off. Remove each temporary test with /bin/rm -f.
+- Apply when: Looking at a page of the board in a browser to check a layout, a graph, a narrow screen, or the behaviour of its scripts (htmx swaps, the stream of updates, the count of run times, the times in the time zone of the viewer), as the build step asks for UI
 ## github.Client methods only read; a rule that the CLI and the board share goes on a type both call
 - Type: convention
 - Recorded: 2026-11-26
@@ -1144,3 +1144,17 @@
 - Observed: task 2 — us-012-board-exact-links
 - Learning: GitHub gives every run a run name (display_title; the workflow name or the commit subject when the workflow has no run-name), but the run fixtures of internal/layout and internal/server have none. In board-exact-links the tests of the dashed line used only empty run names, so a change that keyed the dash on an empty run name passed every test, and audit round 1 raised it as medium; rows with the run name Deploy and with 'Deploy after run 99' (no run 99 on the commit) killed it.
 - Apply when: Writing or reviewing a rule or a test of gh-pipeline that branches on pipeline.Run.RunName or on the rule NamedInRunName, such as the line of the graph, the mark exact or derived, or the JSON word of a link
+
+## The short name of a time zone on the board comes from the language of the browser
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 1 — us-011-viewer-time-zone
+- Learning: board.js writes each time of the board with Intl.DateTimeFormat and timeZoneName short, which gives the name of the zone in the language of the browser: Australia/Sydney gives AEDT and AEST in en-AU, but GMT+11 and GMT+10 in en-US, and America/New_York gives EST and EDT in en-US (headless Chrome, viewer-time-zone). So a criterion, a test or a docs example that expects AEDT holds only for a browser language that has that name.
+- Apply when: Planning or checking a criterion, a browser check or a docs sentence of gh-pipeline that names the text of a time of the board in a time zone, such as the start of the axis of the timeline (commit-timeline), or that sets a time zone or a language in headless Chrome
+
+## The test of a request in progress at the stop of the server can time out on a busy machine
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: us-011-viewer-time-zone
+- Learning: TestServer/run/a request in progress when the context ends gets its answer before Run returns waits with within, 5 seconds of the real clock. In viewer-time-zone it failed once in task test:unit with 'no result within 5 seconds' at a load average of 10, after a rebase that brought no Go code, and it passed five times alone and in the next run of the suite. Run it alone before you look for a cause in the change, and record the receipt of a suite run that passes.
+- Apply when: task test:unit of gh-pipeline fails only in TestServer/run with 'no result within 5 seconds', above all while other runs or a build use the machine, or after a rebase that changed no file of internal/server
