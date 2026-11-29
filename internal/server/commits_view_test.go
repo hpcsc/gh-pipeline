@@ -3436,6 +3436,139 @@ jobs:
 			require.Regexp(t, `\.timeline \{[^}]*min-width: \d+px;`, body)
 			require.Regexp(t, `\.timeline \.row \{[^}]*grid-template-columns: [^;]*minmax\(0, 1fr\)`, body)
 		})
+
+		t.Run("the bar of each deploy job whose state is success has the chip <environment> live with its matrix values after ·, also a job of a reusable workflow whose environment its deployment gives and each of two jobs that deployed to one environment, and a job with no environment has none", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started, started, started.Add(10*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{ID: 86201102, Name: "staging", Status: "completed", Conclusion: "success", StartedAt: started.Add(time.Minute), EndedAt: started.Add(3 * time.Minute)},
+				{ID: 86201103, Name: "migrate", Status: "completed", Conclusion: "success", StartedAt: started.Add(3 * time.Minute), EndedAt: started.Add(5 * time.Minute)},
+				{ID: 86201104, Name: "production", Status: "completed", Conclusion: "success", StartedAt: started.Add(5 * time.Minute), EndedAt: started.Add(8 * time.Minute)},
+				{ID: 86201105, Name: "workers (invoices)", Status: "completed", Conclusion: "success", StartedAt: started.Add(5 * time.Minute), EndedAt: started.Add(7 * time.Minute)},
+				{ID: 86201106, Name: "call-deploy / netlify-deploy", Status: "completed", Conclusion: "success", StartedAt: started.Add(8 * time.Minute), EndedAt: started.Add(10 * time.Minute)},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n" +
+					"  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n" +
+					"  staging:\n    environment: staging\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy staging\n" +
+					"  migrate:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./migrate\n" +
+					"  production:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy production\n" +
+					"  workers:\n    strategy:\n      matrix:\n        service: [invoices]\n    environment: workers\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy workers\n" +
+					"  call-deploy:\n    uses: ./.github/workflows/netlify.yml\n    with:\n      environment: production\n"},
+			}))
+			ofReusableJob := deployed(1801, "Production", addRetry.SHA, "inactive")
+			ofReusableJob.JobID = 86201106
+			keepDeployments(t, opened, ofReusableJob)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{
+				"Deploy: no chip",
+				"build: no chip",
+				"staging: staging live",
+				"migrate: production live",
+				"production: production live",
+				"workers (invoices): workers · invoices live",
+				"call-deploy / netlify-deploy: Production live",
+			}, reachedChipsOf(timelineRowsOf(t, page.Body.String())))
+		})
+
+		t.Run("a deploy job that failed, was cancelled, was skipped or has not ended has no chip", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			now := time.Now().UTC().Truncate(time.Second)
+			deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", now.Add(-10*time.Minute), now.Add(-10*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "production", Status: "completed", Conclusion: "failure", StartedAt: now.Add(-10 * time.Minute), EndedAt: now.Add(-9 * time.Minute)},
+				{ID: 86201102, Name: "canary", Status: "completed", Conclusion: "cancelled", StartedAt: now.Add(-10 * time.Minute), EndedAt: now.Add(-9 * time.Minute)},
+				{ID: 86201103, Name: "preview", Status: "completed", Conclusion: "skipped", StartedAt: now.Add(-10 * time.Minute), EndedAt: now.Add(-10 * time.Minute)},
+				{ID: 86201104, Name: "staging", Status: "in_progress", StartedAt: now.Add(-5 * time.Minute)},
+				{ID: 86201105, Name: "smoke", Status: "queued"},
+				{ID: 86201106, Name: "development", Status: "completed", Conclusion: "success", StartedAt: now.Add(-10 * time.Minute), EndedAt: now.Add(-8 * time.Minute)},
+			}
+			environmentJob := func(key string) string {
+				return "  " + key + ":\n    environment: " + key + "\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"
+			}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n" +
+					environmentJob("production") + environmentJob("canary") + environmentJob("preview") + environmentJob("staging") + environmentJob("smoke") + environmentJob("development")},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{
+				"Deploy: no chip",
+				"production: no chip",
+				"canary: no chip",
+				"preview: no chip",
+				"staging: no chip",
+				"smoke: no chip",
+				"development: development live",
+			}, reachedChipsOf(timelineRowsOf(t, page.Body.String())))
+		})
+
+		t.Run("each environment on a chip of a bar, from a workflow file or a deployment, shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started, started, started.Add(3*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "staging", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2 * time.Minute)},
+				{ID: 86201102, Name: "call-deploy / netlify-deploy", Status: "completed", Conclusion: "success", StartedAt: started.Add(2 * time.Minute), EndedAt: started.Add(3 * time.Minute)},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n" +
+					"  staging:\n    environment: \"<u>staging</u>\"\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n" +
+					"  call-deploy:\n    uses: ./.github/workflows/netlify.yml\n"},
+			}))
+			ofReusableJob := deployed(1801, "<b>production</b>", addRetry.SHA, "success")
+			ofReusableJob.JobID = 86201102
+			keepDeployments(t, opened, ofReusableJob)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{
+				"Deploy: no chip",
+				"staging: <u>staging</u> live",
+				"call-deploy / netlify-deploy: <b>production</b> live",
+			}, reachedChipsOf(timelineRowsOf(t, page.Body.String())))
+			timeline := partOf(t, page.Body.String(), "timeline")
+			require.NotContains(t, timeline, "<u>")
+			require.NotContains(t, timeline, "<b>")
+		})
+
+		t.Run("a chip stands at the end of the run part of its job: after it when the run part ends in the first half of the axis, and before it when the run part ends later, and it is no wider than the axis on that side of the end, so it stays inside the axis", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started, started, started.Add(10*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "staging", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(3 * time.Minute)},
+				{ID: 86201102, Name: "production", Status: "completed", Conclusion: "success", StartedAt: started.Add(3 * time.Minute), EndedAt: started.Add(10 * time.Minute)},
+			}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n" +
+					"  staging:\n    environment: staging\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n" +
+					"  production:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			var places []string
+			for _, row := range timelineRowsOf(t, body) {
+				if row.reachedChip != nil {
+					places = append(places, fmt.Sprintf("%s: before the end %t, at %.1f, at most %.1f wide", row.reachedChip.text, row.reachedChip.beforeEnd, row.reachedChip.left, row.reachedChip.maxWidth))
+				}
+			}
+			require.Equal(t, []string{"staging live: before the end false, at 30.0, at most 70.0 wide", "production live: before the end true, at 100.0, at most 100.0 wide"}, places)
+		})
 	})
 
 	t.Run("durations that count up", func(t *testing.T) {
@@ -4972,12 +5105,13 @@ func drawingOf(t *testing.T, graph string) drawing {
 }
 
 type timelineRow struct {
-	kind     string
-	title    string
-	name     string
-	text     string
-	waitPart *timelinePart
-	runPart  *timelinePart
+	kind        string
+	title       string
+	name        string
+	text        string
+	waitPart    *timelinePart
+	runPart     *timelinePart
+	reachedChip *timelineChip
 }
 
 type timelinePart struct {
@@ -4985,6 +5119,13 @@ type timelinePart struct {
 	left  float64
 	width float64
 	title string
+}
+
+type timelineChip struct {
+	text      string
+	left      float64
+	maxWidth  float64
+	beforeEnd bool
 }
 
 func timelineRowsOf(t *testing.T, page string) []timelineRow {
@@ -5000,9 +5141,24 @@ func timelineRowsOf(t *testing.T, page string) []timelineRow {
 		if part := regexp.MustCompile(`<span class="run-part ([a-z-]+)" style="left: ([0-9.]+)%; width: ([0-9.]+)%" title="([^"]*)"></span>`).FindStringSubmatch(row[3]); part != nil {
 			shown.runPart = &timelinePart{class: part[1], left: percentIn(t, part[2]), width: percentIn(t, part[3]), title: html.UnescapeString(part[4])}
 		}
+		if chip := regexp.MustCompile(`<span class="chip live( before-end)?" style="left: ([0-9.]+)%; max-width: calc\(([0-9.]+)% - 6px\)" title="[^"]*">([^<]*)</span>`).FindStringSubmatch(row[3]); chip != nil {
+			shown.reachedChip = &timelineChip{text: html.UnescapeString(chip[4]), left: percentIn(t, chip[2]), maxWidth: percentIn(t, chip[3]), beforeEnd: chip[1] != ""}
+		}
 		rows = append(rows, shown)
 	}
 	return rows
+}
+
+func reachedChipsOf(rows []timelineRow) []string {
+	var chips []string
+	for _, row := range rows {
+		if row.reachedChip == nil {
+			chips = append(chips, row.title+": no chip")
+			continue
+		}
+		chips = append(chips, row.title+": "+row.reachedChip.text)
+	}
+	return chips
 }
 
 func rowTextsOf(rows []timelineRow) []string {

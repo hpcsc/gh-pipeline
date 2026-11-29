@@ -62,23 +62,41 @@ func newShownRunBar(bar layout.RunBar, now time.Time) shownRunBar {
 }
 
 type shownJobBar struct {
-	Name     string
-	State    shownState
-	WaitPart *shownBarPart
-	RunPart  *shownBarPart
-	RunTime  shownDuration
+	Name        string
+	State       shownState
+	WaitPart    *shownBarPart
+	RunPart     *shownBarPart
+	ReachedChip *shownReachedChip
+	RunTime     shownDuration
 }
 
 func newShownJobBar(bar layout.JobBar, now time.Time) shownJobBar {
 	wait, _ := bar.Job.WaitTime(now)
 	runTime, _ := bar.Job.RunTime(now)
 	return shownJobBar{
-		Name:     bar.Job.Name,
-		State:    shownStates[bar.Job.State()],
-		WaitPart: newShownBarPart(bar.WaitPart, "waited "+text.Duration(wait)+" for a runner"),
-		RunPart:  newShownBarPart(bar.RunPart, "run time "+text.Duration(runTime)),
-		RunTime:  newShownJobRunTime(bar.Job, now),
+		Name:        bar.Job.Name,
+		State:       shownStates[bar.Job.State()],
+		WaitPart:    newShownBarPart(bar.WaitPart, "waited "+text.Duration(wait)+" for a runner"),
+		RunPart:     newShownBarPart(bar.RunPart, "run time "+text.Duration(runTime)),
+		ReachedChip: newShownReachedChip(bar),
+		RunTime:     newShownJobRunTime(bar.Job, now),
 	}
+}
+
+type shownReachedChip struct {
+	Text      string
+	Left      string
+	MaxWidth  string
+	BeforeEnd bool
+}
+
+func newShownReachedChip(bar layout.JobBar) *shownReachedChip {
+	environment, reached := bar.Job.Reached()
+	if !reached || bar.RunPart == nil {
+		return nil
+	}
+	end := bar.RunPart.To
+	return &shownReachedChip{Text: environment.NameWithMatrixValues() + " live", Left: percentOf(end), MaxWidth: percentOf(max(end, 1-end)), BeforeEnd: end > 0.5}
 }
 
 type shownBarPart struct {

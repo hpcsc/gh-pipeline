@@ -189,14 +189,14 @@ of `gh pipeline`.
 workflow file or from its deployment, has the chip "<environment> live" at the end of its run part.
 
 **Acceptance Criteria:**
-- [ ] The bar of a deploy job whose state is success has the chip "<environment> live", with the matrix values of the
+- [x] The bar of a deploy job whose state is success has the chip "<environment> live", with the matrix values of the
   job after " · ", for example "production live" and "workers · invoices live".
-- [ ] A job of a reusable workflow whose environment its deployment gives has the chip too.
-- [ ] Each such job has its own chip, also two jobs that deployed to one environment.
-- [ ] A deploy job that failed, was cancelled, was skipped or has not ended, and a job with no environment, have no
+- [x] A job of a reusable workflow whose environment its deployment gives has the chip too.
+- [x] Each such job has its own chip, also two jobs that deployed to one environment.
+- [x] A deploy job that failed, was cancelled, was skipped or has not ended, and a job with no environment, have no
   chip.
-- [ ] Each name shows as text, never as markup.
-- [ ] In a browser, the chip stays inside the axis: a chip of a run part that ends near the end of the axis stands
+- [x] Each name shows as text, never as markup.
+- [x] In a browser, the chip stays inside the axis: a chip of a run part that ends near the end of the axis stands
   before the end of its run part.
 
 **Affected Files/Modules:**

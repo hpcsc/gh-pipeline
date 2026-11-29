@@ -51,7 +51,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Show the chip \"<environment> live\" on the bar of each deploy job that ended with success",
       "language": "Go",
       "testable": true,
