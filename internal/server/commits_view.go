@@ -19,13 +19,16 @@ import (
 )
 
 const (
-	shownTimeLayout     = "2006-01-02 15:04 UTC"
-	noSuchRepository    = "The board has no repository with this name that you can read."
-	startPointColumns   = 22
-	workflowNameColumns = 24
-	jobNameColumns      = 21
-	yamlNameColumns     = 15
-	boardScriptsPolicy  = contentPolicy + "; script-src 'self'; connect-src 'self'"
+	shownTimeLayout        = "2006-01-02 15:04 UTC"
+	noSuchRepository       = "The board has no repository with this name that you can read."
+	startPointColumns      = 22
+	workflowNameColumns    = 24
+	jobNameColumns         = 21
+	yamlNameColumns        = 15
+	oneJobKeyLineColumns   = 25
+	manyJobsKeyLineColumns = 17
+	mostNeedsShown         = 10
+	boardScriptsPolicy     = contentPolicy + "; script-src 'self'; connect-src 'self'"
 )
 
 //go:embed templates/commits.html
@@ -516,24 +519,27 @@ func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
 }
 
 type shownJobBox struct {
-	X       int
-	Y       int
-	Width   int
-	Height  int
-	Name    string
-	CutName string
-	State   shownState
-	RunTime shownDuration
-	Address string
-	Icons   []shownIcon
+	X          int
+	Y          int
+	Width      int
+	Height     int
+	Name       string
+	CutName    string
+	KeyLine    string
+	CutKeyLine string
+	State      shownState
+	RunTime    shownDuration
+	Address    string
+	Icons      []shownIcon
 }
 
 func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJobBox {
-	shown := shownJobBox{X: box.X, Y: box.Y, Width: box.Width, Height: box.Height}
+	shown := shownJobBox{X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, KeyLine: keyLineOf(box.YAMLJob)}
 	if len(box.Icons) == 0 {
 		job := box.Jobs[0]
 		shown.Name = job.Name
 		shown.CutName = cut(job.Name, jobNameColumns)
+		shown.CutKeyLine = cut(shown.KeyLine, oneJobKeyLineColumns)
 		shown.State = shownStates[job.State()]
 		runTime, _ := job.RunTime(now)
 		shown.RunTime = newShownDuration(text.JobRunTimeOrStatus(job, now), runTime, job.State() == pipeline.InProgress)
@@ -543,6 +549,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJob
 
 	shown.Name = box.YAMLJob.Name
 	shown.CutName = cut(shown.Name, yamlNameColumns)
+	shown.CutKeyLine = cut(shown.KeyLine, manyJobsKeyLineColumns)
 	for _, icon := range box.Icons {
 		shown.Icons = append(shown.Icons, shownIcon{
 			X:            icon.X,
@@ -567,6 +574,22 @@ type shownIcon struct {
 	MatrixValues string
 	State        shownState
 	Address      string
+}
+
+func keyLineOf(yamlJob *pipeline.YAMLJob) string {
+	if yamlJob == nil {
+		return "no YAML key found"
+	}
+	keyLine := "jobs." + yamlJob.Key
+	if len(yamlJob.Needs) == 0 {
+		return keyLine
+	}
+	shownNeeds := yamlJob.Needs[:min(len(yamlJob.Needs), mostNeedsShown)]
+	keyLine += " · needs " + strings.Join(shownNeeds, ", ")
+	if more := len(yamlJob.Needs) - len(shownNeeds); more > 0 {
+		keyLine += fmt.Sprintf(" and %d more", more)
+	}
+	return keyLine
 }
 
 func labelOfRunLink(link *layout.RunLink) []string {

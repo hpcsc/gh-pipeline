@@ -2108,6 +2108,161 @@ jobs:
 			require.Contains(t, body, `.zoomable:not(:has(.graph)) { display: none; }`)
 			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls"><fieldset class="zoom">.*?</fieldset>.*?<input type="checkbox" id="`+regexp.QuoteMeta(switches[0].id)+`">.*?</div>\s*<div class="frame">`, body)
 		})
+
+		t.Run("with the switch on, a box of one job shows its key line in place of its run time, a box of more than one job shows it in place of its name, and with the switch off each box shows what it showed before", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(6*time.Minute)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{ID: 86201102, Name: "lint", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(20 * time.Second)},
+				{ID: 86201103, Name: "Test 1.26", Status: "completed", Conclusion: "success"},
+				{ID: 86201104, Name: "Test 1.27", Status: "completed", Conclusion: "success"},
+				{ID: 86201105, Name: "Package the app", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2 * time.Minute)},
+			}
+			ciFile := `name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make lint
+  test:
+    name: Test ${{ matrix.go }}
+    needs: build
+    strategy:
+      matrix:
+        go: ["1.26", "1.27"]
+    runs-on: ubuntu-latest
+    steps:
+      - run: go test ./...
+  package:
+    name: Package the app
+    needs: [test, lint, build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: make package
+`
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+				".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			graph := graphOf(body)
+			id := switchesOf(body)[0].id
+			require.Equal(t, []string{"✓ build 1m 00s", "✓ lint 20s", "Test 2 jobs", "✓ Package the app 2m 00s"}, jobBoxTextsWithSwitchOff(graph))
+			require.Equal(t, []string{"✓ build jobs.build", "✓ lint jobs.lint", "jobs.test · need… 2 jobs", "✓ Package the app jobs.package · needs tes…"}, jobBoxTextsWithSwitchOn(graph))
+			require.Regexp(t, `\.graph \.key-line \{[^}]*display: none;`, body)
+			require.Regexp(t, `\.zoomable:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.key-line \{ display: inline; \}`, body)
+			require.Regexp(t, `\.zoomable:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.switch-off \{ display: none; \}`, body)
+			require.Contains(t, visibleTextOf(graph), "✓ build 1m 00s ✓ lint 20s Test 2 jobs")
+			require.Subset(t, titlesOf(graph), []string{"Test: 2 jobs", "jobs.test · needs build", "Package the app: success", "jobs.package · needs test, lint, build"})
+		})
+
+		t.Run("a key line shows jobs and the YAML key, then the needs in the order of the YAML job, at most 10 of them and then and N more, cut with … to fit its box, and the whole key line shows in the title of the box", func(t *testing.T) {
+			needed := []string{"lint", "build", "test", "docs", "e2e", "audit", "scan", "bench", "pack", "sign", "notify", "zip"}
+			keyLines := map[int]string{
+				10: "jobs.report · needs lint, build, test, docs, e2e, audit, scan, bench, pack, sign",
+				11: "jobs.report · needs lint, build, test, docs, e2e, audit, scan, bench, pack, sign and 1 more",
+				12: "jobs.report · needs lint, build, test, docs, e2e, audit, scan, bench, pack, sign and 2 more",
+			}
+			for count, keyLine := range keyLines {
+				t.Run(fmt.Sprintf("%d needs", count), func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					var ciFile strings.Builder
+					ciFile.WriteString("name: CI\non: push\njobs:\n")
+					for _, key := range needed {
+						ciFile.WriteString("  " + key + ":\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n")
+					}
+					ciFile.WriteString("  report:\n    needs: [" + strings.Join(needed[:count], ", ") + "]\n    runs-on: ubuntu-latest\n    steps:\n      - run: make report\n")
+					ci := runOf(30433701, "CI", "push", "completed", "success")
+					ci.WorkflowPath, ci.CreatedAt = ".github/workflows/ci.yml", started
+					ci.Jobs = []pipeline.Job{
+						{ID: 86201101, Name: "lint", Status: "completed", Conclusion: "success"},
+						{ID: 86201102, Name: "report", Status: "completed", Conclusion: "success"},
+					}
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+						".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile.String()},
+					}))
+
+					page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+					graph := graphOf(page.Body.String())
+					require.Equal(t, []string{"✓ lint jobs.lint", "✓ report jobs.report · needs lint…"}, jobBoxTextsWithSwitchOn(graph))
+					require.Subset(t, titlesOf(graph), []string{"jobs.lint", keyLine})
+				})
+			}
+		})
+
+		t.Run("a job whose name matches no key in the YAML shows no YAML key found, with no line to or from its box, and so does each job of a run whose workflow file the store does not hold or is not YAML", func(t *testing.T) {
+			files := map[string]struct {
+				stored   github.WorkflowFiles
+				keyLines []string
+				lines    []string
+			}{
+				"a stored file that names no job Publish docs": {
+					stored:   github.WorkflowFiles{".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"}},
+					keyLines: []string{"✓ build jobs.build", "✓ Publish docs no YAML key found", "✓ test jobs.test · needs build"},
+					lines:    []string{"start 0 to run 0, solid", "run 0 job 0 to run 0 job 2, solid"},
+				},
+				"no stored file": {
+					stored:   github.WorkflowFiles{},
+					keyLines: []string{"✓ build no YAML key found", "✓ Publish docs no YAML key found", "✓ test no YAML key found"},
+					lines:    []string{"start 0 to run 0, solid"},
+				},
+				"a stored file that is not YAML": {
+					stored:   github.WorkflowFiles{".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: [push\njobs: {"}},
+					keyLines: []string{"✓ build no YAML key found", "✓ Publish docs no YAML key found", "✓ test no YAML key found"},
+					lines:    []string{"start 0 to run 0, solid"},
+				},
+			}
+			for name, file := range files {
+				t.Run(name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					ci := runOf(30433701, "CI", "push", "completed", "success")
+					ci.WorkflowPath, ci.CreatedAt = ".github/workflows/ci.yml", started
+					ci.Jobs = []pipeline.Job{
+						{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success"},
+						{ID: 86201102, Name: "Publish docs", Status: "completed", Conclusion: "success"},
+						{ID: 86201103, Name: "test", Status: "completed", Conclusion: "success"},
+					}
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, file.stored))
+
+					page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+					graph := graphOf(page.Body.String())
+					require.ElementsMatch(t, file.keyLines, jobBoxTextsWithSwitchOn(graph))
+					require.ElementsMatch(t, file.lines, drawingOf(t, graph).lineEnds())
+				})
+			}
+		})
+
+		t.Run("each key and each need from a workflow file shows as text in the key line and the title, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt = ".github/workflows/ci.yml", started
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "deploy", Status: "completed", Conclusion: "success"}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+				".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: push\njobs:\n  deploy:\n    needs: [\"<b>\"]\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			require.Contains(t, titlesOf(graph), "jobs.deploy · needs <b>")
+			require.Equal(t, []string{"✓ deploy jobs.deploy · needs <b>"}, jobBoxTextsWithSwitchOn(graph))
+			require.NotContains(t, graph, "<b>")
+		})
 	})
 
 	t.Run("durations that count up", func(t *testing.T) {
@@ -2578,8 +2733,32 @@ func graphOf(page string) string {
 }
 
 func visibleTextOf(part string) string {
-	withoutLinkLabels := regexp.MustCompile(`(?s)<text class="link-label".*?</text>`).ReplaceAllString(part, " ")
-	return textOf(regexp.MustCompile(`(?s)<title>.*?</title>`).ReplaceAllString(withoutLinkLabels, " "))
+	withoutSwitchOnTexts := regexp.MustCompile(`(?s)<text class="(?:link-label|key-line)".*?</text>`).ReplaceAllString(part, " ")
+	return textOf(regexp.MustCompile(`(?s)<title>.*?</title>`).ReplaceAllString(withoutSwitchOnTexts, " "))
+}
+
+func jobBoxTextsWithSwitchOn(graph string) []string {
+	return jobBoxTextsWithout(graph, "switch-off")
+}
+
+func jobBoxTextsWithSwitchOff(graph string) []string {
+	return jobBoxTextsWithout(graph, "key-line")
+}
+
+func jobBoxTextsWithout(graph, hiddenClass string) []string {
+	var boxes []string
+	for _, box := range regexp.MustCompile(`(?s)<g class="job[ "].*?</g>`).FindAllString(graph, -1) {
+		var texts []string
+		for _, text := range regexp.MustCompile(`(?s)<text class="([^"]*)"[^>]*>(.*?)</text>`).FindAllStringSubmatch(box, -1) {
+			classes := strings.Fields(text[1])
+			if slices.Contains(classes, hiddenClass) {
+				continue
+			}
+			texts = append(texts, textOf(text[2]))
+		}
+		boxes = append(boxes, strings.Join(texts, " "))
+	}
+	return boxes
 }
 
 type switchControl struct {
@@ -2602,7 +2781,7 @@ func switchesOf(page string) []switchControl {
 func titlesOf(part string) []string {
 	var titles []string
 	for _, title := range regexp.MustCompile(`<title>([^<]*)</title>`).FindAllStringSubmatch(part, -1) {
-		titles = append(titles, html.UnescapeString(title[1]))
+		titles = append(titles, strings.Split(html.UnescapeString(title[1]), "\n")...)
 	}
 	return titles
 }

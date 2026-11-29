@@ -258,14 +258,14 @@ between the boxes of its line, also at a width of 540 pixels, and an update keep
 A box whose job has no YAML key shows "no YAML key found", and no line of a need goes to it or from it.
 
 **Acceptance Criteria:**
-- [ ] With the switch on, a box of one job shows the key line in place of its run time, and a box of more than one job
+- [x] With the switch on, a box of one job shows the key line in place of its run time, and a box of more than one job
   shows it in place of its name. With the switch off, each box shows what it shows today.
-- [ ] A box whose YAML job needs no job shows `jobs.<key>`. A box whose YAML job needs jobs shows
+- [x] A box whose YAML job needs no job shows `jobs.<key>`. A box whose YAML job needs jobs shows
   `jobs.<key> · needs <key>, <key>`, in the order of the YAML job, with at most 10 needs and then `and N more`.
-- [ ] A job whose name matches no key in the YAML shows "no YAML key found", and no line goes to or from its box, also
+- [x] A job whose name matches no key in the YAML shows "no YAML key found", and no line goes to or from its box, also
   with the switch on. So does each job of a run whose workflow file the store does not hold, or whose file is not YAML.
-- [ ] A key line too long for its box shows cut with "…", and the whole key line shows in the title of the box.
-- [ ] Each key and each need from a workflow file shows as text, never as markup.
+- [x] A key line too long for its box shows cut with "…", and the whole key line shows in the title of the box.
+- [x] Each key and each need from a workflow file shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go` — the key line of each box of jobs

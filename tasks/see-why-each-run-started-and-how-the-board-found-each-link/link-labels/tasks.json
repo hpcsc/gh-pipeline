@@ -79,7 +79,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Show the YAML key and the needs of each box of jobs while the switch is on",
       "language": "Go",
       "testable": true,
