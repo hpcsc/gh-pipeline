@@ -54,7 +54,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the default branch and the branches of the runs of the last 30 days in the backfill",
       "language": "Go",
       "testable": true,

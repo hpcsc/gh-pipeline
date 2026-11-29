@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1105,6 +1106,14 @@ func (f *fakeGitHub) answerRuns(repository github.Repository, token, sha string,
 	)
 }
 
+func (f *fakeGitHub) answerRunsOfEventSince(repository github.Repository, token, event string, since time.Time, branches ...pipeline.Branch) *fakeGitHub {
+	listed := []map[string]any{}
+	for n, branch := range branches {
+		listed = append(listed, map[string]any{"id": 30500000 + n, "event": event, "head_branch": branch.Name, "created_at": branch.NewestRunAt})
+	}
+	return f.answer(runsOfEventRequest(repository, token, event, since, 1), http.StatusOK, mustJSON(map[string]any{"total_count": len(listed), "workflow_runs": listed}))
+}
+
 func (f *fakeGitHub) answerNewestRuns(repository github.Repository, token, etag string, runs ...github.RunOfCommit) *fakeGitHub {
 	listed := []map[string]any{}
 	for _, run := range runs {
@@ -1391,6 +1400,14 @@ func newestCommitRequest(repository github.Repository, token string) string {
 
 func polledPullRequestsRequest(repository github.Repository, token string) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/pulls?direction=desc&per_page=100&sort=updated&state=open Bearer %s", repository.FullName(), token)
+}
+
+func runsOfEventRequest(repository github.Repository, token, event string, since time.Time, page int) string {
+	query := url.Values{"created": {">=" + since.UTC().Format(time.RFC3339)}, "event": {event}, "per_page": {"100"}}
+	if page > 1 {
+		query.Set("page", strconv.Itoa(page))
+	}
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs?%s Bearer %s", repository.FullName(), query.Encode(), token)
 }
 
 func newestRunsRequest(repository github.Repository, token string) string {

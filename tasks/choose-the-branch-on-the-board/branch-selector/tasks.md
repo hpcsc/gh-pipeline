@@ -205,19 +205,19 @@ the store.
 the runs of pushes and of manual runs that GitHub created in the last 30 days, and keeps them.
 
 **Acceptance Criteria:**
-- [ ] The backfill keeps the name of the default branch that it reads before it reads the commits, so a backfill that
+- [x] The backfill keeps the name of the default branch that it reads before it reads the commits, so a backfill that
   stops later keeps it.
-- [ ] After the live commits, before the backfill marks the repository backfilled, it reads the branches of the runs
+- [x] After the live commits, before the backfill marks the repository backfilled, it reads the branches of the runs
   that GitHub created in the 30 days before the read, and the store keeps them. The 30 days hold also when the days to
   keep runs are fewer than 30.
-- [ ] A 404 of that read gives no branch, and the backfill finishes with no warning.
-- [ ] Any other refusal of that read, and in the local mode the stop at one half of the rate limit of the token, stops
+- [x] A 404 of that read gives no branch, and the backfill finishes with no warning.
+- [x] Any other refusal of that read, and in the local mode the stop at one half of the rate limit of the token, stops
   the backfill as a refusal of another read does: the log names the repository and the cause, and the backfill starts
   again within an hour.
-- [ ] When a list of an event gives 1,000 runs, the log warns once for the backfill, names the repository and the
+- [x] When a list of an event gives 1,000 runs, the log warns once for the backfill, names the repository and the
   event, and says that the selector can leave out a branch whose runs are all older than those runs.
-- [ ] A repository that leaves the store during the backfill keeps no branch, and the log says that the backfill ended.
-- [ ] Each test runs the board in `testing/synctest`, with the times of its runs from the fake clock.
+- [x] A repository that leaves the store during the backfill keeps no branch, and the log says that the backfill ended.
+- [x] Each test runs the board in `testing/synctest`, with the times of its runs from the fake clock.
 
 **Affected Files/Modules:**
 - `internal/server/backfiller.go` — the keep of the default branch and the read of the branches of the runs.

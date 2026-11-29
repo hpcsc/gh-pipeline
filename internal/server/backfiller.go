@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -21,6 +22,7 @@ const (
 	environmentsToBackfill          = 50
 	deployJobsToBackfill            = statusesOfEnvironmentToBackfill * environmentsToBackfill
 	backfillCallTimeout             = 30 * time.Second
+	branchSelectorPeriod            = 30 * 24 * time.Hour
 )
 
 // testing/synctest stops its fake clock while a goroutine waits on a sync.Mutex, and SQLite waits on that clock for its write lock
@@ -124,6 +126,9 @@ func (b *backfiller) keep(ctx context.Context, repository github.Repository) (ke
 	}
 	branch, err := client.DefaultBranch(ctx)
 	if err != nil {
+		return kept, err
+	}
+	if err := b.store.KeepDefaultBranch(ctx, repository.ID, branch); err != nil {
 		return kept, err
 	}
 	commits, err := client.Commits(ctx, branch, commitsToBackfill)
@@ -248,7 +253,22 @@ func (b *backfiller) keep(ctx context.Context, repository github.Repository) (ke
 		return kept, err
 	}
 
+	if err := b.keepBranches(ctx, client, repository); err != nil {
+		return kept, err
+	}
+
 	return kept, b.markBackfilledUnlessMarkedAgain(ctx, repository.ID, keptSHAs)
+}
+
+func (b *backfiller) keepBranches(ctx context.Context, client *github.Client, repository github.Repository) error {
+	branches, eventsAtBound, err := client.BranchesOfRunsSince(ctx, time.Now().Add(-branchSelectorPeriod))
+	if err != nil {
+		return err
+	}
+	if len(eventsAtBound) > 0 {
+		b.config.Log.Warn("the backfill reads only the 1,000 newest runs of an event of a repository, so the branch selector can leave out a branch whose runs are all older than those runs", "repository", repository.FullName(), "events", strings.Join(eventsAtBound, ","))
+	}
+	return b.store.KeepBranches(ctx, repository.ID, branches)
 }
 
 func (b *backfiller) keepDeployments(ctx context.Context, client *github.Client, repository github.Repository) (int, error) {
