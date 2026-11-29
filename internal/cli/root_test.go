@@ -1280,6 +1280,333 @@ jobs:
 		})
 	})
 
+	t.Run("json", func(t *testing.T) {
+		commitObject := `{"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"}`
+		ciObject := `{
+			"id": 30433642, "workflowName": "CI", "workflowPath": ".github/workflows/ci.yml", "event": "push",
+			"status": "completed", "conclusion": "success", "attempt": 1,
+			"url": "https://github.com/octo-org/payments/actions/runs/30433642",
+			"createdAt": "2026-11-20T09:14:10Z", "startedAt": "2026-11-20T09:14:12Z", "endedAt": "2026-11-20T09:20:12Z",
+			"upstream": null,
+			"jobs": [
+				{
+					"id": 86200950, "name": "build", "yamlKey": null, "matrixValues": null, "environment": null,
+					"status": "completed", "conclusion": "success",
+					"url": "https://github.com/octo-org/payments/actions/runs/30433642/job/86200950",
+					"createdAt": null, "startedAt": "2026-11-20T09:14:15Z", "endedAt": "2026-11-20T09:17:04Z"
+				},
+				{
+					"id": 86200951, "name": "test", "yamlKey": null, "matrixValues": null, "environment": null,
+					"status": "completed", "conclusion": "success",
+					"url": "https://github.com/octo-org/payments/actions/runs/30433642/job/86200951",
+					"createdAt": null, "startedAt": "2026-11-20T09:17:08Z", "endedAt": "2026-11-20T09:18:51Z"
+				}
+			]
+		}`
+		deployJobs := `[
+			{
+				"id": 86201101, "name": "gate", "yamlKey": "gate", "matrixValues": null, "environment": null,
+				"status": "completed", "conclusion": "success",
+				"url": "https://github.com/octo-org/payments/actions/runs/30433650/job/86201101",
+				"createdAt": null, "startedAt": "2026-11-20T09:31:05Z", "endedAt": "2026-11-20T09:31:10Z"
+			},
+			{
+				"id": 86201102, "name": "staging", "yamlKey": "staging", "matrixValues": null, "environment": null,
+				"status": "completed", "conclusion": "success",
+				"url": "https://github.com/octo-org/payments/actions/runs/30433650/job/86201102",
+				"createdAt": null, "startedAt": "2026-11-20T09:31:12Z", "endedAt": "2026-11-20T09:36:34Z"
+			},
+			{
+				"id": 86201103, "name": "production", "yamlKey": "production", "matrixValues": null, "environment": null,
+				"status": "completed", "conclusion": "failure",
+				"url": "https://github.com/octo-org/payments/actions/runs/30433650/job/86201103",
+				"createdAt": null, "startedAt": "2026-11-20T09:36:40Z", "endedAt": "2026-11-20T10:38:30Z"
+			}
+		]`
+		notifyJobs := `[
+			{
+				"id": 86201200, "name": "notify", "yamlKey": "notify", "matrixValues": null, "environment": null,
+				"status": "completed", "conclusion": "skipped",
+				"url": "https://github.com/octo-org/payments/actions/runs/30433677/job/86201200",
+				"createdAt": null, "startedAt": "2026-11-20T10:00:37Z", "endedAt": "2026-11-20T10:00:37Z"
+			}
+		]`
+		chainDocument := `{
+			"commit": ` + commitObject + `,
+			"pushedWith": null,
+			"runs": [
+				` + ciObject + `,
+				{
+					"id": 30433650, "workflowName": "Deploy", "workflowPath": ".github/workflows/deploy.yml", "event": "workflow_run",
+					"status": "completed", "conclusion": "failure", "attempt": 1,
+					"url": "https://github.com/octo-org/payments/actions/runs/30433650",
+					"createdAt": "2026-11-20T09:20:15Z", "startedAt": "2026-11-20T09:31:02Z", "endedAt": "2026-11-20T10:38:35Z",
+					"upstream": {"runId": 30433642, "rule": "derived"},
+					"jobs": ` + deployJobs + `
+				},
+				{
+					"id": 30433677, "workflowName": "Notify", "workflowPath": ".github/workflows/notify.yml", "event": "workflow_run",
+					"status": "completed", "conclusion": "skipped", "attempt": 1,
+					"url": "https://github.com/octo-org/payments/actions/runs/30433677",
+					"createdAt": "2026-11-20T10:38:37Z", "startedAt": "2026-11-20T10:38:37Z", "endedAt": "2026-11-20T10:38:38Z",
+					"upstream": {"runId": 30433650, "rule": "derived"},
+					"jobs": ` + notifyJobs + `
+				}
+			],
+			"otherRuns": []
+		}`
+		answerChain := func(t *testing.T) *fakeGitHub {
+			return newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, readBody(t, "runs_of_a_chain.json"), nil)
+		}
+		pushedWithDocument := `{
+			"commit": {"sha": "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", "subject": "Log the retry of the payment client"},
+			"pushedWith": ` + commitObject + `,
+			"runs": [],
+			"otherRuns": []
+		}`
+		answerPushedWith := func(t *testing.T) *fakeGitHub {
+			return newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, `{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d","commit":{"message":"Log the retry of the payment client"}}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs?head_sha=2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", "/repos/octo-org/payments/compare/2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d...trunk", http.StatusOK, `{"status":"ahead","base_commit":{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d","commit":{"message":"Log the retry of the payment client","committer":{"date":"2026-11-20T09:12:30Z"}}},"commits":[{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","commit":{"message":"Add a retry to the payment client\n\nThe payment client gave up after the first timeout.","committer":{"date":"2026-11-20T09:14:03Z"}},"parents":[{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"}]}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433642,"head_branch":"trunk","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","event":"push","check_suite_id":41000001}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/check-suites/41000001", http.StatusOK, `{"id":41000001,"head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","before":"0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6","after":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}`, nil)
+		}
+
+		t.Run("--help lists --json, which prints the pipeline as one JSON document, and with --watch prints it once when the pipeline ends", func(t *testing.T) {
+			code, stdout, stderr := run(t, "--help")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, "--json ")
+			require.Contains(t, stdout, "print the pipeline as one JSON document; with --watch, print it once when the pipeline ends")
+		})
+
+		t.Run("prints the whole document of the pipeline, with Deploy linked to CI by the rule derived, Notify linked to Deploy by the rule earlier attempt and the YAML keys of the jobs of Deploy and Notify from their workflow files, nothing to the standard error, and exits with 0", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments")
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--json", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Empty(t, stderr)
+			require.JSONEq(t, `{
+				"commit": `+commitObject+`,
+				"pushedWith": null,
+				"runs": [
+					`+ciObject+`,
+					{
+						"id": 30433644, "workflowName": "CodeQL", "workflowPath": ".github/workflows/codeql.yml", "event": "push",
+						"status": "completed", "conclusion": "cancelled", "attempt": 1,
+						"url": "https://github.com/octo-org/payments/actions/runs/30433644",
+						"createdAt": "2026-11-20T09:14:10Z", "startedAt": "2026-11-20T09:14:13Z", "endedAt": "2026-11-20T09:14:58Z",
+						"upstream": null,
+						"jobs": [
+							{
+								"id": 86200960, "name": "analyze (go)", "yamlKey": null, "matrixValues": null, "environment": null,
+								"status": "completed", "conclusion": "cancelled",
+								"url": "https://github.com/octo-org/payments/actions/runs/30433644/job/86200960",
+								"createdAt": null, "startedAt": "2026-11-20T09:14:16Z", "endedAt": "2026-11-20T09:14:56Z"
+							}
+						]
+					},
+					{
+						"id": 30433650, "workflowName": "Deploy", "workflowPath": ".github/workflows/deploy.yml", "event": "workflow_run",
+						"status": "completed", "conclusion": "failure", "attempt": 2,
+						"url": "https://github.com/octo-org/payments/actions/runs/30433650",
+						"createdAt": "2026-11-20T09:20:15Z", "startedAt": "2026-11-20T09:31:02Z", "endedAt": "2026-11-20T10:38:35Z",
+						"upstream": {"runId": 30433642, "rule": "derived"},
+						"jobs": `+deployJobs+`
+					},
+					{
+						"id": 30433677, "workflowName": "Notify", "workflowPath": ".github/workflows/notify.yml", "event": "workflow_run",
+						"status": "completed", "conclusion": "skipped", "attempt": 1,
+						"url": "https://github.com/octo-org/payments/actions/runs/30433677",
+						"createdAt": "2026-11-20T10:00:37Z", "startedAt": "2026-11-20T10:00:37Z", "endedAt": "2026-11-20T10:00:38Z",
+						"upstream": {"runId": 30433650, "rule": "earlier attempt"},
+						"jobs": `+notifyJobs+`
+					},
+					{
+						"id": 30433681, "workflowName": "Release", "workflowPath": ".github/workflows/release.yml", "event": "workflow_dispatch",
+						"status": "queued", "conclusion": null, "attempt": 1,
+						"url": "https://github.com/octo-org/payments/actions/runs/30433681",
+						"createdAt": "2026-11-20T10:02:41Z", "startedAt": "2026-11-20T10:02:41Z", "endedAt": null,
+						"upstream": null,
+						"jobs": [
+							{
+								"id": 86201300, "name": "release", "yamlKey": null, "matrixValues": null, "environment": null,
+								"status": "queued", "conclusion": null,
+								"url": "https://github.com/octo-org/payments/actions/runs/30433681/job/86201300",
+								"createdAt": null, "startedAt": "2026-11-20T10:02:41Z", "endedAt": null
+							}
+						]
+					}
+				],
+				"otherRuns": []
+			}`, stdout)
+		})
+
+		t.Run("an issue_comment run is in otherRuns and not in runs", func(t *testing.T) {
+			triageRun := `{"id":30433702,"name":"Triage","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"issue_comment","status":"completed","conclusion":"success","path":".github/workflows/triage.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433702","created_at":"2026-11-20T11:05:00Z","updated_at":"2026-11-20T11:05:14Z","run_started_at":"2026-11-20T11:05:02Z"}`
+			ciRun := `{"id":30433642,"name":"CI","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/ci.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433642","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"}`
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":2,"workflow_runs":[`+triageRun+`,`+ciRun+`]}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--json", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.JSONEq(t, `{
+				"commit": `+commitObject+`,
+				"pushedWith": null,
+				"runs": [`+ciObject+`],
+				"otherRuns": [
+					{
+						"id": 30433702, "workflowName": "Triage", "workflowPath": ".github/workflows/triage.yml", "event": "issue_comment",
+						"status": "completed", "conclusion": "success", "attempt": 1,
+						"url": "https://github.com/octo-org/payments/actions/runs/30433702",
+						"createdAt": "2026-11-20T11:05:00Z", "startedAt": "2026-11-20T11:05:02Z", "endedAt": "2026-11-20T11:05:14Z",
+						"upstream": null,
+						"jobs": [
+							{
+								"id": 86201410, "name": "label", "yamlKey": null, "matrixValues": null, "environment": null,
+								"status": "completed", "conclusion": "success",
+								"url": "https://github.com/octo-org/payments/actions/runs/30433702/job/86201410",
+								"createdAt": null, "startedAt": "2026-11-20T11:05:03Z", "endedAt": "2026-11-20T11:05:13Z"
+							}
+						]
+					}
+				]
+			}`, stdout)
+		})
+
+		t.Run("a commit with no run and a newer commit of its push prints the document that names the newer commit in pushedWith, and exits with 0", func(t *testing.T) {
+			answerPushedWith(t)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--json", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.JSONEq(t, pushedWithDocument, stdout)
+		})
+
+		t.Run("a subject with control characters prints the caret text that the HTTP client of gh gives for ESC and C1, and DEL as a JSON escape, so that the document cannot write to a terminal", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, `{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","commit":{"message":"Add a retry\u001b[2K\u009b2J\u007f"}}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", "/repos/octo-org/payments/compare/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b...trunk", http.StatusOK, `{"status":"identical","base_commit":{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","commit":{"message":"Add a retry","committer":{"date":"2026-11-20T09:14:03Z"}}},"commits":[]}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--json", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, `"subject": "Add a retry^[[2K^[2J\u007f"`)
+			require.NotContains(t, stdout, "\x1b")
+			require.NotContains(t, stdout, "\u009b")
+			require.NotContains(t, stdout, "\x7f")
+		})
+
+		t.Run("a rate limit while the command reads the runs prints the message of the rate limit to the standard error, nothing to the standard output, and exits with 1", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--json", "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
+		})
+
+		t.Run("with --watch outside a terminal, prints the document of the last refresh once, with no result line and nothing to the standard error, and exits with 1 for the failed Deploy", func(t *testing.T) {
+			answerChain(t)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--watch", "--json", "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stderr)
+			require.JSONEq(t, chainDocument, stdout)
+		})
+
+		t.Run("with --watch outside a terminal, a pipeline whose runs all passed or were skipped prints its document and exits with 0", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, readBody(t, "runs_that_passed.json"), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--watch", "--json", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Empty(t, stderr)
+			require.JSONEq(t, `{
+				"commit": `+commitObject+`,
+				"pushedWith": null,
+				"runs": [
+					`+ciObject+`,
+					{
+						"id": 30433677, "workflowName": "Notify", "workflowPath": ".github/workflows/notify.yml", "event": "workflow_run",
+						"status": "completed", "conclusion": "skipped", "attempt": 1,
+						"url": "https://github.com/octo-org/payments/actions/runs/30433677",
+						"createdAt": "2026-11-20T10:00:37Z", "startedAt": "2026-11-20T10:00:37Z", "endedAt": "2026-11-20T10:00:38Z",
+						"upstream": null,
+						"jobs": `+notifyJobs+`
+					}
+				],
+				"otherRuns": []
+			}`, stdout)
+		})
+
+		t.Run("with --watch and GH_FORCE_TTY, writes only the document, with no control sequence of a terminal", func(t *testing.T) {
+			answerChain(t)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1"})
+
+			code, stdout, stderr := run(t, "--watch", "--json", "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stderr)
+			require.JSONEq(t, chainDocument, stdout)
+		})
+
+		t.Run("with --watch, a refresh that cannot reach GitHub writes its line to the standard error and nothing to the standard output, and an interrupt in the wait after it ends the command with exit status 1", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusBadGateway, `{"message":"Server Error","status":"502"}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1"})
+			watching, interrupt := context.WithTimeout(context.Background(), 2*time.Second)
+			t.Cleanup(interrupt)
+			stderr := &interruptAtWrite{interrupt: interrupt}
+			var stdout bytes.Buffer
+
+			code := cli.Run(watching, []string{"gh-pipeline", "--watch", "--json", "main"}, &stdout, stderr)
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout.String())
+			require.Regexp(t, `^\d\d:\d\d:\d\d  the refresh cannot reach GitHub: github.com answered 502: Server Error; the next refresh tries again in 15s\nthe watch stopped before the pipeline ended\n$`, stderr.text.String())
+		})
+
+		t.Run("with --watch, a commit with no run that came in one push with a newer commit prints the document that names the newer commit in pushedWith at the first refresh, and exits with 0", func(t *testing.T) {
+			answerPushedWith(t)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--watch", "--json", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Empty(t, stderr)
+			require.JSONEq(t, pushedWithDocument, stdout)
+		})
+	})
+
 	t.Run("serve", func(t *testing.T) {
 		t.Run("starts the board with the data folder, the public address and the listen address of the flags, and exits with 0 when the process stops", func(t *testing.T) {
 			useServeEnv(t, nil)

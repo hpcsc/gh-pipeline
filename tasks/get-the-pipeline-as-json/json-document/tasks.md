@@ -249,25 +249,25 @@ end and its refresh errors to the error output, and `internal/cli/watch/watch_te
 exit status is the same as for `--watch` alone.
 
 **Acceptance Criteria:**
-- [ ] `--help` lists `--json`, with a usage that says it prints the pipeline as one JSON document, and with `--watch`
+- [x] `--help` lists `--json`, with a usage that says it prints the pipeline as one JSON document, and with `--watch`
   prints it once when the pipeline ends.
-- [ ] `gh pipeline --json main` with the runs of `testdata/runs.json` prints the whole document of that pipeline (the
+- [x] `gh pipeline --json main` with the runs of `testdata/runs.json` prints the whole document of that pipeline (the
   test compares all of it), nothing to the standard error, and exits with 0. The document links Deploy to CI with the
   rule `derived`, and Notify to Deploy with the rule `earlier attempt`, and gives the YAML keys of the jobs of Deploy
   and Notify from their workflow files.
-- [ ] An `issue_comment` run is in `otherRuns` and not in `runs`.
-- [ ] A commit with no run and a newer commit of its push prints the document with `pushedWith`, and exits with 0.
-- [ ] A rate limit while the command reads the runs prints nothing to the standard output, the message of the rate
+- [x] An `issue_comment` run is in `otherRuns` and not in `runs`.
+- [x] A commit with no run and a newer commit of its push prints the document with `pushedWith`, and exits with 0.
+- [x] A rate limit while the command reads the runs prints nothing to the standard output, the message of the rate
   limit to the standard error, and exits with 1.
-- [ ] `--watch --json` outside a terminal prints the document of the last refresh once, with no result line and nothing
+- [x] `--watch --json` outside a terminal prints the document of the last refresh once, with no result line and nothing
   to the standard error. It exits with 1 for the pipeline of `testdata/runs_of_a_chain.json`, whose Deploy failed, and
   with 0 for the pipeline of `testdata/runs_that_passed.json`.
-- [ ] `--watch --json` with `GH_FORCE_TTY` writes no control sequence of a terminal, and only the document.
-- [ ] `--watch --json` with a refresh that cannot reach GitHub writes its line to the standard error and nothing to the
+- [x] `--watch --json` with `GH_FORCE_TTY` writes no control sequence of a terminal, and only the document.
+- [x] `--watch --json` with a refresh that cannot reach GitHub writes its line to the standard error and nothing to the
   standard output, and an interrupt in the wait after it ends the command with exit status 1.
-- [ ] `--watch --json` for a commit with no run that came in one push with a newer commit prints the document with
+- [x] `--watch --json` for a commit with no run that came in one push with a newer commit prints the document with
   `pushedWith` at the first refresh, and exits with 0.
-- [ ] The tests of the text output and of `--watch` without `--json` pass with no change.
+- [x] The tests of the text output and of `--watch` without `--json` pass with no change.
 
 **Affected Files/Modules:**
 - `internal/cli/root.go` — the `--json` flag; `printPipeline` writes the document, or starts the watch with the JSON

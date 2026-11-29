@@ -74,7 +74,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Print the JSON document with --json, also at the end of --watch",
       "language": "Go",
       "testable": true,

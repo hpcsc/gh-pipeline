@@ -17,6 +17,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/cli/go-gh/v2/pkg/term"
+	"github.com/hpcsc/gh-pipeline/internal/cli/document"
 	"github.com/hpcsc/gh-pipeline/internal/cli/text"
 	"github.com/hpcsc/gh-pipeline/internal/cli/version"
 	"github.com/hpcsc/gh-pipeline/internal/cli/watch"
@@ -58,6 +59,10 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 			&cli.BoolFlag{
 				Name:  "watch",
 				Usage: "show the pipeline again every 15 seconds until it ends, then print its result; exit with 1 when a run failed or was cancelled",
+			},
+			&cli.BoolFlag{
+				Name:  "json",
+				Usage: "print the pipeline as one JSON document; with --watch, print it once when the pipeline ends",
 			},
 		},
 		Arguments: []cli.Argument{
@@ -161,7 +166,7 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return readPipeline(ctx, client, commit)
 	}
 	if cmd.Bool("watch") {
-		watched, err := newWatch(read, cmd.Root().Writer, cmd.Root().ErrWriter).Run(ctx)
+		watched, err := newWatch(cmd, read).Run(ctx)
 		if err != nil {
 			return err
 		}
@@ -175,10 +180,17 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	if cmd.Bool("json") {
+		return document.Write(cmd.Root().Writer, pipelineOfCommit)
+	}
 	return text.Write(cmd.Root().Writer, pipelineOfCommit, time.Now())
 }
 
-func newWatch(read func(context.Context) (pipeline.Pipeline, error), out, errOut io.Writer) *watch.Watch {
+func newWatch(cmd *cli.Command, read func(context.Context) (pipeline.Pipeline, error)) *watch.Watch {
+	out, errOut := cmd.Root().Writer, cmd.Root().ErrWriter
+	if cmd.Bool("json") {
+		return watch.AsJSON(read, out, errOut)
+	}
 	file, isFile := out.(*os.File)
 	if os.Getenv("GH_FORCE_TTY") != "" || isFile && term.IsTerminal(file) {
 		return watch.InTerminal(read, out)
