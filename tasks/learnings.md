@@ -1012,12 +1012,6 @@
 - Observed: watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
 - Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept then refuses until clerk mutants --base <the base of round 1> --since-last-run reads the files that main changed. A clerk mutants run with the new base reads only this run's files and does not satisfy it. That run shows the rows of the other run's code; the other run's accepts, with their reasons, are in .git/clerk/runs/<its run>/mutants-accepted.jsonl, so carry them with clerk mutants accept and name that run. It cost environments-of-reusable-workflows 334 mutants and five accepts, and result-of-the-pipeline 318 mutants and three accepts.
 - Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline, above all when deliverables of two stories land one after the other; rebase onto main before clerk audit run when it moved before the audit
-## clerk land --tasks-file with an archived breakdown archives it again
-- Type: constraint
-- Recorded: 2026-11-29
-- Observed: watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
-- Learning: After clerk land archives the breakdown and stops for a fresh suite, a second clerk land in a repo with other part-built breakdowns reads the open one (here 6 open tasks of another deliverable) and refuses; given the path under tasks/completed/, it passes and moves the breakdown to tasks/completed/completed/ in a new archive commit that the fast-forward takes to main. It happened in environments-of-reusable-workflows and in result-of-the-pipeline; each time a commit with git mv back to tasks/completed/<story>/<deliverable>/ fixed it (b2244d4, 1d2e793). Check git show --stat HEAD before the fast-forward command that clerk land prints.
-- Apply when: Running clerk land a second time in gh-pipeline, after a rebase stop or a reopened step, when it asks which breakdown to land or reports tasks still open that are not this run's
 ## The record of one job of a workflow file in internal/workflow is a declaration
 - Type: convention
 - Recorded: 2026-11-29
