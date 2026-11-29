@@ -11,6 +11,8 @@ import (
 type BranchChange struct {
 	Repository Repository
 	Branch     string
+	Before     string
+	After      string
 }
 
 func ReadBranchChange(delivery Delivery) (BranchChange, bool, error) {
@@ -28,8 +30,15 @@ func ReadBranchChange(delivery Delivery) (BranchChange, bool, error) {
 		return BranchChange{}, false, nil
 	}
 
-	return BranchChange{
+	change := BranchChange{
 		Repository: newRepository(event.GetInstallation().GetID(), &gogithub.Repository{ID: gogithub.Ptr(pushed.GetID()), FullName: gogithub.Ptr(pushed.GetFullName())}),
 		Branch:     branch,
-	}, true, nil
+	}
+	if !event.GetCreated() {
+		change.Before = event.GetBefore()
+	}
+	if !event.GetDeleted() {
+		change.After = event.GetAfter()
+	}
+	return change, true, nil
 }

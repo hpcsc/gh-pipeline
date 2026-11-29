@@ -124,9 +124,9 @@ one write, and `:946-961` keeps only for a row that it holds and says so.
 read the commits of the push.
 
 **Acceptance Criteria:**
-- [ ] A push to a branch gives the SHA before and the SHA after the push.
-- [ ] A push that creates the branch gives no SHA before, and a push that deletes the branch gives no SHA after.
-- [ ] A push of a tag still gives found = false, and a payload that is not JSON still gives an error that names the
+- [x] A push to a branch gives the SHA before and the SHA after the push.
+- [x] A push that creates the branch gives no SHA before, and a push that deletes the branch gives no SHA after.
+- [x] A push of a tag still gives found = false, and a payload that is not JSON still gives an error that names the
   delivery ID.
 
 **Affected Files/Modules:**

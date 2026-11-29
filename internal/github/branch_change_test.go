@@ -16,21 +16,41 @@ func TestBranchChange(t *testing.T) {
 		changed := []struct {
 			name     string
 			delivery github.Delivery
-			branch   string
+			change   github.BranchChange
 		}{
-			{name: "a push to the default branch", delivery: recordedDelivery(t, "push", "push_to_the_default_branch.json"), branch: "main"},
-			{name: "a push to another branch", delivery: recordedDelivery(t, "push", "push_to_another_branch.json"), branch: "retry-declined-cards"},
-			{name: "a push that creates a branch", delivery: recordedDelivery(t, "push", "push_that_creates_a_branch.json"), branch: "retry-declined-cards"},
-			{name: "a push that deletes a branch", delivery: recordedDelivery(t, "push", "push_that_deletes_a_branch.json"), branch: "retry-declined-cards"},
-			{name: "a push to a branch whose name holds a slash", delivery: recordedPushTo(t, "push_to_another_branch.json", "refs/heads/release/1.2"), branch: "release/1.2"},
+			{
+				name:     "a push to the default branch",
+				delivery: recordedDelivery(t, "push", "push_to_the_default_branch.json"),
+				change:   github.BranchChange{Repository: payments, Branch: "main", Before: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", After: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c"},
+			},
+			{
+				name:     "a push to another branch",
+				delivery: recordedDelivery(t, "push", "push_to_another_branch.json"),
+				change:   github.BranchChange{Repository: payments, Branch: "retry-declined-cards", Before: "5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a", After: "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d"},
+			},
+			{
+				name:     "a push that creates a branch",
+				delivery: recordedDelivery(t, "push", "push_that_creates_a_branch.json"),
+				change:   github.BranchChange{Repository: payments, Branch: "retry-declined-cards", After: "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d"},
+			},
+			{
+				name:     "a push that deletes a branch",
+				delivery: recordedDelivery(t, "push", "push_that_deletes_a_branch.json"),
+				change:   github.BranchChange{Repository: payments, Branch: "retry-declined-cards", Before: "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d"},
+			},
+			{
+				name:     "a push to a branch whose name holds a slash",
+				delivery: recordedPushTo(t, "push_to_another_branch.json", "refs/heads/release/1.2"),
+				change:   github.BranchChange{Repository: payments, Branch: "release/1.2", Before: "5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a", After: "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d"},
+			},
 		}
 		for _, push := range changed {
-			t.Run(push.name+" gives its repository with its installation, and the branch with no refs/heads/", func(t *testing.T) {
+			t.Run(push.name+" gives its repository with its installation, the branch with no refs/heads/, and the commits before and after the push", func(t *testing.T) {
 				change, found, err := github.ReadBranchChange(push.delivery)
 
 				require.NoError(t, err)
 				require.True(t, found)
-				require.Equal(t, github.BranchChange{Repository: payments, Branch: push.branch}, change)
+				require.Equal(t, push.change, change)
 			})
 		}
 

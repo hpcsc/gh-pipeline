@@ -24,7 +24,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Give each push to a branch the commits before and after it",
       "language": "Go",
       "testable": true,
