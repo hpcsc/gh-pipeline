@@ -64,7 +64,7 @@
 {{range .Environments}}<tr>
   <th scope="row">{{.Name}}</th>
   {{with .Live}}<td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a>{{with .Subject}}<span class="subject">{{.}}</span>{{end}}</td>
-  <td class="when">{{.DeployedAt}}</td>
+  <td class="when"><time datetime="{{.DeployedAt.Datetime}}">{{.DeployedAt.Text}}</time></td>
   <td><span class="branch">{{.Ref}}</span>{{if .Behind}} <span class="behind{{if .UpToDate}} up-to-date{{end}}">{{.Behind}}</span>{{end}}</td>{{else}}<td class="none">No successful deploy found</td>
   <td class="none">–</td>
   <td class="none">–</td>{{end}}

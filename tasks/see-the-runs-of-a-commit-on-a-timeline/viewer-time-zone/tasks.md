@@ -113,10 +113,10 @@ of each push shows in that zone, also after an update.
 UTC as its `datetime` and its text, so the script of the board shows it in the time zone of the browser.
 
 **Acceptance Criteria:**
-- [ ] The column "Deployed" of each row with a live commit holds a `time` element whose `datetime` is the time of the
+- [x] The column "Deployed" of each row with a live commit holds a `time` element whose `datetime` is the time of the
   deploy in UTC in RFC 3339 form, and whose text is that time in UTC in the layout of the board.
-- [ ] The tests of the rows in UTC pass on the text of the page.
-- [ ] In a browser, the time of each deploy shows in the time zone of the browser, also after an update swaps the
+- [x] The tests of the rows in UTC pass on the text of the page.
+- [x] In a browser, the time of each deploy shows in the time zone of the browser, also after an update swaps the
   table.
 
 **Affected Files/Modules:**

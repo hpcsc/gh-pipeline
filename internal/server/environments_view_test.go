@@ -138,6 +138,24 @@ func TestEnvironmentsView(t *testing.T) {
 			)
 		})
 
+		t.Run("each row with a live commit gives the script of the board the time of its deploy in UTC in RFC 3339 form, also for a time that has another zone, with that time in UTC in the layout of the board as its text, and a row with no live commit gives no time", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments,
+				deployed(1803, "staging", addRetry.SHA, "failure", morning.Add(time.Hour)),
+				deployed(1802, "production", addRetry.SHA, "success", morning),
+				deployed(1801, "dev", addRetry.SHA, "success", morning.In(time.FixedZone("AEDT", 11*60*60)).Add(-2*time.Hour)),
+			)
+
+			page := getAs(board, environmentsPath, viewer)
+
+			require.Equal(t, []shownTime{
+				{datetime: "2026-11-20T07:36:12Z", text: "2026-11-20 07:36 UTC"},
+				{datetime: "2026-11-20T09:36:12Z", text: "2026-11-20 09:36 UTC"},
+			}, shownTimesOf(partOf(t, page.Body.String(), "environments")))
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "staging No successful deploy found")
+		})
+
 		t.Run("each set of matrix values of a deploy job has its own row, named by the environment and the matrix values as the name rule gives them, with the short SHA, the subject, the time, the branch and the count of its own live commit, and its own newer deploy", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)

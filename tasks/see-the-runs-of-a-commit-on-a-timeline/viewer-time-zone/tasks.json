@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Show the time of each deploy on the environments page in the time zone of the viewer",
       "language": "Go",
       "testable": true,

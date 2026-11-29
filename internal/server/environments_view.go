@@ -97,7 +97,7 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 			if err != nil {
 				return nil, err
 			}
-			row.Live = &shownLiveCommit{ShortSHA: live.Commit().ShortSHA(), Subject: live.Subject, Address: address, DeployedAt: live.DeployedAt().UTC().Format(shownTimeLayout), Ref: live.Ref}
+			row.Live = &shownLiveCommit{ShortSHA: live.Commit().ShortSHA(), Subject: live.Subject, Address: address, DeployedAt: newShownTime(live.DeployedAt()), Ref: live.Ref}
 			if behind, found := live.CommitsBehindBranch(); found {
 				row.Live.Behind = v.wordsOf(behind)
 				row.Live.UpToDate = behind.UpToDate()
@@ -161,7 +161,7 @@ type shownLiveCommit struct {
 	ShortSHA   string
 	Subject    string
 	Address    string
-	DeployedAt string
+	DeployedAt shownTime
 	Ref        string
 	Behind     string
 	UpToDate   bool
