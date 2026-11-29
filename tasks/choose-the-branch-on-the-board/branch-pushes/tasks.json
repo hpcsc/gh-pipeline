@@ -43,7 +43,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep each push to a backfilled branch that a delivery gives",
       "language": "Go",
       "testable": true,

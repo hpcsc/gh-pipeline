@@ -85,6 +85,17 @@ func (b *backfiller) markBranchToBackfill(ctx context.Context, repositoryID int6
 	return nil
 }
 
+func (b *backfiller) markWaitingBranchToBackfill(ctx context.Context, repositoryID int64, branch string) error {
+	marked, err := b.store.MarkWaitingBranchToBackfill(ctx, repositoryID, branch)
+	if err != nil {
+		return err
+	}
+	if marked {
+		b.loop.Signal()
+	}
+	return nil
+}
+
 func (b *backfiller) writeDelivered(repositoryID int64, number int, write func() error) error {
 	b.mu.lock()
 	defer b.mu.unlock()

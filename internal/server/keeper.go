@@ -142,20 +142,9 @@ func (k *keeper) KeepPush(ctx context.Context, change github.PushChange) (readEr
 	if !repositoryHeld {
 		return nil, nil
 	}
-	_, newestHeld, err := k.store.Commit(ctx, change.Repository.ID, change.After)
+	commits, newestRuns, newestFiles, readErr, err := k.readPush(ctx, change.Repository, change.Before, change.After)
 	if err != nil {
 		return nil, err
-	}
-
-	var commits []pipeline.Commit
-	var newestRuns []pipeline.Run
-	var newestFiles github.WorkflowFiles
-	client, readErr := k.clients.ForRepository(change.Repository)
-	if readErr == nil {
-		commits, readErr = client.CommitsOfPush(ctx, change.Before, change.After)
-	}
-	if len(commits) > 0 && !newestHeld {
-		newestRuns, newestFiles, readErr = k.readRunsOf(ctx, client, change.After)
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -170,6 +159,55 @@ func (k *keeper) KeepPush(ctx context.Context, change github.PushChange) (readEr
 		k.updates.send(change.Repository.ID)
 	}
 	return nil, nil
+}
+
+func (k *keeper) KeepBranchPush(ctx context.Context, change github.BranchChange) (readErr, err error) {
+	if change.After == "" {
+		return nil, nil
+	}
+	if err := k.backfiller.markWaitingBranchToBackfill(ctx, change.Repository.ID, change.Branch); err != nil {
+		return nil, err
+	}
+	keepsPushes, err := k.store.KeepsPushesOf(ctx, change.Repository.ID, change.Branch)
+	if err != nil {
+		return nil, err
+	}
+	if !keepsPushes {
+		return nil, nil
+	}
+	commits, newestRuns, newestFiles, readErr, err := k.readPush(ctx, change.Repository, change.Before, change.After)
+	if err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if readErr != nil {
+		return readErr, k.backfiller.markBranchToBackfill(ctx, change.Repository.ID, change.Branch)
+	}
+	kept, err := k.store.KeepBranchPush(ctx, change.Repository.ID, change.Branch, commits, newestRuns, newestFiles)
+	if err != nil {
+		return nil, err
+	}
+	if kept {
+		k.updates.send(change.Repository.ID)
+	}
+	return nil, nil
+}
+
+func (k *keeper) readPush(ctx context.Context, repository github.Repository, before, after string) (commits []pipeline.Commit, newestRuns []pipeline.Run, newestFiles github.WorkflowFiles, readErr, err error) {
+	_, newestHeld, err := k.store.Commit(ctx, repository.ID, after)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	client, readErr := k.clients.ForRepository(repository)
+	if readErr == nil {
+		commits, readErr = client.CommitsOfPush(ctx, before, after)
+	}
+	if len(commits) > 0 && !newestHeld {
+		newestRuns, newestFiles, readErr = k.readRunsOf(ctx, client, after)
+	}
+	return commits, newestRuns, newestFiles, readErr, nil
 }
 
 func (k *keeper) readRunsOf(ctx context.Context, client *github.Client, sha string) ([]pipeline.Run, github.WorkflowFiles, error) {

@@ -155,22 +155,22 @@ SHA before for a push that creates the branch.
 branch, with the runs of its newest commit when the store did not hold it, and the open pages get an update.
 
 **Acceptance Criteria:**
-- [ ] A push delivery to a backfilled branch keeps each commit of the push as a commit of the branch within a few
+- [x] A push delivery to a backfilled branch keeps each commit of the push as a commit of the branch within a few
   seconds, with the runs, jobs and workflow files of its newest commit when the store did not hold that commit, and
   sends an update to each open page of the repository. The reads are those of a push to the default branch: the compare,
   the commit alone for a push that creates the branch or for two commits with no common ancestor, and the newest 250
   commits of a larger push.
-- [ ] A push to a branch that is not backfilled, a push to a branch that waits for its backfill, a push that deletes a
+- [x] A push to a branch that is not backfilled, a push to a branch that waits for its backfill, a push that deletes a
   branch and a push of a tag keep no commit and read no compare.
-- [ ] The delivery still reads again the commits behind of the live deployments of its branch.
-- [ ] A refused read, or a read with no answer within 10 seconds, keeps no commit of the push, logs the repository, the
+- [x] The delivery still reads again the commits behind of the live deployments of its branch.
+- [x] A refused read, or a read with no answer within 10 seconds, keeps no commit of the push, logs the repository, the
   branch, the delivery ID and the cause, counts the delivery as worked, and marks the branch to backfill, so its backfill
   reads its newest 50 commits again. A mark that comes while the backfill of that branch runs makes the backfiller
   backfill it again after that backfill.
-- [ ] An error of the store at the keep, or at the mark to backfill, makes the worker try the delivery again, and the
+- [x] An error of the store at the keep, or at the mark to backfill, makes the worker try the delivery again, and the
   commits are kept, or the branch is marked, when the store works again.
-- [ ] A push to the default branch is kept as before.
-- [ ] Each test runs the board in `testing/synctest`.
+- [x] A push to the default branch is kept as before.
+- [x] Each test runs the board in `testing/synctest`.
 
 **Affected Files/Modules:**
 - `internal/server/keeper.go` — the keep of a push to a backfilled branch.

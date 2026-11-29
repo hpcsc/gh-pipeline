@@ -1102,8 +1102,8 @@ func TestWorker(t *testing.T) {
 			name    string
 			payload func(t *testing.T) string
 		}{
-			{name: "a push to another branch", payload: func(t *testing.T) string { return recordedPayload(t, "push_to_another_branch.json") }},
-			{name: "a push that creates another branch", payload: func(t *testing.T) string { return recordedPayload(t, "push_that_creates_a_branch.json") }},
+			{name: "a push to another branch that the board did not backfill", payload: func(t *testing.T) string { return recordedPayload(t, "push_to_another_branch.json") }},
+			{name: "a push that creates another branch that the board did not backfill", payload: func(t *testing.T) string { return recordedPayload(t, "push_that_creates_a_branch.json") }},
 			{name: "a push that deletes a branch", payload: func(t *testing.T) string { return recordedPayload(t, "push_that_deletes_a_branch.json") }},
 			{name: "a push of a tag with the name of the default branch", payload: func(t *testing.T) string { return recordedPayload(t, "push_of_a_tag.json") }},
 			{name: "a push to the default branch of a repository that the store does not hold", payload: func(t *testing.T) string {
@@ -1536,6 +1536,477 @@ func TestWorker(t *testing.T) {
 				}
 				require.ElementsMatch(t, compared, requestsOf(gitHub, "/compare/"))
 				requireLogged(t, log, `level=WARN msg="the board reads again the commits behind of only some live deployments of a branch: the newest first" repository=octo-org/payments branch=release/1.2 read=50 left_out=1`)
+			})
+		})
+
+		declinedCards := pipeline.Branch{Name: "retry-declined-cards", NewestRunAt: pushedAt.Add(-time.Hour)}
+		startDeclines := pipeline.Commit{SHA: "5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a", Subject: "Start the retry of declined cards", Author: "Grace Hopper", CommittedAt: pushedAt.Add(-3 * time.Minute), Parents: []string{addRetryToPayments.SHA}}
+		countDeclines := pipeline.Commit{SHA: "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d", Subject: "Count the declines of a card", Author: "Mona Lisa", CommittedAt: pushedAt.Add(-2 * time.Minute), Parents: []string{startDeclines.SHA}}
+		retryOnceMore := pipeline.Commit{SHA: "2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d", Subject: "Retry a declined card once more", Author: "Mona Lisa", CommittedAt: pushedAt.Add(-time.Minute), Parents: []string{countDeclines.SHA}}
+		compareOfTheBranchPush := fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s Bearer %s", startDeclines.SHA, retryOnceMore.SHA, tokenOfOctoOrg)
+		gitHubOfTheBranchPush := func(runsOfTheNewest ...pipeline.Run) *fakeGitHub {
+			return gitHubOfPayments().
+				answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, startDeclines.SHA, retryOnceMore.SHA, countDeclines, retryOnceMore).
+				answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryOnceMore.SHA, runsOfTheNewest...).
+				answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, retryOnceMore.SHA, ".github/workflows/ci.yml", ciWorkflow)
+		}
+		keepBackfilledBranch := func(t *testing.T, dataFolder string, branch pipeline.Branch, commit pipeline.Commit, runs ...pipeline.Run) {
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepBranches(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Branch{branch}))
+			require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, branch.Name))
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), paymentsOfOctoOrg.ID, branch.Name, commit, runs, nil))
+			require.NoError(t, opened.MarkBranchBackfilled(context.Background(), paymentsOfOctoOrg.ID, branch.Name, time.Now(), []string{commit.SHA}))
+		}
+
+		t.Run("a push to a backfilled branch keeps each commit of the push as a commit of the branch within a few seconds, with the runs, jobs and workflow files of its newest commit, and the open pages of the repository get an update", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				board := boardWithCommit(t, dataFolder, gitHubOfTheBranchPush(queuedCI(createdAt)), io.Discard)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				run(t, board)
+				stream := openStream(board, "/repositories/octo-org/payments/updates", signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postedAt := time.Now()
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				requireUpdateWithin(t, stream, postedAt, time.Second)
+				requireNoDeliveryToWork(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{retryOnceMore, countDeclines, startDeclines}, branchCommitsIn(t, opened, paymentsOfOctoOrg, declinedCards.Name))
+				require.Equal(t, []pipeline.Run{queuedCI(createdAt)}, runsIn(t, opened, paymentsOfOctoOrg, retryOnceMore.SHA))
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, opened, paymentsOfOctoOrg, retryOnceMore.SHA))
+				require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, countDeclines.SHA))
+				require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, opened, paymentsOfOctoOrg))
+			})
+		})
+
+		t.Run("a reload of the page of the backfilled branch lists the push at the top, selected, with +1 in push for its older commit, as the page of the default branch does", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				board := boardWithCommit(t, dataFolder, gitHubOfTheBranchPush(queuedCI(createdAt)), io.Discard)
+				pushedBefore := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Actor: "grace", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: createdAt.Add(-time.Hour)}
+				require.NoError(t, storeIn(t, dataFolder).KeepDefaultBranch(context.Background(), paymentsOfOctoOrg.ID, "main"))
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines, pushedBefore)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				page := getAs(board, "/repositories/octo-org/payments?branch=retry-declined-cards", signIn(t, board, "a1b2c3")).Body.String()
+				requireInOrder(t, rowsOf(page), "Retry a declined card once more", "+1 in push", "Start the retry of declined cards")
+				require.Equal(t, []string{"2e1d0c9"}, markedRows(page))
+			})
+		})
+
+		t.Run("a newest commit of a push to a backfilled branch that the store held as the head commit of a pull request joins the commits of the branch and keeps its runs, with no read of runs", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheBranchPush()
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				reviewed := pipeline.Run{ID: 30433600, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "pull_request", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: time.Now().Add(-2 * time.Hour).UTC().Truncate(time.Second)}
+				pullRequest := pipeline.PullRequest{Number: 62, Title: "Retry a declined card once more", URL: "https://github.com/octo-org/payments/pull/62", HeadSHA: retryOnceMore.SHA}
+				require.NoError(t, storeIn(t, dataFolder).KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, pullRequest, retryOnceMore, []pipeline.Run{reviewed}, nil))
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{retryOnceMore, countDeclines, startDeclines}, branchCommitsIn(t, opened, paymentsOfOctoOrg, declinedCards.Name))
+				require.Equal(t, []pipeline.Run{reviewed}, runsIn(t, opened, paymentsOfOctoOrg, retryOnceMore.SHA))
+				require.Empty(t, requestsOf(gitHub, "/actions/runs?"))
+			})
+		})
+
+		t.Run("a push to a backfilled branch whose compare lists no commit, as for a force push back to an older commit, keeps no commit, reads no runs and sends no update", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().
+					answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, startDeclines.SHA, retryOnceMore.SHA).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryOnceMore.SHA, queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				run(t, board)
+				stream := openStream(board, "/repositories/octo-org/payments/updates", signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postedAt := time.Now()
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				time.Sleep(1500 * time.Millisecond)
+				require.Empty(t, updatesAfter(stream, postedAt))
+				require.Equal(t, []pipeline.Commit{startDeclines}, branchCommitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, declinedCards.Name))
+				require.Len(t, requestsOf(gitHub, "/compare/"), 1)
+				require.Empty(t, requestsOf(gitHub, "/actions/runs?"))
+			})
+		})
+
+		notKept := []struct {
+			name   string
+			branch func(t *testing.T, dataFolder string)
+			post   func(t *testing.T, board *server.Server)
+			after  store.HeldBranch
+		}{
+			{
+				name: "a push to a branch that the board did not backfill, which marks no backfill of the branch",
+				branch: func(t *testing.T, dataFolder string) {
+					require.NoError(t, storeIn(t, dataFolder).KeepBranches(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Branch{declinedCards}))
+				},
+				post: func(t *testing.T, board *server.Server) {
+					postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+				},
+				after: store.HeldBranch{},
+			},
+			{
+				name: "a push to a backfilled branch that waits for its backfill, which still waits",
+				branch: func(t *testing.T, dataFolder string) {
+					keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+					require.NoError(t, storeIn(t, dataFolder).MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, declinedCards.Name))
+				},
+				post: func(t *testing.T, board *server.Server) {
+					postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+				},
+				after: store.HeldBranch{ToBackfill: true, Backfilled: true},
+			},
+			{
+				name: "a push that deletes a backfilled branch, which marks no backfill of the branch",
+				branch: func(t *testing.T, dataFolder string) {
+					keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				},
+				post: func(t *testing.T, board *server.Server) {
+					postRecorded(t, board, "delivery-1", "push", "push_that_deletes_a_branch.json")
+				},
+				after: store.HeldBranch{Backfilled: true},
+			},
+			{
+				name: "a push of a tag with the name of a backfilled branch, which marks no backfill of the branch",
+				branch: func(t *testing.T, dataFolder string) {
+					keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				},
+				post: func(t *testing.T, board *server.Server) {
+					postPushWith(t, board, "delivery-1", "push_to_another_branch.json", map[string]any{"ref": "refs/tags/retry-declined-cards"})
+				},
+				after: store.HeldBranch{Backfilled: true},
+			},
+		}
+		for _, push := range notKept {
+			t.Run(push.name+", keeps no commit of the branch, reads no compare, and counts as worked", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfTheBranchPush()
+					board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+					push.branch(t, dataFolder)
+					run(t, board)
+
+					push.post(t, board)
+
+					requireNoDeliveryToWork(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					for _, sha := range []string{retryOnceMore.SHA, countDeclines.SHA} {
+						_, held, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, sha)
+						require.NoError(t, err)
+						require.False(t, held)
+					}
+					require.Empty(t, requestsOf(gitHub, "/compare/"))
+					require.Equal(t, push.after, branchIn(t, opened, paymentsOfOctoOrg, declinedCards.Name))
+				})
+			})
+		}
+
+		t.Run("a push to a branch whose backfill runs, after the backfill read the newest commit of the branch, gives the mark of the branch a new time, so the backfill after it keeps the commits of the push", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, declinedCards.Name, startDeclines.SHA).
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, startDeclines.SHA, startDeclines).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, startDeclines.SHA)
+				held := &holdingGitHub{gitHub: gitHub, held: "/commits?per_page=50", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepBranches(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Branch{declinedCards}))
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, declinedCards.Name))
+				run(t, board)
+				within(t, held.arrived)
+				time.Sleep(time.Second)
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+				requireNoDeliveryToWork(t, dataFolder)
+				gitHub.
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, declinedCards.Name, retryOnceMore.SHA).
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, retryOnceMore.SHA, retryOnceMore, countDeclines, startDeclines).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryOnceMore.SHA).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, countDeclines.SHA)
+
+				close(held.release)
+
+				shasOfTheBranch := func() []string {
+					var shas []string
+					for _, commit := range branchCommitsIn(t, opened, paymentsOfOctoOrg, declinedCards.Name) {
+						shas = append(shas, commit.SHA)
+					}
+					return shas
+				}
+				assert.Eventually(t, func() bool { return len(shasOfTheBranch()) == 3 }, 5*time.Second, 10*time.Millisecond)
+				require.ElementsMatch(t, []string{retryOnceMore.SHA, countDeclines.SHA, startDeclines.SHA}, shasOfTheBranch())
+				require.Equal(t, store.HeldBranch{Backfilled: true}, branchIn(t, opened, paymentsOfOctoOrg, declinedCards.Name))
+				require.Empty(t, requestsOf(gitHub, "/compare/"))
+			})
+		})
+
+		t.Run("a push to a branch that waits for no backfill starts no backfill of a branch that waits, so a backfill that stopped starts again only within its hour", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfTheBranchPush()
+				board := boardWithCommit(t, dataFolder, gitHub, log)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepBranches(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: pushedAt.Add(-time.Hour)}}))
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, "release/1.2"))
+				run(t, board)
+				requireLogged(t, log, `msg="the backfill of a branch stopped, and starts again within an hour" repository=octo-org/payments branch=release/1.2`)
+				synctest.Wait()
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				synctest.Wait()
+				require.Len(t, requestsOf(gitHub, "/commits/heads/release/1.2"), 1)
+			})
+		})
+
+		t.Run("an error of the store at the mark of a branch that waits for its backfill makes the worker try the push again, and the delivery counts as worked when the store works again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfTheBranchPush()
+				board := boardWithCommit(t, dataFolder, gitHub, log)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				require.NoError(t, storeIn(t, dataFolder).MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, declinedCards.Name))
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_branch_marks BEFORE UPDATE OF backfill_asked_at ON branches BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				execute(t, operator, `DROP TRIGGER refuse_branch_marks`)
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Empty(t, requestsOf(gitHub, "/compare/"))
+			})
+		})
+
+		t.Run("a push to the default branch keeps its commits as commits of the default branch only, as before, also when the store holds that branch as a backfilled branch, as after a rename of the default branch on GitHub", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := boardWithCommit(t, dataFolder, gitHubOfThePush(), io.Discard)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepDefaultBranch(context.Background(), paymentsOfOctoOrg.ID, "trunk"))
+				require.NoError(t, opened.KeepBranches(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Branch{{Name: "main", NewestRunAt: pushedAt.Add(-time.Hour)}}))
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, "main"))
+				require.NoError(t, opened.KeepBranchCommit(context.Background(), paymentsOfOctoOrg.ID, "main", addRetryToPayments, nil, nil))
+				require.NoError(t, opened.MarkBranchBackfilled(context.Background(), paymentsOfOctoOrg.ID, "main", time.Now(), []string{addRetryToPayments.SHA}))
+				require.Equal(t, store.HeldBranch{Backfilled: true}, branchIn(t, opened, paymentsOfOctoOrg, "main"))
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{retryDeclined, readScheme, addRetryToPayments}, commitsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Commit{addRetryToPayments}, branchCommitsIn(t, opened, paymentsOfOctoOrg, "main"))
+			})
+		})
+
+		t.Run("a push to a backfilled branch that is the branch of a live deployment keeps the push, and the commits behind of the live deployment come from a new read of GitHub", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheBranchPush().answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, startDeclines.SHA, declinedCards.Name, "ahead", 2)
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				live := liveOn(1807, "production", startDeclines.SHA, declinedCards.Name, pipeline.CommitsBehind{Count: 0, OnBranch: true})
+				holdDeployments(t, dataFolder, live)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{retryOnceMore, countDeclines, startDeclines}, branchCommitsIn(t, opened, paymentsOfOctoOrg, declinedCards.Name))
+				live.Subject = startDeclines.Subject
+				require.Equal(t, []pipeline.Deployment{withBehind(live, pipeline.CommitsBehind{Count: 2, OnBranch: true})}, deploymentsIn(t, opened, paymentsOfOctoOrg))
+			})
+		})
+
+		t.Run("a branch that is marked to backfill while the worker reads the push keeps no commit of the push, and the open pages of the repository get no update", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheBranchPush()
+				held := &holdingGitHub{gitHub: gitHub, held: "/compare/", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				run(t, board)
+				stream := openStream(board, "/repositories/octo-org/payments/updates", signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+				within(t, held.arrived)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, declinedCards.Name))
+				releasedAt := time.Now()
+
+				close(held.release)
+
+				requireNoDeliveryToWork(t, dataFolder)
+				time.Sleep(1500 * time.Millisecond)
+				require.Empty(t, updatesAfter(stream, releasedAt))
+				require.Equal(t, []pipeline.Commit{startDeclines}, branchCommitsIn(t, opened, paymentsOfOctoOrg, declinedCards.Name))
+			})
+		})
+
+		t.Run("each read of GitHub for a push to a backfilled branch ends after 10 seconds with no answer", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheBranchPush(queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second)))
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Len(t, gitHub.timesLeftOfRequests(), 5)
+				for _, timeLeft := range gitHub.timesLeftOfRequests() {
+					require.Greater(t, timeLeft, 9*time.Second)
+					require.LessOrEqual(t, timeLeft, 10*time.Second)
+				}
+			})
+		})
+
+		refusedBranchReads := []struct {
+			name    string
+			request string
+		}{
+			{name: "the compare of the push", request: compareOfTheBranchPush},
+			{name: "the runs of the newest commit", request: fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha=%s&per_page=100 Bearer %s", retryOnceMore.SHA, tokenOfOctoOrg)},
+			{name: "the jobs of a run of the newest commit", request: jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642)},
+			{name: "the workflow file of a run of the newest commit", request: fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref=%s Bearer %s", retryOnceMore.SHA, tokenOfOctoOrg)},
+		}
+		for _, refused := range refusedBranchReads {
+			t.Run("when GitHub refuses "+refused.name+" of a push to a backfilled branch, the push keeps no commit, the log names the repository, the branch, the delivery ID and the cause, the delivery counts as worked, and the backfill reads the branch again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfTheBranchPush(queuedCI(time.Now().Add(-time.Hour).UTC().Truncate(time.Second))).
+						answer(refused.request, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+					board := boardWithCommit(t, dataFolder, gitHub, log)
+					keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+					requireNoDeliveryToWork(t, dataFolder)
+					requireLogged(t, log, `level=WARN msg="the worker cannot read the commits of a push to a backfilled branch from GitHub, keeps none of them, and marks the branch to backfill" repository=octo-org/payments branch=retry-declined-cards delivery=delivery-1 error="github.com answered 500: Server Error"`)
+					requireLogged(t, log, `msg="the backfill of a branch stopped, and starts again within an hour" repository=octo-org/payments branch=retry-declined-cards`)
+					opened := storeIn(t, dataFolder)
+					require.Equal(t, []pipeline.Commit{startDeclines}, branchCommitsIn(t, opened, paymentsOfOctoOrg, declinedCards.Name))
+					require.Equal(t, store.HeldBranch{ToBackfill: true, Backfilled: true}, branchIn(t, opened, paymentsOfOctoOrg, declinedCards.Name))
+					require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+				})
+			})
+		}
+
+		branchStoreErrors := []struct {
+			name    string
+			prepare func(t *testing.T, opened *store.Store)
+			refuse  string
+			restore string
+		}{
+			{
+				name:    "the read of the branch",
+				prepare: func(t *testing.T, opened *store.Store) {},
+				refuse:  `ALTER TABLE branches RENAME TO branches_aside`,
+				restore: `ALTER TABLE branches_aside RENAME TO branches`,
+			},
+			{
+				name: "the read of the newest commit",
+				prepare: func(t *testing.T, opened *store.Store) {
+					pullRequest := pipeline.PullRequest{Number: 62, Title: "Retry a declined card once more", URL: "https://github.com/octo-org/payments/pull/62", HeadSHA: retryOnceMore.SHA}
+					require.NoError(t, opened.KeepOpenPullRequest(context.Background(), paymentsOfOctoOrg.ID, pullRequest, retryOnceMore, nil, nil))
+				},
+				refuse:  `UPDATE commits SET parents = 'not JSON' WHERE sha = '` + retryOnceMore.SHA + `'`,
+				restore: `UPDATE commits SET parents = '[]' WHERE sha = '` + retryOnceMore.SHA + `'`,
+			},
+		}
+		for _, storeError := range branchStoreErrors {
+			t.Run("an error of the store at "+storeError.name+" of a push to a backfilled branch makes the worker try the push again before it reads GitHub, and the commits are kept when the store works again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfTheBranchPush()
+					board := boardWithCommit(t, dataFolder, gitHub, log)
+					keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+					storeError.prepare(t, storeIn(t, dataFolder))
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, storeError.refuse)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Empty(t, requestsOf(gitHub, "/compare/"))
+					execute(t, operator, storeError.restore)
+					requireNoDeliveryToWork(t, dataFolder)
+					require.Equal(t, []pipeline.Commit{retryOnceMore, countDeclines, startDeclines}, branchCommitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, declinedCards.Name))
+				})
+			})
+		}
+
+		t.Run("an error of the store at the keep of a push to a backfilled branch makes the worker try the push again, and the commits are kept when the store works again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardWithCommit(t, dataFolder, gitHubOfTheBranchPush(), log)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_branch_commits BEFORE INSERT ON branch_commits BEGIN SELECT RAISE(ABORT, 'the store refuses commits of a branch'); END`)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, []pipeline.Commit{startDeclines}, branchCommitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, declinedCards.Name))
+				execute(t, operator, `DROP TRIGGER refuse_branch_commits`)
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{retryOnceMore, countDeclines, startDeclines}, branchCommitsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, declinedCards.Name))
+			})
+		})
+
+		t.Run("an error of the store at the mark to backfill after a refusal of GitHub makes the worker try the push to a backfilled branch again, and the branch is marked to backfill when the store works again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfTheBranchPush().answer(compareOfTheBranchPush, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := boardWithCommit(t, dataFolder, gitHub, log)
+				keepBackfilledBranch(t, dataFolder, declinedCards, startDeclines)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `CREATE TRIGGER refuse_branch_marks BEFORE UPDATE OF backfill_asked_at ON branches BEGIN SELECT RAISE(ABORT, 'the store refuses to mark'); END`)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_another_branch.json")
+
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, store.HeldBranch{Backfilled: true}, branchIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, declinedCards.Name))
+				execute(t, operator, `DROP TRIGGER refuse_branch_marks`)
+				requireNoDeliveryToWork(t, dataFolder)
+				require.Equal(t, store.HeldBranch{ToBackfill: true, Backfilled: true}, branchIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, declinedCards.Name))
+				require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
 			})
 		})
 	})

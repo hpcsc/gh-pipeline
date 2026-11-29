@@ -91,11 +91,11 @@ func (w *worker) work(ctx context.Context, delivery github.Delivery) error {
 		return w.keepJob(ctx, delivery.ID, jobChange)
 	}
 
-	pushChange, found, err := github.ReadPushChange(delivery)
+	pushChange, toDefaultBranch, err := github.ReadPushChange(delivery)
 	if err != nil {
 		return w.skipUnreadable(ctx, delivery.ID, err)
 	}
-	if found {
+	if toDefaultBranch {
 		if err := w.keepPush(ctx, delivery.ID, pushChange); err != nil {
 			return err
 		}
@@ -106,6 +106,11 @@ func (w *worker) work(ctx context.Context, delivery github.Delivery) error {
 		return w.skipUnreadable(ctx, delivery.ID, err)
 	}
 	if found {
+		if !toDefaultBranch {
+			if err := w.keepBranchPush(ctx, delivery.ID, branchChange); err != nil {
+				return err
+			}
+		}
 		return w.keepCommitsBehind(ctx, delivery.ID, branchChange)
 	}
 
@@ -162,6 +167,14 @@ func (w *worker) keepPush(ctx context.Context, deliveryID string, change github.
 	readErr, err := w.keeper.KeepPush(ctx, change)
 	if readErr != nil {
 		w.config.Log.Warn("the worker cannot read the commits of a push from GitHub, keeps none of them, and marks the repository to backfill", "repository", change.Repository.FullName(), "delivery", deliveryID, "error", readErr)
+	}
+	return err
+}
+
+func (w *worker) keepBranchPush(ctx context.Context, deliveryID string, change github.BranchChange) error {
+	readErr, err := w.keeper.KeepBranchPush(ctx, change)
+	if readErr != nil {
+		w.config.Log.Warn("the worker cannot read the commits of a push to a backfilled branch from GitHub, keeps none of them, and marks the branch to backfill", "repository", change.Repository.FullName(), "branch", change.Branch, "delivery", deliveryID, "error", readErr)
 	}
 	return err
 }
