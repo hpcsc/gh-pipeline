@@ -184,7 +184,8 @@
     <div class="bottom">{{template "runs" .Pipeline}}{{if .OlderCount}}<span class="chip">+{{.OlderCount}} in push</span>{{end}}{{template "live" .Pipeline}}</div>
   </li>
 {{end}}</ol>
-{{else if .ShowsOtherBranch}}<p>The board holds no commit of this branch yet.</p>
+{{else if and .ShowsOtherBranch (not .Backfilled)}}<p>The board reads the last 50 commits of this branch from GitHub, and shows them when the read ends.</p>
+{{else if .ShowsOtherBranch}}<p>GitHub held no branch with this name when the board read it.</p>
 {{else if .FullName}}<p>The board holds no commit of this repository yet.</p>
 {{end}}{{if .OpenPullRequests}}<h3>Open pull requests</h3>
 <ol>

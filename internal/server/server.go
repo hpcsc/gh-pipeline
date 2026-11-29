@@ -139,12 +139,12 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /signin/done", s.signIns.complete)
 	s.routes.HandleFunc("POST /signout", s.signIns.signOut)
 	s.updates = newUpdates(s.signIns)
-	s.handleViews(s.signIns, publicAddress, setup)
+	backfiller := newBackfiller(config, setup.ended, newClients(config, setup, backfillCallTimeout), s.store, s.updates)
+	s.handleViews(s.signIns, publicAddress, setup, backfiller)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
-	backfiller := newBackfiller(config, setup.ended, newClients(config, setup, backfillCallTimeout), s.store, s.updates)
 	loops := []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
 	if config.Poll {
 		installationsClient := *config.HTTPClient
@@ -193,10 +193,10 @@ func newInLocalMode(config Config) (*Server, error) {
 	})
 	viewer := newLocalViewer(config.Repositories, session)
 	s.updates = newUpdates(viewer)
-	s.handleViews(viewer, &url.URL{Path: "/"}, nil)
 	alwaysReady := func() bool { return true }
 	rateLimitStop := github.NewRateLimitStop(unusedShareOfTheLocalMode)
 	backfiller = newBackfiller(config, alwaysReady, newSessionClients(config, session, rateLimitStop, backfillCallTimeout), s.store, s.updates)
+	s.handleViews(viewer, &url.URL{Path: "/"}, nil, backfiller)
 	clients := newSessionClients(config, session, rateLimitStop, gitHubCallTimeout)
 	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfTheLocalMode)
 	s.jobs = []func(context.Context){
@@ -294,10 +294,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.routes.ServeHTTP(w, r)
 }
 
-func (s *Server) handleViews(viewers viewers, linksFrom *url.URL, setup *setup) {
+func (s *Server) handleViews(viewers viewers, linksFrom *url.URL, setup *setup, backfiller *backfiller) {
 	scripts := newScripts()
 	s.routes.HandleFunc("GET /scripts/", scripts.serve)
-	commitsView := newCommitsView(s.config, linksFrom, viewers, s.store, scripts)
+	commitsView := newCommitsView(s.config, linksFrom, viewers, s.store, scripts, backfiller)
 	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, viewers, commitsView).show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
 	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)

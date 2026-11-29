@@ -861,7 +861,7 @@ func TestCommitsView(t *testing.T) {
 			require.Contains(t, textOf(partOf(t, page.Body.String(), "commits")), "Pushes to fix/a#b+c%d&e")
 		})
 
-		t.Run("the page of a repository with another branch in the address shows that branch: the selector marks its entry, the heading of the list names it, the list shows no push and says that the board holds no commit of the branch yet, and the page selects no commit", func(t *testing.T) {
+		t.Run("the page of a repository with another branch in the address shows that branch: the selector marks its entry, the heading of the list names it, the list shows no push and says that the board reads the commits of the branch, and the page selects no commit", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
@@ -876,7 +876,7 @@ func TestCommitsView(t *testing.T) {
 				{name: "main", address: paymentsAddress},
 				{name: "release/1.2", address: paymentsAddress + "?branch=release%2F1.2", shown: true},
 			}}, branchSelectorOf(t, body))
-			require.Equal(t, "Pushes to release/1.2 The board holds no commit of this branch yet.", textOf(partOf(t, body, "commits")))
+			require.Equal(t, "Pushes to release/1.2 The board reads the last 50 commits of this branch from GitHub, and shows them when the read ends.", textOf(partOf(t, body, "commits")))
 			require.Empty(t, textOf(partOf(t, body, "commit-header")))
 			require.Empty(t, graphOf(body))
 		})
@@ -893,7 +893,7 @@ func TestCommitsView(t *testing.T) {
 			body := page.Body.String()
 			require.Equal(t, http.StatusOK, page.Code)
 			require.Equal(t, "Branch release/1.2", branchSelectorOf(t, body).shown)
-			require.Equal(t, "Pushes to release/1.2 The board holds no commit of this branch yet.", textOf(partOf(t, body, "commits")))
+			require.Equal(t, "Pushes to release/1.2 The board reads the last 50 commits of this branch from GitHub, and shows them when the read ends.", textOf(partOf(t, body, "commits")))
 			require.Contains(t, textOf(partOf(t, body, "commit-header")), "Add a retry to the payment client Ada Lovelace")
 			require.NotEmpty(t, graphOf(body))
 		})
@@ -956,7 +956,7 @@ func TestCommitsView(t *testing.T) {
 			onRelease := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer).Body.String()
 			onMain := getAs(board, "/repositories/octo-org/payments", viewer).Body.String()
 
-			requireInOrder(t, partOf(t, onRelease, "commits"), "Pushes to release/1.2", "The board holds no commit of this branch yet.", "Open pull requests", "PR #58", "Retry the refund client on a timeout")
+			requireInOrder(t, partOf(t, onRelease, "commits"), "Pushes to release/1.2", "The board reads the last 50 commits of this branch from GitHub", "Open pull requests", "PR #58", "Retry the refund client on a timeout")
 			require.Equal(t, []string{paymentsAddress + "/commits/" + retryHead.SHA + "?branch=release%2F1.2"}, linkAddresses(partOf(t, onRelease, "commits")))
 			requireInOrder(t, partOf(t, onMain, "commits"), "The board holds no commit of this repository yet.", "Open pull requests", "PR #58")
 			require.Equal(t, []string{paymentsAddress + "/commits/" + retryHead.SHA}, linkAddresses(partOf(t, onMain, "commits")))
@@ -975,7 +975,7 @@ func TestCommitsView(t *testing.T) {
 			require.Equal(t, "/repositories/octo-org/payments?branch=release%2F1.2", followOf(t, ofRepository).fetch)
 			require.Equal(t, "/repositories/octo-org/payments/commits/"+addRetry.SHA+"?branch=release%2F1.2", followOf(t, ofCommit).fetch)
 			fetched := getAs(board, followOf(t, ofCommit).fetch, viewer).Body.String()
-			require.Equal(t, "Pushes to release/1.2 The board holds no commit of this branch yet.", textOf(partOf(t, fetched, "commits")))
+			require.Equal(t, "Pushes to release/1.2 The board reads the last 50 commits of this branch from GitHub, and shows them when the read ends.", textOf(partOf(t, fetched, "commits")))
 			require.Equal(t, followOf(t, ofCommit).fetch, followOf(t, fetched).fetch)
 		})
 
@@ -1091,6 +1091,366 @@ func TestCommitsView(t *testing.T) {
 				requireLogged(t, log, `level=ERROR msg="the board cannot read the branches of a repository" repository=octo-org/payments`)
 			})
 		}
+	})
+
+	t.Run("backfill of a branch", func(t *testing.T) {
+		const paymentsAddress = "https://board.example.com/repositories/octo-org/payments"
+		const readsNote = "The board reads the last 50 commits of this branch from GitHub, and shows them when the read ends."
+		now := time.Now().UTC().Truncate(time.Second)
+		release := pipeline.Branch{Name: "release/1.2", NewestRunAt: now.Add(-time.Hour)}
+		hotfix := pipeline.Branch{Name: "hotfix", NewestRunAt: now.Add(-2 * time.Hour)}
+		cut := pipeline.Commit{SHA: "9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d", Subject: "Cut release 1.2", Author: "Grace Hopper", CommittedAt: now.Add(-3 * time.Hour), Parents: []string{addRetry.SHA}}
+		changelog := pipeline.Commit{SHA: "0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e", Subject: "Note release 1.2 in the changelog", Author: "Grace Hopper", CommittedAt: now.Add(-2 * time.Hour), Parents: []string{cut.SHA}}
+		fix := pipeline.Commit{SHA: "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c", Subject: "Fix the refund of release 1.2", Author: "Mona Lisa", CommittedAt: now.Add(-time.Hour), Parents: []string{changelog.SHA}}
+		keepBranches := func(t *testing.T, opened *store.Store, branches ...pipeline.Branch) {
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, branches))
+		}
+		markBranchBackfilled := func(t *testing.T, opened *store.Store, branch pipeline.Branch, keptSHAs ...string) {
+			require.NoError(t, opened.MarkBranchToBackfill(context.Background(), payments.ID, branch.Name))
+			require.NoError(t, opened.MarkBranchBackfilled(context.Background(), payments.ID, branch.Name, time.Now(), keptSHAs))
+		}
+		keepBackfilledRelease := func(t *testing.T, opened *store.Store) {
+			keepBranches(t, opened, release)
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), payments.ID, release.Name, fix, []pipeline.Run{runOf(30600003, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), payments.ID, release.Name, changelog, nil, nil))
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), payments.ID, release.Name, cut, []pipeline.Run{runOf(30600001, "CI", "push", "completed", "failure")}, nil))
+			markBranchBackfilled(t, opened, release, fix.SHA, changelog.SHA, cut.SHA)
+		}
+
+		t.Run("the first page of a branch of the selector that is neither backfilled nor waiting, the page of the repository or of a commit, marks the branch to backfill and says that the board reads its last 50 commits from GitHub", func(t *testing.T) {
+			for _, path := range []string{"/repositories/octo-org/payments?branch=release%2F1.2", "/repositories/octo-org/payments/commits/" + addRetry.SHA + "?branch=release%2F1.2"} {
+				t.Run(path, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+					keepBranches(t, opened, release, hotfix)
+
+					page := getAs(board, path, viewer)
+
+					require.Equal(t, http.StatusOK, page.Code)
+					require.Equal(t, "Pushes to release/1.2 "+readsNote, textOf(partOf(t, page.Body.String(), "commits")))
+					require.Equal(t, []store.HeldBranch{{ToBackfill: true}, {}}, []store.HeldBranch{branchIn(t, opened, payments, release.Name), branchIn(t, opened, payments, hotfix.Name)})
+				})
+			}
+		})
+
+		t.Run("the page of a selected run with a branch of the selector that is neither backfilled nor waiting marks the branch to backfill, and with a backfilled branch it marks the row of the commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			keepBackfilledRelease(t, opened)
+			keepBranches(t, opened, hotfix)
+
+			onHotfix := getAs(board, "/repositories/octo-org/payments/commits/"+addRetry.SHA+"/runs/30433701?branch=hotfix", viewer)
+			onRelease := getAs(board, "/repositories/octo-org/payments/commits/"+cut.SHA+"/runs/30600001?branch=release%2F1.2", viewer)
+
+			require.Equal(t, []int{http.StatusOK, http.StatusOK}, []int{onHotfix.Code, onRelease.Code})
+			require.Equal(t, "Pushes to hotfix "+readsNote, textOf(partOf(t, onHotfix.Body.String(), "commits")))
+			require.Equal(t, store.HeldBranch{ToBackfill: true}, branchIn(t, opened, payments, hotfix.Name))
+			require.Equal(t, []string{"9c0d1e2"}, markedRows(onRelease.Body.String()))
+		})
+
+		t.Run("a page of a branch that waits for its backfill marks nothing again, so the branch keeps its place among the branches that wait", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepBranches(t, opened, release, hotfix)
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), payments.ID, release.Name))
+				time.Sleep(time.Second)
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), payments.ID, hotfix.Name))
+				time.Sleep(time.Second)
+
+				page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer)
+
+				require.Equal(t, "Pushes to release/1.2 "+readsNote, textOf(partOf(t, page.Body.String(), "commits")))
+				branches, err := opened.BranchesToBackfill(context.Background())
+				require.NoError(t, err)
+				require.Equal(t, []string{release.Name, hotfix.Name}, []string{branches[0].Branch, branches[1].Branch})
+			})
+		})
+
+		t.Run("the list of a backfilled branch shows the pushes of its commits newest first by the rule of the pushes over its first-parent chain, each row with the short SHA, the time, the subject, an icon for each run, +N in push and the Live chip, and the page marks nothing to backfill", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepBackfilledRelease(t, opened)
+			keepDeployments(t, opened, deployed(1801, "production", cut.SHA, "success"))
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer)
+
+			commits := partOf(t, page.Body.String(), "commits")
+			require.Equal(t, http.StatusOK, page.Code)
+			requireInOrder(t, textOf(commits),
+				"Pushes to release/1.2",
+				"8b9c0d1", fix.CommittedAt.Format("2006-01-02 15:04 UTC"), "Fix the refund of release 1.2", "+1 in push",
+				"9c0d1e2", cut.CommittedAt.Format("2006-01-02 15:04 UTC"), "Cut release 1.2",
+			)
+			require.NotContains(t, commits, changelog.Subject)
+			require.NotContains(t, commits, readsNote)
+			require.Equal(t, []string{"CI: success", "CI: failure"}, iconTexts(commits))
+			require.Equal(t, []string{"", "Live: production"}, liveChipsOf(commits))
+			require.Equal(t, store.HeldBranch{Backfilled: true}, branchIn(t, opened, payments, release.Name))
+		})
+
+		t.Run("the list of a backfilled branch with more than 50 commits in the store shows the pushes of its 50 newest", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepBranches(t, opened, release)
+			firstAt := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+			var keptSHAs []string
+			for n := 1; n <= 51; n++ {
+				commit := pipeline.Commit{SHA: fmt.Sprintf("%07x%033d", n, n), Subject: fmt.Sprintf("Change %02d", n), CommittedAt: firstAt.Add(time.Duration(n) * time.Minute)}
+				if n > 1 {
+					commit.Parents = []string{keptSHAs[n-2]}
+				}
+				require.NoError(t, opened.KeepBranchCommit(context.Background(), payments.ID, release.Name, commit, nil, nil))
+				keptSHAs = append(keptSHAs, commit.SHA)
+			}
+			markBranchBackfilled(t, opened, release, keptSHAs...)
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer)
+
+			rows := rowsOf(page.Body.String())
+			require.Equal(t, 50, strings.Count(rows, `<span class="sha">`))
+			requireInOrder(t, rows, "Change 51", "Change 02")
+			require.NotContains(t, rows, "Change 01")
+		})
+
+		t.Run("the page of a backfilled branch selects its newest push, each row links to the page of its commit with the branch in the address, and the page of a commit with the branch marks its row and fetches its page with the branch on each update", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepBackfilledRelease(t, storeIn(t, dataFolder))
+
+			ofBranch := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer).Body.String()
+			ofCut := getAs(board, "/repositories/octo-org/payments/commits/"+cut.SHA+"?branch=release%2F1.2", viewer).Body.String()
+
+			require.Equal(t, []string{"8b9c0d1"}, markedRows(ofBranch))
+			require.Contains(t, textOf(partOf(t, ofBranch, "commit-header")), "Fix the refund of release 1.2 Mona Lisa")
+			require.Equal(t, []string{
+				paymentsAddress + "/commits/" + fix.SHA + "?branch=release%2F1.2",
+				paymentsAddress + "/commits/" + cut.SHA + "?branch=release%2F1.2",
+			}, linkAddresses(partOf(t, ofBranch, "commits")))
+			require.Equal(t, "/repositories/octo-org/payments/commits/"+fix.SHA+"?branch=release%2F1.2", followOf(t, ofBranch).fetch)
+			require.Equal(t, []string{"9c0d1e2"}, markedRows(ofCut))
+			require.Equal(t, "/repositories/octo-org/payments/commits/"+cut.SHA+"?branch=release%2F1.2", followOf(t, ofCut).fetch)
+		})
+
+		t.Run("the start point of the graph of a commit of a backfilled branch reads Push, also when an open pull request has it as its head commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			head := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: now.Add(-time.Hour), Parents: []string{addRetry.SHA}}
+			pullRequest := pipeline.PullRequest{Number: 58, Title: "Retry refunds", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: head.SHA}
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pullRequest, head, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			keepBranches(t, opened, release)
+			kept, err := opened.KeepBranchCommitIfHeld(context.Background(), payments.ID, release.Name, head.SHA)
+			require.NoError(t, err)
+			require.True(t, kept)
+			markBranchBackfilled(t, opened, release, head.SHA)
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+head.SHA+"?branch=release%2F1.2", viewer)
+
+			require.True(t, strings.HasPrefix(visibleTextOf(graphOf(page.Body.String())), "Push 4a5b6c7 Retry on a timeout "), visibleTextOf(graphOf(page.Body.String())))
+		})
+
+		t.Run("the list of a backfilled branch of which GitHub held no branch says so", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			tag := pipeline.Branch{Name: "v1.2.0", NewestRunAt: now.Add(-time.Hour)}
+			keepBranches(t, opened, tag)
+			markBranchBackfilled(t, opened, tag)
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=v1.2.0", viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, "Pushes to v1.2.0 GitHub held no branch with this name when the board read it.", textOf(partOf(t, page.Body.String(), "commits")))
+			require.Equal(t, store.HeldBranch{Backfilled: true}, branchIn(t, opened, payments, tag.Name))
+		})
+
+		t.Run("a backfilled branch whose newest run is older than the 30 days still opens by its address with its list, and the selector leaves it out", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			stale := pipeline.Branch{Name: "release/1.0", NewestRunAt: now.Add(-31 * 24 * time.Hour)}
+			keepBranches(t, opened, stale)
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), payments.ID, stale.Name, cut, []pipeline.Run{runOf(30600001, "CI", "push", "completed", "failure")}, nil))
+			markBranchBackfilled(t, opened, stale, cut.SHA)
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.0", viewer)
+
+			body := page.Body.String()
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, branchSelector{shown: "Branch release/1.0", entries: []selectorEntry{{name: "main", address: paymentsAddress}}}, branchSelectorOf(t, body))
+			requireInOrder(t, textOf(partOf(t, body, "commits")), "Pushes to release/1.0", "9c0d1e2", "Cut release 1.2")
+		})
+
+		t.Run("a commit that the branch shares with the default branch shows in the list of each", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			keepBranches(t, opened, release)
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), payments.ID, release.Name, cut, []pipeline.Run{runOf(30600001, "CI", "push", "completed", "failure")}, nil))
+			kept, err := opened.KeepBranchCommitIfHeld(context.Background(), payments.ID, release.Name, addRetry.SHA)
+			require.NoError(t, err)
+			require.True(t, kept)
+			markBranchBackfilled(t, opened, release, cut.SHA, addRetry.SHA)
+
+			onRelease := partOf(t, getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer).Body.String(), "commits")
+			onMain := partOf(t, getAs(board, "/repositories/octo-org/payments", viewer).Body.String(), "commits")
+
+			requireInOrder(t, textOf(onRelease), "Cut release 1.2", "Add a retry to the payment client")
+			require.Contains(t, textOf(onMain), "Add a retry to the payment client")
+			require.NotContains(t, textOf(onMain), "Cut release 1.2")
+		})
+
+		t.Run("a store that cannot read the shown branch shows a message and writes the error to the log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			keepBranches(t, opened, release)
+			execute(t, asOperator(t, dataFolder), `ALTER TABLE branches RENAME TO branches_aside; CREATE VIEW branches AS SELECT repository_id, name, default_branch, newest_run_at FROM branches_aside`)
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read the branches of this repository from its store.")
+			requireLogged(t, log, `level=ERROR msg="the board cannot read the branches of a repository" repository=octo-org/payments error="the server cannot read the branch release/1.2 of the repository 5123456700`)
+		})
+
+		t.Run("a store that cannot read the commits of a backfilled branch shows a message and writes the error to the log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			keepBackfilledRelease(t, opened)
+			execute(t, asOperator(t, dataFolder), `ALTER TABLE branch_commits RENAME TO branch_commits_aside`)
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read the commits of this repository from its store.")
+			require.NotContains(t, page.Body.String(), "GitHub held no branch")
+			requireLogged(t, log, `level=ERROR msg="the board cannot read the commits of a repository" repository=octo-org/payments error="the server cannot read the commits of the branch release/1.2 of the repository 5123456700`)
+		})
+
+		t.Run("a page of the default branch starts no pass of the backfiller, so a backfill of a branch that stopped does not start again at once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				newestOfRelease := strings.TrimSuffix(newestCommitOfBranchRequest(payments, tokenOfOctoOrg, release.Name), " Bearer "+tokenOfOctoOrg)
+				gitHub := newFakeGitHub().
+					answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+					answerInstallations("ghu_octocat", paymentsOnly).
+					answerInstallationToken(51234567, tokenOfOctoOrg).
+					answer(newestCommitOfBranchRequest(payments, tokenOfOctoOrg, release.Name), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, nil))
+				keepBranches(t, opened, release)
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), payments.ID, release.Name))
+				run(t, board)
+				requireLogged(t, log, `msg="the backfill of a branch stopped, and starts again within an hour" repository=octo-org/payments branch=release/1.2`)
+				viewer := signIn(t, board, "a1b2c3")
+				reads := requestCount(gitHub, newestOfRelease)
+
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+				require.Equal(t, http.StatusOK, page.Code)
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				require.Equal(t, 1, reads)
+				require.Equal(t, reads, requestCount(gitHub, newestOfRelease))
+			})
+		})
+
+		t.Run("a store that refuses the mark to backfill gives the page an answer 500 with a message, and the log names the repository and the branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			keepBranches(t, opened, release)
+			execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse BEFORE UPDATE ON branches BEGIN SELECT RAISE(ABORT, 'the store refuses the mark'); END`)
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot ask for the commits of this branch in its store.")
+			requireLogged(t, log, `level=ERROR msg="the board cannot mark a branch to backfill" repository=octo-org/payments branch=release/1.2 error="the server cannot mark the branch release/1.2 of the repository 5123456700 to backfill`)
+		})
+
+		t.Run("the first page of a branch starts its backfill at once, and when the backfill ends the open page gets an update whose fetch shows the pushes with no reload", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+					answerInstallations("ghu_octocat", paymentsOnly).
+					answerInstallationToken(51234567, tokenOfOctoOrg).
+					answerNewestCommitOfBranch(payments, tokenOfOctoOrg, release.Name, fix.SHA).
+					answerCommits(payments, tokenOfOctoOrg, fix.SHA, fix).
+					answerRuns(payments, tokenOfOctoOrg, fix.SHA, ciRunAt(30600003, time.Now().Add(-time.Hour)))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, nil))
+				keepBranches(t, opened, release)
+				run(t, board)
+				viewer := signIn(t, board, "a1b2c3")
+				stream := openStream(board, "/repositories/octo-org/payments/updates", viewer)
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				openedAt := time.Now()
+
+				page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer).Body.String()
+
+				require.Equal(t, "Pushes to release/1.2 "+readsNote, textOf(partOf(t, page, "commits")))
+				requireLogged(t, log, `msg="the backfill of a branch finished" repository=octo-org/payments branch=release/1.2 commits=1 runs=1`)
+				requireUpdateWithin(t, stream, openedAt, time.Second)
+				fetched := getAs(board, followOf(t, page).fetch, viewer).Body.String()
+				requireInOrder(t, textOf(partOf(t, fetched, "commits")), "Pushes to release/1.2", "8b9c0d1", "Fix the refund of release 1.2")
+				require.Equal(t, []string{"8b9c0d1"}, markedRows(fetched))
+			})
+		})
+
+		t.Run("in the local mode, the first page of a branch marks it to backfill, and the list of a backfilled branch links each row to the page of its commit with the branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{payments}))
+			keepBackfilledRelease(t, opened)
+			keepBranches(t, opened, hotfix)
+			gitHub := newFakeGitHub()
+			config := localConfig(dataFolder, "127.0.0.1:8080")
+			config.Repositories = []github.Repository{payments}
+			config.HTTPClient = gitHub.httpClient()
+			board, err := newBoard(t, config)
+			require.NoError(t, err)
+
+			onHotfix := get(board, atLoopback+"/repositories/octo-org/payments?branch=hotfix")
+			onRelease := get(board, atLoopback+"/repositories/octo-org/payments?branch=release%2F1.2")
+
+			require.Equal(t, http.StatusOK, onHotfix.Code)
+			require.Equal(t, "Pushes to hotfix "+readsNote, textOf(partOf(t, onHotfix.Body.String(), "commits")))
+			require.Equal(t, store.HeldBranch{ToBackfill: true}, branchIn(t, opened, payments, hotfix.Name))
+			require.Equal(t, []string{
+				"/repositories/octo-org/payments/commits/" + fix.SHA + "?branch=release%2F1.2",
+				"/repositories/octo-org/payments/commits/" + cut.SHA + "?branch=release%2F1.2",
+			}, linkAddresses(partOf(t, onRelease.Body.String(), "commits")))
+		})
 	})
 
 	t.Run("selected commit", func(t *testing.T) {

@@ -214,27 +214,27 @@ rows only.
 board reads its commits. A page that shows a backfilled branch lists its pushes in the form of the default branch.
 
 **Acceptance Criteria:**
-- [ ] The page of a repository or of a commit that shows a branch of the selector that is neither backfilled nor waiting
+- [x] The page of a repository or of a commit that shows a branch of the selector that is neither backfilled nor waiting
   marks it to backfill and signals the backfiller. A page of a branch that waits marks nothing again. The default branch
   is never marked.
-- [ ] While the branch waits, the list says that the board reads the last 50 commits of the branch from GitHub and
+- [x] While the branch waits, the list says that the board reads the last 50 commits of the branch from GitHub and
   shows them when the read ends. When the backfill ends, the update shows the pushes with no reload.
-- [ ] The list of a backfilled branch shows the pushes of the 50 newest commits of the branch that the store holds,
+- [x] The list of a backfilled branch shows the pushes of the 50 newest commits of the branch that the store holds,
   newest first, by the rule of the pushes of the default branch over the first-parent chain of the branch. Each row
   shows the short SHA, the time and the subject, one icon for each run of the pipeline, "+N in push" and the Live chip.
-- [ ] The page of a backfilled branch selects its newest push. The page of a commit with the branch marks its row when
+- [x] The page of a backfilled branch selects its newest push. The page of a commit with the branch marks its row when
   the list holds it.
-- [ ] Each row of a push links to the page of its commit with the branch in the address.
-- [ ] The start point of the graph of a commit of a backfilled branch reads "Push", also when an open pull request has
+- [x] Each row of a push links to the page of its commit with the branch in the address.
+- [x] The start point of the graph of a commit of a backfilled branch reads "Push", also when an open pull request has
   it as its head commit.
-- [ ] The list of a backfilled branch of which GitHub held no branch says that GitHub held no branch with this name when
+- [x] The list of a backfilled branch of which GitHub held no branch says that GitHub held no branch with this name when
   the board read it.
-- [ ] A backfilled branch whose newest run is older than 30 days still opens by its address, with its list; the
+- [x] A backfilled branch whose newest run is older than 30 days still opens by its address, with its list; the
   selector leaves it out.
-- [ ] A commit that the branch shares with the default branch shows in the list of each.
-- [ ] A store that refuses the mark gives the page an answer 500 with a message, and the log names the repository and
+- [x] A commit that the branch shares with the default branch shows in the list of each.
+- [x] A store that refuses the mark gives the page an answer 500 with a message, and the log names the repository and
   the branch.
-- [ ] Each of these holds with a public address and in the local mode.
+- [x] Each of these holds with a public address and in the local mode.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go` — the ask for the backfill, the list of a backfilled branch, the addresses of its
