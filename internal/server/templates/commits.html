@@ -134,6 +134,11 @@
   .details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 12px 0 0; font-size: 13px; }
   .details dt { color: var(--muted); }
   .details dd { margin: 0; overflow-wrap: anywhere; }
+  .details .table-frame { overflow-x: auto; margin-top: 12px; }
+  .details table { border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+  .details th, .details td { padding: 4px 16px 4px 0; text-align: left; border-bottom: 1px solid var(--line); }
+  .details th { color: var(--muted); font-weight: 400; }
+  .details tbody tr:last-child td { border-bottom: 0; }
   @media (max-width: 600px) { .details dl { grid-template-columns: minmax(0, 1fr); } .details dd { margin-bottom: 4px; } }
   .other-runs { list-style: none; margin: 0; padding: 0; }
   .other-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -246,6 +251,12 @@
 {{if .YAMLKey}}<dt>Needs</dt>
 <dd>{{range $i, $need := .Needs}}{{if $i}}, {{end}}{{$need}}{{else}}none{{end}}{{with .MoreNeeds}} and {{.}} more{{end}}</dd>
 {{end}}</dl>
+<div class="table-frame"><table>
+<thead><tr><th>Job</th><th>Matrix values</th><th>Environment</th><th>Started</th><th>Wait</th><th>Run time</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><span class="run {{.State.Class}}" role="img" aria-label="{{.State.Text}}" title="{{.State.Text}}">{{.State.Icon}}</span> <a href="{{.Address}}" title="Open {{.Name}} on GitHub">{{.Name}} ↗</a></td><td>{{with .MatrixValues}}{{.}}{{else}}–{{end}}</td><td>{{with .Environment}}{{.}}{{else}}–{{end}}</td><td>{{with .StartedAt}}<time datetime="{{.Datetime}}">{{.Text}}</time>{{else}}–{{end}}</td><td>{{with .WaitTime}}{{template "run-time" .}}{{else}}–{{end}}</td><td>{{template "run-time" .RunTime}}</td></tr>
+{{end}}</tbody>
+</table></div>
 </section>{{else}}<p class="hint">Select the box of a run or a job in the graph to see its details.</p>{{end}}{{end}}{{end}}</div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>

@@ -88,7 +88,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "List each job of the selected box with its times and its link to GitHub",
       "language": "Go",
       "testable": true,

@@ -290,19 +290,19 @@ and a click on an icon opens its job on GitHub.
 values, its environment, its start time, its wait for a runner, its run time and a link to it on GitHub.
 
 **Acceptance Criteria:**
-- [ ] The details have one row for each job of the box, in the order of the run, with the icon of its state, its name,
+- [x] The details have one row for each job of the box, in the order of the run, with the icon of its state, its name,
   its matrix values and its environment. A job with no matrix values, or no environment, shows "–" there.
-- [ ] The start time is a time of the board, in the form of the time of a push row. A job that has not started, and a
+- [x] The start time is a time of the board, in the form of the time of a push row. A job that has not started, and a
   skipped job, show "–".
-- [ ] The wait is the wait of the job for a runner, in the format of a run time. A job with no creation time, a skipped
+- [x] The wait is the wait of the job for a runner, in the format of a run time. A job with no creation time, a skipped
   job and a job that started before its creation show "–". The wait of a queued job counts up, as a run time in
   progress does.
-- [ ] The run time is the run time or the status of the job, as its box shows it, and it counts up while the job is in
+- [x] The run time is the run time or the status of the job, as its box shows it, and it counts up while the job is in
   progress.
-- [ ] Each row links to the job on GitHub: the address of its run, `/job/` and the ID of the job.
-- [ ] A test of the wait keeps the job through the store with its creation time, so the test shows that the page gets
+- [x] Each row links to the job on GitHub: the address of its run, `/job/` and the ID of the job.
+- [x] A test of the wait keeps the job through the store with its creation time, so the test shows that the page gets
   the creation time from the store.
-- [ ] Each name, matrix value and environment shows as text, never as markup.
+- [x] Each name, matrix value and environment shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/server/details.go` — the rows of the jobs of the selected box

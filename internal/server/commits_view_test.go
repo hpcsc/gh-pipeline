@@ -3614,6 +3614,93 @@ jobs:
 				require.NotContains(t, shown, markup)
 			}
 		})
+
+		deployMatrixFile := func(regions ...string) github.WorkflowFiles {
+			return github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c", Content: "name: Deploy\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  deploy:\n    needs: build\n    strategy:\n      matrix:\n        region: [" + strings.Join(regions, ", ") + "]\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}}
+		}
+
+		t.Run("the details of a box of jobs have one row for each of its jobs in the order of the run, with the icon of its state, its name as a link to the job on GitHub, its matrix values, its environment, its start as a time of the board, its wait for a runner from the creation time that the store keeps, and its run time", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "failure")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started, started, started.Add(6*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started.Add(5 * time.Second), EndedAt: started.Add(time.Minute)},
+				{ID: 86201103, Name: "deploy (us)", Status: "completed", Conclusion: "failure", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(2*time.Minute + 40*time.Second), EndedAt: started.Add(5*time.Minute + 40*time.Second)},
+				{ID: 86201102, Name: "deploy (eu)", Status: "completed", Conclusion: "success", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(time.Minute + 20*time.Second), EndedAt: started.Add(3*time.Minute + 20*time.Second)},
+			}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, deployMatrixFile("eu", "us")))
+
+			page := getAs(board, commitPath+"/jobs/86201102", viewer)
+
+			details := partOf(t, page.Body.String(), "details")
+			require.Equal(t, []string{
+				"✗ deploy (us) ↗ us production 2026-11-20 09:16 UTC 1m 40s 3m 00s",
+				"✓ deploy (eu) ↗ eu production 2026-11-20 09:15 UTC 20s 2m 00s",
+			}, jobRowsOf(details))
+			require.Equal(t, []shownTime{
+				{datetime: "2026-11-20T09:16:43Z", text: "2026-11-20 09:16 UTC"},
+				{datetime: "2026-11-20T09:15:23Z", text: "2026-11-20 09:15 UTC"},
+			}, shownTimesOf(details))
+			require.Subset(t, linksOf(details), []string{
+				"deploy (us) ↗ → https://github.com/octo-org/payments/actions/runs/30433701/job/86201103",
+				"deploy (eu) ↗ → https://github.com/octo-org/payments/actions/runs/30433701/job/86201102",
+			})
+		})
+
+		t.Run("a job with no matrix values or no environment shows – there, a job that has not started, a skipped job and a job with no start time show – for the start, a skipped job, a job with no creation time and a job that started before its creation show – for the wait, and the wait of a queued job and the run time of a job in progress count up", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				now := time.Now()
+				deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+				deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", now.Add(-10*time.Minute), now.Add(-10*time.Minute)
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: now.Add(-10 * time.Minute), StartedAt: now.Add(-9 * time.Minute), EndedAt: now.Add(-8 * time.Minute)},
+					{ID: 86201102, Name: "deploy (a)", Status: "queued", CreatedAt: now.Add(-40 * time.Second), StartedAt: now.Add(-40 * time.Second)},
+					{ID: 86201103, Name: "deploy (b)", Status: "completed", Conclusion: "skipped", CreatedAt: now.Add(-7 * time.Minute), StartedAt: now.Add(-7 * time.Minute), EndedAt: now.Add(-7 * time.Minute)},
+					{ID: 86201104, Name: "deploy (c)", Status: "completed", Conclusion: "success", StartedAt: now.Add(-6 * time.Minute), EndedAt: now.Add(-5 * time.Minute)},
+					{ID: 86201105, Name: "deploy (d)", Status: "completed", Conclusion: "success", CreatedAt: now.Add(-4 * time.Minute), StartedAt: now.Add(-5 * time.Minute), EndedAt: now.Add(-3 * time.Minute)},
+					{ID: 86201106, Name: "deploy (e)", Status: "in_progress", CreatedAt: now.Add(-50 * time.Second), StartedAt: now.Add(-30 * time.Second)},
+					{ID: 86201107, Name: "deploy (f)", Status: "completed", Conclusion: "cancelled", CreatedAt: now.Add(-2 * time.Minute)},
+				}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, deployMatrixFile("a", "b", "c", "d", "e", "f")))
+
+				ofBuild := partOf(t, getAs(board, commitPath+"/jobs/86201101", viewer).Body.String(), "details")
+				ofDeploy := partOf(t, getAs(board, commitPath+"/jobs/86201102", viewer).Body.String(), "details")
+
+				require.Equal(t, []string{"✓ build ↗ – – 1999-12-31 23:51 UTC 1m 00s 1m 00s"}, jobRowsOf(ofBuild))
+				require.Equal(t, []string{
+					"○ deploy (a) ↗ a production – 40s queued",
+					"– deploy (b) ↗ b production – – skipped",
+					"✓ deploy (c) ↗ c production 1999-12-31 23:54 UTC – 1m 00s",
+					"✓ deploy (d) ↗ d production 1999-12-31 23:55 UTC – 2m 00s",
+					"● deploy (e) ↗ e production 1999-12-31 23:59 UTC 20s 30s",
+					"⊘ deploy (f) ↗ f production – – 0s",
+				}, jobRowsOf(ofDeploy))
+				require.Equal(t, []countedDuration{{seconds: 40, text: "40s"}, {seconds: 30, text: "30s"}}, countedDurationsOf(t, ofDeploy))
+				require.Empty(t, countedDurationsOf(t, ofBuild))
+			})
+		})
+
+		t.Run("each name, matrix value and environment in the rows of the jobs shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started
+			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "<i>deploy</i> <b>eu</b>", Status: "completed", Conclusion: "success"}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c", Content: "on: push\njobs:\n  deploy:\n    name: \"<i>deploy</i> ${{ matrix.region }}\"\n    strategy:\n      matrix:\n        region: [\"<b>eu</b>\"]\n    environment: \"<u>prod</u>\"\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := getAs(board, commitPath+"/jobs/86201101", viewer)
+
+			details := partOf(t, page.Body.String(), "details")
+			require.Equal(t, []string{"✓ <i>deploy</i> <b>eu</b> ↗ <b>eu</b> <u>prod</u> – – 0s"}, jobRowsOf(details))
+			for _, markup := range []string{"<i>deploy</i>", "<b>eu</b>", "<u>prod</u>"} {
+				require.NotContains(t, details, markup)
+			}
+		})
 	})
 
 	t.Run("updates", func(t *testing.T) {
@@ -4080,6 +4167,14 @@ func gitHubLinksOf(t *testing.T, graph string) []gitHubLink {
 		})
 	}
 	return links
+}
+
+func jobRowsOf(details string) []string {
+	var rows []string
+	for _, row := range regexp.MustCompile(`(?s)<tr>(.*?)</tr>`).FindAllStringSubmatch(regexp.MustCompile(`(?s)<tbody>.*?</tbody>`).FindString(details), -1) {
+		rows = append(rows, textOf(row[1]))
+	}
+	return rows
 }
 
 func linksOf(part string) []string {
