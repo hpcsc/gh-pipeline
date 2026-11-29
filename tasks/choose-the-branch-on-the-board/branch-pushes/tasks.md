@@ -242,19 +242,19 @@ inside the pace of the poll.
 what a refused read does.
 
 **Acceptance Criteria:**
-- [ ] "A Push" tells the push to a backfilled branch: the reads, the keep, the update, the pushes that keep no commit,
+- [x] "A Push" tells the push to a backfilled branch: the reads, the keep, the update, the pushes that keep no commit,
   and a refused read that marks the branch to backfill, with its log line.
-- [ ] "The Work of a Delivery" says that a push to a backfilled branch keeps its commits, and each sentence that says
+- [x] "The Work of a Delivery" says that a push to a backfilled branch keeps its commits, and each sentence that says
   that a push to another branch keeps no commit, also "The board shows no commit of another branch", says what it now
   keeps.
-- [ ] "The Poll of the Repositories" lists the read of the newest commit of each backfilled branch, its bound of 50,
+- [x] "The Poll of the Repositories" lists the read of the newest commit of each backfilled branch, its bound of 50,
   the shared read with the branches of the live deployments, a branch that GitHub no longer holds, and its log lines.
-- [ ] "The Calls to GitHub" gives the calls of a push to a backfilled branch, and the reads of a pass for each
+- [x] "The Calls to GitHub" gives the calls of a push to a backfilled branch, and the reads of a pass for each
   backfilled branch.
-- [ ] "The Page of a Repository" and "Updates With No Reload" say that a push to a backfilled branch shows on its open
+- [x] "The Page of a Repository" and "Updates With No Reload" say that a push to a backfilled branch shows on its open
   page, with webhooks within a few seconds and in the poll mode and the local mode after the next pass, and remove the
   limit that a push after the backfill of a branch keeps no commit.
-- [ ] Each list of `docs/server.md` of where a commit comes into the store names the push to a backfilled branch.
+- [x] Each list of `docs/server.md` of where a commit comes into the store names the push to a backfilled branch.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "A Push", "The Work of a Delivery", "The Poll of the Repositories", "The Calls to GitHub", "The
