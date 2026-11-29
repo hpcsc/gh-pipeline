@@ -111,7 +111,7 @@
 {{if .Pushes}}<h3>Pushes to the default branch</h3>
 <ol>
 {{range .Pushes}}  <li{{if .Pipeline.Selected}} class="selected" aria-current="true"{{end}}>
-    <div class="top"><span class="sha">{{.Pipeline.ShortSHA}}</span><span>{{.CommittedAt}}</span></div>
+    <div class="top"><span class="sha">{{.Pipeline.ShortSHA}}</span><time datetime="{{.CommittedAt.Datetime}}">{{.CommittedAt.Text}}</time></div>
     <div class="subject"><a href="{{.Pipeline.Address}}">{{.Subject}}</a></div>
     <div class="bottom">{{template "runs" .Pipeline}}{{if .OlderCount}}<span class="chip">+{{.OlderCount}} in push</span>{{end}}{{template "live" .Pipeline}}</div>
   </li>

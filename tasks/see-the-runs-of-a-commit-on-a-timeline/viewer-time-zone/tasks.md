@@ -74,13 +74,13 @@ as its `datetime` and its text. The script of the board writes each `time` eleme
 browser, when the page loads and after each swap of an update.
 
 **Acceptance Criteria:**
-- [ ] Each push row holds a `time` element whose `datetime` is the time of its newest commit in UTC in RFC 3339 form,
+- [x] Each push row holds a `time` element whose `datetime` is the time of its newest commit in UTC in RFC 3339 form,
   also for a commit whose time has another zone, and whose text is that time in UTC in the layout of the board.
-- [ ] The test of the pushes in UTC passes on the text of the page, so a browser with no script shows UTC.
-- [ ] In a browser, the script writes each `time` element of the page in the layout of the board in the time zone of
+- [x] The test of the pushes in UTC passes on the text of the page, so a browser with no script shows UTC.
+- [x] In a browser, the script writes each `time` element of the page in the layout of the board in the time zone of
   the browser, with the short name of that zone in place of `UTC`, at the load of the page.
-- [ ] In a browser, a push row that an update swaps in shows its time in the time zone of the browser.
-- [ ] A `time` element whose `datetime` is not a time keeps its text.
+- [x] In a browser, a push row that an update swaps in shows its time in the time zone of the browser.
+- [x] A `time` element whose `datetime` is not a time keeps its text.
 
 **Affected Files/Modules:**
 - `internal/server/scripts/board.js` — the time of each `time` element in the time zone of the browser

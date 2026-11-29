@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Show the time of each push in the time zone of the viewer",
       "language": "Go",
       "testable": true,
@@ -39,7 +39,9 @@
         "internal/server/environments_view_test.go:115-140",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/environments_view.go",
         "internal/server/templates/environments.html",
@@ -59,7 +61,9 @@
         "docs/server.md:1062-1068",
         "docs/server.md:1144-1150"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "docs/server.md"
       ]

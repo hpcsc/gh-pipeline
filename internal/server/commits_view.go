@@ -194,7 +194,7 @@ func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline
 		rows = append(rows, pushRow{
 			Pipeline:    newShownPipeline(pipeline.New(push.Newest, runs[push.Newest.SHA], nil), v.commitAddressOf(repository, push.Newest.SHA), push.Newest.SHA == selectedSHA, liveIn[push.Newest.SHA]),
 			Subject:     push.Newest.Subject,
-			CommittedAt: push.Newest.CommittedAt.UTC().Format(shownTimeLayout),
+			CommittedAt: newShownTime(push.Newest.CommittedAt),
 			OlderCount:  len(push.Older),
 		})
 	}
@@ -281,7 +281,7 @@ func (v *commitsView) render(w http.ResponseWriter, status int, data any) {
 type pushRow struct {
 	Pipeline    shownPipeline
 	Subject     string
-	CommittedAt string
+	CommittedAt shownTime
 	OlderCount  int
 }
 
@@ -356,6 +356,15 @@ type shownDuration struct {
 
 func newShownDuration(text string, duration time.Duration, countsUp bool) shownDuration {
 	return shownDuration{Text: text, Seconds: int(max(duration, 0) / time.Second), CountsUp: countsUp}
+}
+
+type shownTime struct {
+	Datetime string
+	Text     string
+}
+
+func newShownTime(at time.Time) shownTime {
+	return shownTime{Datetime: at.UTC().Format(time.RFC3339), Text: at.UTC().Format(shownTimeLayout)}
 }
 
 type selectedCommit struct {

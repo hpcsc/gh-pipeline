@@ -2,6 +2,7 @@
   "use strict";
 
   var firstSeenAt = new WeakMap();
+  var zoneNames = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" });
 
   function twoDigits(value) {
     return value < 10 ? "0" + value : String(value);
@@ -28,6 +29,26 @@
     });
   }
 
+  function zoneNameAt(at) {
+    return zoneNames.formatToParts(at).find(function (part) {
+      return part.type === "timeZoneName";
+    }).value;
+  }
+
+  function timeText(at) {
+    return at.getFullYear() + "-" + twoDigits(at.getMonth() + 1) + "-" + twoDigits(at.getDate()) + " " +
+      twoDigits(at.getHours()) + ":" + twoDigits(at.getMinutes()) + " " + zoneNameAt(at);
+  }
+
+  function showTimes() {
+    document.querySelectorAll("time[datetime]").forEach(function (shown) {
+      var at = new Date(shown.getAttribute("datetime"));
+      if (!isNaN(at.getTime())) {
+        shown.textContent = timeText(at);
+      }
+    });
+  }
+
   function showConnectionLost(lost) {
     var note = document.getElementById("connection-lost");
     if (note) {
@@ -38,10 +59,12 @@
   countDurations();
   setInterval(countDurations, 1000);
   document.addEventListener("htmx:oobAfterSwap", countDurations);
+  document.addEventListener("htmx:oobAfterSwap", showTimes);
   document.addEventListener("htmx:sseError", function () {
     showConnectionLost(true);
   });
   document.addEventListener("htmx:sseOpen", function () {
     showConnectionLost(false);
   });
+  showTimes();
 })();

@@ -282,11 +282,27 @@ func TestCommitsView(t *testing.T) {
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
 			require.Equal(t, http.StatusOK, page.Code)
-			requireInOrder(t, page.Body.String(),
+			requireInOrder(t, textOf(page.Body.String()),
 				"7a8b9c0", "2026-11-20 12:00 UTC", "Merge pull request #54 from octo-org/retry",
 				"2c3d4e5", "2026-11-20 09:16 UTC", "Log the retry of the payment client",
 				"3f2a1c9", "2026-11-20 09:14 UTC", "Add a retry to the payment client",
 			)
+		})
+
+		t.Run("each push gives the script of the board the time of its newest commit in UTC in RFC 3339 form, also for a commit whose time has another zone, with that time in UTC in the layout of the board as its text", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", CommittedAt: time.Date(2026, 11, 20, 20, 16, 40, 0, time.FixedZone("AEDT", 11*60*60)), Parents: []string{addRetry.SHA}}
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433702, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []shownTime{
+				{datetime: "2026-11-20T09:16:40Z", text: "2026-11-20 09:16 UTC"},
+				{datetime: "2026-11-20T09:14:03Z", text: "2026-11-20 09:14 UTC"},
+			}, shownTimesOf(rowsOf(page.Body.String())))
 		})
 
 		t.Run("a row shows +N in push when N older commits came in the push, and lists no row for them, and a push with no older commit shows no such mark", func(t *testing.T) {
@@ -2201,6 +2217,19 @@ func countedDurationsOf(t *testing.T, page string) []countedDuration {
 		counted = append(counted, countedDuration{seconds: seconds, text: found[2]})
 	}
 	return counted
+}
+
+type shownTime struct {
+	datetime string
+	text     string
+}
+
+func shownTimesOf(page string) []shownTime {
+	var times []shownTime
+	for _, found := range regexp.MustCompile(`<time[^>]* datetime="([^"]*)"[^>]*>([^<]*)</time>`).FindAllStringSubmatch(page, -1) {
+		times = append(times, shownTime{datetime: found[1], text: found[2]})
+	}
+	return times
 }
 
 func scriptPathOf(t *testing.T, page, file string) string {
