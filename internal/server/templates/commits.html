@@ -38,13 +38,17 @@
   .pill.failure { color: var(--alert); }
   .pill.in-progress, .pill.queued { color: #9a6700; }
   .pill.skipped, .pill.cancelled { color: var(--muted); }
-  .graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin: 16px 0 8px; }
-  .zoom { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; font-size: 13px; }
-  .zoom legend { float: left; margin-right: 8px; padding: 0; color: var(--muted); }
-  .zoom input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
-  .zoom label { padding: 2px 10px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
-  .zoom input:checked + label { color: var(--accent); background: #ddf4ff; border-color: var(--accent); font-weight: 600; }
-  .zoom input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin: 8px 0; }
+  .zoom, .show { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; font-size: 13px; }
+  .show { margin-top: 16px; }
+  .zoom legend, .show legend { float: left; margin-right: 8px; padding: 0; color: var(--muted); }
+  .zoom input, .show input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
+  .zoom label, .show label { padding: 2px 10px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .zoom input:checked + label, .show input:checked + label { color: var(--accent); background: #ddf4ff; border-color: var(--accent); font-weight: 600; }
+  .zoom input:focus-visible + label, .show input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .graph-or-timeline:not(:has(.graph)) .show { display: none; }
+  .graph-or-timeline:has(#show-timeline:checked) .graph-controls, .graph-or-timeline:has(#show-timeline:checked) .frame { display: none; }
+  .graph-or-timeline:has(#show-graph:checked) .timeline-frame { display: none; }
   .switch { display: flex; align-items: center; gap: 6px; font-size: 13px; }
   .switch input { margin: 0; accent-color: var(--accent); }
   .switch label { cursor: pointer; }
@@ -79,7 +83,7 @@
   .graph .failure > .icon { fill: var(--alert); }
   .graph .in-progress > .icon, .graph .queued > .icon { fill: #9a6700; }
   .graph .skipped > .icon, .graph .cancelled > .icon { fill: var(--muted); }
-  .timeline-frame { overflow-x: auto; margin-top: 16px; }
+  .timeline-frame { overflow-x: auto; margin-top: 8px; }
   .timeline { min-width: 600px; font-size: 13px; }
   .timeline .row { display: grid; grid-template-columns: 12em minmax(0, 1fr) 5em; gap: 12px; align-items: center; padding: 2px 0; }
   .timeline .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -183,6 +187,8 @@
 </div>
 {{else}}<p>GitHub has no workflow run for this commit.</p>
 {{end}}{{end}}</div>
+<div class="graph-or-timeline">
+<fieldset class="show"><legend>Show</legend><input type="radio" name="show" id="show-graph" checked><label for="show-graph">Graph</label><input type="radio" name="show" id="show-timeline"><label for="show-timeline">Timeline</label></fieldset>
 <div class="zoomable">
 <div class="graph-controls"><fieldset class="zoom"><legend>Zoom</legend><input type="radio" name="zoom" id="zoom-fit" checked><label for="zoom-fit">Fit</label><input type="radio" name="zoom" id="zoom-50"><label for="zoom-50">50 %</label><input type="radio" name="zoom" id="zoom-75"><label for="zoom-75">75 %</label><input type="radio" name="zoom" id="zoom-100"><label for="zoom-100">100 %</label><input type="radio" name="zoom" id="zoom-150"><label for="zoom-150">150 %</label><input type="radio" name="zoom" id="zoom-200"><label for="zoom-200">200 %</label></fieldset><span class="switch"><input type="checkbox" id="show-links"><label for="show-links">Show how links are found</label></span></div>
 <div class="frame"><div id="graph">{{with .Selected}}{{if .RunCount}}{{with .Graph}}<svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}" style="--width: {{.Width}}px">
@@ -201,6 +207,7 @@
 {{range .RunBars}}<div class="row run-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
 {{range .JobBars}}<div class="row job-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
 {{end}}{{end}}</div>{{end}}{{end}}{{end}}</div></div>
+</div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>
 <ul class="other-runs">

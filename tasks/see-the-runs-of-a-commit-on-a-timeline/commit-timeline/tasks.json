@@ -55,7 +55,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Choose the graph or the timeline with controls that need no script",
       "language": "Go",
       "testable": true,

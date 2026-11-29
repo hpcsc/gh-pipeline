@@ -2167,7 +2167,7 @@ jobs:
 
 			body := page.Body.String()
 			var shown []string
-			for _, control := range zoomControlsOf(body) {
+			for _, control := range radioControlsOf(body, "zoom") {
 				text := control.label
 				if control.on {
 					text += " (on)"
@@ -2191,7 +2191,7 @@ jobs:
 			require.Equal(t, size[1], size[2])
 			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, body)
 			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls"><fieldset class="zoom">.*?</fieldset>.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>\s*</div>`, body)
-			controls := zoomControlsOf(body)
+			controls := radioControlsOf(body, "zoom")
 			require.Len(t, controls, 6)
 			for _, control := range controls[1:] {
 				percent, err := strconv.Atoi(strings.TrimSuffix(control.label, " %"))
@@ -2754,6 +2754,61 @@ jobs:
 			require.Equal(t, `<div id="timeline"></div>`, partOf(t, body, "timeline"))
 		})
 
+		t.Run("above the graph, the controls Show have Graph on and Timeline off, each a radio button with its label", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			var shown []string
+			for _, control := range radioControlsOf(body, "show") {
+				text := control.label
+				if control.on {
+					text += " (on)"
+				}
+				shown = append(shown, text)
+			}
+			require.Equal(t, []string{"Graph (on)", "Timeline"}, shown)
+			require.Less(t, strings.Index(body, `name="show"`), strings.Index(body, `<svg class="graph"`))
+		})
+
+		t.Run("with Timeline on, the rule of its id hides the row of the graph controls, with the zoom and the switch, and the frame of the graph, and with Graph on, the rule of its id hides the timeline, in the wrapper of the controls, the graph and the timeline", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			ids := map[string]string{}
+			for _, control := range radioControlsOf(body, "show") {
+				ids[control.label] = regexp.QuoteMeta(control.id)
+			}
+			require.Regexp(t, `\.graph-or-timeline:has\(#`+ids["Timeline"]+`:checked\) \.graph-controls, \.graph-or-timeline:has\(#`+ids["Timeline"]+`:checked\) \.frame \{ display: none; \}`, body)
+			require.Regexp(t, `\.graph-or-timeline:has\(#`+ids["Graph"]+`:checked\) \.timeline-frame \{ display: none; \}`, body)
+			require.NotRegexp(t, `(?m)^\s*\.timeline-frame \{[^}]*display: none`, body)
+			wrapper := elementOf(t, body, `class="graph-or-timeline"`)
+			require.Regexp(t, `(?s)<input type="radio" name="show" id="`+ids["Graph"]+`".*?<input type="radio" name="show" id="`+ids["Timeline"]+`"`, wrapper)
+			require.Regexp(t, `(?s)<div class="graph-controls">.*?id="zoom-fit".*?id="show-links".*?</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, wrapper)
+			require.Contains(t, wrapper, `<div class="timeline-frame"><div id="timeline"><div class="timeline">`)
+		})
+
+		t.Run("the controls Show stand outside the row of the graph controls and the frame of the graph, so they stay on the page with Timeline on", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			require.Len(t, radioControlsOf(body, "show"), 2)
+			require.Empty(t, radioControlsOf(elementOf(t, body, `class="graph-controls"`), "show"))
+			require.Empty(t, radioControlsOf(elementOf(t, body, `class="frame"`), "show"))
+			require.NotRegexp(t, `:checked\)[^{]*\.show[ ,{]`, body)
+		})
+
 		t.Run("the timeline stands under the graph in a frame that scrolls it sideways, and it fits the width of the page down to its least width", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
@@ -2942,8 +2997,34 @@ jobs:
 
 			require.Contains(t, textOf(partOf(t, page, "commit-header")), "GitHub has no workflow run for this commit.")
 			require.Empty(t, graphOf(page))
-			require.Equal(t, zoomControl{id: "zoom-fit", label: "Fit", on: true}, zoomControlsOf(page)[0])
+			require.Equal(t, radioControl{id: "zoom-fit", label: "Fit", on: true}, radioControlsOf(page, "zoom")[0])
 			require.Contains(t, page, `.zoomable:not(:has(.graph)) { display: none; }`)
+		})
+
+		t.Run("the controls Show stand outside the parts that an update swaps, so an update keeps the choice of the graph or the timeline", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
+
+			page := getAs(board, paymentsPath, viewer).Body.String()
+
+			require.Len(t, radioControlsOf(page, "show"), 2)
+			for _, part := range parts {
+				require.Empty(t, radioControlsOf(partOf(t, page, part), "show"), part)
+			}
+			require.NotEmpty(t, timelineRowsOf(t, partOf(t, page, "timeline")))
+		})
+
+		t.Run("a selected commit with no run has the controls Show on the page with Graph on, hidden while there is no graph, so its first run shows the graph", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+
+			page := getAs(board, paymentsPath, viewer).Body.String()
+
+			require.Empty(t, graphOf(page))
+			require.Equal(t, radioControl{id: "show-graph", label: "Graph", on: true}, radioControlsOf(page, "show")[0])
+			require.Contains(t, page, `.graph-or-timeline:not(:has(.graph)) .show { display: none; }`)
 		})
 
 		t.Run("htmx runs no expression of an attribute and no script of a swapped part, sends requests only to the board, keeps no copy of the page in the storage of the browser, and swaps only an answer of 200", func(t *testing.T) {
@@ -3172,21 +3253,40 @@ func runOf(id int64, workflowName, event, status, conclusion string) pipeline.Ru
 	return pipeline.Run{ID: id, WorkflowName: workflowName, Event: event, Status: status, Conclusion: conclusion, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/" + strconv.FormatInt(id, 10)}
 }
 
-type zoomControl struct {
+type radioControl struct {
 	id    string
 	label string
 	on    bool
 }
 
-func zoomControlsOf(page string) []zoomControl {
-	var controls []zoomControl
-	for _, control := range regexp.MustCompile(`<input type="radio" name="zoom" id="([^"]+)"( checked)?><label for="([^"]+)">([^<]*)</label>`).FindAllStringSubmatch(page, -1) {
+func radioControlsOf(page, name string) []radioControl {
+	var controls []radioControl
+	for _, control := range regexp.MustCompile(`<input type="radio" name="`+regexp.QuoteMeta(name)+`" id="([^"]+)"( checked)?><label for="([^"]+)">([^<]*)</label>`).FindAllStringSubmatch(page, -1) {
 		if control[1] != control[3] {
 			continue
 		}
-		controls = append(controls, zoomControl{id: control[1], label: html.UnescapeString(control[4]), on: control[2] != ""})
+		controls = append(controls, radioControl{id: control[1], label: html.UnescapeString(control[4]), on: control[2] != ""})
 	}
 	return controls
+}
+
+func elementOf(t *testing.T, page, attribute string) string {
+	start := regexp.MustCompile(`<([a-z]+) [^>]*` + regexp.QuoteMeta(attribute) + `[^>]*>`).FindStringSubmatchIndex(page)
+	require.NotNil(t, start, "the page has no element with "+attribute)
+	tag := page[start[2]:start[3]]
+	depth := 0
+	for _, found := range regexp.MustCompile(`</?`+tag+`[ >]`).FindAllStringIndex(page[start[0]:], -1) {
+		if page[start[0]+found[0]+1] == '/' {
+			depth--
+		} else {
+			depth++
+		}
+		if depth == 0 {
+			return page[start[0] : start[0]+found[1]]
+		}
+	}
+	require.Fail(t, "the element with "+attribute+" does not end")
+	return ""
 }
 
 type selectorEntry struct {

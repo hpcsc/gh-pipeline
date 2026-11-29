@@ -212,16 +212,16 @@ selected commit. Radio buttons and CSS rules set the choice, as they set the zoo
 an update keeps the choice.
 
 **Acceptance Criteria:**
-- [ ] The page has the controls "Show": "Graph", on, and "Timeline", off, each a radio button with its label.
-- [ ] With "Timeline" on, the rule of its id hides the row of the graph controls, with the zoom controls and the switch
+- [x] The page has the controls "Show": "Graph", on, and "Timeline", off, each a radio button with its label.
+- [x] With "Timeline" on, the rule of its id hides the row of the graph controls, with the zoom controls and the switch
   "Show how links are found", and the frame of the graph, and shows the timeline. With "Graph" on, the rule of its id
   hides the timeline. The tests read each control as its id, its label and its checked state, and match the wrapper
   that the rule of each id names around the controls, the graph and the timeline.
-- [ ] The controls "Show" stand outside the row of the graph controls, so they stay on the page with "Timeline" on.
-- [ ] A selected commit with no run has the controls on the page with "Graph" on, hidden while there is no graph, so
+- [x] The controls "Show" stand outside the row of the graph controls, so they stay on the page with "Timeline" on.
+- [x] A selected commit with no run has the controls on the page with "Graph" on, hidden while there is no graph, so
   its first run shows the graph, fitted.
-- [ ] The controls stand outside the parts that an update swaps, so an update keeps the choice.
-- [ ] The page has no inline script and loads no other script.
+- [x] The controls stand outside the parts that an update swaps, so an update keeps the choice.
+- [x] The page has no inline script and loads no other script.
 
 **Affected Files/Modules:**
 - `internal/server/templates/commits.html` — the controls "Show" and their rules
