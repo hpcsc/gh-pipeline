@@ -1,0 +1,448 @@
+//go:build unit
+
+package watch_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/hpcsc/gh-pipeline/internal/cli/watch"
+	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/stretchr/testify/require"
+)
+
+// the clock of a synctest bubble starts at 2000-01-01 00:00 UTC
+var start = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+const commitLine = "3f2a1c9  Add a retry to the payment client\n\n"
+
+var (
+	commit = pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
+
+	ciInProgress     = pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "in_progress", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433642", CreatedAt: start.Add(-3 * time.Minute), StartedAt: start.Add(-3 * time.Minute)}
+	ciInProgressLine = "● CI  [push]  3m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"
+	ciSucceeded      = pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433642", CreatedAt: start.Add(-3 * time.Minute), StartedAt: start.Add(-3 * time.Minute), EndedAt: start.Add(-time.Minute)}
+	ciSucceededLine  = "✓ CI  [push]  2m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"
+
+	deploySucceeded     = pipeline.Run{ID: 30433650, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, Rule: pipeline.EndedLast, URL: "https://github.com/octo-org/payments/actions/runs/30433650", CreatedAt: start.Add(-50 * time.Second), StartedAt: start.Add(-50 * time.Second), EndedAt: start.Add(-10 * time.Second)}
+	deploySucceededLine = "  └ ✓ Deploy  [workflow_run]  40s  derived  https://github.com/octo-org/payments/actions/runs/30433650\n"
+	deployWaiting       = pipeline.Run{ID: 30433650, WorkflowName: "Deploy", Event: "workflow_run", Status: "waiting", Attempt: 1, Rule: pipeline.EndedLast, URL: "https://github.com/octo-org/payments/actions/runs/30433650", CreatedAt: start.Add(-50 * time.Second)}
+	notifyInProgress    = pipeline.Run{ID: 30433677, WorkflowName: "Notify", Event: "workflow_run", Status: "in_progress", Attempt: 1, Rule: pipeline.EndedLast, URL: "https://github.com/octo-org/payments/actions/runs/30433677", CreatedAt: start.Add(-5 * time.Second), StartedAt: start.Add(-5 * time.Second)}
+	triageInProgress    = pipeline.Run{ID: 30433702, WorkflowName: "Triage", Event: "issue_comment", Status: "in_progress", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433702", CreatedAt: start.Add(-5 * time.Second), StartedAt: start.Add(-5 * time.Second)}
+)
+
+func TestWatch(t *testing.T) {
+	inProgress := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciInProgress}}
+	succeeded := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciSucceeded}}
+
+	t.Run("refresh", func(t *testing.T) {
+		t.Run("reads at its start, and again 15 seconds after the end of each read, and not sooner", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}}}
+
+				startWatch(t, read)
+
+				synctest.Wait()
+				require.Equal(t, []time.Duration{0}, read.startedAt())
+				synctest.Sleep(15*time.Second - time.Nanosecond)
+				require.Equal(t, []time.Duration{0}, read.startedAt())
+				synctest.Sleep(time.Nanosecond)
+				require.Equal(t, []time.Duration{0, 15 * time.Second}, read.startedAt())
+				synctest.Sleep(15 * time.Second)
+				require.Equal(t, []time.Duration{0, 15 * time.Second, 30 * time.Second}, read.startedAt())
+			})
+		})
+
+		t.Run("a read that takes 20 seconds moves the next read to 15 seconds after its end, and no two reads overlap", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}}, took: 20 * time.Second}
+
+				startWatch(t, read)
+
+				synctest.Sleep(70 * time.Second)
+				require.Equal(t, []time.Duration{0, 35 * time.Second, 70 * time.Second}, read.startedAt())
+				require.Equal(t, 1, read.mostAtOnce())
+			})
+		})
+
+		t.Run("a run that a later read gives under its upstream run is in the pipeline of that refresh", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ciWithDeploy := ciSucceeded
+				ciWithDeploy.Downstream = []pipeline.Run{deploySucceeded}
+				withDeploy := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciWithDeploy}}
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: withDeploy}}}
+
+				watching := startWatch(t, read)
+
+				synctest.Sleep(15 * time.Second)
+				ended := watching.waitForEnd(t)
+				require.Equal(t, withDeploy, ended.pipeline)
+				require.Equal(t, commitLine+ciSucceededLine+deploySucceededLine, watching.out.String())
+			})
+		})
+	})
+
+	t.Run("end", func(t *testing.T) {
+		t.Run("ends at the first refresh in which no run of the pipeline is queued or in progress, gives its caller the pipeline of that refresh, and reads no more", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: inProgress}, {pipeline: succeeded}}}
+
+				watching := startWatch(t, read)
+
+				ended := watching.waitForEnd(t)
+				require.Equal(t, ending{pipeline: succeeded, at: 30 * time.Second}, ended)
+				synctest.Sleep(time.Hour)
+				require.Equal(t, []time.Duration{0, 15 * time.Second, 30 * time.Second}, read.startedAt())
+			})
+		})
+
+		t.Run("a commit with no run ends the watch at its first refresh, and writes that GitHub has no workflow run for it yet", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				noRun := pipeline.Pipeline{Commit: commit}
+				read := &fakeRead{answers: []readAnswer{{pipeline: noRun}}}
+
+				watching := startWatch(t, read)
+
+				ended := watching.waitForEnd(t)
+				require.Equal(t, ending{pipeline: noRun, at: 0}, ended)
+				require.Equal(t, commitLine+"GitHub has no workflow run for this commit yet.\n", watching.out.String())
+			})
+		})
+
+		going := map[string]pipeline.Run{
+			"a run that waits for an approval under its upstream run": withDownstream(ciSucceeded, deployWaiting),
+			"a run in progress two levels under the top":              withDownstream(ciSucceeded, withDownstream(deploySucceeded, notifyInProgress)),
+		}
+		for name, run := range going {
+			t.Run(name+" keeps the watch going", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					read := &fakeRead{answers: []readAnswer{{pipeline: pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}}}}
+
+					watching := startWatch(t, read)
+
+					synctest.Sleep(time.Hour)
+					require.False(t, watching.hasEnded())
+					require.Len(t, read.startedAt(), 241)
+				})
+			})
+		}
+
+		t.Run("an other run on this SHA in progress does not keep the watch going", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				withTriage := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciSucceeded}, OtherRuns: []pipeline.Run{triageInProgress}}
+				read := &fakeRead{answers: []readAnswer{{pipeline: withTriage}}}
+
+				watching := startWatch(t, read)
+
+				require.Equal(t, ending{pipeline: withTriage, at: 0}, watching.waitForEnd(t))
+			})
+		})
+	})
+
+	t.Run("output outside a terminal", func(t *testing.T) {
+		t.Run("writes nothing until the watch ends, then the pipeline of the last refresh once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: succeeded}}}
+
+				watching := startWatch(t, read)
+
+				synctest.Wait()
+				require.Empty(t, watching.out.String())
+				watching.waitForEnd(t)
+				require.Equal(t, commitLine+ciSucceededLine, watching.out.String())
+				require.Empty(t, watching.errOut.String())
+			})
+		})
+
+		t.Run("a writer that fails gives its error", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: succeeded}}}
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+
+				_, err := watch.New(read.read, closedPipe{}, io.Discard).Run(ctx)
+
+				require.ErrorIs(t, err, io.ErrClosedPipe)
+			})
+		})
+	})
+
+	t.Run("refresh that cannot reach GitHub", func(t *testing.T) {
+		unreachable := map[string]error{
+			"an error of the connection": &url.Error{Op: "Get", URL: "https://api.github.com/repos/octo-org/payments/actions/runs", Err: errors.New("dial tcp 140.82.112.6:443: connect: connection refused")},
+			"a timeout":                  &url.Error{Op: "Get", URL: "https://api.github.com/repos/octo-org/payments/actions/runs", Err: context.DeadlineExceeded},
+			"an answer 502":              errors.New("github.com answered 502: Bad Gateway"),
+			"an answer 422":              errors.New("github.com answered 422: Validation Failed"),
+		}
+		for name, err := range unreachable {
+			t.Run(name+" writes one line with the time and the error to the standard error at once, and the next refresh tries again 15 seconds later", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					read := &fakeRead{answers: []readAnswer{{err: err}, {pipeline: succeeded}}}
+
+					watching := startWatch(t, read)
+
+					synctest.Wait()
+					require.Equal(t, fmt.Sprintf("%s  the refresh cannot reach GitHub: %s; the next refresh tries again in 15s\n", time.Now().Format("15:04:05"), err), watching.errOut.String())
+					synctest.Sleep(15*time.Second - time.Nanosecond)
+					require.Equal(t, []time.Duration{0}, read.startedAt())
+					require.Equal(t, ending{pipeline: succeeded, at: 15 * time.Second}, watching.waitForEnd(t))
+					require.Equal(t, commitLine+ciSucceededLine, watching.out.String())
+				})
+			})
+		}
+
+		t.Run("the pipeline of the last refresh that read it stays the pipeline of the watch", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: errors.New("github.com answered 503: Service Unavailable")}}}
+				watching := startWatch(t, read)
+				synctest.Sleep(30 * time.Second)
+
+				watching.stop()
+
+				ended := watching.waitForEnd(t)
+				require.Equal(t, inProgress, ended.pipeline)
+				require.Equal(t, commitLine+ciInProgressLine, watching.out.String())
+			})
+		})
+	})
+
+	t.Run("answer that ends the watch", func(t *testing.T) {
+		rateLimit := &github.RateLimitRefusal{Until: start.Add(20 * time.Minute)}
+		ending := map[string]error{
+			"a token that GitHub refuses": fmt.Errorf("github.com %w: Bad credentials", github.ErrTokenRefused),
+			"an answer 403":               fmt.Errorf("github.com %w: Resource not accessible by personal access token", github.ErrForbidden),
+			"an answer 404":               fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound),
+			"a rate limit":                fmt.Errorf("read the runs: %w", rateLimit),
+		}
+		for name, err := range ending {
+			t.Run(name+" ends the watch with its error, writes the pipeline of the last refresh that read it, and reads no more", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: err}}}
+
+					watching := startWatch(t, read)
+
+					synctest.Sleep(15 * time.Second)
+					ended := watching.waitForEnd(t)
+					require.ErrorIs(t, ended.err, err)
+					require.Equal(t, commitLine+ciInProgressLine, watching.out.String())
+					require.Empty(t, watching.errOut.String())
+					synctest.Sleep(time.Hour)
+					require.Len(t, read.startedAt(), 2)
+				})
+			})
+		}
+
+		t.Run("a rate limit gives the time when the limit resets", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{err: fmt.Errorf("read the runs: %w", rateLimit)}}}
+
+				watching := startWatch(t, read)
+
+				refusal, limited := errors.AsType[*github.RateLimitRefusal](watching.waitForEnd(t).err)
+				require.True(t, limited)
+				require.Equal(t, rateLimit.Until, refusal.Until)
+			})
+		})
+
+		t.Run("an answer that ends the watch at its first read writes no pipeline", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				notFound := fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound)
+				read := &fakeRead{answers: []readAnswer{{err: notFound}}}
+
+				watching := startWatch(t, read)
+
+				ended := watching.waitForEnd(t)
+				require.ErrorIs(t, ended.err, github.ErrNotFound)
+				require.Equal(t, pipeline.Pipeline{}, ended.pipeline)
+				require.Empty(t, watching.out.String())
+			})
+		})
+	})
+
+	t.Run("interrupt", func(t *testing.T) {
+		t.Run("during a wait ends the watch at once, writes the pipeline of the last refresh as at the time of its read, and says that the watch stopped before the pipeline ended", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}}}
+				watching := startWatch(t, read)
+				synctest.Sleep(10 * time.Second)
+
+				watching.stop()
+
+				ended := watching.waitForEnd(t)
+				require.Equal(t, 10*time.Second, ended.at)
+				require.EqualError(t, ended.err, "the watch stopped before the pipeline ended")
+				require.Equal(t, inProgress, ended.pipeline)
+				require.Equal(t, commitLine+ciInProgressLine, watching.out.String())
+				require.Equal(t, []time.Duration{0}, read.startedAt())
+			})
+		})
+
+		t.Run("during a read ends the watch at once, writes the pipeline of the last refresh that read it, and says that the watch stopped before the pipeline ended", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {untilInterrupt: true}}}
+				watching := startWatch(t, read)
+				synctest.Sleep(20 * time.Second)
+
+				watching.stop()
+
+				ended := watching.waitForEnd(t)
+				require.Equal(t, 20*time.Second, ended.at)
+				require.EqualError(t, ended.err, "the watch stopped before the pipeline ended")
+				require.Equal(t, commitLine+ciInProgressLine, watching.out.String())
+				require.Empty(t, watching.errOut.String())
+			})
+		})
+
+		t.Run("during the first read writes no pipeline", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{untilInterrupt: true}}}
+				watching := startWatch(t, read)
+				synctest.Wait()
+
+				watching.stop()
+
+				ended := watching.waitForEnd(t)
+				require.EqualError(t, ended.err, "the watch stopped before the pipeline ended")
+				require.Empty(t, watching.out.String())
+			})
+		})
+	})
+}
+
+func withDownstream(run pipeline.Run, downstream ...pipeline.Run) pipeline.Run {
+	run.Downstream = downstream
+	return run
+}
+
+type readAnswer struct {
+	pipeline       pipeline.Pipeline
+	err            error
+	untilInterrupt bool
+}
+
+type fakeRead struct {
+	answers []readAnswer
+	took    time.Duration
+
+	mu      sync.Mutex
+	started []time.Duration
+	reading int
+	most    int
+}
+
+func (f *fakeRead) read(ctx context.Context) (pipeline.Pipeline, error) {
+	f.mu.Lock()
+	if len(f.started) == 10000 {
+		panic("the watch reads again with no wait")
+	}
+	answer := f.answers[min(len(f.started), len(f.answers)-1)]
+	f.started = append(f.started, time.Since(start))
+	f.reading++
+	f.most = max(f.most, f.reading)
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.reading--
+		f.mu.Unlock()
+	}()
+
+	took := time.After(f.took)
+	if answer.untilInterrupt {
+		took = nil
+	}
+	select {
+	case <-ctx.Done():
+		return pipeline.Pipeline{}, ctx.Err()
+	case <-took:
+		return answer.pipeline, answer.err
+	}
+}
+
+func (f *fakeRead) startedAt() []time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.started
+}
+
+func (f *fakeRead) mostAtOnce() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.most
+}
+
+type ending struct {
+	pipeline pipeline.Pipeline
+	err      error
+	at       time.Duration
+}
+
+type watching struct {
+	out, errOut lockedBuffer
+	stop        context.CancelFunc
+	ended       chan ending
+}
+
+func startWatch(t *testing.T, read *fakeRead) *watching {
+	ctx, stop := context.WithCancel(t.Context())
+	w := &watching{stop: stop, ended: make(chan ending, 1)}
+	go func() {
+		p, err := watch.New(read.read, &w.out, &w.errOut).Run(ctx)
+		w.ended <- ending{pipeline: p, err: err, at: time.Since(start)}
+	}()
+	t.Cleanup(stop)
+	return w
+}
+
+func (w *watching) waitForEnd(t *testing.T) ending {
+	t.Helper()
+	select {
+	case ended := <-w.ended:
+		w.ended <- ended
+		return ended
+	case <-time.After(24 * time.Hour):
+		require.FailNow(t, "the watch did not end in a day")
+		return ending{}
+	}
+}
+
+func (w *watching) hasEnded() bool {
+	select {
+	case ended := <-w.ended:
+		w.ended <- ended
+		return true
+	default:
+		return false
+	}
+}
+
+type lockedBuffer struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
+type closedPipe struct{}
+
+func (closedPipe) Write([]byte) (int, error) {
+	return 0, io.ErrClosedPipe
+}

@@ -30,7 +30,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Show the pipeline again every 15 seconds until no run of it is queued or in progress",
       "language": "Go",
       "testable": true,

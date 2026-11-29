@@ -158,26 +158,26 @@ error, and the next refresh tries again. An answer that the next refresh would g
 interrupt.
 
 **Acceptance Criteria:**
-- [ ] The watch reads at its start, and again 15 seconds after the end of each read, not sooner. A read that takes long
+- [x] The watch reads at its start, and again 15 seconds after the end of each read, not sooner. A read that takes long
   moves the next read; two reads never overlap.
-- [ ] A run that a later read gives, at any depth, is in the pipeline of that refresh.
-- [ ] The watch ends at the first refresh in which no run of the pipeline is queued or in progress, at any depth. A
+- [x] A run that a later read gives, at any depth, is in the pipeline of that refresh.
+- [x] The watch ends at the first refresh in which no run of the pipeline is queued or in progress, at any depth. A
   commit with no run ends the watch at its first refresh. A run that waits for an approval keeps the watch going.
-- [ ] The other runs on this SHA do not keep the watch going.
-- [ ] Outside a terminal, the watch writes nothing to the output until it ends. It then writes the pipeline of its last
+- [x] The other runs on this SHA do not keep the watch going.
+- [x] Outside a terminal, the watch writes nothing to the output until it ends. It then writes the pipeline of its last
   refresh once, as `text.Write` writes it at the time of that read, and gives that pipeline to its caller.
-- [ ] A refresh that cannot reach GitHub (an error of the connection, a timeout, an answer 5xx, or any error not in the
+- [x] A refresh that cannot reach GitHub (an error of the connection, a timeout, an answer 5xx, or any error not in the
   next criterion) writes one line to the standard error at once. The line names the time of the refresh and the error,
   holds no control character, and says that the next refresh tries again in 15 seconds. The next read is 15 seconds
   later, and the pipeline of the last refresh that read it stays the pipeline of the watch.
-- [ ] An answer of GitHub that the next refresh would get again ends the watch with its error: a 401
+- [x] An answer of GitHub that the next refresh would get again ends the watch with its error: a 401
   (`ErrTokenRefused`), a 403 that is not a rate limit (`ErrForbidden`), a 404 (`ErrNotFound`), and a rate limit
   (`*RateLimitRefusal`), whose message tells when the limit resets. Outside a terminal, the watch then writes the
   pipeline of the last refresh that read it, if one did.
-- [ ] An interrupt (the end of the context) during a read or during a wait ends the watch at once. Outside a terminal,
+- [x] An interrupt (the end of the context) during a read or during a wait ends the watch at once. Outside a terminal,
   the watch then writes the pipeline of the last refresh that read it, if one did, and gives an error that says that the
   watch stopped before the pipeline ended.
-- [ ] Each test runs in `testing/synctest` with a read that does no network I/O, so no test waits 15 real seconds.
+- [x] Each test runs in `testing/synctest` with a read that does no network I/O, so no test waits 15 real seconds.
 
 **Affected Files/Modules:**
 - `internal/cli/watch/watch.go` — new: the watch, its refreshes, its end and its output outside a terminal.
