@@ -489,6 +489,8 @@ these tables:
 | `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
 | `deployments` | `repository_id` and `id`, the deployment ID | `environment`, the name of the environment of the deployment; `sha`, the commit that it deployed; `ref`, the branch of the deploy with no `refs/heads/`, or a tag or a SHA as GitHub gives it; `created_at` in UTC; and of the newest status that the board read of the deployment `status`, its state as GitHub gives it, `status_id`, its ID, and `status_at`, its time in UTC; and of the commits behind that the board read for the deployment `commits_behind`, the number of commits that the branch of the deploy holds after the commit, and `on_branch`, 1 when the branch holds the commit and 0 when it does not; and of the deploy job of the deployment `job_id`, the ID of the job of GitHub Actions that the newest status names, `job_name`, the name of that job, `run_id`, the run of the job, and `workflow_path` and `workflow_blob_sha`, which name the row of `workflow_files` that holds the workflow file of that run. A deployment of which the board read no status has an empty `status` and the `status_id` 0, and a deployment of which it read no commits behind has an empty `commits_behind` and `on_branch`. A deployment whose status names no job has the `job_id` 0. A deployment whose deploy job is to read has the `job_name` NULL, and a deploy job that GitHub did not give has an empty `job_name` |
 | `backfills` | `repository_id` | `finished_at`, the time in UTC when the backfill of the repository finished |
+| `branches` | `repository_id` and `name`, the name of the branch with its case | `default_branch`, 1 for the default branch of the repository and 0 for another branch; `newest_run_at`, the time in UTC that GitHub created the newest run of a push or of a manual run of the branch, empty for a default branch with no such run; and `backfill_asked_at` and `backfill_finished_at`, the times in UTC when a viewer asked for the backfill of the branch and when it finished. The board keeps no backfill of a branch, so both times are empty |
+| `branch_commits` | `repository_id`, `branch` and `sha` | No other column: a row says that the commit `sha` is a commit of the branch `branch`. A row goes with its commit and with its branch. The board writes no row of this table, so it is empty |
 
 A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. The
 store gives the commits of the default branch of a repository newest first by `committed_at`, and commits with the same
@@ -499,9 +501,15 @@ the default branch holds it, and a commit that it held keeps its flag. The store
 newest first. The store keeps each workflow file once for its repository, path and blob SHA: the runs of many commits
 and the deploy jobs with the same file share one row. A repository that leaves the store takes its commits, their
 runs, the jobs of those
-runs, its workflow files, its pull requests, its deployments and its backfill with it. The store keeps a delivery for 14 days, and a run
+runs, its workflow files, its pull requests, its deployments, its branches and its backfill with it. The store keeps a delivery for 14 days, and a run
 for the days to keep runs, except a run of a commit that a deployment names, as
 [Old Runs and Deliveries](#old-runs-and-deliveries) tells.
+
+The store keeps one default branch for each repository. A keep of another default branch keeps the branch that was the
+default as a branch, with the time of its newest run. For each branch, the store keeps the later of the time
+of the newest run that it holds and the time of a keep, so the keep of an older run does not move a branch down. A keep
+of a branch for a repository that the store does not hold keeps nothing. The store gives the branches whose newest run
+is at or after a time, the newest run first, two of the same time in the order of their names, with no default branch.
 
 The store keeps each commit that a deployment of the store names, with its runs. The removal of the old head commit of
 a pull request, the removal of the head commits that no open pull request needs, the trim of old deployments and the
@@ -559,16 +567,19 @@ the version of the tables that the server makes:
 
 - A store of the same version keeps all of its rows.
 - A store that an earlier version of the server made drops and creates again the tables that the backfill fills:
-  `commits`, `runs`, `jobs`, `workflow_files`, `pull_requests`, `deployments` and `backfills`. The store keeps its
+  `commits`, `runs`, `jobs`, `workflow_files`, `pull_requests`, `deployments`, `backfills`, `branches` and
+  `branch_commits`. The store keeps its
   installations, repositories and deliveries, and the backfill reads each repository again, as
   [The Backfill](#the-backfill) tells. The server makes this change in one step, so an error during the change leaves the
   store as it was, and the start stops with a message that names the file. The tables of version 4 are the first with
   `deployments`, the tables of version 5 are the first with the commits behind of a deployment, the tables of
-  version 6 are the first with the deploy job of a deployment, and the tables of version 7 are the first with the run
-  name of a run. So the first start of a server with version 7 on a store of version 6 or older backfills each
-  repository again, and the backfill reads the run name of each run, the deploy job of each deployment and the commit,
-  the runs and the commits behind of each live deployment, at the cost that
-  [The Calls to GitHub](#the-calls-to-github) gives.
+  version 6 are the first with the deploy job of a deployment, the tables of version 7 are the first with the run
+  name of a run, and the tables of version 8 are the first with the branches of a repository and the commits of a
+  branch. So the first start of a server with version 8 on a store of version 7 or older backfills each repository
+  again, and the backfill reads the default branch and the branches of the runs of each repository, the run name of
+  each run, the deploy job of each deployment and the commit, the runs and the commits behind of each live deployment,
+  at the cost that [The Calls to GitHub](#the-calls-to-github) gives. A server of version 7 then refuses the store, as
+  the next item tells.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -588,7 +599,7 @@ link to its log, and the setup page shows a signed-in viewer the App and its ins
 sign-ins do not stay: after a restart, each viewer signs in again.
 
 The store stays: the installations, the repositories, the commits, runs, jobs and workflow files, the pull requests, the
-deployments, the backfills that finished, and the deliveries. A repository whose backfill finished is not read again, unless the worker
+deployments, the branches, the backfills that finished, and the deliveries. A repository whose backfill finished is not read again, unless the worker
 or the poll marked it to backfill, as [A New Run](#a-new-run) and [The Poll of the Repositories](#the-poll-of-the-repositories)
 tell. The first start of a server that makes a newer version of the
 tables reads every repository again, as [The Store](#the-store) tells. With a GitHub App, at start the worker works each
@@ -774,7 +785,8 @@ repositories that the store holds are the same repositories, as [The Store](#the
 
 The page `/repositories/{owner}/{name}`, for example `https://board.example.com/repositories/octo-org/payments`, shows
 the pushes to the default branch and the open pull requests of one repository, and its newest push as the selected
-commit, as [The Page of a Commit](#the-page-of-a-commit) tells. With a public address, only a signed-in viewer whose list
+commit, as [The Page of a Commit](#the-page-of-a-commit) tells. A branch selector above the list shows the other
+branches with recent runs, as [The Branch Selector](#the-branch-selector) tells. With a public address, only a signed-in viewer whose list
 from GitHub holds the repository can open it: the list of [The Repositories on the Board](#the-repositories-on-the-board),
 which the sign-in keeps for 10 minutes. The owner and the name match the list with no regard to case. Any other viewer
 gets the answer 404 with no data of the repository, also when the store holds commits of it. A repository that does not
@@ -783,7 +795,7 @@ exist gets the same answer. The repositories that the store keeps do not decide 
 In the local mode, the page of a repository that the start names answers each request to the loopback address, with no
 sign-in. Any other repository gets the answer 404 with no data of the repository.
 
-The page reads the commits, the runs and the deployments from the store by the repository ID in the list of the viewer, or in the local mode
+The page reads the commits, the runs, the deployments and the branches from the store by the repository ID in the list of the viewer, or in the local mode
 in the repositories of the start. A repository that
 changes its name on GitHub opens under its new name, with the commits that the store keeps for its ID. With webhooks,
 the store keeps the old name of the repository. In the poll mode, the store takes the new name at the next read of the
@@ -849,6 +861,53 @@ log says so, as [The Wait Between Two Passes](#the-wait-between-two-passes) tell
 The page changes with no reload, as [Updates With No Reload](#updates-with-no-reload) tells. The run time of each run
 and job in progress counts up each second.
 
+### The Branch Selector
+
+When the store holds the default branch of the repository, the page shows a branch selector above the list of pushes.
+The selector names the shown branch: the branch whose list the page shows. Open the selector to see its list:
+
+- The default branch first.
+- Then each branch that a run of the event `push` or `workflow_dispatch` names as its head branch, when GitHub created
+  the newest such run in the 30 days before the page, the newest run first. Two branches with the same time come in the
+  order of their names. The selector lists at most 100 of these branches.
+
+A run of any other event names no branch. A `pull_request` or `pull_request_target` run names the branch of a pull
+request, which the list of open pull requests shows. A `merge_group` run names a branch of the merge queue. A
+`schedule` or `workflow_run` run names the default branch.
+
+Each entry links to the page of the repository with that branch. The address names the branch in its query `branch`,
+for example `https://board.example.com/repositories/octo-org/payments?branch=release%2F1.2`, so a link opens the same
+branch. The entry of the default branch has no `branch` in its address, and the name of the default branch in the query
+shows the default branch too. The page of a commit takes the same query, for example
+`/repositories/octo-org/payments/commits/{sha}?branch=release%2F1.2`, and shows that commit with that branch. A name
+matches only with its case. A name that is neither the default branch nor a branch of the selector, also a name of the
+selector in another case, gets the answer 404 with no data of the repository.
+
+The heading of the list names the shown branch, for example "Pushes to main". The list of a branch other than the
+default branch shows no push, and says that the board holds no commit of this branch yet: the store keeps the commits
+of the default branch only. The page of the repository with such a branch selects no commit. The open pull requests show
+under the list for every branch, and each row links to the page of its head commit with the shown branch in the
+address. The list of repositories, the environments page and the links of the graph name no branch.
+
+The selector needs no script. It stands outside the parts that an update swaps, so an open selector stays open, and it
+shows the branches of the time of the page: a new branch shows at the next load of the page. A long name wraps inside
+the selector. The page reads the branches from the store and calls GitHub for nothing more. A repository whose store
+holds no default branch yet, for example before its first backfill, shows no selector, and the heading of its list
+reads "Pushes to the default branch". Until the backfill keeps its branches, a name in the query `branch` of its
+address gets the answer 404, also the name of the default branch.
+
+The selector has these limits:
+
+- It learns of a branch only from the backfill of its repository, as [The Backfill](#the-backfill) tells. A run that a
+  delivery or a pass of the poll gives after the backfill adds no branch.
+- A re-run keeps the time that GitHub created its first attempt, so a re-run does not move its branch up.
+- GitHub gives the name of a tag as the head branch of a run of a push of that tag, so the selector lists a tag whose
+  push started a run.
+- The board reads no list of the branches of GitHub. A branch with no run of a push or of a manual run in the 30 days is
+  not in the selector, also when GitHub holds it.
+- The backfill reads at most the 1,000 newest runs of each event. A branch whose runs of the 30 days are all older than
+  those runs is not in the selector, and the log of the backfill says so.
+
 ### The Pushes
 
 The store keeps no record of which commits came in one push: the worker keeps the commits of a `push` delivery as
@@ -899,7 +958,8 @@ after the next pass of the poll that reads the repository: a pass of 20 reposito
 shows a change within 60 seconds while the poll waits 15 seconds between two passes, as
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
 carries no data. On each update, the page fetches the page of the commit that it shows, or the page of the repository
-when it shows no commit, with the rules of the page. Then it changes five parts: the message of a problem with the token
+when it shows no commit, with the rules of the page. The fetch keeps the `branch` of the address, so the page keeps its
+shown branch. Then it changes five parts: the message of a problem with the token
 of `gh`, which only the local mode shows, the list of pushes and open pull requests, the header of the selected commit,
 the graph, and the other runs on the SHA. The list holds the Live chips. It also takes from the fetched page the address that it fetches on the next
 update. The environments page fetches its own address and changes its own parts, as
@@ -909,6 +969,7 @@ update. The environments page fetches its own address and changes its own parts,
   the list. A page that shows no commit shows the newest push, selected, when the first push comes.
 - The zoom, the switch "Show how links are found" and the scroll of the graph stay, because an update does not change
   the zoom controls, the switch or the frame. A selected commit that gets its first run shows its graph, fitted.
+- The branch selector stays as it is, open or closed, because an update does not change it.
 - The run time of each run and job in progress, and "Running for" in the header, count up each second from the time
   of the page. The count adds to the seconds that the server gives, so a clock of the viewer that is wrong does not
   change it.
@@ -1650,7 +1711,7 @@ store keeps the listed set:
   its commits, runs and pull requests.
 - Each repository that GitHub no longer lists leaves the store, and so does each installation that GitHub no longer
   lists, with its repositories. A repository that leaves takes its commits, runs, jobs, workflow files, pull requests,
-  deployments and backfill with it, as after an installation delivery.
+  deployments, branches and backfill with it, as after an installation delivery.
 - A suspended installation keeps the repositories that the store holds for it, because GitHub lists no repositories of
   a suspended installation.
 
@@ -1924,8 +1985,9 @@ level=WARN msg="the poll cannot read the rate limit of the token from GitHub, an
 
 The backfill of a repository is the read of the last 50 commits of its default branch, of its open and merged pull
 requests, and of the runs of each of those commits and of the head commit of each open pull request, with their jobs and
-their workflow files, and of its deployments, with the deploy job of each deployment and the commit, the runs and the
-commits behind of each live deployment. [The Page of a Repository](#the-page-of-a-repository) shows the commits
+their workflow files, of its deployments, with the deploy job of each deployment and the commit, the runs and the
+commits behind of each live deployment, and of the branches of its runs of the last 30 days.
+[The Page of a Repository](#the-page-of-a-repository) shows the commits, the branches
 and the pull requests, and [The Environments Page](#the-environments-page) shows the deployments. No page shows the state of a
 backfill: the log of the server tells the backfill of each repository.
 
@@ -1954,7 +2016,8 @@ Each request to GitHub has a timeout of 30 seconds. With a GitHub App, before th
 repository. In the local mode, the backfill reads from the start, and the stop at one half of the rate limit of the
 token holds it, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
 
-For each repository, the backfill reads the default branch and its last 50 commits, newest first. For each commit, it
+For each repository, the backfill reads the default branch and its last 50 commits, newest first. The store keeps the
+name of the default branch before the backfill reads the commits, so a backfill that stops later keeps it. For each commit, it
 reads the runs of the commit, and for each run the jobs of its last attempt. For each path of the runs of the commit,
 it reads the workflow file at that commit, once for each path, also when more than one run comes from one file. The
 store keeps each commit, with its author, its time and its parents, its runs and their jobs, and the workflow files of
@@ -2072,15 +2135,29 @@ and the log names the number that it left out:
 level=WARN msg="the board reads the commits of only some live deployments of a repository: the newest first" repository=octo-org/payments read=50 left_out=3
 ```
 
+Last, before it marks the repository backfilled, the backfill reads the branches of the runs: the runs of the event
+`push`, and then the runs of the event `workflow_dispatch`, that GitHub created in the 30 days before the read, 100 in
+each call. The 30 days hold also when the days to keep runs are fewer. The store keeps each branch that those runs
+name, with the time that GitHub created its newest run, for [The Branch Selector](#the-branch-selector). GitHub gives a
+filtered list of runs as empty pages after its first 1,000 runs, so the backfill reads at most 10 pages of each event.
+When the list of an event gives 1,000 runs, the selector can leave out a branch whose runs are all older than those
+runs, and the log tells it once for the backfill. A 404 of the read gives no branch and logs nothing. Any other refusal
+stops the backfill, as [A Backfill That Stops](#a-backfill-that-stops) tells:
+
+```
+level=WARN msg="the backfill reads only the 1,000 newest runs of an event of a repository, so the branch selector can leave out a branch whose runs are all older than those runs" repository=octo-org/payments events=push
+```
+
 The backfill reads a repository once, unless the worker or the poll marks it to backfill. After the backfill, each push
 to the default branch brings its commits, as [A Push](#a-push) tells, the open pull requests follow their webhooks, as
 [A Pull Request](#a-pull-request) tells, and the runs and the jobs of the commits follow their webhooks, as
 [The Work of a Delivery](#the-work-of-a-delivery) tells. The deployments follow their `deployment_status` webhooks, as
 [A Deployment Status](#a-deployment-status) tells. In the poll mode and in the local mode, the passes of the poll bring
-the same changes, also the deployments and the commits behind, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. The store keeps the last attempt of each run, with
+the same changes, also the deployments and the commits behind, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. The branches of the selector come only from the
+backfill: a run that a delivery or a pass of the poll gives after it adds no branch. The store keeps the last attempt of each run, with
 the workflow file at its commit. A repository that leaves the store and joins it again during its backfill is not marked
 backfilled, and gets a new backfill of all its commits. A repository that leaves the store during its backfill keeps no
-commits, runs, pull requests or deployments in the store, and the log tells it:
+commits, runs, pull requests, deployments or branches in the store, and the log tells it:
 
 ```
 level=INFO msg="the backfill of a repository ended, because the repository left the store" repository=octo-org/ledger
@@ -2123,13 +2200,14 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 | The jobs of each run of a live commit | 1 for each run that the backfill reads for a live commit, also a run that GitHub created before the days to keep runs, and 1 more for each 100 jobs of a run after the first 100 |
 | The workflow files of each live commit | 1 for each workflow path of the runs that the backfill reads for a live commit |
 | The commits behind of each live deployment | 1 for each commit and ref of the live deployments with no commits behind, of at most 50 live deployments |
+| The branches of the runs | 2: 1 for the runs of pushes and 1 for the manual runs of the 30 days, and 1 more for each 100 runs of an event after the first 100, at most 20 |
 
 For example, a repository with 4 runs from 4 workflow files on each of its last 50 commits, with no open pull request
-and no deployment, costs about 3 + 50 + 200 + 200 + 2 + 2 = 457 calls: 3 for the token, the default branch and the
-commits, 50 for the runs, 200 for the jobs, 200 for the workflow files, 2 for the pull requests and 2 for the
-environments and the deployments. With 50 open pull requests whose head commits are not commits of the default branch,
-each with 4 runs from 4 workflow files on its head commit, the backfill costs 50 + 50 + 200 + 200 = 500 more calls,
-about 957 in all. A repository with the 3 environments `staging`, `production` and `docs`, each with 10 deployments or
+and no deployment, costs about 3 + 50 + 200 + 200 + 2 + 2 + 2 = 459 calls: 3 for the token, the default branch and the
+commits, 50 for the runs, 200 for the jobs, 200 for the workflow files, 2 for the pull requests, 2 for the
+environments and the deployments, and 2 for the branches of the runs. With 50 open pull requests whose head commits are
+not commits of the default branch, each with 4 runs from 4 workflow files on its head commit, the backfill costs 50 +
+50 + 200 + 200 = 500 more calls, about 959 in all. A repository with the 3 environments `staging`, `production` and `docs`, each with 10 deployments or
 more, costs 3 + 30 = 33 more calls for the deployments: 1 for the newest deployments of each environment, and 1 for the
 newest status of each of its 10 newest deployments. The most that the statuses of one backfill cost is 500 calls: 10
 for each of 50 environments. The live commits cost more calls, once for each commit of the live deployments. When the live
@@ -2158,7 +2236,7 @@ finds the upstream run of each `workflow_run` run from them, as the CLI does fro
 name. The run name comes with the runs, so it costs no call.
 
 In the local mode, the first backfill of many repositories can reach the stop at one half of the rate limit of the
-token. For example, 5 busy repositories of about 957 calls each cost about 4,785 calls, and 2,500 calls are above one
+token. For example, 5 busy repositories of about 959 calls each cost about 4,795 calls, and 2,500 calls are above one
 half of a limit of 5,000. The backfill reads the repositories one at a time, so it keeps the first two whole and stops
 in the third, when the calls left reach 2,500. The commits, runs and pull requests that it kept stay, and the log says
 that the backfill of the third repository stopped and names the time of the reset, as
@@ -2311,7 +2389,8 @@ of the pull requests, of a head commit or of its runs, a refusal of the read of 
 or of a status other than the 403 and the 404 that [The Backfill](#the-backfill) tells, a refusal of the read of a
 deploy job, of its run or of the workflow file of its run, other than the 404 that [The Backfill](#the-backfill) tells,
 and a refusal of the read of the commit of a live deployment, of its runs, of their jobs, of its workflow files or of
-its commits behind, other than the 404 and the 422 that [The Backfill](#the-backfill) tells. A deploy job that the
+its commits behind, other than the 404 and the 422 that [The Backfill](#the-backfill) tells, and a refusal of the read
+of the branches of the runs, other than the 404 that [The Backfill](#the-backfill) tells. A deploy job that the
 backfill did not keep, and a live deployment whose commits behind the backfill did not keep, are read again by the next
 backfill. In the local mode, the stop at one half of the rate limit of the
 token stops it too, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. The commits, runs and pull

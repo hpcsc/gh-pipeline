@@ -309,21 +309,21 @@ the selector open and closed.
 the backfill reads for the selector and what it costs, and the tables of version 8.
 
 **Acceptance Criteria:**
-- [ ] "The Page of a Repository" tells the selector: the default branch first, the branches of the runs of pushes and
+- [x] "The Page of a Repository" tells the selector: the default branch first, the branches of the runs of pushes and
   manual runs of the last 30 days, the newest run first, at most 100, the query `branch` of the address, the answer 404,
   the list of another branch with no push, the open pull requests on every branch, and that the selector of an open
   page changes only at a load. It names the limits: a branch that a run names after the backfill is not listed, a re-run
   does not move its branch, and a tag whose push started a run is listed.
-- [ ] "Updates With No Reload" says that the fetch of an update keeps the branch of the address.
-- [ ] "The Store" lists `branches` and `branch_commits` in the table of tables, with each column, says that a repository
+- [x] "Updates With No Reload" says that the fetch of an update keeps the branch of the address.
+- [x] "The Store" lists `branches` and `branch_commits` in the table of tables, with each column, says that a repository
   that leaves the store takes its branches with it, and says that the tables of version 8 are the first with the
   branches, so the first start of a server with version 8 on a store of version 7 or older backfills each repository
   again.
-- [ ] "The Backfill" tells the keep of the default branch and the read of the branches, its 404, its bound of 1,000 runs
+- [x] "The Backfill" tells the keep of the default branch and the read of the branches, its 404, its bound of 1,000 runs
   of each event and the log line of the bound. "The Calls to GitHub" gives its calls: 2, and at most 20, and the example
   sums count them.
-- [ ] Each sentence that names a version of the tables or the first start on an earlier version stays true.
-- [ ] Each list of `docs/server.md` of what a repository takes with it when it leaves the store names the branches
+- [x] Each sentence that names a version of the tables or the first start on an earlier version stays true.
+- [x] Each list of `docs/server.md` of what a repository takes with it when it leaves the store names the branches
   (learning "A new page or table of the board makes the lists of docs/server.md short").
 
 **Affected Files/Modules:**

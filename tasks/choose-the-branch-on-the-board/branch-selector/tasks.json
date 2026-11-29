@@ -104,7 +104,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md how the branch selector lists the branches",
       "language": "Markdown",
       "testable": false,
