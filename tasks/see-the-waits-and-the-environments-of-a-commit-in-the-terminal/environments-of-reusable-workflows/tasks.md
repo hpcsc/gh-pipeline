@@ -153,16 +153,16 @@ the client and with its token. The client reads at most 20 uses values, the firs
 value of another form. A file that GitHub does not give the token gives no file, and the other reads go on.
 
 **Acceptance Criteria:**
-- [ ] A uses value of the repository gives the file at the commit, and a uses value of another repository gives the
+- [x] A uses value of the repository gives the file at the commit, and a uses value of another repository gives the
   file of that repository at its ref; each request goes to the host of the client.
-- [ ] The client reads each uses value once, also when the list names it more than once.
-- [ ] The client reads at most 20 uses values, the first 20 in sorted order, and gives no file for the others.
-- [ ] A uses value is not read when it has another form: a uses value of another repository with no ref, a path
+- [x] The client reads each uses value once, also when the list names it more than once.
+- [x] The client reads at most 20 uses values, the first 20 in sorted order, and gives no file for the others.
+- [x] A uses value is not read when it has another form: a uses value of another repository with no ref, a path
   outside `.github/workflows`, a path with `..`, a file name that does not end in `.yml` or `.yaml`, or an owner or a
   repository whose name holds characters other than letters, digits, `-`, `_` and `.`.
-- [ ] A file that GitHub answers with 404, or with a 403 that is not a rate limit, gives no file for its uses value and
+- [x] A file that GitHub answers with 404, or with a 403 that is not a rate limit, gives no file for its uses value and
   no error, and the client reads the other uses values.
-- [ ] A refusal for the rate limit tells when the limit resets and gives no files; a refused token, and any other
+- [x] A refusal for the rate limit tells when the limit resets and gives no files; a refused token, and any other
   refusal, give their error as the read of a workflow file does, and give no files.
 
 **Affected Files/Modules:**

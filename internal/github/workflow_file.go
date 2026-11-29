@@ -56,3 +56,5 @@ func (f WorkflowFiles) GiveYAMLJobs(runs []pipeline.Run) []pipeline.Run {
 	}
 	return given
 }
+
+type ReusableWorkflowFiles map[string]WorkflowFile

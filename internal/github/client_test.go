@@ -804,6 +804,150 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("reusable workflow files", func(t *testing.T) {
+		const sha = "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+		deployURL := "https://api.github.com/repos/hpcsc/gh-pipeline/contents/.github/workflows/deploy.yml?ref=" + sha
+		releaseURL := "https://api.github.com/repos/octo-org/shared.workflows/contents/.github/workflows/release.yaml?ref=v2"
+		deployWorkflow := "on: workflow_call\njobs:\n  deploy:\n    environment: ${{ inputs.environment }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"
+		releaseWorkflow := "on: workflow_call\njobs:\n  publish:\n    environment: releases\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./publish\n"
+
+		t.Run("a uses value of the repository gives the file at the commit, and a uses value of another repository gives the file of that repository at its ref, on the host of the client", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answerWorkflowFile("https://ghe.example.com/api/v3/repos/hpcsc/gh-pipeline/contents/.github/workflows/deploy.yml?ref="+sha, deployWorkflow).
+				answerWorkflowFile("https://ghe.example.com/api/v3/repos/octo-org/shared.workflows/contents/.github/workflows/release.yaml?ref=v2", releaseWorkflow)
+			client, err := github.NewClient(gitHub.httpClient(), "ghe.example.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			files, err := client.ReusableWorkflowFiles(context.Background(), sha, []string{"octo-org/shared.workflows/.github/workflows/release.yaml@v2", "./.github/workflows/deploy.yml"})
+
+			require.NoError(t, err)
+			require.Equal(t, github.ReusableWorkflowFiles{
+				"./.github/workflows/deploy.yml":                              {Content: deployWorkflow},
+				"octo-org/shared.workflows/.github/workflows/release.yaml@v2": {Content: releaseWorkflow},
+			}, files)
+		})
+
+		t.Run("reads each uses value once, also when the list names it more than once", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerWorkflowFile(deployURL, deployWorkflow)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			files, err := client.ReusableWorkflowFiles(context.Background(), sha, []string{"./.github/workflows/deploy.yml", "./.github/workflows/deploy.yml"})
+
+			require.NoError(t, err)
+			require.Equal(t, github.ReusableWorkflowFiles{"./.github/workflows/deploy.yml": {Content: deployWorkflow}}, files)
+			require.Equal(t, []string{deployURL}, gitHub.requests)
+		})
+
+		t.Run("reads at most 20 uses values, the first 20 in sorted order, and gives no file for the others", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			var uses []string
+			want := github.ReusableWorkflowFiles{}
+			for n := 21; n >= 1; n-- {
+				value := fmt.Sprintf("./.github/workflows/deploy-%02d.yml", n)
+				uses = append(uses, value)
+				if n <= 20 {
+					gitHub.answerWorkflowFile(fmt.Sprintf("https://api.github.com/repos/hpcsc/gh-pipeline/contents/.github/workflows/deploy-%02d.yml?ref=%s", n, sha), deployWorkflow)
+					want[value] = github.WorkflowFile{Content: deployWorkflow}
+				}
+			}
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			files, err := client.ReusableWorkflowFiles(context.Background(), sha, uses)
+
+			require.NoError(t, err)
+			require.Equal(t, want, files)
+			require.Len(t, gitHub.requests, 20)
+		})
+
+		t.Run("a uses value of another form is not read", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerWorkflowFile(releaseURL, releaseWorkflow)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			files, err := client.ReusableWorkflowFiles(context.Background(), sha, []string{
+				"octo-org/shared.workflows/.github/workflows/release.yaml",
+				"./.github/deploy.yml",
+				"./deploy/.github/workflows/deploy.yml",
+				"octo-org/shared.workflows/.github/workflows/nested/release.yaml@v2",
+				"./.github/workflows/../../deploy.yml",
+				"octo-org/../.github/workflows/release.yaml@v2",
+				"./shared.workflows/.github/workflows/release.yaml@v2",
+				"octo-org/./.github/workflows/release.yaml@v2",
+				"./.github/workflows/deploy.json",
+				"./.github/workflows/deploy.yml@v2",
+				"octo org/shared.workflows/.github/workflows/release.yaml@v2",
+				"octo-org/shared?workflows/.github/workflows/release.yaml@v2",
+				"octo-org/shared.workflows/.github/workflows/release.yaml@v2",
+			})
+
+			require.NoError(t, err)
+			require.Equal(t, github.ReusableWorkflowFiles{"octo-org/shared.workflows/.github/workflows/release.yaml@v2": {Content: releaseWorkflow}}, files)
+			require.Equal(t, []string{releaseURL}, gitHub.requests)
+		})
+
+		noFiles := []struct {
+			name   string
+			answer answer
+		}{
+			{name: "a file that GitHub answers with 404", answer: answer{status: http.StatusNotFound, file: "not_found.json"}},
+			{name: "a file that GitHub answers with a 403 that is not a rate limit", answer: answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization."}`)}},
+		}
+		for _, noFile := range noFiles {
+			t.Run(noFile.name+" gives no file for its uses value and no error, and the client reads the other uses values", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answerWorkflowFile(releaseURL, releaseWorkflow)
+				gitHub.answers[deployURL] = noFile.answer
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+				require.NoError(t, err)
+
+				files, err := client.ReusableWorkflowFiles(context.Background(), sha, []string{"./.github/workflows/deploy.yml", "octo-org/shared.workflows/.github/workflows/release.yaml@v2"})
+
+				require.NoError(t, err)
+				require.Equal(t, github.ReusableWorkflowFiles{"octo-org/shared.workflows/.github/workflows/release.yaml@v2": {Content: releaseWorkflow}}, files)
+			})
+		}
+
+		t.Run("a refusal for the rate limit tells when the limit resets, and gives no files", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(deployURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			files, err := client.ReusableWorkflowFiles(context.Background(), sha, []string{"./.github/workflows/deploy.yml"})
+
+			require.Nil(t, files)
+			require.ErrorContains(t, err, "rate limit")
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+
+		t.Run("a refused token gives the error of a refused token, and gives no files", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(releaseURL, http.StatusUnauthorized, "bad_credentials.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			files, err := client.ReusableWorkflowFiles(context.Background(), sha, []string{"octo-org/shared.workflows/.github/workflows/release.yaml@v2"})
+
+			require.Nil(t, files)
+			require.ErrorIs(t, err, github.ErrTokenRefused)
+		})
+
+		t.Run("any other refusal gives the status code and the message of GitHub, and gives no files", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(releaseURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			files, err := client.ReusableWorkflowFiles(context.Background(), sha, []string{"octo-org/shared.workflows/.github/workflows/release.yaml@v2"})
+
+			require.Nil(t, files)
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+		})
+	})
+
 	t.Run("pushed with", func(t *testing.T) {
 		const noRuns = "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"
 		repositoryURL := "https://api.github.com/repos/octo-org/payments"

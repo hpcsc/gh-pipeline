@@ -16,6 +16,13 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 )
 
+const maxReusableWorkflows = 20
+
+var (
+	workflowOfRepository      = regexp.MustCompile(`^\./(\.github/workflows/[^/]+\.ya?ml)$`)
+	workflowOfOtherRepository = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(\.github/workflows/[^/]+\.ya?ml)@(.+)$`)
+)
+
 var (
 	ErrUnknownRef   = errors.New("names no commit")
 	ErrNotChanged   = errors.New("GitHub answered that nothing changed since the answer before")
@@ -308,7 +315,7 @@ func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) (
 func (c *Client) WorkflowFiles(ctx context.Context, sha string, paths []string) (WorkflowFiles, error) {
 	files := WorkflowFiles{}
 	for _, path := range slices.Compact(slices.Sorted(slices.Values(paths))) {
-		file, found, err := c.workflowFile(ctx, sha, path)
+		file, found, err := c.workflowFile(ctx, fileLocation{owner: c.owner, repository: c.name, path: path, ref: sha})
 		if err != nil {
 			return nil, err
 		}
@@ -320,8 +327,45 @@ func (c *Client) WorkflowFiles(ctx context.Context, sha string, paths []string) 
 	return files, nil
 }
 
-func (c *Client) workflowFile(ctx context.Context, sha, path string) (WorkflowFile, bool, error) {
-	file, _, _, err := c.rest.Repositories.GetContents(ctx, c.owner, c.name, path, &gogithub.RepositoryContentGetOptions{Ref: sha})
+func (c *Client) ReusableWorkflowFiles(ctx context.Context, sha string, uses []string) (ReusableWorkflowFiles, error) {
+	files := ReusableWorkflowFiles{}
+	reads := 0
+	for _, value := range slices.Compact(slices.Sorted(slices.Values(uses))) {
+		location, readable := c.locationOfUses(value, sha)
+		if !readable || reads == maxReusableWorkflows {
+			continue
+		}
+		reads++
+		file, found, err := c.workflowFile(ctx, location)
+		if errors.Is(err, ErrForbidden) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			files[value] = file
+		}
+	}
+
+	return files, nil
+}
+
+func (c *Client) locationOfUses(uses, sha string) (fileLocation, bool) {
+	if strings.Contains(uses, "..") {
+		return fileLocation{}, false
+	}
+	if groups := workflowOfRepository.FindStringSubmatch(uses); groups != nil {
+		return fileLocation{owner: c.owner, repository: c.name, path: groups[1], ref: sha}, true
+	}
+	if groups := workflowOfOtherRepository.FindStringSubmatch(uses); groups != nil && groups[1] != "." && groups[2] != "." {
+		return fileLocation{owner: groups[1], repository: groups[2], path: groups[3], ref: groups[4]}, true
+	}
+	return fileLocation{}, false
+}
+
+func (c *Client) workflowFile(ctx context.Context, location fileLocation) (WorkflowFile, bool, error) {
+	file, _, _, err := c.rest.Repositories.GetContents(ctx, location.owner, location.repository, location.path, &gogithub.RepositoryContentGetOptions{Ref: location.ref})
 	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
 		return WorkflowFile{}, false, nil
 	}
