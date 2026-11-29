@@ -34,8 +34,9 @@ Story acceptance criteria that this change covers:
   - Alerts, and charts of trends over many weeks.
   - CI systems other than GitHub Actions.
 - A commit that reached no environment shows no line "Live after" and no note that it reached none.
-- The state of a deployment does not decide an entry or a chip: the state of its job does. A deployment gives a job only
-  the name of its environment.
+- The deployment of a job gives the job the name of its environment, and nothing more. Whether that job gives an entry
+  and a chip depends on the state of the job (success), not on the status of its deployment, because GitHub writes
+  `inactive` on a successful deployment when a later one succeeds.
 - A deployment whose job is not a job of the pipeline gives nothing, for example a deployment of a tool other than
   GitHub Actions or of another commit.
 - A job whose environment comes only from its deployment has no environment on the page when the store holds no such

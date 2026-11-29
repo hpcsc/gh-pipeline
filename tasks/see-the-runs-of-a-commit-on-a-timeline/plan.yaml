@@ -135,24 +135,29 @@
 # internal/server/commits_view.go, templates/commits.html, commits_view_test.go, keeper.go, backfiller.go, server.go and
 # docs/server.md ("The Page of a Repository", "The Store", "The Backfill"). The files that both plans change:
 # - internal/store/store.go and store_test.go: both plans add to the schema and move const version (:26) and the
-#   version tests (store_test.go:230-252, :304-322). Each takes the version after the one on main when its run starts:
-#   8 for the first to land, and 9 for the second, which also changes each sentence of docs/server.md that names the
-#   newest version. commit-timeline task 4 and its docs task say so.
-# - internal/server/commits_view.go: US-018 changes the pushes of a branch (pushesOf :150-163, show :54-148) and the
-#   address of the page. viewer-time-zone changes one line of pushRowsOf (:197) and shownTimeLayout (:22);
-#   commit-timeline and reached-environments change selectedCommitOf (:223-261) and selectedCommit (:361-373).
+#   version tests (store_test.go:230-252, :304-322). In US-018, only its deliverable branch-selector moves the version
+#   (the tables branches and branch_commits); its other deliverables change store methods and the removals of commits
+#   (store.go:1405-1432). branch-selector and commit-timeline each take the version after the one on main when their
+#   run starts: 8 for the first to land, and 9 for the second, which also changes the versions sentence of "The Store"
+#   in docs/server.md (:556-573), the rebuild test and its criteria. Both plans say so (agreed with plan-us-018 on
+#   2026-11-29); commit-timeline task 4 and its docs task carry the rule.
+# - internal/server/commits_view.go: branch-selector changes show (:54-148) and the address helpers (:263-273).
+#   branch-backfills of US-018 changes pushesOf (:150-163), the address of a row in pushRowsOf (:191-202, next to the
+#   time of a push at :197 that viewer-time-zone changes) and the start point in selectedCommitOf (:255-258, inside the
+#   function that commit-timeline and reached-environments change, :223-261, with selectedCommit :361-373).
 #   commit-timeline puts its new shown types in the new file internal/server/timeline.go to keep its change of
 #   commits_view.go small.
-# - internal/server/templates/commits.html: US-018 adds the selector and changes the heading of the list (:110-119),
-#   and maybe the follow line (:108) for the address. viewer-time-zone changes the time of a push row (:114);
-#   commit-timeline adds the part timeline to the follow line (:108) and changes the parts under the header (:141-153);
-#   reached-environments changes the header (:130-140).
-# - internal/server/commits_view_test.go: all three deliverables.
-# - internal/server/backfiller_test.go: US-018 tests the read of the commits of a branch; commit-timeline changes only
-#   the job fixtures of ciRunAt and deployRunAt (:2373-2412).
+# - internal/server/templates/commits.html: branch-selector changes the heading (:111) and the note (:119) of the list,
+#   and adds the selector outside the swapped parts; it does not change the follow line (:108). viewer-time-zone
+#   changes the time of a push row (:114); commit-timeline adds the part timeline to the follow line (:108) and changes
+#   the parts under the header (:141-153); reached-environments changes the header (:130-140).
+# - internal/server/commits_view_test.go: all three deliverables of this plan, and US-018.
+# - internal/server/backfiller_test.go: US-018 adds tests and does not change ciRunAt or deployRunAt; commit-timeline
+#   changes only the job fixtures of ciRunAt and deployRunAt (:2373-2412).
 # - docs/server.md: "The Page of a Repository" (viewer-time-zone changes the bullet of a push, :799) and "The Store"
 #   (commit-timeline changes the jobs row :487 and the versions :556-573).
-# - Not shared: this plan does not change keeper.go, backfiller.go or server.go.
+# - Not shared: this plan does not change keeper.go, backfiller.go or server.go; US-018 does not change
+#   internal/server/timeline.go, environments_view.go, scripts/board.js or jobJSON of setup_test.go.
 #
 # US-010, "See why each run started and how the board found each link" (plan-us-010, planned at the same time).
 # Expected to share, from its scope (the panels of a selected run and a selected job on the page of a commit, and a
