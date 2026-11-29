@@ -277,7 +277,9 @@ jobs:
 				"    ✓ migrate               30s  → databases\n"+
 				"    ✓ Deploy api         2m 10s  → workers · api\n"+
 				"    ✓ Deploy invoices    2m 05s  → workers · invoices\n"+
-				"    ✓ release / Publish     45s\n", stdout)
+				"    ✓ release / Publish     45s\n"+
+				"\n"+
+				"Live after  databases 1m 45s  workers · invoices 3m 55s  workers · api 4m 00s\n", stdout)
 		})
 
 		t.Run("prints the environment of each job of a reusable workflow of the repository from the with of its caller job, and a skipped caller job with skipped and the environment of its reusable workflow", func(t *testing.T) {
@@ -301,7 +303,9 @@ jobs:
 				"\n"+
 				"✓ Deploy  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433691\n"+
 				"    ✓ deploy-staging / roll-out   5m 22s  → staging\n"+
-				"    – deploy-production          skipped  → production\n", stdout)
+				"    – deploy-production          skipped  → production\n"+
+				"\n"+
+				"Live after  staging 5m 32s\n", stdout)
 		})
 
 		t.Run("prints the environment of a job of a reusable workflow of another repository, read from that repository at the ref of uses on the host of the session, with the token that gh holds for that host", func(t *testing.T) {
@@ -321,7 +325,9 @@ jobs:
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
 				"\n"+
 				"✓ Release  [push]  6m 00s  https://ghe.example.com/octo-org/payments/actions/runs/30433692\n"+
-				"    ✓ release / publish  2m 30s  → production\n", stdout)
+				"    ✓ release / publish  2m 30s  → production\n"+
+				"\n"+
+				"Live after  production 2m 40s\n", stdout)
 			require.Equal(t, []string{"ghe.example.com token ghe_enterprise_token"}, hostsAndTokens(gitHub.requests()))
 		})
 
@@ -502,6 +508,62 @@ jobs:
 			require.Equal(t, 1, code)
 			require.Empty(t, stdout)
 			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
+		})
+	})
+
+	t.Run("live after", func(t *testing.T) {
+		t.Run("prints the line Live after with the environment of each deploy job that passed, also of a downstream run, and the time from the first queued run to the end of that job", func(t *testing.T) {
+			deployFile := "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  staging:\n    environment: staging\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n  production:\n    needs: staging\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":2,"workflow_runs":[`+
+					`{"id":30433695,"name":"CI","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","html_url":"https://github.com/octo-org/payments/actions/runs/30433695","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"},`+
+					`{"id":30433696,"name":"Deploy","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"workflow_run","status":"completed","conclusion":"success","path":".github/workflows/deploy.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433696","created_at":"2026-11-20T09:20:15Z","updated_at":"2026-11-20T09:31:12Z","run_started_at":"2026-11-20T09:20:17Z"}`+
+					`]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433695/jobs", http.StatusOK, `{"total_count":1,"jobs":[{"id":86201501,"run_id":30433695,"name":"build","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:20:05Z"}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433696/jobs", http.StatusOK, `{"total_count":2,"jobs":[`+
+					`{"id":86201502,"run_id":30433696,"name":"staging","status":"completed","conclusion":"success","started_at":"2026-11-20T09:20:20Z","completed_at":"2026-11-20T09:24:40Z"},`+
+					`{"id":86201503,"run_id":30433696,"name":"production","status":"completed","conclusion":"success","started_at":"2026-11-20T09:24:45Z","completed_at":"2026-11-20T09:31:10Z"}`+
+					`]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(deployFile), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433695\n"+
+				"    ✓ build  5m 45s\n"+
+				"  └ ✓ Deploy  [workflow_run]  10m 55s  derived  https://github.com/octo-org/payments/actions/runs/30433696\n"+
+				"        ✓ staging     4m 20s  → staging\n"+
+				"        ✓ production  6m 25s  → production\n"+
+				"\n"+
+				"Live after  staging 10m 30s  production 17m 00s\n", stdout)
+		})
+
+		t.Run("prints that the commit reached no environment when each deploy job failed or was skipped", func(t *testing.T) {
+			deployFile := "name: Deploy\non: push\njobs:\n  staging:\n    environment: staging\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n  production:\n    needs: staging\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433697,"name":"Deploy","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"failure","path":".github/workflows/deploy.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433697","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:16:12Z","run_started_at":"2026-11-20T09:14:12Z"}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433697/jobs", http.StatusOK, `{"total_count":2,"jobs":[`+
+					`{"id":86201504,"run_id":30433697,"name":"staging","status":"completed","conclusion":"failure","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:16:05Z"},`+
+					`{"id":86201505,"run_id":30433697,"name":"production","status":"completed","conclusion":"skipped","started_at":"2026-11-20T09:16:08Z","completed_at":"2026-11-20T09:16:08Z"}`+
+					`]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(deployFile), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✗ Deploy  [push]  2m 00s  https://github.com/octo-org/payments/actions/runs/30433697\n"+
+				"    ✗ staging      1m 45s  → staging\n"+
+				"    – production  skipped  → production\n"+
+				"\n"+
+				"This commit reached no environment, because each deploy job failed, was cancelled or was skipped.\n", stdout)
 		})
 	})
 

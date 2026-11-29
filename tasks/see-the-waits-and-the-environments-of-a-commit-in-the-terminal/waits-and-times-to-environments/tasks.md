@@ -254,15 +254,15 @@ reached no environment, because each deploy job failed, was cancelled or was ski
 prints neither line.
 
 **Acceptance Criteria:**
-- [ ] After the runs of the commit and a blank line, and before the other runs, the line starts with `Live after`;
+- [x] After the runs of the commit and a blank line, and before the other runs, the line starts with `Live after`;
   each reached environment follows after two spaces, as its name with its matrix values (`workers · invoices`), a space
   and its time in the format of a run time.
-- [ ] A pipeline that reached no environment prints, in the same place, a line that says that this commit reached no
+- [x] A pipeline that reached no environment prints, in the same place, a line that says that this commit reached no
   environment, because each deploy job failed, was cancelled or was skipped.
-- [ ] A pipeline with no deploy job, a pipeline with a deploy job that has not ended and no reached environment, and a
+- [x] A pipeline with no deploy job, a pipeline with a deploy job that has not ended and no reached environment, and a
   commit with no runs print neither line.
-- [ ] The control characters of an environment and of matrix values are left out of the line.
-- [ ] `gh pipeline <ref>` prints the line `Live after` for a pipeline whose deploy job of a downstream run passed, and
+- [x] The control characters of an environment and of matrix values are left out of the line.
+- [x] `gh pipeline <ref>` prints the line `Live after` for a pipeline whose deploy job of a downstream run passed, and
   the line of no environment for a pipeline whose deploy jobs failed or were skipped. The tests serve their own runs,
   jobs and workflow files.
 

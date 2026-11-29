@@ -247,7 +247,7 @@ func TestWrite(t *testing.T) {
 				"3f2a1c9  Add a retry to the payment client\n", out.String())
 		})
 
-		t.Run("a commit with no runs and no newer commit of its push says that GitHub has no workflow run for it yet", func(t *testing.T) {
+		t.Run("a commit with no runs and no newer commit of its push says that GitHub has no workflow run for it yet, and prints neither the line Live after nor the line of no environment", func(t *testing.T) {
 			var out bytes.Buffer
 
 			err := text.Write(&out, pipeline.Pipeline{Commit: logRetry}, now)
@@ -311,6 +311,107 @@ func TestWrite(t *testing.T) {
 				"GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n"+
 				"✓ Triage  [issue_comment]  12s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433702\n"+
 				"    ✓ label  10s\n", out.String())
+		})
+	})
+
+	t.Run("live after", func(t *testing.T) {
+		triage := pipeline.Run{WorkflowName: "Triage", Event: "issue_comment", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433702", CreatedAt: started, StartedAt: started, EndedAt: started.Add(12 * time.Second)}
+
+		t.Run("after the runs of the commit and a blank line, and before the other runs, the line Live after gives each reached environment after two spaces, as its name with its matrix values after a dot, a space and its time from the first queued run", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", CreatedAt: started, StartedAt: started, EndedAt: started.Add(12 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "migrate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(45 * time.Second), Environment: "databases"},
+				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(11*time.Minute + 42*time.Second), Environment: "workers", MatrixValues: "invoices"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}, OtherRuns: []pipeline.Run{triage}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ Deploy  [push]  12m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650\n"+
+				"    ✓ migrate              45s  → databases\n"+
+				"    ✓ Deploy invoices  11m 42s  → workers · invoices\n"+
+				"\n"+
+				"Live after  databases 45s  workers · invoices 11m 42s\n"+
+				"\n"+
+				"Other runs on this SHA\n"+
+				"GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n"+
+				"✓ Triage  [issue_comment]  12s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433702\n", out.String())
+		})
+
+		t.Run("a pipeline whose runs all completed, with each deploy job failed, cancelled or skipped, says in the same place that this commit reached no environment", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", CreatedAt: started, StartedAt: started, EndedAt: started.Add(time.Minute), Jobs: []pipeline.Job{
+				{Name: "staging", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(50 * time.Second), Environment: "staging"},
+				{Name: "production", Status: "completed", Conclusion: "skipped", StartedAt: started.Add(50 * time.Second), EndedAt: started.Add(50 * time.Second), Environment: "production"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}, OtherRuns: []pipeline.Run{triage}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✗ Deploy  [push]  1m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650\n"+
+				"    ✗ staging         50s  → staging\n"+
+				"    – production  skipped  → production\n"+
+				"\n"+
+				"This commit reached no environment, because each deploy job failed, was cancelled or was skipped.\n"+
+				"\n"+
+				"Other runs on this SHA\n"+
+				"GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n"+
+				"✓ Triage  [issue_comment]  12s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433702\n", out.String())
+		})
+
+		pipelines := []struct {
+			name     string
+			pipeline pipeline.Pipeline
+			output   string
+		}{
+			{
+				name: "a pipeline with no deploy job",
+				pipeline: pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{{WorkflowName: "CI", Event: "pull_request", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", CreatedAt: started, StartedAt: started, EndedAt: started.Add(time.Minute), Jobs: []pipeline.Job{
+					{Name: "test", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(time.Minute)},
+				}}}},
+				output: "3f2a1c9  Add a retry to the payment client\n" +
+					"\n" +
+					"✗ CI  [pull_request]  1m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642\n" +
+					"    ✗ test  1m 00s\n",
+			},
+			{
+				name: "a pipeline with a deploy job that has not ended and no reached environment",
+				pipeline: pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{{WorkflowName: "Deploy", Event: "push", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", CreatedAt: started, StartedAt: started, Jobs: []pipeline.Job{
+					{Name: "staging", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(50 * time.Second), Environment: "staging"},
+					{Name: "production", Status: "waiting", Environment: "production"},
+				}}}},
+				output: "3f2a1c9  Add a retry to the payment client\n" +
+					"\n" +
+					"● Deploy  [push]  1h 00m  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650\n" +
+					"    ✗ staging         50s  → staging\n" +
+					"    ○ production  waiting  → production\n",
+			},
+		}
+		for _, p := range pipelines {
+			t.Run(p.name+" prints neither line", func(t *testing.T) {
+				var out bytes.Buffer
+
+				err := text.Write(&out, p.pipeline, now)
+
+				require.NoError(t, err)
+				require.Equal(t, p.output, out.String())
+			})
+		}
+
+		t.Run("leaves out the control characters of an environment and of matrix values", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", CreatedAt: started, StartedAt: started, EndedAt: started.Add(3 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(3 * time.Minute), Environment: "workers\x1b[2K", MatrixValues: "invoices\r"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "Live after  workers[2K · invoices 3m 00s", lastLine(out.String()))
 		})
 	})
 
@@ -439,7 +540,7 @@ func TestWrite(t *testing.T) {
 				"    ✓ build            1m 00s",
 				"    ✓ migrate             30s  → databases",
 				"    ✓ Deploy invoices  2m 05s  → workers · invoices",
-			}, linesUnderCommitLine(out.String()))
+			}, linesOfRuns(out.String()))
 		})
 
 		t.Run("a skipped deploy job shows skipped in place of a run time, and its environment", func(t *testing.T) {
@@ -468,7 +569,7 @@ func TestWrite(t *testing.T) {
 				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
 				"    ✓ 🚀 deploy  2m 49s  → workers[2K · invoices",
 				"    ✓ test       1m 43s  → staging",
-			}, linesUnderCommitLine(out.String()))
+			}, linesOfRuns(out.String()))
 		})
 
 		t.Run("a job that waited 2 seconds or more for a runner shows wait and its wait after its run time, the waits of the jobs of a run are in one column, and a job that waited less ends at its run time", func(t *testing.T) {
@@ -518,7 +619,7 @@ func TestWrite(t *testing.T) {
 				"    ✓ build            1m 00s  wait 3s",
 				"    ✓ migrate             30s               → databases",
 				"    ✓ Deploy invoices  2m 05s  wait 1m 15s  → workers · invoices",
-			}, linesUnderCommitLine(out.String()))
+			}, linesOfRuns(out.String()))
 		})
 
 		t.Run("the waits of the jobs of one run do not move the columns of another run", func(t *testing.T) {
@@ -538,7 +639,7 @@ func TestWrite(t *testing.T) {
 				"    ✓ build  2m 49s  wait 1m 15s",
 				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
 				"    ✓ production  5m 50s  → production",
-			}, linesUnderCommitLine(out.String()))
+			}, linesOfRuns(out.String()))
 		})
 	})
 
@@ -613,6 +714,16 @@ func TestWrite(t *testing.T) {
 func firstLine(out string) string {
 	line, _, _ := strings.Cut(out, "\n")
 	return line
+}
+
+func lastLine(out string) string {
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	return lines[len(lines)-1]
+}
+
+func linesOfRuns(out string) []string {
+	runs, _, _ := strings.Cut(strings.Join(linesUnderCommitLine(out), "\n"), "\n\n")
+	return strings.Split(runs, "\n")
 }
 
 func linesUnderCommitLine(out string) []string {

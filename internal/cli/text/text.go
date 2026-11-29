@@ -28,6 +28,7 @@ func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 	default:
 		out.WriteString("GitHub has no workflow run for this commit yet.\n")
 	}
+	out.WriteString(reachedEnvironmentsLine(p))
 	if len(p.OtherRuns) > 0 {
 		out.WriteString("\nOther runs on this SHA\n")
 		out.WriteString("GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n")
@@ -117,6 +118,20 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 		fmt.Fprintf(&lines, "%s%s %s%s  %*s%s%s\n", indent, icons[i], names[i], padding, runTimeWidth, runTimes[i], wait, environments[i])
 	}
 	return lines.String()
+}
+
+func reachedEnvironmentsLine(p pipeline.Pipeline) string {
+	if reachedEnvironments := p.ReachedEnvironments(); len(reachedEnvironments) > 0 {
+		line := "\nLive after"
+		for _, reached := range reachedEnvironments {
+			line += "  " + withoutControlCharacters(reached.Environment.NameWithMatrixValues()) + " " + Duration(reached.TimeToReach)
+		}
+		return line + "\n"
+	}
+	if p.EndedWithOnlyUnsuccessfulDeployJobs() {
+		return "\nThis commit reached no environment, because each deploy job failed, was cancelled or was skipped.\n"
+	}
+	return ""
 }
 
 func Icon(state pipeline.State) string {
