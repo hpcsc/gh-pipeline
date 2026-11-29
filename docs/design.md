@@ -70,7 +70,7 @@ GitHub records some links. gh-pipeline derives the others from the workflow YAML
 | Job to job | `needs` in the workflow file at the `head_sha` of the run. | From YAML |
 | Job to reusable workflow | `uses` in the workflow file. The run lists each reusable workflow in `referenced_workflows`, with its SHA. | From YAML |
 | Job to environment | `environment` in the workflow file. See [the environment of a reusable workflow](#the-environment-of-a-reusable-workflow). | From YAML |
-| Run to run | The run that the text `after run <id>` in the run name of the run names, else the rule in [the upstream run](#the-upstream-run). | From the run name, else derived |
+| Run to run | The run that the text `after run <id>` in the run name of the run names, else the rule in [the upstream run](#the-upstream-run). | Exact, else derived |
 | Push to commits | The `push` webhook lists the commits of the push. Only the newest commit gets runs. | Recorded |
 | Deployment to job | The `log_url` of the newest status of the deployment, or its `target_url` when the `log_url` is empty, names the deploy job by the path `/<owner>/<name>/actions/runs/<run ID>/job/<job ID>`. | Recorded |
 | Environment and matrix values to commit | The newest deployment with the status `success` of the environment and of the matrix values of its deploy job, which the rule of [the YAML key of a job](#the-yaml-key-of-a-job) reads from the name of the job. A deployment with the status `inactive` counts too, when another set of matrix values of the environment, or a deployment of it whose deploy job is to read, holds a deployment with the status `success`, because GitHub writes `inactive` on the earlier successful deployments of the environment. A deployment with no matrix values counts for the environment alone. | From YAML |
@@ -439,7 +439,9 @@ only the repositories that the token of that person can read.
 The server makes the pages as HTML with `html/template`, and sends the updates as server-sent events. An update
 carries no data. On each update, the page fetches the page that it shows, and htmx changes the parts that the update
 touches. So the page shows only what the rules of the page let its viewer see. Plain JavaScript shows times in the
-time zone of the viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The board has no
+time zone of the viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The switch "Show
+how links are found" needs no script either: a checkbox and CSS rules of its id show the labels of the lines and the
+key lines of the boxes of jobs. The board has no
 build step for the frontend: htmx, its SSE extension and the script of the board come from the binary.
 
 [prototype/board.html](prototype/board.html) is a prototype of the board, with made-up data for an example
@@ -460,7 +462,12 @@ repository. Open the file in a browser to try the views.
 - In a run, the jobs of one YAML key share one box, and the `needs` depth of the box gives its column. A matrix gives
   one box, with one status for each job.
 - A line from an upstream run to the run that it started is dashed when the link is derived, and solid when the link
-  is exact: the run name of the run names the upstream run.
+  is exact: the run name of the run names the upstream run. With the switch on, each line shows the label of the kind
+  of its link in [How gh-pipeline Finds Each Link](#how-gh-pipeline-finds-each-link): `recorded` from a start point,
+  `from YAML` for a need, and `exact` or `derived` from an upstream run. The line from the start point to a
+  `workflow_run` run whose upstream run the board did not find shows `upstream run not found`. A derived line also shows the wait after the
+  upstream run, or the mark `earlier attempt`. Each label stands in the gap that its line crosses, so the gap between
+  two columns of boxes of jobs holds the label `from YAML`.
 
 The timeline puts every run and job of the commit on one time axis. Each bar has two parts: the wait for a runner,
 from `created_at` to `started_at`, and the run time, from `started_at` to `completed_at`.

@@ -300,17 +300,17 @@ box.
 `docs/design.md` says that the switch needs no script, and names the labels with the kinds of links.
 
 **Acceptance Criteria:**
-- [ ] "The Graph" of `docs/server.md` tells the switch: where it stands, that it is off on each page, that it needs no
+- [x] "The Graph" of `docs/server.md` tells the switch: where it stands, that it is off on each page, that it needs no
   script, that an update keeps it, that the next page does not keep it, and that it hides while there is no graph.
-- [ ] "The Graph" tells each label and the line it is on. It tells the wait of a line of the rule ended last and its
+- [x] "The Graph" tells each label and the line it is on. It tells the wait of a line of the rule ended last and its
   format, and that a line of the rule earlier attempt shows that mark with no wait.
-- [ ] "The Graph" tells the key line of a box of jobs with the switch on, its bound of 10 needs, "no YAML key found",
+- [x] "The Graph" tells the key line of a box of jobs with the switch on, its bound of 10 needs, "no YAML key found",
   and that such a box has no line of a need.
-- [ ] The paragraph that says that a line shows no mark `derived` or `earlier attempt` and no wait between two runs
+- [x] The paragraph that says that a line shows no mark `derived` or `earlier attempt` and no wait between two runs
   (`docs/server.md:1070-1072`) goes. The sentence that the line is solid when the run name names the upstream run stays
   true.
-- [ ] "Updates With No Reload" says that an update keeps the switch, as it keeps the zoom.
-- [ ] "The Board" of `docs/design.md` says that the switch needs no script, as the zoom does, and its bullet of the lines
+- [x] "Updates With No Reload" says that an update keeps the switch, as it keeps the zoom.
+- [x] "The Board" of `docs/design.md` says that the switch needs no script, as the zoom does, and its bullet of the lines
   names the labels. The kinds of the table of "How gh-pipeline Finds Each Link" match the labels.
 
 **Affected Files/Modules:**

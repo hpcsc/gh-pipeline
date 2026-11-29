@@ -907,8 +907,8 @@ update. The environments page fetches its own address and changes its own parts,
 
 - The selected commit stays the commit that the page shows, and its row stays marked. A new push shows at the top of
   the list. A page that shows no commit shows the newest push, selected, when the first push comes.
-- The zoom and the scroll of the graph stay, because an update does not change the zoom controls or the frame. A
-  selected commit that gets its first run shows its graph, fitted.
+- The zoom, the switch "Show how links are found" and the scroll of the graph stay, because an update does not change
+  the zoom controls, the switch or the frame. A selected commit that gets its first run shows its graph, fitted.
 - The run time of each run and job in progress, and "Running for" in the header, count up each second from the time
   of the page. The count adds to the seconds that the server gives, so a clock of the viewer that is wrong does not
   change it.
@@ -1022,7 +1022,7 @@ Under the header, the page draws the graph of the pipeline:
   the subject of the commit.
 - A solid line goes from the start point to the box of each run that the commit started. These boxes stand in the
   first column, one under another, in the order in which GitHub created the runs. A `workflow_run` run with no
-  upstream run on the commit starts from the start point of the commit too, with the label "upstream run not found"
+  upstream run on the commit starts from the start point of the commit too, with the note "upstream run not found"
   above its box.
 - A downstream run stands in the column to the right of its upstream run, level with it or lower, and never above it.
   A dashed line goes from the upstream run to it when the rule finds the link, because GitHub does not record it. A
@@ -1079,9 +1079,40 @@ connections to it (`script-src 'self'; connect-src 'self'`), and these pages hav
 pages, only the setup page allows a script: its one inline script. Every answer of the server carries
 `X-Content-Type-Options: nosniff`.
 
-A line shows only whether the run name of the downstream run names the upstream run: the line is then solid. A line
-shows no mark "derived" or "earlier attempt", and no wait between two runs. `gh pipeline` shows those marks, as
-[The Upstream Run](cli.md#the-upstream-run) tells.
+The switch "Show how links are found" stands above the graph, beside the controls "Zoom". It is off when a page opens.
+With the switch on, each line of the graph shows a label that tells how the board found the link of that line:
+
+| Line | Label |
+| --- | --- |
+| From the start point of a commit or of a manual run to a run | `recorded`: GitHub records the commit, or the person, that started the run. |
+| From the start point of the commit to a `workflow_run` run with no upstream run on the commit | `upstream run not found`: another run started the run, and the board did not find which. |
+| From a box of jobs to a box that needs it | `from YAML`: the `needs` of the workflow file at the commit. |
+| From an upstream run to a run whose run name names it | `exact` |
+| From an upstream run that the rule ended last finds | `derived`, and `wait` with the time from the end of the upstream run to the time that GitHub created the run, in the format of a run time, for example `wait 1m 05s` |
+| From an upstream run that the rule earlier attempt finds | `derived` and `earlier attempt`, with no wait: the attempt of the upstream run that the board holds ended after GitHub created the run |
+
+`exact`, `derived` and `earlier attempt` are the marks that `gh pipeline` prints after a run, as
+[The Upstream Run](cli.md#the-upstream-run) tells. A line marked `exact` shows no wait. Each label stands on its line,
+at the middle of the gap to the left of the box that the line goes to, and over no box. The gap between two columns of
+runs, and between a start point and its first column, holds the label `earlier attempt`. The gap between two columns
+of boxes of jobs holds the label `from YAML`. A label has no link and no title. The note "upstream run not found" above
+the box of a run shows with the switch on or off.
+
+With the switch on, each box of jobs also shows its key line: a box of one job in place of its run time, and a box of
+more than one job in place of its name. The key line is `jobs.` and the YAML key, then ` · needs ` and the keys that the
+YAML job needs, in the order of the YAML job, for example `jobs.package · needs test, lint`. A YAML job that needs no
+job shows only `jobs.` and its key. The key line shows at most 10 needs, then `and N more`, because the needs come from a
+writer of the repository. A job whose name matches no key of the workflow file shows "no YAML key found", and so does
+each job of a run whose workflow file the store does not hold, or whose file is not YAML. No line of a need goes to or
+from such a box. A key line too long for its box is cut, with "…" at the end. The title of each box of jobs gives the
+whole key line under its first line, with the switch on or off. The board reads no reusable workflow file, so a job of a
+called workflow shows the key and the needs of its caller job.
+
+A checkbox and CSS rules set the switch, so the switch needs no script. The page does not keep the switch, and no
+address names it: the next page opens with the switch off. An update keeps the switch, as
+[Updates With No Reload](#updates-with-no-reload) tells. While the selected commit has no graph, the switch hides with
+the controls "Zoom". The switch changes only the graph: the output of `gh pipeline` and of `gh pipeline --json` stays the
+same.
 
 ### Other Runs on This SHA
 
