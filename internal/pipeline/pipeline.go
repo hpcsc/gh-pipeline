@@ -226,6 +226,12 @@ func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {
 		return 0, "", false
 	}
 
+	if id, ok := run.upstreamRunIDInRunName(); ok {
+		if named := slices.IndexFunc(createdBefore, func(earlier Run) bool { return earlier.ID == id }); named >= 0 {
+			return named, NamedInRunName, true
+		}
+	}
+
 	var candidates, endedBefore []int
 	for i, earlier := range createdBefore {
 		if earlier.Status != "completed" || !slices.Contains(run.UpstreamWorkflows, earlier.WorkflowName) {

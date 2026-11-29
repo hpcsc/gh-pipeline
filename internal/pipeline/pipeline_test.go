@@ -267,6 +267,173 @@ func TestPipeline(t *testing.T) {
 				require.Equal(t, pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{triage}}, built)
 			})
 		})
+
+		t.Run("run name", func(t *testing.T) {
+			t.Run("a workflow_run run goes under the run of the commit that its run name names, with the rule named in run name, also when the derived rule picks another candidate that ended later", func(t *testing.T) {
+				ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+				lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+				deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: "Deploy after run 12", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
+
+				built := pipeline.New(commit, []pipeline.Run{deploy, lint, ci}, nil)
+
+				require.Equal(t, []pipeline.Run{
+					withDownstream(ci, withRule(deploy, pipeline.NamedInRunName)),
+					lint,
+				}, built.Runs)
+			})
+
+			t.Run("the named run is the upstream run whatever its status, as while a re-run of it is in progress", func(t *testing.T) {
+				ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "in_progress", Attempt: 2, CreatedAt: pushed}
+				lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+				deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: "Deploy after run 12", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
+
+				built := pipeline.New(commit, []pipeline.Run{deploy, lint, ci}, nil)
+
+				require.Equal(t, []pipeline.Run{
+					withDownstream(ci, withRule(deploy, pipeline.NamedInRunName)),
+					lint,
+				}, built.Runs)
+			})
+
+			upstreamWorkflows := []struct {
+				name      string
+				workflows []string
+			}{
+				{name: "its workflow is not an upstream workflow of the run", workflows: []string{"Lint"}},
+				{name: "the run has no upstream workflows, because its workflow file is not at the commit", workflows: nil},
+			}
+			for _, upstream := range upstreamWorkflows {
+				t.Run("the named run is the upstream run also when "+upstream.name, func(t *testing.T) {
+					ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+					lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+					deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: "Deploy after run 12", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: upstream.workflows}
+
+					built := pipeline.New(commit, []pipeline.Run{deploy, lint, ci}, nil)
+
+					require.Equal(t, []pipeline.Run{
+						withDownstream(ci, withRule(deploy, pipeline.NamedInRunName)),
+						lint,
+					}, built.Runs)
+				})
+			}
+
+			namingRun12 := []string{
+				"after run 12 to staging",
+				"Deploy (after run 12)",
+				"Deploy after run 12x",
+				"Deploy after run 12 after run 14",
+			}
+			for _, runName := range namingRun12 {
+				t.Run("the run name "+runName+" names the run 12, from the lower-case text after run to the first character that is not a digit, the first such text counting", func(t *testing.T) {
+					ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+					lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+					deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: runName, Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
+
+					built := pipeline.New(commit, []pipeline.Run{deploy, lint, ci}, nil)
+
+					require.Equal(t, []pipeline.Run{
+						withDownstream(ci, withRule(deploy, pipeline.NamedInRunName)),
+						lint,
+					}, built.Runs)
+				})
+			}
+
+			namingNoRun := []struct {
+				name    string
+				runName string
+			}{
+				{name: "a run name with no text after run", runName: "Deploy"},
+				{name: "the text after run with no digits", runName: "Deploy after run x12"},
+				{name: "the text after run at its end", runName: "Deploy after run"},
+				{name: "the text after run in another case", runName: "Deploy After Run 12"},
+				{name: "a run name that names a run that is not a run of the commit", runName: "Deploy after run 99"},
+				{name: "a run name that names the run itself", runName: "Deploy after run 20"},
+				{name: "a run name that names a run that GitHub created after the run", runName: "Deploy after run 30"},
+			}
+			for _, naming := range namingNoRun {
+				t.Run(naming.name+" gives the upstream run of the derived rule", func(t *testing.T) {
+					ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+					lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+					deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: naming.runName, Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
+					docs := pipeline.Run{ID: 30, WorkflowName: "Docs", Event: "push", Status: "completed", CreatedAt: pushed.Add(7 * time.Minute), EndedAt: pushed.Add(8 * time.Minute)}
+
+					built := pipeline.New(commit, []pipeline.Run{docs, deploy, lint, ci}, nil)
+
+					require.Equal(t, []pipeline.Run{
+						ci,
+						withDownstream(lint, withRule(deploy, pipeline.EndedLast)),
+						docs,
+					}, built.Runs)
+				})
+			}
+
+			t.Run("digits of the largest int64 name the run with that ID", func(t *testing.T) {
+				ci := pipeline.Run{ID: 9223372036854775807, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+				lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed.Add(time.Second), EndedAt: pushed.Add(6 * time.Minute)}
+				deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: "Deploy after run 9223372036854775807", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
+
+				built := pipeline.New(commit, []pipeline.Run{deploy, lint, ci}, nil)
+
+				require.Equal(t, []pipeline.Run{
+					withDownstream(ci, withRule(deploy, pipeline.NamedInRunName)),
+					lint,
+				}, built.Runs)
+			})
+
+			t.Run("digits that do not fit an int64 name no run, not even the run with the largest ID", func(t *testing.T) {
+				ci := pipeline.Run{ID: 9223372036854775807, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+				lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Event: "push", Status: "completed", CreatedAt: pushed.Add(time.Second), EndedAt: pushed.Add(6 * time.Minute)}
+				deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: "Deploy after run 9223372036854775808", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI", "Lint"}}
+
+				built := pipeline.New(commit, []pipeline.Run{deploy, lint, ci}, nil)
+
+				require.Equal(t, []pipeline.Run{
+					ci,
+					withDownstream(lint, withRule(deploy, pipeline.EndedLast)),
+				}, built.Runs)
+			})
+
+			t.Run("a run name that names no run of the commit before the run gives the rule earlier attempt when the derived rule gives it", func(t *testing.T) {
+				ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", Attempt: 2, CreatedAt: pushed, EndedAt: pushed.Add(40 * time.Minute)}
+				deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: "Deploy after run 99", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+				built := pipeline.New(commit, []pipeline.Run{deploy, ci}, nil)
+
+				require.Equal(t, []pipeline.Run{withDownstream(ci, withRule(deploy, pipeline.EarlierAttempt))}, built.Runs)
+			})
+
+			t.Run("a run name that names no run of the commit before the run gives no upstream run when the derived rule finds none", func(t *testing.T) {
+				ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "in_progress", CreatedAt: pushed}
+				deploy := pipeline.Run{ID: 20, WorkflowName: "Deploy", RunName: "Deploy after run 99", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+				built := pipeline.New(commit, []pipeline.Run{deploy, ci}, nil)
+
+				require.Equal(t, []pipeline.Run{ci, deploy}, built.Runs)
+			})
+
+			t.Run("a run with another event gets no upstream run from its run name, as a workflow_dispatch run stays a manual run", func(t *testing.T) {
+				ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(5 * time.Minute)}
+				release := pipeline.Run{ID: 20, WorkflowName: "Release", RunName: "Release after run 12", Event: "workflow_dispatch", Status: "queued", CreatedAt: pushed.Add(6 * time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+				built := pipeline.New(commit, []pipeline.Run{release, ci}, nil)
+
+				require.Equal(t, []pipeline.Run{ci, release}, built.Runs)
+			})
+
+			t.Run("a run whose run name names an other run on the SHA stays under it, in the other runs", func(t *testing.T) {
+				ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", Status: "completed", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}
+				nightly := pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", CreatedAt: pushed.Add(time.Hour), EndedAt: pushed.Add(time.Hour + 9*time.Minute)}
+				report := pipeline.Run{ID: 41, WorkflowName: "Report", RunName: "Report after run 40", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(time.Hour + 9*time.Minute), UpstreamWorkflows: []string{"CI"}}
+
+				built := pipeline.New(commit, []pipeline.Run{report, nightly, ci}, nil)
+
+				require.Equal(t, pipeline.Pipeline{
+					Commit:    commit,
+					Runs:      []pipeline.Run{ci},
+					OtherRuns: []pipeline.Run{withDownstream(nightly, withRule(report, pipeline.NamedInRunName))},
+				}, built)
+			})
+		})
 	})
 
 	t.Run("runs at every depth", func(t *testing.T) {

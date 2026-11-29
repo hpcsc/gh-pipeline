@@ -147,21 +147,21 @@ run name, before it tries the derived rule. When the run name names no run of th
 run, the derived rule finds the upstream run as before.
 
 **Acceptance Criteria:**
-- [ ] A `workflow_run` run whose run name is `Deploy after run <id>`, where `<id>` is the ID of a run of the commit that
+- [x] A `workflow_run` run whose run name is `Deploy after run <id>`, where `<id>` is the ID of a run of the commit that
   GitHub created before it, goes under that run with the rule named in run name. This holds also when another candidate
   ended later, at or before GitHub created the run, so that the derived rule picks the other candidate.
-- [ ] The named run is the upstream run whatever its status, for example while a re-run of it is in progress. It is the
+- [x] The named run is the upstream run whatever its status, for example while a re-run of it is in progress. It is the
   upstream run also when its workflow is not an upstream workflow of the run, and when the run has no upstream workflows
   because its workflow file is not at the commit.
-- [ ] The run name gives the ID from the lower-case text `after run `, then digits, anywhere in the name, up to the
+- [x] The run name gives the ID from the lower-case text `after run `, then digits, anywhere in the name, up to the
   first character that is not a digit; when the name holds the text twice, the first counts. `after run` with no
   digits, the text in another case, and digits that do not fit an int64 name no run.
-- [ ] A run name that names a run that is not a run of the commit, the run itself, or a run that GitHub created after
+- [x] A run name that names a run that is not a run of the commit, the run itself, or a run that GitHub created after
   the run, gives the upstream run of the derived rule, with the rule ended last or earlier attempt, or no upstream run.
-- [ ] A run with another event whose run name holds `after run <id>`, for example a `workflow_dispatch` run, gets no
+- [x] A run with another event whose run name holds `after run <id>`, for example a `workflow_dispatch` run, gets no
   upstream run.
-- [ ] A run whose run name names an other run on the SHA stays under it, in the other runs.
-- [ ] The scenarios of the derived rule under `t.Run("new")` pass unchanged: a run name with no `after run <id>` gives
+- [x] A run whose run name names an other run on the SHA stays under it, in the other runs.
+- [x] The scenarios of the derived rule under `t.Run("new")` pass unchanged: a run name with no `after run <id>` gives
   the same tree and the same rules as before.
 
 **Affected Files/Modules:**

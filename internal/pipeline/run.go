@@ -2,15 +2,20 @@ package pipeline
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
+	"strconv"
 	"time"
 )
+
+var upstreamRunInRunName = regexp.MustCompile(`after run (\d+)`)
 
 type Rule string
 
 const (
 	EndedLast      Rule = "ended last"
 	EarlierAttempt Rule = "earlier attempt"
+	NamedInRunName Rule = "named in run name"
 )
 
 type Run struct {
@@ -70,6 +75,15 @@ func (r Run) Manual() bool {
 
 func (r Run) StartedByAnotherRun() bool {
 	return r.Event == "workflow_run"
+}
+
+func (r Run) upstreamRunIDInRunName() (int64, bool) {
+	match := upstreamRunInRunName.FindStringSubmatch(r.RunName)
+	if match == nil {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(match[1], 10, 64)
+	return id, err == nil
 }
 
 func (r Run) UpstreamNotFound() bool {
