@@ -128,13 +128,13 @@ at every depth, and `:111-129` its last end, with tests of each rule in `pipelin
 run to the end of the last job, in the format of a run time, with the words of the board header.
 
 **Acceptance Criteria:**
-- [ ] For a pipeline with a result, the line is a blank line, then the status icon of the result, the result
+- [x] For a pipeline with a result, the line is a blank line, then the status icon of the result, the result
   (success, failure, cancelled or skipped), and "First queued run to last job" with the time in the format of a run
   time, for example `14m 32s`.
-- [ ] The time runs from the earliest creation of a run of the pipeline to its end, at every depth; the other runs on the
+- [x] The time runs from the earliest creation of a run of the pipeline to its end, at every depth; the other runs on the
   SHA do not count.
-- [ ] A pipeline with no result writes nothing.
-- [ ] A writer that fails gives its error.
+- [x] A pipeline with no result writes nothing.
+- [x] A writer that fails gives its error.
 
 **Affected Files/Modules:**
 - `internal/cli/text/result.go` — new: the result line.
