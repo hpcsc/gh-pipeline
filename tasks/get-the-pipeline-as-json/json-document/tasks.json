@@ -98,7 +98,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document every field of the JSON document",
       "language": "Markdown",
       "testable": false,

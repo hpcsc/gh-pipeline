@@ -16,7 +16,7 @@ prerelease or an older release, add `--pin <tag>` to `gh extension install`.
 ## The Pipeline of a Commit
 
 ```shell
-gh pipeline [ref] [-R [HOST/]OWNER/REPO]
+gh pipeline [ref] [-R [HOST/]OWNER/REPO] [--json]
 ```
 
 The command prints the pipeline of the commit that the ref names:
@@ -365,7 +365,7 @@ GitHub runs these events on the newest commit of the default branch, not on the 
 ### Watch a Commit
 
 ```shell
-gh pipeline --watch [ref] [-R [HOST/]OWNER/REPO]
+gh pipeline --watch [ref] [-R [HOST/]OWNER/REPO] [--json]
 ```
 
 `--watch` shows the pipeline of the commit again every 15 seconds, until the pipeline ends. Then it prints the result
@@ -493,6 +493,195 @@ limit. The command keeps these answers in memory for one run of the command, and
 - While the watch waits for the first run, each refresh reads the runs of the commit and searches for a newer commit
   of its push, as the command without `--watch` does. Each of these reads also goes with the ETag of the answer
   before.
+
+### The Pipeline as JSON
+
+`--json` prints the pipeline of the commit as one JSON document, for a script to read. The document holds the
+commit, its runs with their jobs, the link of each run to its upstream run, and the other runs on the SHA. The
+command prints the document and a newline, and nothing else, to the standard output:
+
+```shell
+$ gh pipeline --json 3f2a1c9
+{
+  "commit": {
+    "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "subject": "Add a retry to the payment client"
+  },
+  "pushedWith": null,
+  "runs": [
+    {
+      "id": 30433701,
+      "workflowName": "CI",
+      "workflowPath": ".github/workflows/ci.yml",
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "attempt": 1,
+      "url": "https://github.com/octo-org/payments/actions/runs/30433701",
+      "createdAt": "2026-11-20T09:14:10Z",
+      "startedAt": "2026-11-20T09:14:15Z",
+      "endedAt": "2026-11-20T09:16:10Z",
+      "upstream": null,
+      "jobs": [
+        {
+          "id": 86201101,
+          "name": "build",
+          "yamlKey": "build",
+          "matrixValues": null,
+          "environment": null,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/octo-org/payments/actions/runs/30433701/job/86201101",
+          "createdAt": "2026-11-20T09:14:12Z",
+          "startedAt": "2026-11-20T09:14:15Z",
+          "endedAt": "2026-11-20T09:16:20Z"
+        }
+      ]
+    },
+    {
+      "id": 30433705,
+      "workflowName": "Deploy",
+      "workflowPath": ".github/workflows/deploy.yml",
+      "event": "workflow_run",
+      "status": "completed",
+      "conclusion": "success",
+      "attempt": 1,
+      "url": "https://github.com/octo-org/payments/actions/runs/30433705",
+      "createdAt": "2026-11-20T09:17:10Z",
+      "startedAt": "2026-11-20T09:17:10Z",
+      "endedAt": "2026-11-20T09:18:10Z",
+      "upstream": {
+        "runId": 30433701,
+        "rule": "derived"
+      },
+      "jobs": []
+    }
+  ],
+  "otherRuns": []
+}
+```
+
+- `runs` holds each run of the commit, and `otherRuns` holds each [other run on this SHA](#other-runs-on-this-sha).
+  Each list is flat: a run under another run is in the same list as that run, and its `upstream` holds the ID of
+  that run. So a script finds a run with one filter and no walk of a tree. A `workflow_run` run under an other run
+  is in `otherRuns`.
+- Each list is in the order in which GitHub created the runs, at every level of the tree. A list with no run is
+  `[]`.
+- The document is indented with two spaces, also in a terminal.
+- A failure prints its message to the standard error and no document, and the exit status is 1, as without
+  `--json`.
+- The document holds no login of the person who started a manual run, no mark `upstream run not found`, no result, no
+  time from the first queued run, no `Live after` and no waits or run times. A `workflow_run` run whose upstream run
+  the command did not find has the event `workflow_run` and an `upstream` of null.
+
+For example, this command prints the conclusion of each Deploy run of the commit:
+
+```shell
+gh pipeline --json 3f2a1c9 | jq -r '.runs[] | select(.workflowName == "Deploy") | .conclusion'
+```
+
+#### The Fields
+
+A field keeps its name and its type for the life of a major version. A later release of the same major version can
+add a field, and does not rename or remove one. So a script must not fail on a key that it does not know.
+
+A value that GitHub does not give, or that the command did not find, is `null`, never an empty string or a zero time.
+Each time is a string in the RFC 3339 form, in UTC, for example `2026-11-20T09:14:10Z`. A name or a subject keeps
+`<`, `>` and `&` as they are. The command reads GitHub through the HTTP client of `gh`, which shows each control
+character of an answer as caret text, for example `^[` for ESC, as other `gh` commands do. That client keeps tab,
+line feed, vertical tab, carriage return and DEL. Each control character that is left, also one from a workflow file
+in `yamlKey` or `environment`, is a JSON escape, for example `\t` or `\u007f`, so that the document cannot move the
+cursor or write to a terminal that shows it. A JSON decoder gives back the text that the command read.
+
+The document:
+
+| Field | Type | Null when | Holds |
+| --- | --- | --- | --- |
+| `commit` | object | Never | The commit that the ref names, as a commit object |
+| `pushedWith` | object | The commit has a run, or it did not come in one push with a newer commit | For a commit with no run that came in one push with a newer commit, that newer commit, as a commit object. The text output names the same commit. |
+| `runs` | list of run objects | Never | The runs of the commit |
+| `otherRuns` | list of run objects | Never | The other runs on the SHA |
+
+A commit object:
+
+| Field | Type | Null when | Holds |
+| --- | --- | --- | --- |
+| `sha` | string | Never | The full SHA of the commit, 40 characters |
+| `subject` | string | Never | The first line of the message of the commit |
+
+A run object:
+
+| Field | Type | Null when | Holds |
+| --- | --- | --- | --- |
+| `id` | number | Never | The ID of the run on GitHub |
+| `workflowName` | string | Never | The name of the workflow of the run |
+| `workflowPath` | string | Never | The path of the workflow file in the repository, for example `.github/workflows/deploy.yml` |
+| `event` | string | Never | The event that started the run, for example `push`, `workflow_run` or `workflow_dispatch` |
+| `status` | string | Never | The status that GitHub gives the run, for example `queued`, `waiting`, `in_progress` or `completed` |
+| `conclusion` | string | The run has not completed | The conclusion that GitHub gives the run, for example `success`, `failure`, `cancelled` or `skipped` |
+| `attempt` | number | Never | The number of the last attempt of the run, from 1. The document holds only the last attempt. |
+| `url` | string | Never | The address of the run on GitHub |
+| `createdAt` | string | GitHub gives no time | The time when GitHub created the run |
+| `startedAt` | string | GitHub gives no time | The time when the last attempt of the run started |
+| `endedAt` | string | The run has not completed | The time when GitHub last updated the completed run. GitHub gives a run no end time, and a run that ended was last updated when it ended. |
+| `upstream` | object | The run is not under another run | The link of the run to its upstream run, as an upstream object |
+| `jobs` | list of job objects | Never | The jobs of the last attempt of the run, in the order in which GitHub lists them |
+
+An upstream object:
+
+| Field | Type | Null when | Holds |
+| --- | --- | --- | --- |
+| `runId` | number | Never | The ID of the upstream run, which is in the same list as the run |
+| `rule` | string | Never | The word of the rule that found the link, as [The Rule of a Link](#the-rule-of-a-link) lists it |
+
+A job object:
+
+| Field | Type | Null when | Holds |
+| --- | --- | --- | --- |
+| `id` | number | Never | The ID of the job on GitHub |
+| `name` | string | Never | The name that GitHub gives the job, with its matrix values or the name of its caller job |
+| `yamlKey` | string | The command found no job of the workflow file for it, also for a job of a run with no workflow file at the commit | The key of the job in the workflow file, from [the YAML key of a job](design.md#the-yaml-key-of-a-job) |
+| `matrixValues` | string | The job is not a job of a matrix, or the command found no matrix values | The matrix values of the job, which the rule of the YAML key reads from the name that GitHub gives the job, for example `1.27, macos`. The job line of a deploy job shows them after ` · `. |
+| `environment` | string | The command found no environment for the job | The environment of a deploy job, as the job line shows it after `→`, in the spelling of the file |
+| `status` | string | Never | The status that GitHub gives the job, for example `queued`, `waiting`, `in_progress` or `completed` |
+| `conclusion` | string | The job has not completed | The conclusion that GitHub gives the job, for example `success`, `failure`, `cancelled` or `skipped` |
+| `url` | string | Never | The address of the job on GitHub: the `url` of its run, `/job/` and the `id` of the job |
+| `createdAt` | string | GitHub gives no time | The time when GitHub created the job |
+| `startedAt` | string | GitHub gives no time | The time when the job started |
+| `endedAt` | string | The job has not completed | The time when the job completed |
+
+#### The Rule of a Link
+
+The `rule` of an upstream object is one word for each rule of [the upstream run](#the-upstream-run):
+
+| `rule` | The rule that found the upstream run |
+| --- | --- |
+| `exact` | Step 1: the run name holds `after run <id>`, and `<id>` is a run of the commit that GitHub created before the run |
+| `derived` | Step 3: the candidate that ended last, at or before the time when GitHub created the run |
+| `earlier attempt` | Step 4: no candidate ended by then, so the upstream run is the candidate with an attempt above 1 that GitHub created last before the run |
+
+The text output shows the mark `exact` for the first rule, and the mark `derived` for the two others, with the mark
+`earlier attempt` beside it for the third. The document gives one word for each rule, so a script can tell apart the
+two rules that the mark `derived` shows.
+
+#### Watch a Commit as JSON
+
+```shell
+gh pipeline --watch --json main | jq -r '.runs[] | select(.workflowName == "Deploy") | .conclusion'
+```
+
+`--watch --json` prints one document when the pipeline ends, and nothing before it. The watch ends by the rules of
+[the end of the watch](#the-end-of-the-watch), and the document is that of its last refresh, with no result line.
+
+- In a terminal too, the watch writes only the document: it does not use the alternate screen and writes no control
+  sequence of a terminal.
+- A watch that ends with no run of the commit prints the document of its last refresh: with `pushedWith` for a commit
+  that came in one push with a newer commit, else with empty lists of runs.
+- A refresh that cannot reach GitHub writes its line to the standard error at once, as outside a terminal.
+- A watch that stops, at an interrupt or at an answer of GitHub that ends it, prints no document, because a script
+  reads a document as the end of the pipeline. Its message goes to the standard error.
+- The exit status is that of `--watch`, as [The Result](#the-result) lists it: 1 for the result failure or cancelled,
+  and for a watch that stops.
 
 ## Build
 

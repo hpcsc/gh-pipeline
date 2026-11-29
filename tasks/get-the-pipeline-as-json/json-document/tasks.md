@@ -300,25 +300,25 @@ first refresh; the test of a refresh that cannot reach GitHub uses `interruptAtW
 field keeps its name for the life of a major version.
 
 **Acceptance Criteria:**
-- [ ] The synopses of "The Pipeline of a Commit" and "Watch a Commit" show `[--json]`.
-- [ ] A section of "The Pipeline of a Commit", after "Watch a Commit" and before "Build", tells what `--json` prints and
+- [x] The synopses of "The Pipeline of a Commit" and "Watch a Commit" show `[--json]`.
+- [x] A section of "The Pipeline of a Commit", after "Watch a Commit" and before "Build", tells what `--json` prints and
   shows an example document of a short pipeline, with a run under another run, with the keys and values that the tests
   of the document give.
-- [ ] The section lists every field of the document, of the commit, of a run, of the upstream link and of a job: its
+- [x] The section lists every field of the document, of the commit, of a run, of the upstream link and of a job: its
   name, its type, when it is null, and what it holds. Each key that `internal/cli/document/document.go` writes is in the
   list, and the list has no other key.
-- [ ] The section lists each word of the rule with the rule that gives it: `derived` and `earlier attempt`, with the
+- [x] The section lists each word of the rule with the rule that gives it: `derived` and `earlier attempt`, with the
   rules of "The Upstream Run". When the command finds links from the run name, the list has `exact` too, else the list
   does not name `exact`. It says that the text output shows the mark `derived` for both rules, and the document tells
   them apart.
-- [ ] The section says that `endedAt` of a run is the time when GitHub last updated a completed run, because GitHub
+- [x] The section says that `endedAt` of a run is the time when GitHub last updated a completed run, because GitHub
   gives a run no end time, and that `url` of a job is the address of its run, `/job/` and its ID.
-- [ ] The section says that a field keeps its name and its type for the life of a major version: a later release of
+- [x] The section says that a field keeps its name and its type for the life of a major version: a later release of
   the same major version can add a field, and does not rename or remove one.
-- [ ] The section says that `--watch --json` prints one document when the pipeline ends and nothing before it, in a
+- [x] The section says that `--watch --json` prints one document when the pipeline ends and nothing before it, in a
   terminal too; that a refresh that cannot reach GitHub writes its line to the standard error; that a watch that stops
   prints no document; and that the exit status is that of `--watch`, as "The Result" lists it.
-- [ ] No sentence of `docs/cli.md` says that the command has no JSON output, and `docs/design.md:190-209` agrees with
+- [x] No sentence of `docs/cli.md` says that the command has no JSON output, and `docs/design.md:190-209` agrees with
   the section.
 
 **Affected Files/Modules:**
