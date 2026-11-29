@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -22,6 +23,7 @@ const (
 	readFailedForAPullRequestKeep = "the poll cannot read the head commit of a pull request from GitHub, does not keep the pull request, and marks the repository to backfill"
 	readFailedForADeploymentKeep  = "the poll cannot read a deploy job, or the commit, the runs or the commits behind of a live deployment, from GitHub, keeps the deployment, and marks the repository to backfill"
 	readFailedForABranchKeep      = "the poll cannot read the commits behind of a live deployment of a branch whose newest commit changed from GitHub, keeps the commits behind before the change, and marks the repository to backfill"
+	readFailedForABranchPushKeep  = "the poll cannot read the commits of a push to a backfilled branch from GitHub, keeps none of them, and marks the branch to backfill"
 
 	deploymentsToReadOfANewEnvironment = 10
 	deploymentsToFollow                = 50
@@ -35,6 +37,7 @@ type Keeper interface {
 	KeepPullRequest(ctx context.Context, change github.PullRequestChange) (readErr, err error)
 	KeepDeployment(ctx context.Context, change github.DeploymentChange) (readErr, err error)
 	KeepCommitsBehind(ctx context.Context, change github.BranchChange) (readErr, err error)
+	KeepBranchPush(ctx context.Context, change github.BranchChange) (readErr, err error)
 }
 
 type Clients interface {
@@ -44,36 +47,38 @@ type Clients interface {
 }
 
 type RepositoryPoller struct {
-	log               *slog.Logger
-	ready             func() bool
-	store             *store.Store
-	clients           Clients
-	keeper            Keeper
-	unusedShare       float64
-	answersBefore     map[int64]*answersBefore
-	unreadable        map[int64]bool
-	gone              map[int64]bool
-	goneDeployments   map[int64]bool
-	loggedFollowBound map[int64]bool
-	loggedBranchBound map[int64]bool
-	installations     map[int64]*polledInstallation
+	log                      *slog.Logger
+	ready                    func() bool
+	store                    *store.Store
+	clients                  Clients
+	keeper                   Keeper
+	unusedShare              float64
+	answersBefore            map[int64]*answersBefore
+	unreadable               map[int64]bool
+	gone                     map[int64]bool
+	goneDeployments          map[int64]bool
+	loggedFollowBound        map[int64]bool
+	loggedBranchBound        map[int64]bool
+	loggedReadForPushesBound map[int64]bool
+	installations            map[int64]*polledInstallation
 }
 
 func NewRepositoryPoller(log *slog.Logger, ready func() bool, store *store.Store, clients Clients, keeper Keeper, unusedShare float64) *RepositoryPoller {
 	return &RepositoryPoller{
-		log:               log,
-		ready:             ready,
-		store:             store,
-		clients:           clients,
-		keeper:            keeper,
-		unusedShare:       unusedShare,
-		answersBefore:     map[int64]*answersBefore{},
-		unreadable:        map[int64]bool{},
-		gone:              map[int64]bool{},
-		goneDeployments:   map[int64]bool{},
-		loggedFollowBound: map[int64]bool{},
-		loggedBranchBound: map[int64]bool{},
-		installations:     map[int64]*polledInstallation{},
+		log:                      log,
+		ready:                    ready,
+		store:                    store,
+		clients:                  clients,
+		keeper:                   keeper,
+		unusedShare:              unusedShare,
+		answersBefore:            map[int64]*answersBefore{},
+		unreadable:               map[int64]bool{},
+		gone:                     map[int64]bool{},
+		goneDeployments:          map[int64]bool{},
+		loggedFollowBound:        map[int64]bool{},
+		loggedBranchBound:        map[int64]bool{},
+		loggedReadForPushesBound: map[int64]bool{},
+		installations:            map[int64]*polledInstallation{},
 	}
 }
 
@@ -474,7 +479,7 @@ func (p *RepositoryPoller) pollDeployments(ctx context.Context, client *github.C
 	if err != nil {
 		return nil, err
 	}
-	if readErr, err := p.pollBranchesOfLiveDeployments(ctx, client, repository, before, held); readErr != nil || err != nil {
+	if readErr, err := p.pollBranches(ctx, client, repository, before, held); readErr != nil || err != nil {
 		return readErr, err
 	}
 	if readErr, err := p.pollDeploymentsNotEnded(ctx, client, repository, before, held); readErr != nil || err != nil {
@@ -483,33 +488,109 @@ func (p *RepositoryPoller) pollDeployments(ctx context.Context, client *github.C
 	return p.pollNewDeployments(ctx, client, repository, before, held)
 }
 
-func (p *RepositoryPoller) pollBranchesOfLiveDeployments(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore, held []pipeline.Deployment) (readErr, err error) {
-	branches, leftOut := p.branchesOfLiveDeployments(before, held)
+func (p *RepositoryPoller) pollBranches(ctx context.Context, client *github.Client, repository github.Repository, before *answersBefore, deployments []pipeline.Deployment) (readErr, err error) {
+	ofLiveDeployments, leftOut := p.branchesOfLiveDeployments(before, deployments)
 	p.logLeftOutBranches(repository, leftOut)
+	toReadForPushes, err := p.branchesToReadForPushes(ctx, repository, before)
+	if err != nil {
+		return nil, err
+	}
+	before.forgetReadsForPushesExcept(toReadForPushes)
+	branches := slices.Clone(ofLiveDeployments)
+	for _, branch := range toReadForPushes {
+		if !slices.Contains(branches, branch) {
+			branches = append(branches, branch)
+		}
+	}
+
 	for _, branch := range branches {
-		newest, readErr := client.NewestCommitOfBranchIfChanged(ctx, branch, before.branchSHAs[branch])
+		forPushes := slices.Contains(toReadForPushes, branch)
+		shaBefore := before.branchSHAs[branch]
+		if forPushes && !before.readForPushes[branch] {
+			shaBefore = ""
+		}
+		newest, readErr := client.NewestCommitOfBranchIfChanged(ctx, branch, shaBefore)
 		if errors.Is(readErr, github.ErrNotChanged) {
 			continue
 		}
 		if readErr != nil {
 			return readErr, nil
 		}
-		readErr, err := p.keeper.KeepCommitsBehind(ctx, github.BranchChange{Repository: repository, Branch: branch})
-		if err != nil {
-			return nil, err
+		change := github.BranchChange{Repository: repository, Branch: branch, After: newest}
+		ofALiveDeployment := slices.Contains(ofLiveDeployments, branch)
+		var countReadErr error
+		if ofALiveDeployment {
+			countReadErr, err = p.keeper.KeepCommitsBehind(ctx, change)
+			if err != nil {
+				return nil, err
+			}
+			if countReadErr != nil {
+				p.log.Warn(readFailedForABranchKeep, "repository", repository.FullName(), "branch", branch, "error", countReadErr)
+			}
 		}
-		if readErr != nil {
-			p.log.Warn(readFailedForABranchKeep, "repository", repository.FullName(), "branch", branch, "error", readErr)
+		if forPushes {
+			if err := p.keepBranchPush(ctx, change); err != nil {
+				return nil, err
+			}
+			before.recordReadForPushes(branch)
 		}
 		switch {
 		case newest != "":
 			before.recordNewestCommitOfBranch(branch, newest)
-		case readErr == nil:
+		case countReadErr == nil:
 			before.recordGoneBranch(branch)
-			p.log.Info("GitHub no longer holds the branch of a live deployment, and the poll reads it no more", "repository", repository.FullName(), "branch", branch)
+			message := "GitHub no longer holds a backfilled branch, and the poll reads it no more"
+			if ofALiveDeployment {
+				message = "GitHub no longer holds the branch of a live deployment, and the poll reads it no more"
+			}
+			p.log.Info(message, "repository", repository.FullName(), "branch", branch)
 		}
 	}
 	return nil, nil
+}
+
+func (p *RepositoryPoller) keepBranchPush(ctx context.Context, change github.BranchChange) error {
+	pushedFrom, err := p.newestHeldCommitOfBranch(ctx, change.Repository, change.Branch)
+	if err != nil {
+		return err
+	}
+	if change.After == pushedFrom {
+		return nil
+	}
+	change.Before = pushedFrom
+	readErr, err := p.keeper.KeepBranchPush(ctx, change)
+	if err != nil {
+		return err
+	}
+	if readErr != nil {
+		p.log.Warn(readFailedForABranchPushKeep, "repository", change.Repository.FullName(), "branch", change.Branch, "error", readErr)
+	}
+	return nil
+}
+
+func (p *RepositoryPoller) newestHeldCommitOfBranch(ctx context.Context, repository github.Repository, branch string) (string, error) {
+	newest, err := p.store.BranchCommits(ctx, repository.ID, branch, 1)
+	if err != nil {
+		return "", err
+	}
+	if len(newest) == 0 {
+		return "", nil
+	}
+	return newest[0].SHA, nil
+}
+
+func (p *RepositoryPoller) branchesToReadForPushes(ctx context.Context, repository github.Repository, before *answersBefore) ([]string, error) {
+	held, err := p.store.BranchesToKeepPushesOf(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	branches := slices.DeleteFunc(held, func(branch string) bool { return before.goneBranches[branch] })
+	leftOut := max(0, len(branches)-branchesToRead)
+	if leftOut > 0 && !p.loggedReadForPushesBound[repository.ID] {
+		p.log.Warn("the poll reads only some backfilled branches of a repository: those with the newest runs first", "repository", repository.FullName(), "read", branchesToRead, "left_out", leftOut)
+		p.loggedReadForPushesBound[repository.ID] = true
+	}
+	return branches[:len(branches)-leftOut], nil
 }
 
 func (p *RepositoryPoller) branchesOfLiveDeployments(before *answersBefore, held []pipeline.Deployment) (branches []string, leftOut int) {
@@ -720,6 +801,7 @@ type answersBefore struct {
 	statusETags            map[int64]string
 	branchSHAs             map[string]string
 	goneBranches           map[string]bool
+	readForPushes          map[string]bool
 }
 
 func (a *answersBefore) readAloneAsOpen(number int) {
@@ -746,6 +828,17 @@ func (a *answersBefore) recordNewestCommitOfBranch(branch, sha string) {
 		a.branchSHAs = map[string]string{}
 	}
 	a.branchSHAs[branch] = sha
+}
+
+func (a *answersBefore) recordReadForPushes(branch string) {
+	if a.readForPushes == nil {
+		a.readForPushes = map[string]bool{}
+	}
+	a.readForPushes[branch] = true
+}
+
+func (a *answersBefore) forgetReadsForPushesExcept(branches []string) {
+	maps.DeleteFunc(a.readForPushes, func(branch string, _ bool) bool { return !slices.Contains(branches, branch) })
 }
 
 func (a *answersBefore) recordGoneBranch(branch string) {

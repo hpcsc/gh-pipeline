@@ -1455,6 +1455,394 @@ func TestRepositoryPoller(t *testing.T) {
 		})
 	})
 
+	t.Run("backfilled branches", func(t *testing.T) {
+		release := pipeline.Branch{Name: "release/1.2", NewestRunAt: createdAt}
+		cutRelease := pipeline.Commit{SHA: "9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d", Subject: "Cut release 1.2", Author: "Grace Hopper", CommittedAt: createdAt.Add(-time.Hour), Parents: []string{addRetryToPayments.SHA}}
+		fixRelease := pipeline.Commit{SHA: "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c", Subject: "Fix the refund of release 1.2", Author: "Mona Lisa", CommittedAt: createdAt.Add(-30 * time.Minute), Parents: []string{cutRelease.SHA}}
+		ciOfTheFix := ciRunAt(30600002, createdAt)
+		ciWorkflow := github.WorkflowFile{BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+		branchOfPayments := func(branch string) string {
+			return "GET https://api.github.com/repos/octo-org/payments/commits/heads/" + branch
+		}
+		compareOfTheFix := fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s", cutRelease.SHA, fixRelease.SHA)
+		keepBranchPushLine := `msg="the poll cannot read the commits of a push to a backfilled branch from GitHub, keeps none of them, and marks the branch to backfill"`
+		answerTheFix := func(gitHub *fakeGitHub, token string) *fakeGitHub {
+			return gitHub.
+				answerCompare(paymentsOfOctoOrg, token, cutRelease.SHA, fixRelease.SHA, fixRelease).
+				answerRuns(paymentsOfOctoOrg, token, fixRelease.SHA, ciOfTheFix).
+				answerWorkflowFile(paymentsOfOctoOrg, token, fixRelease.SHA, ciOfTheFix.WorkflowPath, ciWorkflow)
+		}
+		gitHubOfTheFix := func() *fakeGitHub {
+			return answerTheFix(gitHubOfPolledPayments(), tokenOfOctoOrg).
+				answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name, fixRelease.SHA).
+				answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name), `"`+fixRelease.SHA+`"`)
+		}
+		keepBackfilledBranch := func(t *testing.T, dataFolder string, branch pipeline.Branch, commit pipeline.Commit) {
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepBranches(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Branch{branch}))
+			require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, branch.Name))
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), paymentsOfOctoOrg.ID, branch.Name, commit, nil, nil))
+			require.NoError(t, opened.MarkBranchBackfilled(context.Background(), paymentsOfOctoOrg.ID, branch.Name, time.Now(), []string{commit.SHA}))
+		}
+		branchCommitsIn := func(t *testing.T, dataFolder, branch string) []pipeline.Commit {
+			commits, err := storeIn(t, dataFolder).BranchCommits(context.Background(), paymentsOfOctoOrg.ID, branch, math.MaxInt)
+			require.NoError(t, err)
+			return commits
+		}
+		requireBranchCommitsWithin := func(t *testing.T, dataFolder, branch string, expected []pipeline.Commit, longest time.Duration) {
+			opened := storeIn(t, dataFolder)
+			assert.Eventually(t, func() bool {
+				commits, err := opened.BranchCommits(context.Background(), paymentsOfOctoOrg.ID, branch, math.MaxInt)
+				return err == nil && assert.ObjectsAreEqual(expected, commits)
+			}, longest, 10*time.Millisecond)
+			require.Equal(t, expected, branchCommitsIn(t, dataFolder, branch))
+		}
+
+		t.Run("the first pass after a start reads the newest commit of each backfilled branch once, with no SHA before, and keeps the push from the newest commit of the branch that the store holds, with the runs, jobs and workflow files of its newest commit, and the open pages get an update", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheFix()
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				startedAt := time.Now()
+
+				run(t, board)
+
+				requireBranchCommitsWithin(t, dataFolder, release.Name, []pipeline.Commit{fixRelease, cutRelease}, 5*time.Second)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Run{ciOfTheFix}, runsIn(t, opened, paymentsOfOctoOrg, fixRelease.SHA))
+				require.Equal(t, github.WorkflowFiles{ciOfTheFix.WorkflowPath: ciWorkflow}, workflowFilesIn(t, opened, paymentsOfOctoOrg, fixRelease.SHA))
+				require.Equal(t, []pipeline.Commit{addRetryToPayments}, commitsIn(t, opened, paymentsOfOctoOrg))
+				requireUpdateWithin(t, stream, startedAt, 2*time.Second)
+				require.Equal(t, []string{""}, gitHub.ifNoneMatchOf(branchOfPayments(release.Name)))
+				require.NotContains(t, log.String(), "only some backfilled branches")
+			})
+		})
+
+		t.Run("a backfilled branch of which the store holds no commit, such as a name of which GitHub held no branch at its backfill, keeps the newest commit alone, with its runs", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPolledPayments().
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name, fixRelease.SHA).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, fixRelease).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, fixRelease.SHA, ciOfTheFix).
+					answerWorkflowFile(paymentsOfOctoOrg, tokenOfOctoOrg, fixRelease.SHA, ciOfTheFix.WorkflowPath, ciWorkflow)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepBranches(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Branch{release}))
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, release.Name))
+				require.NoError(t, opened.MarkBranchBackfilled(context.Background(), paymentsOfOctoOrg.ID, release.Name, time.Now(), nil))
+
+				run(t, board)
+
+				requireBranchCommitsWithin(t, dataFolder, release.Name, []pipeline.Commit{{SHA: fixRelease.SHA, Subject: fixRelease.Subject}}, 5*time.Second)
+				require.Equal(t, []pipeline.Run{ciOfTheFix}, runsIn(t, opened, paymentsOfOctoOrg, fixRelease.SHA))
+				require.Empty(t, requestsOf(gitHub, "/compare/"))
+			})
+		})
+
+		t.Run("a newest commit that the store holds as the newest commit of the branch keeps nothing and reads no compare, and the next pass reads the branch with that SHA, and an answer of 304 keeps nothing and sends no update", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPolledPayments().
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name, cutRelease.SHA).
+					answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name), `"`+cutRelease.SHA+`"`)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				startedAt := time.Now()
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(release.Name))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				time.Sleep(1500 * time.Millisecond)
+				require.Equal(t, []string{"", `"` + cutRelease.SHA + `"`}, gitHub.ifNoneMatchOf(branchOfPayments(release.Name)))
+				require.Empty(t, requestsOf(gitHub, "/compare/"))
+				require.Empty(t, updatesAfter(stream, startedAt))
+				require.Equal(t, []pipeline.Commit{cutRelease}, branchCommitsIn(t, dataFolder, release.Name))
+			})
+		})
+
+		t.Run("a push to a backfilled branch after a pass shows on the open pages within the time of a pass, and the next pass asks with the new SHA", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := answerTheFix(gitHubOfPolledPayments(), tokenOfOctoOrg).
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name, cutRelease.SHA)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				run(t, board)
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(release.Name))) == 1 }, 5*time.Second, 10*time.Millisecond)
+				synctest.Wait()
+				afterTheFirstPass := time.Now()
+
+				gitHub.
+					answerWithHeader(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name)+` If-None-Match "`+cutRelease.SHA+`"`, http.StatusOK, fixRelease.SHA, http.Header{"Etag": {`"` + fixRelease.SHA + `"`}}).
+					answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name), `"`+fixRelease.SHA+`"`)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(release.Name))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				requireUpdateWithin(t, stream, afterTheFirstPass, 20*time.Second)
+				requireBranchCommitsWithin(t, dataFolder, release.Name, []pipeline.Commit{fixRelease, cutRelease}, 5*time.Second)
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(release.Name))) == 3 }, 20*time.Second, 50*time.Millisecond)
+				require.Equal(t, []string{"", `"` + cutRelease.SHA + `"`, `"` + fixRelease.SHA + `"`}, gitHub.ifNoneMatchOf(branchOfPayments(release.Name)))
+			})
+		})
+
+		t.Run("a backfilled branch that is also the branch of a live deployment is read once in a pass, and its new SHA keeps the push and counts again the commits behind of the live deployment", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheFix().answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, release.Name, "ahead", 3)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+				live := deploymentOf(41500, "production", "success")
+				live.Ref = release.Name
+				keepDeployments(t, dataFolder, live)
+				require.NoError(t, storeIn(t, dataFolder).KeepCommitsBehind(context.Background(), paymentsOfOctoOrg.ID, live.ID, pipeline.CommitsBehind{Count: 1, OnBranch: true}))
+
+				run(t, board)
+
+				requireBranchCommitsWithin(t, dataFolder, release.Name, []pipeline.Commit{fixRelease, cutRelease}, 5*time.Second)
+				live.Behind = &pipeline.CommitsBehind{Count: 3, OnBranch: true}
+				requireDeployments(t, dataFolder, []pipeline.Deployment{live})
+				require.Len(t, requestsOf(gitHub, branchOfPayments(release.Name)), 1)
+			})
+		})
+
+		t.Run("a backfilled branch that became the default branch keeps no push as a backfilled branch, also when it is the branch of a live deployment, so its new SHA reads only the commits behind", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPolledPayments().
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "main", fixRelease.SHA).
+					answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, cutRelease.SHA, fixRelease.SHA, fixRelease).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, "main", "ahead", 2)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepBackfilledBranch(t, dataFolder, pipeline.Branch{Name: "main", NewestRunAt: createdAt}, cutRelease)
+				require.NoError(t, storeIn(t, dataFolder).KeepDefaultBranch(context.Background(), paymentsOfOctoOrg.ID, "main"))
+				live := deploymentOf(41500, "production", "success")
+				keepDeployments(t, dataFolder, live)
+				require.NoError(t, storeIn(t, dataFolder).KeepCommitsBehind(context.Background(), paymentsOfOctoOrg.ID, live.ID, pipeline.CommitsBehind{Count: 1, OnBranch: true}))
+
+				run(t, board)
+
+				live.Behind = &pipeline.CommitsBehind{Count: 2, OnBranch: true}
+				requireDeployments(t, dataFolder, []pipeline.Deployment{live})
+				synctest.Wait()
+				require.Empty(t, requestsOf(gitHub, compareOfTheFix))
+				require.Equal(t, []pipeline.Commit{cutRelease}, branchCommitsIn(t, dataFolder, "main"))
+			})
+		})
+
+		t.Run("a backfilled branch that GitHub no longer holds is read no more until the next start, and the log tells it once", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPolledPayments().
+					answer(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name), http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: heads/release/1.2","status":"422"}`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(deploymentsOfPayments)) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Len(t, requestsOf(gitHub, branchOfPayments(release.Name)), 1)
+				require.Equal(t, 1, strings.Count(log.String(), `level=INFO msg="GitHub no longer holds a backfilled branch, and the poll reads it no more" repository=octo-org/payments branch=release/1.2`), log.String())
+				require.NotContains(t, log.String(), "the poll cannot")
+				require.Equal(t, []pipeline.Commit{cutRelease}, branchCommitsIn(t, dataFolder, release.Name))
+			})
+		})
+
+		t.Run("a refused read of the newest commit of a backfilled branch keeps nothing, ends the reads of the repository for the pass with the warning of a repository that the poll cannot read, and the next pass reads the branch again with no SHA before", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPolledPayments().answer(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name), http.StatusInternalServerError, `{"message":"Server Error"}`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(release.Name))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Equal(t, []string{"", ""}, gitHub.ifNoneMatchOf(branchOfPayments(release.Name)))
+				require.Contains(t, log.String(), `level=WARN msg="the poll cannot read a repository from GitHub, and reads it again in the next pass" repository=octo-org/payments error="github.com answered 500: Server Error"`)
+				require.Empty(t, requestsOf(gitHub, deploymentsOfPayments))
+				require.Equal(t, []pipeline.Commit{cutRelease}, branchCommitsIn(t, dataFolder, release.Name))
+			})
+		})
+
+		t.Run("a refused compare of a push to a backfilled branch keeps no commit of the push, marks the branch to backfill, and the log names the repository, the branch and the cause", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheFix().answer(compareOfTheFix+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error"}`)
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN `+keepBranchPushLine+` repository=octo-org/payments branch=release/1.2 error="github.com answered 500: Server Error"`)
+				requireLogged(t, log, `msg="the backfill of a branch stopped, and starts again within an hour" repository=octo-org/payments branch=release/1.2`)
+				require.Equal(t, []pipeline.Commit{cutRelease}, branchCommitsIn(t, dataFolder, release.Name))
+				held, found, err := storeIn(t, dataFolder).Branch(context.Background(), paymentsOfOctoOrg.ID, release.Name)
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Equal(t, store.HeldBranch{ToBackfill: true, Backfilled: true}, held)
+				repositories, err := storeIn(t, dataFolder).RepositoriesToBackfill(context.Background())
+				require.NoError(t, err)
+				require.Empty(t, repositories)
+			})
+		})
+
+		t.Run("a backfilled branch of a live deployment that waits for its backfill again keeps, at the first pass after that backfill, the push that came while it waited", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := answerTheFix(gitHubOfPolledPayments(), tokenOfOctoOrg).
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name, cutRelease.SHA).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, release.Name, "ahead", 2)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+				live := deploymentOf(41500, "production", "success")
+				live.Ref = release.Name
+				keepDeployments(t, dataFolder, live)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepCommitsBehind(context.Background(), paymentsOfOctoOrg.ID, live.ID, pipeline.CommitsBehind{Count: 1, OnBranch: true}))
+				run(t, board)
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(release.Name))) == 1 }, 5*time.Second, 10*time.Millisecond)
+				synctest.Wait()
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, release.Name))
+				gitHub.
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name, fixRelease.SHA).
+					answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, release.Name), `"`+fixRelease.SHA+`"`)
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(release.Name))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Equal(t, []pipeline.Commit{cutRelease}, branchCommitsIn(t, dataFolder, release.Name))
+
+				require.NoError(t, opened.MarkBranchBackfilled(context.Background(), paymentsOfOctoOrg.ID, release.Name, time.Now(), []string{cutRelease.SHA}))
+
+				requireBranchCommitsWithin(t, dataFolder, release.Name, []pipeline.Commit{fixRelease, cutRelease}, 20*time.Second)
+			})
+		})
+
+		t.Run("a branch of a live deployment that the poll reads while the branch waits for its backfill keeps, at the first pass after its backfill, the push that came during the backfill", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfTheFix().answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, release.Name, "ahead", 2)
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepBranches(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Branch{release}))
+				require.NoError(t, opened.MarkBranchToBackfill(context.Background(), paymentsOfOctoOrg.ID, release.Name))
+				require.NoError(t, opened.KeepBranchCommit(context.Background(), paymentsOfOctoOrg.ID, release.Name, cutRelease, nil, nil))
+				live := deploymentOf(41500, "production", "success")
+				live.Ref = release.Name
+				keepDeployments(t, dataFolder, live)
+				require.NoError(t, opened.KeepCommitsBehind(context.Background(), paymentsOfOctoOrg.ID, live.ID, pipeline.CommitsBehind{Count: 1, OnBranch: true}))
+				run(t, board)
+				require.Eventually(t, func() bool { return slices.Contains(gitHub.ifNoneMatchOf(branchOfPayments(release.Name)), "") }, 5*time.Second, 10*time.Millisecond)
+				synctest.Wait()
+
+				require.NoError(t, opened.MarkBranchBackfilled(context.Background(), paymentsOfOctoOrg.ID, release.Name, time.Now(), []string{cutRelease.SHA}))
+
+				requireBranchCommitsWithin(t, dataFolder, release.Name, []pipeline.Commit{fixRelease, cutRelease}, 20*time.Second)
+			})
+		})
+
+		t.Run("a pass reads at most 50 backfilled branches, those with the newest runs first, and the log tells once that the poll leaves the others out", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPolledPayments()
+				var oldestFirst []pipeline.Branch
+				for n := range 51 {
+					branch := pipeline.Branch{Name: fmt.Sprintf("preview/%02d", n), NewestRunAt: createdAt.Add(time.Duration(n) * time.Minute)}
+					oldestFirst = append(oldestFirst, branch)
+					gitHub.
+						answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfOctoOrg, branch.Name, cutRelease.SHA).
+						answerNotChanged(newestCommitOfBranchRequest(paymentsOfOctoOrg, tokenOfOctoOrg, branch.Name), `"`+cutRelease.SHA+`"`)
+				}
+				log := &runningLog{}
+				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), log)
+				for _, branch := range oldestFirst {
+					keepBackfilledBranch(t, dataFolder, branch, cutRelease)
+				}
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(gitHub.ifNoneMatchOf(branchOfPayments(oldestFirst[1].Name))) == 2 }, 20*time.Second, 50*time.Millisecond)
+				synctest.Wait()
+				require.Len(t, requestsOf(gitHub, branchOfPayments(oldestFirst[50].Name)), 2)
+				require.Len(t, requestsOf(gitHub, branchOfPayments(oldestFirst[1].Name)), 2)
+				require.Empty(t, requestsOf(gitHub, branchOfPayments(oldestFirst[0].Name)))
+				require.Equal(t, 1, strings.Count(log.String(), `level=WARN msg="the poll reads only some backfilled branches of a repository: those with the newest runs first" repository=octo-org/payments read=50 left_out=1`), log.String())
+			})
+		})
+
+		storeErrors := []struct {
+			name    string
+			refuse  string
+			restore string
+		}{
+			{name: "the read of the backfilled branches", refuse: `ALTER TABLE branches RENAME TO branches_aside`, restore: `ALTER TABLE branches_aside RENAME TO branches`},
+			{name: "the read of the newest commit of the branch", refuse: `UPDATE commits SET committed_at = 'the morning of the cut' WHERE sha = '` + cutRelease.SHA + `'`, restore: `UPDATE commits SET committed_at = '1999-12-31T22:00:00.000000000Z' WHERE sha = '` + cutRelease.SHA + `'`},
+			{name: "the keep of the push", refuse: `CREATE TRIGGER refuse BEFORE INSERT ON branch_commits BEGIN SELECT RAISE(ABORT, 'the store refuses commits of a branch'); END`, restore: `DROP TRIGGER refuse`},
+		}
+		for _, storeError := range storeErrors {
+			t.Run("an error of the store at "+storeError.name+" ends the pass with the line of a store error, and a pass after the store works again keeps the push", func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					board := pollingBoardWithCommit(t, dataFolder, gitHubOfTheFix().httpClient(), log)
+					keepBackfilledBranch(t, dataFolder, release, cutRelease)
+					operator := asOperator(t, dataFolder)
+					_, err := operator.Exec(storeError.refuse)
+					require.NoError(t, err)
+
+					run(t, board)
+
+					requireLogged(t, log, `level=ERROR msg="the poll cannot use the store, ends the pass, and tries again in the next pass"`)
+					_, err = operator.Exec(storeError.restore)
+					require.NoError(t, err)
+					requireBranchCommitsWithin(t, dataFolder, release.Name, []pipeline.Commit{fixRelease, cutRelease}, 20*time.Second)
+				})
+			})
+		}
+
+		t.Run("in the local mode, the first pass reads each backfilled branch with the token of the gh session, and keeps the push", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := answerTheFix(gitHubOfLocalPayments(), tokenOfTheSession).
+					answerNewestCommitOfBranch(paymentsOfOctoOrg, tokenOfTheSession, release.Name, fixRelease.SHA)
+				board := localPollingBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				keepBackfilledBranch(t, dataFolder, release, cutRelease)
+
+				run(t, board)
+
+				requireBranchCommitsWithin(t, dataFolder, release.Name, []pipeline.Commit{fixRelease, cutRelease}, 5*time.Second)
+				require.Equal(t, []pipeline.Run{ciOfTheFix}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, fixRelease.SHA))
+			})
+		})
+	})
+
 	t.Run("answers before", func(t *testing.T) {
 		t.Run("the first pass after a start asks with no ETag, so on a store that a board with webhooks kept before a stop it keeps each change that GitHub made in the meantime to the newest runs and to each run not completed, and every row stays", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

@@ -67,7 +67,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Read the newest commit of each backfilled branch in each pass of the poll",
       "language": "Go",
       "testable": true,

@@ -200,19 +200,19 @@ variation is a delivery whose push two keeps share, and a refusal that marks a b
 SHA that it read before, and keeps the push when the branch moved.
 
 **Acceptance Criteria:**
-- [ ] A pass reads the newest commit of each backfilled branch, at most 50, the newest run first, with the SHA that it
+- [x] A pass reads the newest commit of each backfilled branch, at most 50, the newest run first, with the SHA that it
   read before. An answer of 304 counts nothing.
-- [ ] A new SHA keeps the push from the newest commit of the branch that the store holds to that SHA, as a delivery
+- [x] A new SHA keeps the push from the newest commit of the branch that the store holds to that SHA, as a delivery
   does, and the open pages show it within the time of a pass.
-- [ ] A branch that is both a backfilled branch and the branch of a live deployment is read once in a pass, and a new SHA
+- [x] A branch that is both a backfilled branch and the branch of a live deployment is read once in a pass, and a new SHA
   serves both keeps.
-- [ ] A branch that GitHub no longer holds is read no more until the next start, and the log tells it once.
-- [ ] A refused read of a branch ends the reads of the repository for the pass, as a refused read of another list does.
+- [x] A branch that GitHub no longer holds is read no more until the next start, and the log tells it once.
+- [x] A refused read of a branch ends the reads of the repository for the pass, as a refused read of another list does.
   A refused read of a keep marks the branch to backfill, and the log says so.
-- [ ] The first pass after a start reads each backfilled branch with no SHA before.
-- [ ] When a repository has more than 50 backfilled branches, the log tells the bound once for the repository.
-- [ ] The `Keeper` interface of `internal/poll` has the keep of a push to a backfilled branch.
-- [ ] Each test runs the board in `testing/synctest`.
+- [x] The first pass after a start reads each backfilled branch with no SHA before.
+- [x] When a repository has more than 50 backfilled branches, the log tells the bound once for the repository.
+- [x] The `Keeper` interface of `internal/poll` has the keep of a push to a backfilled branch.
+- [x] Each test runs the board in `testing/synctest`.
 
 **Affected Files/Modules:**
 - `internal/poll/repository_poller.go` — the read of the backfilled branches in a pass, and the `Keeper` interface.
