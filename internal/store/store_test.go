@@ -5354,6 +5354,150 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("keep branch push", func(t *testing.T) {
+		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Ada Lovelace", CommittedAt: retryCommit.CommittedAt.Add(time.Minute), Parents: []string{retryCommit.SHA}}
+		mergeOfLog := pipeline.Commit{SHA: mergeCommit.SHA, Subject: mergeCommit.Subject, Author: mergeCommit.Author, CommittedAt: retryCommit.CommittedAt.Add(2 * time.Minute), Parents: []string{logRetry.SHA, "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"}}
+
+		t.Run("keeps each commit of the push as a commit of the backfilled branch, with the runs and the workflow files of the newest commit, the first one given, and says that it kept them", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+
+			kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, []pipeline.Commit{mergeOfLog, logRetry, retryCommit}, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile})
+
+			require.NoError(t, err)
+			require.True(t, kept)
+			require.Equal(t, []pipeline.Commit{mergeOfLog, logRetry, retryCommit, releaseCommit}, branchCommitsIn(t, opened, payments.ID, releaseBranch.Name))
+			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, mergeOfLog.SHA))
+			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, mergeOfLog.SHA))
+			require.Empty(t, runsIn(t, opened, payments.ID, logRetry.SHA))
+			require.Empty(t, commitsIn(t, opened, payments.ID))
+		})
+
+		t.Run("a commit that the store holds as a commit of the default branch stays one with its runs, and a new commit of the push is not a commit of the default branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{ciRun()}, nil))
+			keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+
+			kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, []pipeline.Commit{logRetry, retryCommit}, nil, nil)
+
+			require.NoError(t, err)
+			require.True(t, kept)
+			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Commit{logRetry, retryCommit, releaseCommit}, branchCommitsIn(t, opened, payments.ID, releaseBranch.Name))
+			require.Equal(t, []pipeline.Run{ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		for _, notKept := range []struct {
+			name  string
+			setup func(t *testing.T, opened *store.Store)
+		}{
+			{name: "a branch that the store holds and did not backfill", setup: func(t *testing.T, opened *store.Store) {
+				keepBranches(t, opened, payments.ID, releaseBranch)
+			}},
+			{name: "a branch that waits for its first backfill", setup: func(t *testing.T, opened *store.Store) {
+				keepBranches(t, opened, payments.ID, releaseBranch)
+				markBranchToBackfill(t, opened, payments.ID, releaseBranch.Name)
+			}},
+			{name: "a backfilled branch that waits for its backfill again", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+				markBranchToBackfill(t, opened, payments.ID, releaseBranch.Name)
+			}},
+			{name: "a backfilled branch that became the default branch", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+				require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, releaseBranch.Name))
+			}},
+			{name: "a branch that the store does not hold", setup: func(t *testing.T, opened *store.Store) {}},
+			{name: "a branch that the store backfilled only for another repository", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, ledger.ID, releaseBranch, releaseCommit, nil)
+			}},
+		} {
+			t.Run(notKept.name+" keeps no commit of the push, and says that it kept nothing", func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments, ledger)
+				notKept.setup(t, opened)
+
+				kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, []pipeline.Commit{logRetry, retryCommit}, []pipeline.Run{ciRun()}, nil)
+
+				require.NoError(t, err)
+				require.False(t, kept)
+				require.Equal(t, []bool{false, false}, []bool{holdsCommit(t, opened, payments.ID, logRetry.SHA), holdsCommit(t, opened, payments.ID, retryCommit.SHA)})
+			})
+		}
+
+		t.Run("a push with no commit keeps nothing, and says that it kept nothing", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+
+			kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, nil, nil, nil)
+
+			require.NoError(t, err)
+			require.False(t, kept)
+			require.Equal(t, []pipeline.Commit{releaseCommit}, branchCommitsIn(t, opened, payments.ID, releaseBranch.Name))
+		})
+
+		t.Run("a branch that another connection marks to backfill while the keep waits for the write lock keeps no commit of the push, and says that it kept nothing", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+				holdWriteLockWith(t, path, 300*time.Millisecond, `UPDATE branches SET backfill_asked_at = '2026-11-30T10:00:00.000000000Z' WHERE name = 'release/1.2'`)
+
+				kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, []pipeline.Commit{logRetry, retryCommit}, []pipeline.Run{ciRun()}, nil)
+
+				require.NoError(t, err)
+				require.False(t, kept)
+				require.Equal(t, []pipeline.Commit{releaseCommit}, branchCommitsIn(t, opened, payments.ID, releaseBranch.Name))
+			})
+		})
+
+		for _, refused := range []struct {
+			name    string
+			trigger string
+		}{
+			{name: "the newest commit", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON commits WHEN NEW.sha = '` + mergeOfLog.SHA + `' BEGIN SELECT RAISE(ABORT, 'the store refuses the commit'); END`},
+			{name: "the oldest commit", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON commits WHEN NEW.sha = '` + retryCommit.SHA + `' BEGIN SELECT RAISE(ABORT, 'the store refuses the commit'); END`},
+			{name: "a run of the newest commit", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'the store refuses the run'); END`},
+			{name: "the oldest commit of the branch", trigger: `CREATE TRIGGER refuse BEFORE INSERT ON branch_commits WHEN NEW.sha = '` + retryCommit.SHA + `' BEGIN SELECT RAISE(ABORT, 'the store refuses the commit of the branch'); END`},
+		} {
+			t.Run("an error of the store at "+refused.name+" keeps no commit of the push, and names the newest commit, the branch and the repository", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+				_, err := asOperator(t, path).Exec(refused.trigger)
+				require.NoError(t, err)
+
+				kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, []pipeline.Commit{mergeOfLog, logRetry, retryCommit}, []pipeline.Run{deployRun()}, nil)
+
+				require.ErrorContains(t, err, "the server cannot keep the push to "+mergeOfLog.SHA+" of the branch release/1.2 of the repository 718302541")
+				require.False(t, kept)
+				require.Equal(t, []pipeline.Commit{releaseCommit}, branchCommitsIn(t, opened, payments.ID, releaseBranch.Name))
+				require.Equal(t, 1, rowsIn(t, path, "commits"))
+				require.Equal(t, 0, rowsIn(t, path, "runs"))
+			})
+		}
+
+		t.Run("a store that cannot read whether it keeps the pushes of the branch gives an error that names the newest commit, the branch and the repository, and keeps no commit of the push", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE branch_commits RENAME TO branch_commits_aside; ALTER TABLE branches RENAME TO branches_aside`)
+			require.NoError(t, err)
+
+			kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, []pipeline.Commit{logRetry, retryCommit}, nil, nil)
+
+			require.ErrorContains(t, err, "the server cannot keep the push to "+logRetry.SHA+" of the branch release/1.2 of the repository 718302541")
+			require.False(t, kept)
+			require.Equal(t, 1, rowsIn(t, path, "commits"))
+		})
+	})
+
 	t.Run("branch commits", func(t *testing.T) {
 		t.Run("gives the commits of the branch newest first by their time, whatever the order in which the store kept them, and no commit that only another branch, only the default branch or the same branch of another repository holds", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
@@ -5502,6 +5646,101 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("mark waiting branch to backfill", func(t *testing.T) {
+		t.Run("a branch that waits for its backfill gets a later mark and is marked, so a backfill that started before the mark leaves the branch waiting", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments)
+				keepBranches(t, opened, payments.ID, releaseBranch)
+				markBranchToBackfill(t, opened, payments.ID, releaseBranch.Name)
+				time.Sleep(time.Second)
+				startedAt := time.Now()
+				time.Sleep(time.Second)
+
+				marked, err := opened.MarkWaitingBranchToBackfill(context.Background(), payments.ID, releaseBranch.Name)
+
+				require.NoError(t, err)
+				require.True(t, marked)
+				require.NoError(t, opened.MarkBranchBackfilled(context.Background(), payments.ID, releaseBranch.Name, startedAt, nil))
+				require.Equal(t, store.HeldBranch{ToBackfill: true, Backfilled: true}, branchIn(t, opened, payments.ID, releaseBranch.Name))
+			})
+		})
+
+		for _, notMarked := range []struct {
+			name  string
+			setup func(t *testing.T, opened *store.Store)
+			held  store.HeldBranch
+		}{
+			{name: "a backfilled branch that does not wait for a backfill", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+			}, held: store.HeldBranch{Backfilled: true}},
+			{name: "a branch that the store did not backfill", setup: func(t *testing.T, opened *store.Store) {
+				keepBranches(t, opened, payments.ID, releaseBranch)
+			}, held: store.HeldBranch{}},
+			{name: "a branch that waits and became the default branch", setup: func(t *testing.T, opened *store.Store) {
+				keepBranches(t, opened, payments.ID, releaseBranch)
+				markBranchToBackfill(t, opened, payments.ID, releaseBranch.Name)
+				require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, releaseBranch.Name))
+			}, held: store.HeldBranch{ToBackfill: true}},
+		} {
+			t.Run(notMarked.name+" is not marked", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+					installRepositories(t, opened, payments)
+					notMarked.setup(t, opened)
+					time.Sleep(time.Second)
+					startedAt := time.Now()
+					time.Sleep(time.Second)
+
+					marked, err := opened.MarkWaitingBranchToBackfill(context.Background(), payments.ID, releaseBranch.Name)
+
+					require.NoError(t, err)
+					require.False(t, marked)
+					require.Equal(t, notMarked.held, branchIn(t, opened, payments.ID, releaseBranch.Name))
+					if notMarked.held.ToBackfill {
+						require.NoError(t, opened.MarkBranchBackfilled(context.Background(), payments.ID, releaseBranch.Name, startedAt, nil))
+						require.Equal(t, store.HeldBranch{Backfilled: true}, branchIn(t, opened, payments.ID, releaseBranch.Name))
+					}
+				})
+			})
+		}
+
+		t.Run("a branch that waits only in another repository is not marked, and the mark of the other repository keeps its time", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments, ledger)
+				keepBranches(t, opened, payments.ID, releaseBranch)
+				keepBranches(t, opened, ledger.ID, releaseBranch)
+				markBranchToBackfill(t, opened, ledger.ID, releaseBranch.Name)
+				time.Sleep(time.Second)
+				startedAt := time.Now()
+				time.Sleep(time.Second)
+
+				marked, err := opened.MarkWaitingBranchToBackfill(context.Background(), payments.ID, releaseBranch.Name)
+
+				require.NoError(t, err)
+				require.False(t, marked)
+				require.NoError(t, opened.MarkBranchBackfilled(context.Background(), ledger.ID, releaseBranch.Name, startedAt, nil))
+				require.Equal(t, []store.HeldBranch{{}, {Backfilled: true}}, []store.HeldBranch{branchIn(t, opened, payments.ID, releaseBranch.Name), branchIn(t, opened, ledger.ID, releaseBranch.Name)})
+			})
+		})
+
+		t.Run("a mark that the store refuses gives an error that names the branch and the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			keepBranches(t, opened, payments.ID, releaseBranch)
+			markBranchToBackfill(t, opened, payments.ID, releaseBranch.Name)
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON branches BEGIN SELECT RAISE(ABORT, 'the store refuses the mark'); END`)
+			require.NoError(t, err)
+
+			marked, err := opened.MarkWaitingBranchToBackfill(context.Background(), payments.ID, releaseBranch.Name)
+
+			require.False(t, marked)
+			require.ErrorContains(t, err, "the server cannot mark the waiting branch release/1.2 of the repository 718302541 to backfill")
+		})
+	})
+
 	t.Run("branches to backfill", func(t *testing.T) {
 		t.Run("gives each branch that waits for its backfill with its repository, the oldest mark first, and leaves out a branch that is not marked and a branch that is backfilled", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -5552,6 +5791,162 @@ func TestStore(t *testing.T) {
 
 			require.Nil(t, branches)
 			require.ErrorContains(t, err, "the server cannot read the branches to backfill")
+		})
+	})
+
+	t.Run("keeps pushes of", func(t *testing.T) {
+		t.Run("a backfilled branch that does not wait for a backfill keeps its pushes", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+
+			keeps, err := opened.KeepsPushesOf(context.Background(), payments.ID, releaseBranch.Name)
+
+			require.NoError(t, err)
+			require.True(t, keeps)
+		})
+
+		for _, notKept := range []struct {
+			name  string
+			setup func(t *testing.T, opened *store.Store)
+		}{
+			{name: "a branch that the store holds and did not backfill", setup: func(t *testing.T, opened *store.Store) {
+				keepBranches(t, opened, payments.ID, releaseBranch)
+			}},
+			{name: "a branch that waits for its first backfill", setup: func(t *testing.T, opened *store.Store) {
+				keepBranches(t, opened, payments.ID, releaseBranch)
+				markBranchToBackfill(t, opened, payments.ID, releaseBranch.Name)
+			}},
+			{name: "a backfilled branch that waits for its backfill again", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+				markBranchToBackfill(t, opened, payments.ID, releaseBranch.Name)
+			}},
+			{name: "a backfilled branch that became the default branch", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+				require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, releaseBranch.Name))
+			}},
+			{name: "a branch that the store does not hold", setup: func(t *testing.T, opened *store.Store) {}},
+			{name: "a branch that the store backfilled only for another repository", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, ledger.ID, releaseBranch, releaseCommit, nil)
+			}},
+		} {
+			t.Run(notKept.name+" keeps no push", func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments, ledger)
+				notKept.setup(t, opened)
+
+				keeps, err := opened.KeepsPushesOf(context.Background(), payments.ID, releaseBranch.Name)
+
+				require.NoError(t, err)
+				require.False(t, keeps)
+			})
+		}
+
+		t.Run("a store that cannot read the branches gives an error that names the branch and the repository", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			keeps, err := closed.KeepsPushesOf(context.Background(), payments.ID, releaseBranch.Name)
+
+			require.False(t, keeps)
+			require.ErrorContains(t, err, "the server cannot read whether it keeps the pushes of the branch release/1.2 of the repository 718302541")
+		})
+	})
+
+	t.Run("branches to keep pushes of", func(t *testing.T) {
+		t.Run("gives the branches of the repository whose pushes the store keeps, the newest run first and two of the same time in the order of their names, whatever the order of their backfills", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			olderRelease := pipeline.Branch{Name: "release/1.1", NewestRunAt: time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)}
+			audit := pipeline.Branch{Name: "audit", NewestRunAt: hotfixBranch.NewestRunAt}
+			for _, branch := range []pipeline.Branch{olderRelease, hotfixBranch, releaseBranch, audit} {
+				keepBackfilledBranch(t, opened, payments.ID, branch, releaseCommit, nil)
+			}
+
+			branches, err := opened.BranchesToKeepPushesOf(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{releaseBranch.Name, audit.Name, hotfixBranch.Name, olderRelease.Name}, branches)
+		})
+
+		for _, left := range []struct {
+			name  string
+			setup func(t *testing.T, opened *store.Store)
+		}{
+			{name: "a branch that the store holds and did not backfill", setup: func(t *testing.T, opened *store.Store) {
+				keepBranches(t, opened, payments.ID, hotfixBranch)
+			}},
+			{name: "a branch that waits for its first backfill", setup: func(t *testing.T, opened *store.Store) {
+				keepBranches(t, opened, payments.ID, hotfixBranch)
+				markBranchToBackfill(t, opened, payments.ID, hotfixBranch.Name)
+			}},
+			{name: "a backfilled branch that waits for its backfill again", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, payments.ID, hotfixBranch, releaseCommit, nil)
+				markBranchToBackfill(t, opened, payments.ID, hotfixBranch.Name)
+			}},
+			{name: "a backfilled branch that became the default branch", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, payments.ID, hotfixBranch, releaseCommit, nil)
+				require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, hotfixBranch.Name))
+			}},
+			{name: "a backfilled branch of another repository", setup: func(t *testing.T, opened *store.Store) {
+				keepBackfilledBranch(t, opened, ledger.ID, hotfixBranch, releaseCommit, nil)
+			}},
+		} {
+			t.Run("leaves out "+left.name, func(t *testing.T) {
+				opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+				installRepositories(t, opened, payments, ledger)
+				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+				left.setup(t, opened)
+
+				branches, err := opened.BranchesToKeepPushesOf(context.Background(), payments.ID)
+
+				require.NoError(t, err)
+				require.Equal(t, []string{releaseBranch.Name}, branches)
+			})
+		}
+
+		t.Run("a store that cannot read the branches gives an error that names the repository", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			branches, err := closed.BranchesToKeepPushesOf(context.Background(), payments.ID)
+
+			require.Nil(t, branches)
+			require.ErrorContains(t, err, "the server cannot read the branches of the repository 718302541 whose pushes it keeps")
+		})
+
+		t.Run("a name of a branch that the store cannot read gives an error that names the repository, and no branches", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE branch_commits RENAME TO branch_commits_aside; ALTER TABLE branches RENAME TO branches_aside;
+				CREATE VIEW branches AS SELECT repository_id, NULL AS name, default_branch, newest_run_at, backfill_asked_at, backfill_finished_at FROM branches_aside`)
+			require.NoError(t, err)
+
+			branches, err := opened.BranchesToKeepPushesOf(context.Background(), payments.ID)
+
+			require.Nil(t, branches)
+			require.ErrorContains(t, err, "the server cannot read the branches of the repository 718302541 whose pushes it keeps")
+		})
+
+		t.Run("a branch that the store cannot read after a branch that it read gives an error that names the repository, and no branches", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			for _, branch := range []pipeline.Branch{releaseBranch, {Name: "release/1.1", NewestRunAt: time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)}, hotfixBranch} {
+				keepBackfilledBranch(t, opened, payments.ID, branch, releaseCommit, nil)
+			}
+			_, err := asOperator(t, path).Exec(`ALTER TABLE branch_commits RENAME TO branch_commits_aside; ALTER TABLE branches RENAME TO branches_aside;
+				CREATE VIEW branches AS SELECT repository_id, CASE WHEN name = 'hotfix' THEN json('not json') ELSE name END AS name, default_branch, newest_run_at, backfill_asked_at, backfill_finished_at FROM branches_aside`)
+			require.NoError(t, err)
+
+			branches, err := opened.BranchesToKeepPushesOf(context.Background(), payments.ID)
+
+			require.Nil(t, branches)
+			require.ErrorContains(t, err, "the server cannot read the branches of the repository 718302541 whose pushes it keeps")
 		})
 	})
 

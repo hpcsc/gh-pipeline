@@ -25,6 +25,8 @@ const repositoriesByName = `SELECT id, installation_id, owner, name FROM reposit
 
 const version = 9
 
+const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NULL AND backfill_asked_at IS NULL`
+
 const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2
 	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)
 	AND id NOT IN (SELECT max(id) FROM deployments WHERE repository_id = ?1 AND environment = ?2 AND job_name != '' AND status IN ('success', 'inactive') GROUP BY job_name ORDER BY max(id) DESC LIMIT 100)`
@@ -395,18 +397,25 @@ func (s *Store) KeepPush(ctx context.Context, repositoryID int64, newestFirst []
 		return nil
 	}
 	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
-		if err := s.keepCommit(ctx, conn, repositoryID, newestFirst[0], runsOfNewest, filesOfNewest); err != nil {
-			return err
-		}
-		for _, commit := range newestFirst[1:] {
-			if err := s.keepCommit(ctx, conn, repositoryID, commit, nil, nil); err != nil {
-				return err
-			}
-		}
-		return nil
+		return s.keepEachCommitOfPush(newestFirst, runsOfNewest, filesOfNewest, func(commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
+			return s.keepCommit(ctx, conn, repositoryID, commit, runs, files)
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("the server cannot keep the push to %s of the repository %d: %w", newestFirst[0].SHA, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) keepEachCommitOfPush(newestFirst []pipeline.Commit, runsOfNewest []pipeline.Run, filesOfNewest github.WorkflowFiles, keep func(commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error) error {
+	for n, commit := range newestFirst {
+		runs, files := runsOfNewest, filesOfNewest
+		if n > 0 {
+			runs, files = nil, nil
+		}
+		if err := keep(commit, runs, files); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -468,6 +477,30 @@ func (s *Store) KeepBranchCommitIfHeld(ctx context.Context, repositoryID int64, 
 		return false, fmt.Errorf("the server cannot keep the commit %s of the branch %s of the repository %d: %w", sha, branch, repositoryID, err)
 	}
 	return held, nil
+}
+
+func (s *Store) KeepBranchPush(ctx context.Context, repositoryID int64, branch string, newestFirst []pipeline.Commit, runsOfNewest []pipeline.Run, filesOfNewest github.WorkflowFiles) (kept bool, err error) {
+	if len(newestFirst) == 0 {
+		return false, nil
+	}
+	err = s.writeLocked(ctx, func(conn *sql.Conn) error {
+		if kept, err = s.keepsPushesOf(ctx, conn, repositoryID, branch); err != nil {
+			return err
+		}
+		if !kept {
+			return nil
+		}
+		return s.keepEachCommitOfPush(newestFirst, runsOfNewest, filesOfNewest, func(commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
+			if err := s.keepCommitOffDefaultBranch(ctx, conn, repositoryID, commit, runs, files); err != nil {
+				return err
+			}
+			return s.keepInBranch(ctx, conn, repositoryID, branch, commit.SHA)
+		})
+	})
+	if err != nil {
+		return false, fmt.Errorf("the server cannot keep the push to %s of the branch %s of the repository %d: %w", newestFirst[0].SHA, branch, repositoryID, err)
+	}
+	return kept, nil
 }
 
 func (s *Store) requireBranch(ctx context.Context, conn *sql.Conn, repositoryID int64, branch string) error {
@@ -1309,6 +1342,18 @@ func (s *Store) MarkBranchToBackfill(ctx context.Context, repositoryID int64, br
 	return nil
 }
 
+func (s *Store) MarkWaitingBranchToBackfill(ctx context.Context, repositoryID int64, branch string) (marked bool, err error) {
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE branches SET backfill_asked_at = ? WHERE repository_id = ? AND name = ? AND default_branch = 0 AND backfill_asked_at IS NOT NULL`,
+		s.timeText(time.Now()), repositoryID, branch,
+	)
+	if err != nil {
+		return false, fmt.Errorf("the server cannot mark the waiting branch %s of the repository %d to backfill: %w", branch, repositoryID, err)
+	}
+	count, _ := result.RowsAffected()
+	return count > 0, nil
+}
+
 func (s *Store) BranchesToBackfill(ctx context.Context) ([]BranchToBackfill, error) {
 	branches, err := s.branchesToBackfill(ctx)
 	if err != nil {
@@ -1336,6 +1381,52 @@ func (s *Store) branchesToBackfill(ctx context.Context) ([]BranchToBackfill, err
 			return nil, err
 		}
 		branches = append(branches, branch)
+	}
+	return branches, rows.Err()
+}
+
+func (s *Store) KeepsPushesOf(ctx context.Context, repositoryID int64, branch string) (bool, error) {
+	keeps, err := s.keepsPushesOf(ctx, s.db, repositoryID, branch)
+	if err != nil {
+		return false, fmt.Errorf("the server cannot read whether it keeps the pushes of the branch %s of the repository %d: %w", branch, repositoryID, err)
+	}
+	return keeps, nil
+}
+
+func (s *Store) keepsPushesOf(ctx context.Context, db interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, repositoryID int64, branch string) (bool, error) {
+	var keeps bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE repository_id = ? AND name = ? AND `+branchKeepsPushes+`)`, repositoryID, branch).Scan(&keeps)
+	return keeps, err
+}
+
+func (s *Store) BranchesToKeepPushesOf(ctx context.Context, repositoryID int64) ([]string, error) {
+	branches, err := s.branchesToKeepPushesOf(ctx, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the branches of the repository %d whose pushes it keeps: %w", repositoryID, err)
+	}
+	return branches, nil
+}
+
+func (s *Store) branchesToKeepPushesOf(ctx context.Context, repositoryID int64) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT name FROM branches WHERE repository_id = ? AND `+branchKeepsPushes+`
+			ORDER BY newest_run_at DESC, name`,
+		repositoryID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var branches []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		branches = append(branches, name)
 	}
 	return branches, rows.Err()
 }

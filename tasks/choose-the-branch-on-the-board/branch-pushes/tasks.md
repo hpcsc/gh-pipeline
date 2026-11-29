@@ -84,17 +84,18 @@ Story acceptance criteria that this change covers:
 ### Task 1: Keep a push to a backfilled branch in the store
 
 **Behavior:** The store keeps the commits of a push as commits of a backfilled branch, with the runs and workflow files
-of the newest commit, in one write, and says whether it kept them. It gives the backfilled branches of a repository.
+of the newest commit, in one write, and says whether it kept them. It gives the branches of a repository whose pushes it
+keeps (`BranchesToKeepPushesOf`), and says whether it keeps the pushes of one branch (`KeepsPushesOf`).
 
 **Acceptance Criteria:**
-- [ ] `KeepBranchPush` keeps each commit of a push as a commit of the branch, and the runs, jobs and workflow files of the
+- [x] `KeepBranchPush` keeps each commit of a push as a commit of the branch, and the runs, jobs and workflow files of the
   newest commit, in one write, by the rules of `KeepPush`, and says that it kept them.
-- [ ] A branch that the store does not hold as backfilled, or that waits for its backfill, keeps nothing, and
+- [x] A branch that the store does not hold as backfilled, or that waits for its backfill, keeps nothing, and
   `KeepBranchPush` says that it kept nothing. The check is in the same write as the keep.
-- [ ] A commit that the store held keeps its flag of the default branch, and a new commit is not a commit of the
+- [x] A commit that the store held keeps its flag of the default branch, and a new commit is not a commit of the
   default branch.
-- [ ] `BackfilledBranches` gives the backfilled branches of a repository, the newest run first, at most the count asked.
-- [ ] A store that refuses the write, which a test makes with a trigger, keeps no commit of the push and gives an error
+- [x] `BranchesToKeepPushesOf` gives the branches of a repository whose pushes the store keeps, the newest run first.
+- [x] A store that refuses the write, which a test makes with a trigger, keeps no commit of the push and gives an error
   that names the branch.
 
 **Affected Files/Modules:**

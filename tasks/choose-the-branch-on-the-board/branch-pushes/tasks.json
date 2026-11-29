@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Keep a push to a backfilled branch in the store",
       "language": "Go",
       "testable": true,
@@ -55,7 +55,10 @@
         "internal/server/worker.go:161-178",
         "internal/server/worker_test.go:792-1250"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/keeper.go",
         "internal/server/worker.go",
@@ -76,7 +79,9 @@
         "internal/poll/repository_poller.go:721-756",
         "internal/poll/repository_poller_test.go:1161-1350"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/poll/repository_poller.go",
         "internal/poll/repository_poller_test.go"
@@ -95,7 +100,9 @@
         "docs/server.md:1644-1704",
         "docs/server.md:2133-2143"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md"
       ]
