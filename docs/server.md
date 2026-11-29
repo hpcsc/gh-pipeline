@@ -796,7 +796,8 @@ The page lists the pushes of the 50 newest commits of the default branch that th
 number of commits that the backfill reads. An older commit stays in the store, and its page opens by its address, as
 [The Page of a Commit](#the-page-of-a-commit) tells. Each row shows:
 
-- The short SHA, the time in UTC and the subject of the newest commit of the push.
+- The short SHA, the time and the subject of the newest commit of the push. The time shows in the time zone of the
+  viewer, and in UTC in a browser that runs no script, as [The Graph](#the-graph) tells.
 - One icon for each run of the pipeline of that commit, with the name of the workflow and the state as its text:
   ✓ success, ✗ failure, ⊘ cancelled, – skipped, ● in progress and ○ queued, the icons of `gh pipeline`. A run that
   has not completed is in progress when it or one of its jobs started, and queued when neither started. A run
@@ -911,6 +912,8 @@ update. The environments page fetches its own address and changes its own parts,
 - The run time of each run and job in progress, and "Running for" in the header, count up each second from the time
   of the page. The count adds to the seconds that the server gives, so a clock of the viewer that is wrong does not
   change it.
+- The time of the newest commit of each push and the time of each deploy that an update brings show in the time zone
+  of the viewer, as at the load of the page.
 - An answer other than 200, for example after the sign-in ends, changes nothing on the page.
 - A `deployment_status` delivery sends an update after the store keeps the deployment, before any read of GitHub,
   also when its status is older than the status that the store holds. When the worker then reads a new live commit, it
@@ -1059,13 +1062,22 @@ wider. Each link of the graph works at every zoom. Radio buttons and CSS rules s
 script. The page does not keep the zoom: the next page opens fitted again. An update keeps the zoom, as
 [Updates With No Reload](#updates-with-no-reload) tells.
 
-The page runs only the scripts of the board: htmx, its SSE extension, and the script that counts the run times and
-shows the note of a lost connection. The server sends each from the binary at `/scripts/{hash}/{name}`, where the hash
-comes from the content of the script. A script needs no sign-in, and the browser keeps it for one year, because a new
-content gets a new address. The content security policy of the page allows only the scripts of the address of the
-board and connections to it (`script-src 'self'; connect-src 'self'`), and the page has no inline script. The other
-pages allow no script, except the setup page, which allows only its one inline script. Every answer of the server
-carries `X-Content-Type-Options: nosniff`.
+The page of a repository, the page of a commit and the environments page run only the scripts of the board: htmx, its
+SSE extension, and the script of the board. That script counts the run times, shows the time of the newest commit of
+each push and the time of each deploy in the time zone of the viewer, and shows the note of a lost connection. The server writes each of these times
+in UTC, for example `2026-11-20 09:14 UTC`, so a browser that runs no script shows UTC. The script writes each time
+again when the page loads and after each update: the date and the time to the minute in the time zone of the browser,
+then the short name of that zone that the browser gives in its language, for example `2026-11-20 20:14 AEDT`. A
+language with no short name for the zone gives the offset from UTC, for example `GMT+11`. The board keeps no time zone
+of a viewer, and a viewer cannot choose another zone. A run time and "Running for" are durations, which have no time
+zone.
+
+The server sends each script from the binary at `/scripts/{hash}/{name}`, where the hash comes from the content of
+the script. A script needs no sign-in, and the browser keeps it for one year, because a new content gets a new
+address. The content security policy of these three pages allows only the scripts of the address of the board and
+connections to it (`script-src 'self'; connect-src 'self'`), and these pages have no inline script. Of the other
+pages, only the setup page allows a script: its one inline script. Every answer of the server carries
+`X-Content-Type-Options: nosniff`.
 
 A line shows only whether the run name of the downstream run names the upstream run: the line is then solid. A line
 shows no mark "derived" or "earlier attempt", and no wait between two runs. `gh pipeline` shows those marks, as
@@ -1145,7 +1157,8 @@ the board read. Each row shows:
   environment of one row, a deployment with the status `inactive` is the live deployment only while a success of the
   environment has its deploy job to read. The row shows the short SHA of the commit of the live
   deployment, its subject when the store holds the commit, and the time of the deploy: the time of the status
-  `success`, in UTC. The store keeps only the newest status of a deployment, so it keeps no time of the success of a
+  `success`, in the time zone of the viewer, and in UTC in a browser that runs no script, as [The Graph](#the-graph)
+  tells. The store keeps only the newest status of a deployment, so it keeps no time of the success of a
   live deployment with the status `inactive`, whose status GitHub wrote at the deploy of another row. For such a
   deployment, the row shows the time when GitHub created the deployment, at the start of its deploy. A row with no live
   deployment says "No successful deploy found".

@@ -50,7 +50,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md that the board shows each time in the time zone of the viewer",
       "language": "Markdown",
       "testable": false,

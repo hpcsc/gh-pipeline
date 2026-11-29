@@ -147,17 +147,17 @@ of each deploy shows in that zone.
 in UTC with no script.
 
 **Acceptance Criteria:**
-- [ ] The bullet of a push in "The Page of a Repository" says that the time shows in the time zone of the viewer, and
+- [x] The bullet of a push in "The Page of a Repository" says that the time shows in the time zone of the viewer, and
   in UTC in a browser that runs no script.
-- [ ] The environments page says the same of the time of a deploy, in place of "in UTC".
-- [ ] The paragraph of the scripts of the board says that the script of the board also shows each time in the time
+- [x] The environments page says the same of the time of a deploy, in place of "in UTC".
+- [x] The paragraph of the scripts of the board says that the script of the board also shows each time in the time
   zone of the viewer.
-- [ ] The same paragraph names each page that runs the scripts of the board: the page of a repository, the page of a
+- [x] The same paragraph names each page that runs the scripts of the board: the page of a repository, the page of a
   commit and the environments page. Of the other pages, it says that only the setup page allows a script: its one
   inline script.
-- [ ] The sentence on the reset of a rate limit stays as it is, and no sentence says that a message shows its time in
+- [x] The sentence on the reset of a rate limit stays as it is, and no sentence says that a message shows its time in
   the time zone of the viewer.
-- [ ] The statement of `docs/design.md` that plain JavaScript shows times in the time zone of the viewer is true; it
+- [x] The statement of `docs/design.md` that plain JavaScript shows times in the time zone of the viewer is true; it
   does not change.
 
 **Affected Files/Modules:**
