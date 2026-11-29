@@ -1066,3 +1066,38 @@
 - Observed: task 3 — watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
 - Learning: end names the end of the watch when the pipeline is over (Watch.mustEnd, output.end, which writes the result line); stop names the end at an answer of GitHub or an interrupt (isStoppingAnswer, Watch.stop, output.stop, errStopped); ended names the fact of Pipeline.EndedAt, that every run completed, at the latest end of a run or a job. The audit and a design check of result-of-the-pipeline each raised a name that crossed two of them: pipelineEnded, endedMoreThan, output.ended and output.stopped.
 - Apply when: Naming a method, a constant, a test or a docs sentence of gh pipeline --watch about how or when the watch ends, or using Pipeline.EndedAt in the watch
+
+## A field that github.Client maps and the store does not keep makes the poll write each job again
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 1 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-waits-and-times-to-environments
+- Learning: internal/poll skips a write when the value from GitHub equals the value that store.Store holds: jobs through Store.JobAsKept (RepositoryPoller.pollJobs), pull requests with == (repository_poller.go:373). In waits-and-times-to-environments, pipeline.Job.CreatedAt made each poll keep every job again and send an update for each (audit round 1, medium, runtime); the breakdown had said that no poll test changes because the poll fake serves no created_at, and that fake hid the regression.
+- Apply when: Adding a field that github.Client maps from GitHub onto pipeline.Job, pipeline.PullRequest or another value that internal/poll compares with what store.Store holds, or planning that no test of internal/poll changes because its fake does not serve the field
+
+## A final rule over all the deploy jobs of a pipeline waits for every run and every job
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 4 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-waits-and-times-to-environments
+- Learning: A rule of pipeline.Pipeline that gives a final answer from all its deploy jobs, such as EndedWithOnlyUnsuccessfulDeployJobs, needs every run at every depth completed and every deploy job ended: a queued or running run can still get jobs that the read did not list, and a completed run can still list a job that has not ended. waits-and-times-to-environments planned only 'every deploy job ended', and audit rounds 2 and 3 each raised a medium runtime finding on one of the two checks.
+- Apply when: Planning or building a rule of internal/pipeline over all the jobs or deploy jobs of a pipeline that gives a final answer, such as a result, an end, the environments that it reached, or that it reached none
+
+## A breakdown cannot move new methods of a type to a new file to avoid a merge
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 4 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-waits-and-times-to-environments
+- Learning: clerk finish refuses a method outside the file that declares its type (lint type-methods-split), so a task that puts new methods of Pipeline in a new file to stay apart from another story cannot be built as planned. Put them in the declaring file away from the lines that the other story changes: the methods of Pipeline went after Duration in pipeline.go, and the rebase onto result-of-the-pipeline, which changed State, EndedAt and Duration there, merged with no conflict.
+- Apply when: Decomposing a deliverable that adds methods to a type whose file another deliverable or story changes at the same time, such as Pipeline in internal/pipeline/pipeline.go, or writing where a task puts its methods
+
+## A duration of internal/pipeline is named with Time, not Wait or After
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: task 2,4 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-waits-and-times-to-environments
+- Learning: A method or field of internal/pipeline that gives a duration is named with Time: Job.RunTime, Job.WaitTime, ReachedEnvironment.TimeToReach. Job.Wait read as the blocking Wait of sync.WaitGroup, and After is already github.PushChange.After, the SHA after a push; the audit renamed both planned names in waits-and-times-to-environments.
+- Apply when: Naming or planning in a design.yaml a method or a field of internal/pipeline that gives a duration or a time of a job, a run, an environment or a pipeline
+
+## A job-line test of internal/cli/text compares linesOfRuns
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: task 5 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-waits-and-times-to-environments
+- Learning: linesUnderCommitLine in text_test.go gives every line after the commit line, also the line Live after and the other runs on the SHA, so a test of the job lines that compares it fails at each change to those later lines; linesOfRuns stops at the first blank line after the runs. The audit raised four job tests that held the line Live after (round 2 of waits-and-times-to-environments).
+- Apply when: Writing or changing a TestWrite test of internal/cli/text about the run lines or the job lines, or adding a line that text.Write prints after the runs
