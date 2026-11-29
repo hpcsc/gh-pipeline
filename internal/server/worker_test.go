@@ -2300,6 +2300,30 @@ func TestWorker(t *testing.T) {
 			})
 		})
 
+		t.Run("a delivery reads the deploy jobs of at most 50 deployments of the repository, the newest first, and logs how many it left out", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments()
+				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+				var queued []pipeline.Deployment
+				for n := int64(0); n <= 50; n++ {
+					queued = append(queued, pipeline.Deployment{ID: 1900 + n, Environment: "preview", SHA: releaseCommit.SHA, Ref: "release/1.2", CreatedAt: fakeClockStart, Status: "queued", StatusID: 52006000 + n, StatusAt: fakeClockStart, JobID: 86260000 + n})
+				}
+				require.NoError(t, storeIn(t, dataFolder).KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, queued))
+
+				postDeploymentStatusWith(t, board, "delivery-1", map[string]any{"state": "in_progress"})
+
+				requireNoDeliveryToWork(t, dataFolder)
+				requireLogged(t, log, `level=WARN msg="the board reads the deploy jobs of only some deployments of a repository: the newest first" repository=octo-org/payments read=50 left_out=2`)
+				requests := strings.Join(gitHub.requests(), "\n")
+				require.Equal(t, 50, strings.Count(requests, "/actions/jobs/"))
+				require.NotContains(t, requests, "/actions/jobs/86260000")
+				require.Contains(t, requests, "/actions/jobs/86260001")
+				require.Contains(t, requests, "/actions/jobs/86260050")
+			})
+		})
+
 		t.Run("when GitHub refuses the read of a deploy job, the open pages of the repository get one more update after the refused read", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
