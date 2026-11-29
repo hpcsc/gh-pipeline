@@ -21,8 +21,6 @@ const (
 	maxFilteredRuns      = 1000
 )
 
-var eventsThatNameABranch = []string{"push", "workflow_dispatch"}
-
 var (
 	workflowOfRepository      = regexp.MustCompile(`^\./(\.github/workflows/[^/]+\.ya?ml)$`)
 	workflowOfOtherRepository = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(\.github/workflows/[^/]+\.ya?ml)@(.+)$`)
@@ -332,8 +330,8 @@ func (c *Client) BranchesOfRunsSince(ctx context.Context, since time.Time) (bran
 		}
 
 		for _, run := range runs {
-			branch, named := c.branchNamedBy(run)
-			if named && run.GetCreatedAt().After(newestRunAt[branch]) {
+			branch := branchNamedBy(run)
+			if branch != "" && run.GetCreatedAt().After(newestRunAt[branch]) {
 				newestRunAt[branch] = run.GetCreatedAt().Time
 			}
 		}
@@ -368,13 +366,6 @@ func (c *Client) runsOfEventSince(ctx context.Context, event string, since time.
 	}
 
 	return runs, true, nil
-}
-
-func (c *Client) branchNamedBy(run *gogithub.WorkflowRun) (string, bool) {
-	if !slices.Contains(eventsThatNameABranch, run.GetEvent()) {
-		return "", false
-	}
-	return run.GetHeadBranch(), run.GetHeadBranch() != ""
 }
 
 func (c *Client) WorkflowFiles(ctx context.Context, sha string, paths []string) (WorkflowFiles, error) {

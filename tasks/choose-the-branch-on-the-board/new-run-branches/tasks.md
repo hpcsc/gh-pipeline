@@ -48,7 +48,7 @@ Story acceptance criteria that this change covers:
   `push` or `workflow_dispatch` names its head branch, and a run of any other event names none.
   `github.Client.BranchesOfRunsSince` uses that rule for the read of the backfill. `pipeline.Branch` holds a branch and
   the time of its newest run, and `store.Store.KeepBranches` keeps the later time of each branch and keeps nothing for
-  a repository that the store does not hold. The branch selector reads `Store.BranchesWithRunsSince` for the 30 days
+  a repository that the store does not hold. The branch selector reads `Store.OtherBranchesWithRunsSince` for the 30 days
   before the page. Read `internal/github/client.go`, `internal/store/store.go` and `internal/server/commits_view.go` at
   the start of the run for the names and the lines.
 - When those names are not on `main` at the start, the branch selector is not on `main`: stop and ask.
@@ -86,13 +86,13 @@ Story acceptance criteria that this change covers:
 delivery, holds the branch that it names, by the rule that the read of the branches of the backfill uses.
 
 **Acceptance Criteria:**
-- [ ] A run of the event `push` or `workflow_dispatch` from the newest runs, from the runs in progress, from a read of
+- [x] A run of the event `push` or `workflow_dispatch` from the newest runs, from the runs in progress, from a read of
   one run and from a `workflow_run` delivery gives its head branch as its branch.
-- [ ] A run of any other event, for example `pull_request`, `merge_group`, `workflow_run` or `schedule`, and a run with
+- [x] A run of any other event, for example `pull_request`, `merge_group`, `workflow_run` or `schedule`, and a run with
   no head branch, give no branch.
-- [ ] The rule is one function of `internal/github`, which the read of the branches of the backfill and the map of a run
+- [x] The rule is one function of `internal/github`, which the read of the branches of the backfill and the map of a run
   both call.
-- [ ] The full-struct tests of the newest runs, the runs in progress, one run and the run of a delivery hold the branch
+- [x] The full-struct tests of the newest runs, the runs in progress, one run and the run of a delivery hold the branch
   of each run, and the name of each test says the rule.
 
 **Affected Files/Modules:**

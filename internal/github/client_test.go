@@ -1958,7 +1958,7 @@ func TestClient(t *testing.T) {
 	}
 
 	t.Run("newest runs if changed", func(t *testing.T) {
-		t.Run("gives the 100 newest runs of the repository in one read, each with the SHA of its commit, the path of its workflow file, its run name and the login of the person who started the run, the end of a completed run, and no jobs", func(t *testing.T) {
+		t.Run("gives the 100 newest runs of the repository in one read, each with the SHA of its commit, the head branch of a run of a push or a manual run and no branch for a run of any other event, the path of its workflow file, its run name and the login of the person who started the run, the end of a completed run, and no jobs", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer(newestRunsURL, http.StatusOK, "runs_of_the_repository.json", http.Header{
 				"Etag": {`W/"7c41d0e2"`},
 				"Link": {`<https://api.github.com/repositories/1010101/actions/runs?page=2&per_page=100>; rel="next"`},
@@ -1989,6 +1989,7 @@ func TestClient(t *testing.T) {
 				deployRun,
 				{
 					HeadSHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+					Branch:  "main",
 					Run: pipeline.Run{
 						ID:           30433642,
 						WorkflowName: "CI",
@@ -2011,7 +2012,7 @@ func TestClient(t *testing.T) {
 	})
 
 	t.Run("runs in progress if changed", func(t *testing.T) {
-		t.Run("gives the runs that GitHub lists as in progress, up to 100 in one read, each with the SHA of its commit, as the newest runs give them", func(t *testing.T) {
+		t.Run("gives the runs that GitHub lists as in progress, up to 100 in one read, each with the SHA of its commit, and no branch for a run of the event workflow_run, as the newest runs give them", func(t *testing.T) {
 			runsInProgressURL := "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?per_page=100&status=in_progress"
 			gitHub := newFakeGitHub(t).answerJSON(runsInProgressURL, map[string]any{"total_count": 1, "workflow_runs": []any{json.RawMessage(readTestdata(t, "run_30433650.json"))}}, http.Header{
 				"Etag": {`W/"2d7f0c41"`},
@@ -2029,7 +2030,7 @@ func TestClient(t *testing.T) {
 	})
 
 	t.Run("run if changed", func(t *testing.T) {
-		t.Run("gives one run by its ID, with the SHA of its commit, as the newest runs give it", func(t *testing.T) {
+		t.Run("gives one run by its ID, with the SHA of its commit, and no branch for a run of the event workflow_run, as the newest runs give it", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/30433650", http.StatusOK, "run_30433650.json", http.Header{"Etag": {`W/"5b2e9a14"`}})
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)

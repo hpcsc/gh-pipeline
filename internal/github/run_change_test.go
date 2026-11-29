@@ -28,12 +28,12 @@ func TestRunChange(t *testing.T) {
 			StartedAt:    time.Date(2026, 11, 26, 10, 2, 11, 0, time.UTC),
 		}
 
-		t.Run("a workflow_run delivery with the action requested gives the queued run, with its repository, its run name and the head SHA of the run", func(t *testing.T) {
+		t.Run("a workflow_run delivery with the action requested gives the queued run, with its repository, its run name, the head SHA of the run and the head branch that a run of a push names", func(t *testing.T) {
 			change, found, err := github.ReadRunChange(recordedDelivery(t, "workflow_run", "workflow_run_requested.json"))
 
 			require.NoError(t, err)
 			require.True(t, found)
-			require.Equal(t, github.RunChange{Repository: payments, RunOfCommit: github.RunOfCommit{HeadSHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Run: requestedCI}}, change)
+			require.Equal(t, github.RunChange{Repository: payments, RunOfCommit: github.RunOfCommit{HeadSHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Branch: "main", Run: requestedCI}}, change)
 		})
 
 		t.Run("a workflow_run delivery with the action completed gives the run with its conclusion, ended at the time when GitHub last updated it", func(t *testing.T) {
@@ -45,7 +45,7 @@ func TestRunChange(t *testing.T) {
 			completed.Status = "completed"
 			completed.Conclusion = "success"
 			completed.EndedAt = time.Date(2026, 11, 26, 10, 8, 47, 0, time.UTC)
-			require.Equal(t, github.RunChange{Repository: payments, RunOfCommit: github.RunOfCommit{HeadSHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Run: completed}}, change)
+			require.Equal(t, github.RunChange{Repository: payments, RunOfCommit: github.RunOfCommit{HeadSHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Branch: "main", Run: completed}}, change)
 		})
 
 		unchanged := []struct {

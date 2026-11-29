@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each run from GitHub the branch that it names",
       "language": "Go",
       "testable": true,
@@ -38,7 +38,9 @@
         "internal/server/setup_test.go:1369-1375",
         "internal/poll/repository_poller_test.go:114-152"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/keeper.go",
         "internal/server/worker_test.go",
@@ -59,7 +61,9 @@
         "docs/server.md:1298-1349",
         "docs/server.md:1644-1669"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "docs/server.md"
       ]
