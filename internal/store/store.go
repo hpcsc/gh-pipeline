@@ -31,6 +31,8 @@ const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 
 
 var ErrHoldsInstallation = errors.New("the store holds an installation of a GitHub App")
 
+var ErrLeftTheStore = errors.New("the repository left the store during the backfill")
+
 var backfillTables = []string{"branch_commits", "branches", "deployments", "workflow_files", "pull_requests", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
@@ -433,6 +435,60 @@ func (s *Store) keepCommitOffDefaultBranch(ctx context.Context, conn *sql.Conn, 
 	return s.keepRuns(ctx, conn, repositoryID, commit.SHA, runs, files)
 }
 
+func (s *Store) KeepBranchCommit(ctx context.Context, repositoryID int64, branch string, commit pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		if err := s.requireBranch(ctx, conn, repositoryID, branch); err != nil {
+			return err
+		}
+		if err := s.keepCommitOffDefaultBranch(ctx, conn, repositoryID, commit, runs, files); err != nil {
+			return err
+		}
+		return s.keepInBranch(ctx, conn, repositoryID, branch, commit.SHA)
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the commit %s of the branch %s of the repository %d: %w", commit.SHA, branch, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) KeepBranchCommitIfHeld(ctx context.Context, repositoryID int64, branch, sha string) (held bool, err error) {
+	err = s.writeLocked(ctx, func(conn *sql.Conn) error {
+		if err := s.requireBranch(ctx, conn, repositoryID, branch); err != nil {
+			return err
+		}
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM commits WHERE repository_id = ? AND sha = ?)`, repositoryID, sha).Scan(&held); err != nil {
+			return err
+		}
+		if !held {
+			return nil
+		}
+		return s.keepInBranch(ctx, conn, repositoryID, branch, sha)
+	})
+	if err != nil {
+		return false, fmt.Errorf("the server cannot keep the commit %s of the branch %s of the repository %d: %w", sha, branch, repositoryID, err)
+	}
+	return held, nil
+}
+
+func (s *Store) requireBranch(ctx context.Context, conn *sql.Conn, repositoryID int64, branch string) error {
+	var held bool
+	if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM branches WHERE repository_id = ? AND name = ?)`, repositoryID, branch).Scan(&held); err != nil {
+		return err
+	}
+	if !held {
+		return fmt.Errorf("the store holds no branch %s of the repository %d, because %w", branch, repositoryID, ErrLeftTheStore)
+	}
+	return nil
+}
+
+func (s *Store) keepInBranch(ctx context.Context, conn *sql.Conn, repositoryID int64, branch, sha string) error {
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO branch_commits (repository_id, branch, sha) VALUES (?, ?, ?) ON CONFLICT (repository_id, branch, sha) DO NOTHING`,
+		repositoryID, branch, sha,
+	)
+	return err
+}
+
 func (s *Store) KeepRun(ctx context.Context, repositoryID int64, sha string, run pipeline.Run, files github.WorkflowFiles) error {
 	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
 		var commits int
@@ -661,18 +717,31 @@ func (s *Store) KeepMergedPullRequests(ctx context.Context, repositoryID int64, 
 }
 
 func (s *Store) Commits(ctx context.Context, repositoryID int64, count int) ([]pipeline.Commit, error) {
-	commits, err := s.commits(ctx, repositoryID, count)
+	commits, err := s.commits(ctx,
+		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? AND on_default_branch = 1 ORDER BY committed_at DESC, rowid LIMIT ?`,
+		repositoryID, count,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("the server cannot read the commits of the repository %d: %w", repositoryID, err)
 	}
 	return commits, nil
 }
 
-func (s *Store) commits(ctx context.Context, repositoryID int64, count int) ([]pipeline.Commit, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT sha, subject, author, committed_at, parents FROM commits WHERE repository_id = ? AND on_default_branch = 1 ORDER BY committed_at DESC, rowid LIMIT ?`,
-		repositoryID, count,
+func (s *Store) BranchCommits(ctx context.Context, repositoryID int64, branch string, count int) ([]pipeline.Commit, error) {
+	commits, err := s.commits(ctx,
+		`SELECT commits.sha, commits.subject, commits.author, commits.committed_at, commits.parents FROM branch_commits
+			JOIN commits ON commits.repository_id = branch_commits.repository_id AND commits.sha = branch_commits.sha
+			WHERE branch_commits.repository_id = ? AND branch_commits.branch = ? ORDER BY commits.committed_at DESC, branch_commits.rowid LIMIT ?`,
+		repositoryID, branch, count,
 	)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the commits of the branch %s of the repository %d: %w", branch, repositoryID, err)
+	}
+	return commits, nil
+}
+
+func (s *Store) commits(ctx context.Context, query string, args ...any) ([]pipeline.Commit, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -693,9 +762,12 @@ func (s *Store) Commit(ctx context.Context, repositoryID int64, sha string) (Hel
 	var held HeldCommit
 	var committedAt, parents string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT sha, subject, author, committed_at, parents, on_default_branch FROM commits WHERE repository_id = ? AND sha = ?`,
+		`SELECT sha, subject, author, committed_at, parents, on_default_branch,
+				EXISTS (SELECT 1 FROM branch_commits JOIN branches ON branches.repository_id = branch_commits.repository_id AND branches.name = branch_commits.branch
+					WHERE branch_commits.repository_id = commits.repository_id AND branch_commits.sha = commits.sha AND branches.backfill_finished_at IS NOT NULL)
+			FROM commits WHERE repository_id = ? AND sha = ?`,
 		repositoryID, sha,
-	).Scan(&held.SHA, &held.Subject, &held.Author, &committedAt, &parents, &held.OnDefaultBranch)
+	).Scan(&held.SHA, &held.Subject, &held.Author, &committedAt, &parents, &held.OnDefaultBranch, &held.OnBackfilledBranch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HeldCommit{}, false, nil
 	}
@@ -1211,6 +1283,100 @@ func (s *Store) otherBranchesWithRunsSince(ctx context.Context, repositoryID int
 	return branches, rows.Err()
 }
 
+func (s *Store) Branch(ctx context.Context, repositoryID int64, name string) (HeldBranch, bool, error) {
+	var held HeldBranch
+	err := s.db.QueryRowContext(ctx,
+		`SELECT backfill_asked_at IS NOT NULL, backfill_finished_at IS NOT NULL FROM branches WHERE repository_id = ? AND name = ?`,
+		repositoryID, name,
+	).Scan(&held.ToBackfill, &held.Backfilled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return HeldBranch{}, false, nil
+	}
+	if err != nil {
+		return HeldBranch{}, false, fmt.Errorf("the server cannot read the branch %s of the repository %d: %w", name, repositoryID, err)
+	}
+	return held, true, nil
+}
+
+func (s *Store) MarkBranchToBackfill(ctx context.Context, repositoryID int64, branch string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE branches SET backfill_asked_at = ? WHERE repository_id = ? AND name = ? AND default_branch = 0`,
+		s.timeText(time.Now()), repositoryID, branch,
+	)
+	if err != nil {
+		return fmt.Errorf("the server cannot mark the branch %s of the repository %d to backfill: %w", branch, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) BranchesToBackfill(ctx context.Context) ([]BranchToBackfill, error) {
+	branches, err := s.branchesToBackfill(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the branches to backfill: %w", err)
+	}
+	return branches, nil
+}
+
+func (s *Store) branchesToBackfill(ctx context.Context) ([]BranchToBackfill, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT branches.name, repositories.id, repositories.installation_id, repositories.owner, repositories.name FROM branches
+			JOIN repositories ON repositories.id = branches.repository_id
+			WHERE branches.backfill_asked_at IS NOT NULL ORDER BY branches.backfill_asked_at, repositories.owner, repositories.name, branches.name`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var branches []BranchToBackfill
+	for rows.Next() {
+		var branch BranchToBackfill
+		repository := &branch.Repository
+		if err := rows.Scan(&branch.Branch, &repository.ID, &repository.InstallationID, &repository.Owner, &repository.Name); err != nil {
+			return nil, err
+		}
+		branches = append(branches, branch)
+	}
+	return branches, rows.Err()
+}
+
+func (s *Store) MarkBranchBackfilled(ctx context.Context, repositoryID int64, branch string, startedAt time.Time, keptSHAs []string) error {
+	shas, _ := json.Marshal(append([]string{}, keptSHAs...))
+	var left error
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		var branchHeld bool
+		var held int
+		err := conn.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM branches WHERE repository_id = ?1 AND name = ?2),
+				(SELECT count(*) FROM branch_commits WHERE repository_id = ?1 AND branch = ?2 AND sha IN (SELECT value FROM json_each(?3)))`,
+			repositoryID, branch, string(shas),
+		).Scan(&branchHeld, &held)
+		if err != nil {
+			return err
+		}
+		if !branchHeld {
+			left = fmt.Errorf("the store holds no branch %s of the repository %d, because %w", branch, repositoryID, ErrLeftTheStore)
+			return nil
+		}
+		if held != len(keptSHAs) {
+			left = fmt.Errorf("the store holds %d of the %d commits that the backfill of the branch %s of the repository %d kept, because %w", held, len(keptSHAs), branch, repositoryID, ErrLeftTheStore)
+			return nil
+		}
+		_, err = conn.ExecContext(ctx,
+			`UPDATE branches SET backfill_finished_at = ?, backfill_asked_at = CASE WHEN backfill_asked_at > ? THEN backfill_asked_at END WHERE repository_id = ? AND name = ?`,
+			s.timeText(time.Now()), s.timeText(startedAt), repositoryID, branch,
+		)
+		return err
+	})
+	if left != nil {
+		return left
+	}
+	if err != nil {
+		return fmt.Errorf("the server cannot mark the branch %s of the repository %d backfilled: %w", branch, repositoryID, err)
+	}
+	return nil
+}
+
 func (s *Store) DeletePullRequest(ctx context.Context, repositoryID int64, number int) error {
 	err := s.write(ctx, []statement{
 		s.oldHeadCommitStatement(repositoryID, number, ""),
@@ -1514,7 +1680,8 @@ func (s *Store) oldHeadCommitStatement(repositoryID int64, number int, newHeadSH
 		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0 AND sha != ?3
 			AND sha = (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number = ?2)
 			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number != ?2)
-			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)`,
+			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)`,
 		args: []any{repositoryID, number, newHeadSHA},
 	}
 }
@@ -1523,7 +1690,8 @@ func (s *Store) unneededCommitsStatement(repositoryID int64) statement {
 	return statement{
 		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0
 			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1)
-			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)`,
+			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)`,
 		args: []any{repositoryID},
 	}
 }
@@ -1533,7 +1701,8 @@ func (s *Store) unneededCommitsOfTrimmedDeploymentsStatement(repositoryID int64,
 		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0
 			AND sha IN (SELECT sha FROM deployments WHERE repository_id = ?1 AND id IN (` + trimmedDeployments + `))
 			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1)
-			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1 AND id NOT IN (` + trimmedDeployments + `))`,
+			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1 AND id NOT IN (` + trimmedDeployments + `))
+			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)`,
 		args: []any{repositoryID, environment},
 	}
 }

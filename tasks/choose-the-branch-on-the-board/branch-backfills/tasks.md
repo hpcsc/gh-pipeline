@@ -53,8 +53,8 @@ Story acceptance criteria that this change covers:
 - On `main` before this change, the store holds the tables `branches` and `branch_commits`, at version 8 or 9.
   `branch_commits` is keyed by the repository, the branch and the SHA, and a row goes with its commit and with its
   branch; no write fills it yet. `branches` has the two times of the backfill of a branch, when a viewer asked for it
-  and when it finished, both empty. `Store.DefaultBranch` and `Store.BranchesWithRunsSince` give the default branch and
-  the branches of the selector; `pipeline.Branch` holds a branch. The page of a repository and of a commit takes the
+  and when it finished, both empty. `Store.DefaultBranch` and `Store.OtherBranchesWithRunsSince` give the default branch
+  and the other branches of the selector, and `selectorBranches` of `internal/server` holds the pair; `pipeline.Branch` holds a branch. The page of a repository and of a commit takes the
   shown branch from the query `branch`, shows the branch selector, keeps the branch in its addresses, answers 404 for a
   name outside the selector, and says that the board holds no commit of a branch other than the default branch. Read
   `internal/store/store.go`, `internal/server/commits_view.go` and `internal/server/templates/commits.html` at the start
@@ -105,25 +105,25 @@ of a branch newest first. It marks a branch to backfill, gives the branches that
 branch backfilled. The removals of commits leave each commit of a backfilled branch.
 
 **Acceptance Criteria:**
-- [ ] `KeepBranchCommit` keeps a commit as a commit of a branch, with its runs, their jobs and the workflow files, in one
+- [x] `KeepBranchCommit` keeps a commit as a commit of a branch, with its runs, their jobs and the workflow files, in one
   step, by the rules of `KeepCommit` for runs and files. A commit that the store held keeps its flag of the default
   branch, and a commit that it did not hold is not a commit of the default branch.
-- [ ] `BranchCommits` gives the commits of a branch newest first by the time of the committer, with commits of the same
+- [x] `BranchCommits` gives the commits of a branch newest first by the time of the committer, with commits of the same
   time in the order that the store kept them, at most the count asked, each with its parents. It gives no commit that
   only another branch or only the default branch holds.
-- [ ] `MarkBranchToBackfill` marks a branch that the store holds to backfill, with the time of the mark.
+- [x] `MarkBranchToBackfill` marks a branch that the store holds to backfill, with the time of the mark.
   `BranchesToBackfill` gives each branch that waits, with its repository, the oldest mark first. `Branch` gives one
   branch of a repository, with whether it waits for its backfill and whether it is backfilled, and found = false for a
   name that the store does not hold.
-- [ ] `MarkBranchBackfilled` marks the branch backfilled only when the store holds each commit that the backfill kept as
+- [x] `MarkBranchBackfilled` marks the branch backfilled only when the store holds each commit that the backfill kept as
   a commit of the branch, and else gives an error that says that the repository left the store. A mark to backfill that
   came after the backfill started stays, so the branch is backfilled again.
-- [ ] The removal of the old head commit of a pull request, the removal of the head commits that no open pull request
+- [x] The removal of the old head commit of a pull request, the removal of the head commits that no open pull request
   needs, and the removal of the commits of the trimmed deployments each leave a commit of a backfilled branch, with its
   runs.
-- [ ] `HeldCommit` says whether the store holds the commit as a commit of a backfilled branch.
-- [ ] A repository that leaves the store takes the commits of its branches with it.
-- [ ] A store that refuses a write, which a test makes with a trigger, gives an error that names the branch.
+- [x] `HeldCommit` says whether the store holds the commit as a commit of a backfilled branch.
+- [x] A repository that leaves the store takes the commits of its branches with it.
+- [x] A store that refuses a write, which a test makes with a trigger, gives an error that names the branch.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the keep and the read of the commits of a branch, the marks of the backfill of a branch,

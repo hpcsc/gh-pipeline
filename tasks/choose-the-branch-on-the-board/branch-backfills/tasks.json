@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Keep the commits of a backfilled branch in the store",
       "language": "Go",
       "testable": true,
@@ -40,7 +40,9 @@
         "internal/poll/fake_github_test.go:267-269",
         "internal/server/backfiller_test.go:1038-1059"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/backfiller.go",
         "internal/server/backfiller_test.go",
@@ -63,7 +65,10 @@
         "internal/server/commits_view_test.go:813-880",
         "internal/server/commits_view_test.go:1983-2032"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/commits_view.go",
         "internal/server/templates/commits.html",
@@ -86,7 +91,9 @@
         "docs/design.md:38-55",
         "docs/design.md:392-421"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"
