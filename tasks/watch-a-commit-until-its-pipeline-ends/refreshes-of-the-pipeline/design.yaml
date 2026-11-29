@@ -1,0 +1,57 @@
+design: planned
+# Time: Watch waits 15 seconds after the end of each read and reads the time of each refresh. Its tests run in
+# testing/synctest with a read function that does no network I/O, as internal/schedule/loop_test.go does, so the design
+# names no clock. The tests of internal/cli serve their fake GitHub on a unix socket and cannot run in synctest: each
+# --watch test there answers runs that all completed, so the watch ends at its first refresh and no test waits.
+types:
+  - name: ifChangedTransport
+    package: internal/github
+    change: new
+    does: asks GitHub for a GET that it made before only if the answer changed
+    owns:
+      - it keeps each answer 200 with an ETag to a GET, by the URL with its query, and sends the next GET of that URL with the ETag in If-None-Match
+      - an answer 304 gives the kept answer, with its status 200, its headers and a body that the caller can read in full each time
+      - an answer 200 replaces the kept answer; an answer with no ETag is not kept
+      - any other answer and an error of the connection pass through, and the kept answer stays
+      - a request that is not a GET, and a GET that carries its own If-None-Match, pass through as they are
+      - reads from more than one goroutine at a time are safe
+    fields: [base, answers]
+    methods: [RoundTrip]
+  - name: Watch
+    package: internal/cli/watch
+    change: new
+    does: shows the pipeline of one commit again every 15 seconds until no run of it is queued or in progress
+    owns:
+      - it reads at its start, and again 15 seconds after the end of each read; two reads never overlap
+      - it ends at the first refresh in which no run of the pipeline, at any depth, is queued or in progress; the other runs on the SHA do not count
+      - the output is a terminal when its writer is a file that a terminal holds, or when GH_FORCE_TTY is set
+      - in a terminal, each refresh is drawn on the alternate screen in place of the one before; at its end, for any reason, the watch leaves the alternate screen and writes the pipeline of the last refresh that read it once on the normal screen
+      - outside a terminal, it writes the pipeline of its last refresh once, at its end
+      - a refresh that cannot reach GitHub keeps the pipeline of the last refresh that read it, writes the line of the error (under the pipeline in a terminal, to the standard error outside one), and the next refresh tries again
+      - an answer of 401, of 403 that is not a rate limit, of 404, or a rate limit ends the watch with its error
+      - an interrupt during a read or a wait ends the watch at once, with an error that says that it stopped before the pipeline ended
+      - it gives its caller the pipeline of the last refresh that read it
+    fields: [read, out, errOut, terminal]
+    methods: [Run]
+functions:
+  - github.NewIfChangedTransport(base http.RoundTripper) http.RoundTripper
+  - watch.New(read func(context.Context) (pipeline.Pipeline, error), out io.Writer, errOut io.Writer) *Watch
+  - text.WriteRefreshError(w io.Writer, err error, at time.Time) error
+words:
+  - concept: one read of the pipeline by the watch, and what the watch writes of it
+    word: refresh
+    not: [poll, pass, tick, check, iteration]
+  - concept: gh pipeline --watch following one commit until its pipeline ends
+    word: watch
+    not: [follow mode, monitor, tail]
+  - concept: the second screen of a terminal that a program draws on, which the terminal drops when the program leaves it
+    word: alternate screen
+    not: [alt buffer, second buffer, full screen]
+  - concept: a GET that carries the ETag of the answer before, which GitHub answers with 304 when nothing changed
+    word: if changed
+    not: [cache, cached, conditional request, revalidation]
+dependencies:
+  - internal/cli/watch -> internal/pipeline
+  - internal/cli/watch -> internal/cli/text
+  - internal/cli/watch -> internal/github
+  - internal/cli -> internal/cli/watch

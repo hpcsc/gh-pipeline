@@ -1,0 +1,106 @@
+{
+  "story": "The watch ends with the result of the pipeline",
+  "story_id": "gh-pipeline/US-003",
+  "tasks_file": "tasks/watch-a-commit-until-its-pipeline-ends/result-of-the-pipeline/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give the result and the end of a pipeline whose runs have all completed",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pipeline.go:69-97",
+        "internal/pipeline/pipeline.go:111-129",
+        "internal/pipeline/pipeline_test.go:294-395",
+        "internal/pipeline/pipeline_test.go:429-494"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/pipeline.go",
+        "internal/pipeline/pipeline_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Write the result of a pipeline with its time from the first queued run",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:15-39",
+        "internal/cli/text/text.go:107-155",
+        "internal/cli/text/text_test.go:17-47",
+        "internal/server/templates/commits.html:135"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/cli/text/result.go",
+        "internal/cli/text/result_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "End the watch when its pipeline has ended, and write the result at the end",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/schedule/loop_test.go:17-100",
+        "internal/pipeline/pipeline.go:69-97",
+        "internal/pipeline/pipeline.go:111-129"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/cli/watch/watch.go",
+        "internal/cli/watch/watch_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Exit with 1 when a run of the watched pipeline failed or was cancelled",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/cli/root.go:27-34",
+        "internal/cli/root_test.go:127-148",
+        "internal/cli/root_test.go:354-400"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/root_test.go",
+        "internal/cli/testdata/"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the end of the watch and its exit status",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:16-72",
+        "docs/design.md:173-191",
+        "docs/server.md:997-1006"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/cli.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/watch-a-commit-until-its-pipeline-ends/result-of-the-pipeline/design.yaml"
+}

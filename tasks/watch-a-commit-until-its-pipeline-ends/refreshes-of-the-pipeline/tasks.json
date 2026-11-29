@@ -1,0 +1,115 @@
+{
+  "story": "gh pipeline --watch shows the pipeline again every 15 seconds",
+  "story_id": "gh-pipeline/US-003",
+  "tasks_file": "tasks/watch-a-commit-until-its-pipeline-ends/refreshes-of-the-pipeline/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Ask GitHub again for each read of the CLI only if its answer changed",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/call_counter.go:1-25",
+        "internal/github/client.go:623-641",
+        "internal/github/client_test.go:1749-1775",
+        "internal/github/client_test.go:2700-2808",
+        "internal/cli/session.go:17-30",
+        "internal/cli/root_test.go:284-310",
+        "internal/cli/root_test.go:582-631"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/if_changed_transport.go",
+        "internal/github/if_changed_transport_test.go",
+        "internal/cli/session.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Show the pipeline again every 15 seconds until no run of it is queued or in progress",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/schedule/loop.go:31-40",
+        "internal/schedule/loop_test.go:17-100",
+        "internal/pipeline/pipeline.go:69-97",
+        "internal/cli/text/text.go:15-39",
+        "internal/cli/text/text.go:157-163",
+        "internal/cli/text/text_test.go:22-47"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/cli/watch/watch.go",
+        "internal/cli/watch/watch_test.go",
+        "internal/cli/text/refresh_error.go",
+        "internal/cli/text/refresh_error_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Replace the output of the refresh before in a terminal",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:2",
+        "internal/schedule/loop_test.go:17-100",
+        "internal/cli/text/text_test.go:32-40"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/cli/watch/watch.go",
+        "internal/cli/watch/watch_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Follow the commit of a ref with gh pipeline --watch",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:98-102",
+        "internal/cli/root.go:118-174",
+        "internal/cli/root.go:176-234",
+        "internal/cli/root_test.go:127-148",
+        "internal/cli/root_test.go:633-692"
+      ],
+      "depends_on": [1, 3],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/root_test.go",
+        "internal/cli/testdata/"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document gh pipeline --watch in docs/cli.md",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:16-72",
+        "docs/cli.md:193-222"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/cli.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/watch-a-commit-until-its-pipeline-ends/refreshes-of-the-pipeline/design.yaml"
+}

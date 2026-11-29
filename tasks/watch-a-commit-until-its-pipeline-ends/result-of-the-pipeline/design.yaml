@@ -1,0 +1,42 @@
+design: planned
+# Time: Watch compares the end of the pipeline with the time of each refresh, and bounds its wait for the first run at
+# 5 minutes from its start. Its tests run in testing/synctest with a read function that does no network I/O, as
+# internal/schedule/loop_test.go does, and date their runs from the start of the fake clock, so the design names no
+# clock. The tests of internal/cli cannot run in synctest: each --watch test there answers runs that ended more than one
+# minute before the real clock, so the watch ends at its first refresh and no test waits. internal/pipeline reads no
+# clock.
+types:
+  - name: Pipeline
+    package: internal/pipeline
+    change: changed
+    does: the runs that one commit started, each with its jobs
+    owns:
+      - the result of a pipeline whose runs have all completed is failure when a run failed, else cancelled when a run was cancelled, else skipped when every run was skipped or neutral, else success
+      - a cancelled run beside a run that succeeded gives the result cancelled; the overall state of State keeps success there
+      - a pipeline with no run, or with a run at any depth that has not completed, has no result and no end
+      - the end of a pipeline whose runs have all completed is the latest end of a run or a job at every depth
+      - the other runs on the SHA count for neither
+    fields: []
+    methods: [Result, EndedAt]
+  - name: Watch
+    package: internal/cli/watch
+    change: changed
+    does: shows the pipeline of one commit again every 15 seconds until the pipeline ends
+    owns:
+      - it ends after three refreshes in a row in which no run of the pipeline is queued or in progress; the first refresh counts, and a refresh with a run queued or in progress, or one that cannot reach GitHub, starts the row again
+      - it ends at once at a refresh in which every run of the pipeline has completed and the end of the pipeline is more than one minute before the time of that refresh
+      - while the pipeline has no run, it waits for the first run up to 5 minutes from its start; a commit that came in one push with a newer commit ends it at once
+      - the other runs on the SHA neither keep it going nor end the wait for the first run
+      - at its end, it writes the result line after the pipeline of the last refresh; a watch that ends with no run, at an answer of GitHub that ends it, or at an interrupt writes none
+    fields: []
+    methods: [Run]
+functions:
+  - text.WriteResult(w io.Writer, p pipeline.Pipeline) error
+words:
+  - concept: what a pipeline whose runs have all completed came to, which the exit status of the watch follows
+    word: result
+    not: [overall state, outcome, verdict, conclusion]
+  - concept: the latest end of a run or a job of a pipeline whose runs have all completed
+    word: end
+    not: [finish, completion time, last update]
+dependencies: []
