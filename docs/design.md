@@ -54,8 +54,9 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | The commits behind the branch of a deploy | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | `push`, which moves the branch |
 | The open pull requests | `GET /repos/{owner}/{repo}/pulls` | `pull_request` |
 
-The CLI uses only the REST API. For one commit with 6 runs, it makes about 15 calls. That is far below the limit
-of 5,000 calls each hour for the token of a user.
+The CLI uses only the REST API. For one commit with 6 runs of 5 workflows, it makes about 13 calls, and one more for
+each reusable workflow that the jobs call, at most 20. That is far below the limit of 5,000 calls each hour for the
+token of a user.
 
 ## How gh-pipeline Finds Each Link
 
@@ -146,6 +147,19 @@ A reusable workflow often names its environment from an input, for example
 `environment: ${{ inputs.environment }}`. `workflow` then reads the value from the `with` of the caller job. When
 the value is also an expression, the job shows no environment.
 
+The CLI reads each reusable workflow that a caller job calls through the contents endpoint, once:
+
+- `./.github/workflows/<file>` from the repository of the run, at the commit.
+- `<owner>/<repository>/.github/workflows/<file>@<ref>` from that repository, at that ref, on the host of the session
+  and with its token. The CLI does not read `referenced_workflows` of the run, so a tag or a branch that moved after
+  the run gives the file as it is now.
+
+A writer of the repository controls the uses values, so the CLI reads no uses value of another form: a path outside
+`.github/workflows`, a path with `..`, a file that does not end in `.yml` or `.yaml`, no ref for another repository,
+or an owner or a repository with characters other than letters, digits, `-`, `_` and `.`. Of the uses values of the
+two forms above, it reads at most 20, the first in sorted order. The called name finds the called job with the rule of
+[the YAML key of a job](#the-yaml-key-of-a-job).
+
 ### Runs That Have the SHA but Do Not Belong to the Pipeline
 
 GitHub runs some events on the newest commit of the default branch, not on the commit that the event is about. A comment
@@ -167,8 +181,8 @@ webhook.
 A run that another repository starts, through `repository_dispatch` or through the API, has no link to the run
 that started it. gh-pipeline shows such a run with its event, and no upstream run.
 
-A reusable workflow in another repository needs read access to that repository. Without access, the job shows the
-path of the workflow and no environment.
+A reusable workflow in another repository needs read access to that repository. Without access, GitHub answers 404,
+or 403 for a policy of the organization, and the job shows no environment.
 
 ## The CLI
 

@@ -269,15 +269,15 @@ the reusable workflow and when a job shows no environment. `docs/design.md` says
 environment of a reusable workflow.
 
 **Acceptance Criteria:**
-- [ ] `docs/cli.md` shows a job of a reusable workflow with its environment in an example of the output, and says that
+- [x] `docs/cli.md` shows a job of a reusable workflow with its environment in an example of the output, and says that
   its environment is the one that the called job names, or the value that the caller job sends for the input that
   names it.
-- [ ] `docs/cli.md` says where each reusable workflow is read, that the command reads at most 20, and which jobs show
+- [x] `docs/cli.md` says where each reusable workflow is read, that the command reads at most 20, and which jobs show
   no environment: a `with` value with an expression, an input that the caller does not send, a reusable workflow that
   the token cannot read, and a job of a reusable workflow that another reusable workflow calls.
-- [ ] `docs/design.md` "The Environment of a Reusable Workflow" (`:143-147`) says where each reusable workflow is
+- [x] `docs/design.md` "The Environment of a Reusable Workflow" (`:143-147`) says where each reusable workflow is
   read, and "Links That GitHub Does Not Give" (`:170-171`) says that without access the job shows no environment.
-- [ ] The count of calls of the CLI in `docs/design.md:57` holds, or gives the new count.
+- [x] The count of calls of the CLI in `docs/design.md:57` holds, or gives the new count.
 
 **Affected Files/Modules:**
 - `docs/cli.md` — the section "The Pipeline of a Commit".

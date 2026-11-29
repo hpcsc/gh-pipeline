@@ -29,11 +29,11 @@ $ gh pipeline 3f2a1c9
     ✓ build  2m 49s
     ✓ test   1m 43s
   └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/octo-org/payments/actions/runs/30433650
-        ✓ gate                 5s
-        ✓ staging          5m 22s  → staging
-        ✓ Deploy api       1m 12s  → workers · api
-        ✓ Deploy invoices  1m 08s  → workers · invoices
-        ✓ production       1m 50s  → production
+        ✓ gate                       5s
+        ✓ staging                5m 22s  → staging
+        ✓ Deploy api             1m 12s  → workers · api
+        ✓ Deploy invoices        1m 08s  → workers · invoices
+        ✓ production / roll-out  1m 50s  → production
       └ ● Notify  [workflow_run]  12s  derived  https://github.com/octo-org/payments/actions/runs/30433677
             – slack  skipped
             ● email      12s
@@ -56,8 +56,25 @@ $ gh pipeline 3f2a1c9
   the name that GitHub gives the job. The environments of the jobs of one run are in one column. A skipped deploy
   job shows `skipped` and its environment.
 - A job whose environment name holds an expression, for example `environment: ${{ matrix.env }}`, shows no
-  environment, because GitHub gives the name its value only when the job runs. A job that calls a reusable workflow
-  names no environment of its own, so it and the jobs of the reusable workflow show no environment.
+  environment, because GitHub gives the name its value only when the job runs.
+- A caller job calls a reusable workflow with `uses`, and GitHub names each job of the reusable workflow
+  `<caller name> / <called name>`, for example `production / roll-out`. Such a job shows the environment that the
+  called job names in the reusable workflow. When the called job names its environment from an input, as
+  `environment: ${{ inputs.environment }}`, the job shows the value that the caller job sends for that input in its
+  `with`. The rule of the YAML key finds the caller job by the caller name, and the called job by the called name. A
+  skipped caller job, which GitHub names with the caller name alone, shows `skipped` and the first environment of its
+  reusable workflow, in the order of the file.
+- The command reads a reusable workflow of the repository, `./.github/workflows/<file>`, at the commit. It reads a
+  reusable workflow of another repository, `<owner>/<repository>/.github/workflows/<file>@<ref>`, from that
+  repository at that ref, on the host of the session and with the token that `gh` holds for that host. A tag or a
+  branch that moved after the run gives the file as it is now. The command reads each reusable workflow once, and it
+  reads no uses value of another form. Of the uses values of these two forms, it reads the first 20 in sorted order.
+- A job of a reusable workflow shows no environment when the `with` value of its caller job holds an expression, when
+  the caller job does not send the input (also when the reusable workflow gives the input a default), when the token
+  cannot read the reusable workflow, and when the reusable workflow is not one of the 20 that the command reads. A job
+  of a reusable workflow that another reusable workflow calls, which GitHub names with two ` / `, shows no
+  environment either. GitHub answers 404 or 403 for a reusable workflow that the token cannot read, and the command
+  then shows the jobs with no environment, with an exit status of 0.
 - The command reads the workflow file of each run of the commit at the commit, and of each other run on the SHA. It
   reads a path once when more than one run has it. A job whose run has no workflow file at the commit, or a file that
   is not YAML, shows no environment.
