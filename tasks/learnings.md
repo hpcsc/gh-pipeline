@@ -1009,9 +1009,9 @@
 ## A rebase in clerk land after the audit reopens the audit and the match against the request
 - Type: constraint
 - Recorded: 2026-11-29
-- Observed: us-004-json-document
-- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept then refuses until clerk mutants --base <the base of round 1> --since-last-run reads the files that main changed. A clerk mutants run with the new base reads only this run's files and does not satisfy it. That run shows the rows of the other run's code; the other run's accepts, with their reasons, are in .git/clerk/runs/<its run>/mutants-accepted.jsonl, so carry them with clerk mutants accept and name that run. It cost environments-of-reusable-workflows 334 mutants and five accepts, and result-of-the-pipeline 318 mutants and three accepts. When main moves while a round runs, clerk audit stop, rebase onto main, run the suite, and start the round again with clerk audit run --restart --base <the new main>: the round then reviews only this run's diff and asks for no mutants of the other run's code. json-document did that in the refute phase: the stopped round kept no agent and lost 7.94 USD, and the restarted round cost 10.73 USD.
-- Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline, before or during the audit, above all when deliverables of two stories land one after the other; rebase onto main before clerk audit run when it moved before the audit, and stop the round and restart it when it moved during the round
+- Observed: us-012-board-exact-links
+- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept, and clerk audit accept --early too, then refuses until clerk mutants --base <the base of round 1> --since-last-run reads the files that main changed. A clerk mutants run with the new base reads only this run's files and does not satisfy it. That run shows the rows of the other run's code; the other run's accepts, with their reasons, are in .git/clerk/runs/<its run>/mutants-accepted.jsonl, so carry them with clerk mutants accept and name that run. It cost environments-of-reusable-workflows 334 mutants and five accepts, result-of-the-pipeline 318 mutants and three accepts, and board-exact-links 144 mutants and one accept. When main moves while a round runs, clerk audit stop, rebase onto main, run the suite, and start the round again with clerk audit run --restart --base <the new main>: the round then reviews only this run's diff and asks for no mutants of the other run's code. json-document did that in the refute phase: the stopped round kept no agent and lost 7.94 USD, and the restarted round cost 10.73 USD.
+- Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline, before or during the audit, above all when deliverables of two stories land one after the other; run git log -1 main before clerk audit run and again when the round ends, rebase onto main before clerk audit run when it moved before the audit, and stop the round and restart it when it moved during the round
 ## The record of one job of a workflow file in internal/workflow is a declaration
 - Type: convention
 - Recorded: 2026-11-29
@@ -1130,3 +1130,17 @@
 - Observed: task 2 — us-004-json-document
 - Learning: The plan of json-document had the criterion that document.Write writes the document and a newline with one call, and its test counted the calls of a recording writer; the tests lens raised it as a coupled test, because no caller of the writer sees the count, and the fix compared the bytes in a buffer. text.Write also writes with one call, but no test or contract of gh-pipeline holds that.
 - Apply when: Decomposing or testing a writer of gh-pipeline, such as text.Write, document.Write or an output of the watch, above all a criterion or a test that says how many writes the writer makes
+
+## A field that the store keeps for a run needs a value in the run fixtures of each writer of runs
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 1 — us-012-board-exact-links
+- Learning: In board-exact-links the store kept the run name, and the breakdown named only the worker (recordedCI in worker_test.go) and the poll (recordedCI in repository_poller_test.go) as paths to test; no backfill test gave a run a run name, so no test failed when the backfill lost it, although the board gets most of its runs from the backfill. The run fixtures of the backfill tests are ciRunAt and deployRunAt in internal/server/backfiller_test.go, and the fakes serve a run through runJSON in setup_test.go and fake_github_test.go.
+- Apply when: Decomposing or building a task of gh-pipeline that adds a column of the table runs or jobs, or another field that store.Store keeps from what github.Client gives, such as the run name, a creation time or an environment; write a criterion for the backfill, the worker and the poll, and put backfiller_test.go in the affected files
+
+## A test of a rule that reads the run name needs a fixture whose run name names no run
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 2 — us-012-board-exact-links
+- Learning: GitHub gives every run a run name (display_title; the workflow name or the commit subject when the workflow has no run-name), but the run fixtures of internal/layout and internal/server have none. In board-exact-links the tests of the dashed line used only empty run names, so a change that keyed the dash on an empty run name passed every test, and audit round 1 raised it as medium; rows with the run name Deploy and with 'Deploy after run 99' (no run 99 on the commit) killed it.
+- Apply when: Writing or reviewing a rule or a test of gh-pipeline that branches on pipeline.Run.RunName or on the rule NamedInRunName, such as the line of the graph, the mark exact or derived, or the JSON word of a link
