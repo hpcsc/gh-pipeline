@@ -157,6 +157,41 @@ func TestJob(t *testing.T) {
 		})
 	})
 
+	t.Run("reached environment", func(t *testing.T) {
+		t.Run("a deploy job that ended with success reached its environment with its matrix values", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy (invoices)", Status: "completed", Conclusion: "success", Environment: "workers", MatrixValues: "invoices"}
+
+			environment, reached := job.Reached()
+
+			require.True(t, reached)
+			require.Equal(t, pipeline.Environment{Name: "workers", MatrixValues: "invoices"}, environment)
+		})
+
+		t.Run("a deploy job that failed, was cancelled, was skipped or has not ended reached no environment", func(t *testing.T) {
+			for _, job := range []pipeline.Job{
+				{Name: "production", Status: "completed", Conclusion: "failure", Environment: "production"},
+				{Name: "production", Status: "completed", Conclusion: "cancelled", Environment: "production"},
+				{Name: "production", Status: "completed", Conclusion: "skipped", Environment: "production"},
+				{Name: "production", Status: "in_progress", Environment: "production"},
+				{Name: "production", Status: "queued", Environment: "production"},
+			} {
+				t.Run(job.Status+" "+job.Conclusion, func(t *testing.T) {
+					_, reached := job.Reached()
+
+					require.False(t, reached)
+				})
+			}
+		})
+
+		t.Run("a job with no environment that ended with success reached no environment", func(t *testing.T) {
+			job := pipeline.Job{Name: "build", Status: "completed", Conclusion: "success"}
+
+			_, reached := job.Reached()
+
+			require.False(t, reached)
+		})
+	})
+
 	t.Run("state", func(t *testing.T) {
 		t.Run("a completed job takes its state from its conclusion, with neutral as skipped and every conclusion other than success, skipped, neutral and cancelled as failure", func(t *testing.T) {
 			states := map[string]pipeline.State{

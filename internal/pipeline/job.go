@@ -58,3 +58,10 @@ func (j Job) EnvironmentWithMatrixValues() (Environment, bool) {
 	}
 	return Environment{Name: j.Environment, MatrixValues: j.MatrixValues}, true
 }
+
+func (j Job) Reached() (Environment, bool) {
+	if environment, deployJob := j.EnvironmentWithMatrixValues(); deployJob && j.State() == Success {
+		return environment, true
+	}
+	return Environment{}, false
+}

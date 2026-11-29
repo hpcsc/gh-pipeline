@@ -185,7 +185,10 @@ func (p Pipeline) Duration(now time.Time) (time.Duration, bool) {
 }
 
 func (p Pipeline) ReachedEnvironments() []ReachedEnvironment {
-	succeeded := slices.DeleteFunc(p.deployJobs(), func(job Job) bool { return job.State() != Success })
+	succeeded := slices.DeleteFunc(p.deployJobs(), func(job Job) bool {
+		_, reached := job.Reached()
+		return !reached
+	})
 	if len(succeeded) == 0 {
 		return nil
 	}
@@ -196,7 +199,7 @@ func (p Pipeline) ReachedEnvironments() []ReachedEnvironment {
 	found := map[nameAndMatrixValues]bool{}
 	var reached []ReachedEnvironment
 	for _, job := range endedLastFirst {
-		environment, _ := job.EnvironmentWithMatrixValues()
+		environment, _ := job.Reached()
 		key := nameAndMatrixValues{environment.nameKey(), environment.MatrixValues}
 		if found[key] {
 			continue
@@ -221,8 +224,8 @@ func (p Pipeline) EndedWithOnlyUnsuccessfulDeployJobs() bool {
 	}
 	deployJobs := p.deployJobs()
 	return len(deployJobs) > 0 && !slices.ContainsFunc(deployJobs, func(job Job) bool {
-		state := job.State()
-		return !state.Completed() || state == Success
+		_, reached := job.Reached()
+		return reached || !job.State().Completed()
 	})
 }
 
