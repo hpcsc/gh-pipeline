@@ -139,12 +139,12 @@ downstream run names the upstream run, and dashed when the derived rule found th
 run under the run that its run name names.
 
 **Acceptance Criteria:**
-- [ ] `layout.Place` gives a solid line from an upstream run to a downstream run with the rule named in run name, and a
+- [x] `layout.Place` gives a solid line from an upstream run to a downstream run with the rule named in run name, and a
   dashed line for the rules ended last and earlier attempt; the test of the dashed line passes unchanged.
-- [ ] The page of a commit whose store holds two upstream runs and a Deploy run whose run name names the one that ended
+- [x] The page of a commit whose store holds two upstream runs and a Deploy run whose run name names the one that ended
   first draws Deploy in the next column after the named run, with a solid line from it, where the derived rule picks the
   run that ended last.
-- [ ] The page of a commit whose runs have no `after run <id>` draws the same boxes and dashed lines as before: the test
+- [x] The page of a commit whose runs have no `after run <id>` draws the same boxes and dashed lines as before: the test
   of the dashed line of the page passes unchanged.
 
 **Affected Files/Modules:**

@@ -214,7 +214,7 @@ func (g *Graph) placeBand(manual *pipeline.Run, firstColumnRuns []pipeline.Run, 
 			if each.upstream == nil {
 				firstColumn = append(firstColumn, box)
 			} else {
-				g.Lines = append(g.Lines, Line{FromX: each.upstream.X + each.upstream.Width, FromY: each.upstream.Y + runHeadMiddle, ToX: box.X, ToY: box.Y + runHeadMiddle, Dashed: true})
+				g.Lines = append(g.Lines, Line{FromX: each.upstream.X + each.upstream.Width, FromY: each.upstream.Y + runHeadMiddle, ToX: box.X, ToY: box.Y + runHeadMiddle, Dashed: each.run.Rule != pipeline.NamedInRunName})
 			}
 			for _, downstream := range slices.SortedFunc(slices.Values(each.run.Downstream), pipeline.Run.CompareCreation) {
 				nextColumn = append(nextColumn, waiting{run: downstream, upstream: &box})

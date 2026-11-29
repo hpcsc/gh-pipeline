@@ -84,7 +84,7 @@ func TestGraph(t *testing.T) {
 			require.ElementsMatch(t, []string{"start 0 to CI, solid", "CI to Deploy, dashed", "CI to Docs, dashed"}, linesOf(graph))
 		})
 
-		t.Run("a dashed line goes from the right side of each upstream run to the left side of its downstream run, and a solid line from the middle of the right side of the start point to each run of the first column", func(t *testing.T) {
+		t.Run("a dashed line goes from the right side of each upstream run that the derived rule finds to the left side of its downstream run, and a solid line from the middle of the right side of the start point to each run of the first column", func(t *testing.T) {
 			graph := layout.Place(pipeline.New(commit, []pipeline.Run{ci, codeQL, deploy, notify}, nil))
 
 			require.ElementsMatch(t, []string{
@@ -100,6 +100,33 @@ func TestGraph(t *testing.T) {
 				}
 			}
 		})
+
+		rerunCI := ci
+		rerunCI.Attempt = 2
+		rerunCI.EndedAt = pushed.Add(20 * time.Minute)
+		links := []struct {
+			runName string
+			ci      pipeline.Run
+			rule    pipeline.Rule
+			kind    string
+			lines   []string
+		}{
+			{runName: "Deploy after run 16", ci: ci, rule: pipeline.NamedInRunName, kind: "solid", lines: []string{"start 0 to CI, solid", "start 0 to CodeQL, solid", "CodeQL to Deploy, solid"}},
+			{runName: "Deploy", ci: ci, rule: pipeline.EndedLast, kind: "dashed", lines: []string{"start 0 to CI, solid", "start 0 to CodeQL, solid", "CI to Deploy, dashed"}},
+			{runName: "Deploy after run 99", ci: ci, rule: pipeline.EndedLast, kind: "dashed", lines: []string{"start 0 to CI, solid", "start 0 to CodeQL, solid", "CI to Deploy, dashed"}},
+			{runName: "Deploy", ci: rerunCI, rule: pipeline.EarlierAttempt, kind: "dashed", lines: []string{"start 0 to CI, solid", "start 0 to CodeQL, solid", "CI to Deploy, dashed"}},
+		}
+		for _, link := range links {
+			t.Run("the line to a downstream run with the run name "+link.runName+" and the rule "+string(link.rule)+" is "+link.kind, func(t *testing.T) {
+				downstream := deploy
+				downstream.RunName = link.runName
+
+				graph := layout.Place(pipeline.New(commit, []pipeline.Run{link.ci, codeQL, downstream}, nil))
+
+				require.Equal(t, link.rule, boxesByName(graph)["Deploy"].Run.Rule)
+				require.ElementsMatch(t, link.lines, linesOf(graph))
+			})
+		}
 
 		t.Run("each manual run at the top level has a start point of its own, which carries the run, below the band of the commit, with a solid line to its box, and the runs downstream of it stay in its band", func(t *testing.T) {
 			graph := layout.Place(pipeline.New(commit, []pipeline.Run{rollback, releaseNotes, release, deploy, ci}, nil))

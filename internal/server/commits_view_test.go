@@ -1243,6 +1243,45 @@ func TestCommitsView(t *testing.T) {
 			require.Regexp(t, `\.graph \.dashed \{[^}]*stroke-dasharray`, page.Body.String())
 		})
 
+		t.Run("the page links a workflow_run run under the run that its run name names, in the next column level with that run, with a solid line from it, where the derived rule picks the run that ended last", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(5*time.Minute)
+			lint := runOf(30433703, "Lint", "push", "completed", "success")
+			lint.WorkflowPath, lint.CreatedAt, lint.StartedAt, lint.EndedAt = ".github/workflows/lint.yml", started.Add(time.Second), started.Add(time.Second), started.Add(6*time.Minute)
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName, deploy.WorkflowPath, deploy.CreatedAt = "Deploy after run 30433701", ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy, lint, ci}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI, Lint]\n    types: [completed]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			drawn := drawingOf(t, graph)
+			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 5m 00s ✓ Lint 5m 59s ✓ Deploy 0s", visibleTextOf(graph))
+			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "start 0 to run 1, solid", "run 0 to run 2, solid"}, drawn.lineEnds())
+			require.Greater(t, drawn.runs[2].box.x, drawn.runs[0].box.x+drawn.runs[0].box.width)
+			require.Equal(t, drawn.runs[0].box.y, drawn.runs[2].box.y)
+		})
+
+		t.Run("the page links a workflow_run run whose workflow file the store does not hold under the run that its run name names, with a solid line from it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(6*time.Minute)
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName, deploy.WorkflowPath, deploy.CreatedAt = "Deploy after run 30433701", ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy, ci}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			graph := graphOf(page.Body.String())
+			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 6m 00s ✓ Deploy 0s", visibleTextOf(graph))
+			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "run 0 to run 1, solid"}, drawingOf(t, graph).lineEnds())
+		})
+
 		t.Run("a workflow_run run with no upstream run on the commit starts from the start point of the commit, with the label upstream run not found", func(t *testing.T) {
 			files := map[string]github.WorkflowFiles{
 				"a stored file whose upstream workflow has no run on the commit": {".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on:\n  workflow_run:\n    workflows: [Build]\n    types: [completed]\njobs: {}\n"}},
