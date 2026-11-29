@@ -229,20 +229,20 @@ the end of the axis stays inside it.
 the page finds the environment of a job, and the limits of the board.
 
 **Acceptance Criteria:**
-- [ ] "The Header" has a bullet for the line "Live after": each environment and its matrix values that a deploy job
+- [x] "The Header" has a bullet for the line "Live after": each environment and its matrix values that a deploy job
   deployed to with success, with the time from the first queued run, with the rule of
   [Live After](cli.md#live-after).
-- [ ] The bullet says that the page finds the environment of a job in the workflow file that the store keeps for its
+- [x] The bullet says that the page finds the environment of a job in the workflow file that the store keeps for its
   run, and, when the file names none, in the deployment that GitHub wrote for the job, as
   [The Store](#the-store) tells. It names the job of a reusable workflow whose environment comes from an input as the
   case that needs the deployment.
-- [ ] The bullet says that the state of the job decides, not the state of the deployment, and that a commit with no
+- [x] The bullet says that the state of the job decides, not the state of the deployment, and that a commit with no
   entry shows no line.
-- [ ] The bullet gives the limits: a job whose deployment the store no longer holds, after the trim or before a
+- [x] The bullet gives the limits: a job whose deployment the store no longer holds, after the trim or before a
   backfill read it, gives no entry; and the board can show an environment that `gh pipeline` does not show, because
   `gh pipeline` reads no deployment.
-- [ ] "The Timeline" says that the bar of each deploy job that ended with success has the chip "<environment> live".
-- [ ] The sentence that the header of the selected commit shows no chip stays true, and names the Live chip of the
+- [x] "The Timeline" says that the bar of each deploy job that ended with success has the chip "<environment> live".
+- [x] The sentence that the header of the selected commit shows no chip stays true, and names the Live chip of the
   rows.
 
 **Affected Files/Modules:**

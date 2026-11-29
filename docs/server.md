@@ -838,7 +838,9 @@ than the default branch. An older commit stays in the store, and its page opens 
   "Live: workers · invoices". For three or more rows, it reads "Live in N environments", where N counts the rows, so
   three matrix values of one environment count as 3, and its title names each row. The browser shows the title when
   the pointer is on the chip. The commit of a newer deployment that is in progress or failed gets no chip. A live commit
-  that is an older commit of a push has no row, so it shows no chip. The header of the selected commit shows no chip.
+  that is an older commit of a push has no row, so it shows no chip. The header of the selected commit shows no Live
+  chip and no other chip: it lists the environments that the commit reached as text, as [The Header](#the-header)
+  tells.
 
 Under the pushes, the page lists the open pull requests that the store holds, newest number first, also a draft pull
 request. Each row shows:
@@ -1015,7 +1017,9 @@ commit that it shows when it selects no run and no job, or the page of the repos
 rules of the page. The fetch keeps the `branch` of the address, so the page keeps its shown branch. Then it changes
 seven parts: the message of a problem with the token of `gh`, which only the local mode shows, the list of pushes and
 open pull requests, the header of the selected commit, the graph, the timeline, the details of the selected run or job,
-and the other runs on the SHA. The list holds the Live chips. It also takes from the fetched page the address that it fetches on the next
+and the other runs on the SHA. The list holds the Live chips, the header holds the line "Live after", and the timeline
+holds the chips of the bars, so a deploy job that ends with success shows in both. It also takes from the fetched page
+the address that it fetches on the next
 update. The environments page fetches its own address and changes its own parts, as
 [The Environments Page](#the-environments-page) tells.
 
@@ -1117,6 +1121,29 @@ The selected commit shows:
 - The time from the first queued run to the last end of a run or a job. While a run of the pipeline has not completed,
   the time runs to the time of the page, as "Running for", and counts up each second.
 - The number of runs and the number of their jobs.
+- The line "Live after", with each environment that a deploy job of the pipeline deployed to with success: the name of
+  the environment, the matrix values of the job after " · ", and the time from the first queued run to the end of the
+  job, in the format of a run time. For example "Live after staging 8m 14s workers · invoices 10m 00s production
+  12m 09s". The entries follow the rule of [Live After](cli.md#live-after): one entry for each environment and each set
+  of matrix values, sorted by their time, where the deploy jobs of the runs under other runs count and the jobs of the
+  other runs on the SHA do not. The entries are text, not chips.
+  - A deploy job is a job with an environment. The page finds the environment of a job in the workflow file that the
+    store keeps for its run. When the file names none, the page takes the environment of the deployment that GitHub
+    wrote for the job: the deployment whose deploy job is that job, as [The Store](#the-store) tells, in the spelling
+    of the deployment. This is the case of a job of a reusable workflow whose environment comes from an input of its
+    caller job, for example `environment: ${{ inputs.environment }}`: the board keeps no reusable workflow file, so the
+    file of the run names no environment for that job.
+  - The state of the job decides, not the status of its deployment. A deploy job that failed, was cancelled, was
+    skipped or has not ended gives no entry, also when the status of its deployment is `success`. A deploy job that
+    ended with success gives an entry, also when GitHub wrote `inactive` on its deployment after a later deployment
+    succeeded. A commit with no entry shows no line.
+  - A job whose environment comes only from its deployment gives no entry while the store does not hold that
+    deployment: before the board reads it, or after the trim of the store deleted it. A backfill reads the 10 newest
+    deployments of each environment, as [The Backfill](#the-backfill) tells, so an older commit can show fewer entries
+    than `gh pipeline` shows for it.
+  - `gh pipeline` reads no deployment. So the board can show an environment that `gh pipeline` does not show: a job
+    whose environment comes from an expression that is not an input of its caller job, for example
+    `${{ matrix.environment }}`, gets the environment of its deployment on the board, and none in `gh pipeline`.
 
 A commit with no run shows that GitHub has no workflow run for it, no graph, no timeline and no details.
 
@@ -1286,6 +1313,16 @@ The timeline puts each run and job of the pipeline on one time axis:
   gave with no creation time. A note under the timeline says that the hatched part is the wait for a runner and the
   solid part is the run time.
 - The title of a run part gives its run time, for example "run time 6m 30s".
+- The bar of each deploy job that ended with success has the chip "<environment> live" at the end of its run part,
+  with the matrix values of the job after " · ", for example "production live" or "workers · invoices live". The job
+  gets its environment as for the line "Live after" of [The Header](#the-header), from its workflow file or from its
+  deployment. Each such job has its own chip, also two jobs that deployed to one environment, which the header lists
+  as one entry. A deploy job that failed, was cancelled, was skipped or has not ended has no chip, and neither does a
+  job with no environment. The chip says that the job deployed with success: it stays when a later deployment of the
+  environment succeeds.
+- The chip stands after the end of the run part when the run part ends in the first half of the axis, and before the
+  end when it ends later, so it stays inside the axis. A name too long for the room on that side is cut, with "…" at
+  the end, and the title of the chip gives the whole text.
 - The column at the right shows the run time or the status of each row, as the boxes of the graph do. The run time of
   a run or a job in progress counts up each second.
 - A name too long for its column is cut, with "…" at the end. The whole name shows as the title of the row.
@@ -1340,8 +1377,9 @@ Then they show:
   A box with no YAML key shows no `needs`.
 - A row for each job of the box, in the order of the run, with the icon of its state, its name as a link to the job on
   GitHub, its matrix values and its environment. A job with no matrix values, or no environment, shows "–" there. The
-  environment is the one that the board finds in the workflow file of the run. The board reads no reusable workflow
-  file, so a job whose environment comes from an input of its caller job shows no environment.
+  environment comes from the workflow file of the run, or from the deployment of the job when the file names none, as
+  for the line "Live after" of [The Header](#the-header). So a job of a reusable workflow whose environment comes from
+  an input of its caller job shows no environment while the store does not hold its deployment.
 - In each row, the start of the job as a time of the board, its wait for a runner and its run time. The wait is the
   time from the time that GitHub created the job to its start, in the format of a run time, as the timeline shows it.
   A job that has not started, a skipped job, and a job that GitHub gave with no start time show "–" for the start. A

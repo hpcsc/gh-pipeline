@@ -75,7 +75,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md where the page of a commit shows the environments that its commit reached",
       "language": "Markdown",
       "testable": false,
