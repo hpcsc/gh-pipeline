@@ -1005,3 +1005,38 @@
 - Observed: task 3 — watch-a-commit-until-its-pipeline-ends-refreshes-of-the-pipeline
 - Learning: newWatch in internal/cli/root.go reads GH_FORCE_TTY and term.IsTerminal of the standard output and calls watch.InTerminal or watch.OutsideTerminal; the audit raised a watch.New that read the process environment itself, because a hidden global then decided a dependency of the type, and its tests had to set GH_FORCE_TTY. Like GH_REPO and the gh token, a process variable is read in internal/cli.
 - Apply when: Adding code of gh-pipeline below internal/cli that needs to know whether its output is a terminal, or that reads an environment variable such as GH_FORCE_TTY, NO_COLOR or a GH_PIPELINE_* setting
+
+## A rebase in clerk land after the audit reopens the audit and the match against the request
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-reusable-workflows
+- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept --early then refuses until clerk mutants --base <the old base> --since-last-run reads the files that main changed, and that run shows the rows of the other run's code, which this run can only accept. In environments-of-reusable-workflows this cost one more mutants run of 334 mutants and five accepts for code of refreshes-of-the-pipeline.
+- Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline before its audit, above all when deliverables of two stories land one after the other; rebase onto main before clerk audit run
+
+## clerk land --tasks-file with an archived breakdown archives it again
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-reusable-workflows
+- Learning: After clerk land archives the breakdown and stops for a fresh suite, a second clerk land in a repo with other part-built breakdowns asks for --tasks-file; given the path under tasks/completed/, it moved the breakdown to tasks/completed/completed/ in a new archive commit that the fast-forward took to main. Check git show --stat HEAD before the fast-forward command that clerk land prints.
+- Apply when: Running clerk land a second time in gh-pipeline, after a rebase stop or a reopened step, when it asks which breakdown to land
+
+## The record of one job of a workflow file in internal/workflow is a declaration
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: task 1 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-reusable-workflows
+- Learning: pipeline.Job owns the word job and pipeline.YAMLJob owns YAML job, so the private record that workflow.Workflow keeps for each job of the file (its YAML job, environment, uses value, with and name pattern) is declaration; parsedJob and yamlJob each drew a design-check finding in environments-of-reusable-workflows, and the chain of renames cost four design checks.
+- Apply when: Naming a type, a field or a method of internal/workflow that holds what a workflow file says about one job, or planning such a type in a design.yaml
+
+## A test that a lookup by key gives nothing holds a value that matches under another key
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 3 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-reusable-workflows
+- Learning: The audit raised as medium a case of a test of ReusableWorkflowFiles.GiveEnvironments for a run with no workflow file, because its only file held no job that matched the job of the run, so a lookup that ignored the path still passed. The case that holds passes only when the fixture keeps the matching file under another path.
+- Apply when: Writing a test of gh-pipeline that a value keyed by a path, an ID or a name gives nothing when its key is missing, such as a run whose workflow file is not held or a reusable workflow that is not read
+
+## clerk fixup mark commits what is staged, also a git mv of another fix
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-reusable-workflows
+- Learning: clerk fixup mark stages the files it is given and commits the whole index, so a staged git mv of a file for another task rode into the fixup! commit of task 1, where that file did not exist yet. Stage nothing before clerk fixup mark, and make the rename of a file with its own git commit --fixup=<sha>.
+- Apply when: Folding a design-check or audit fix in gh-pipeline that renames a file with git mv, beside fixes of other task commits
