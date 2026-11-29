@@ -470,6 +470,76 @@ func TestWrite(t *testing.T) {
 				"    ✓ test       1m 43s  → staging",
 			}, linesUnderCommitLine(out.String()))
 		})
+
+		t.Run("a job that waited 2 seconds or more for a runner shows wait and its wait after its run time, the waits of the jobs of a run are in one column, and a job that waited less ends at its run time", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-2 * time.Second), StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second)},
+				{Name: "test", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-1999 * time.Millisecond), StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second)},
+				{Name: "integration", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-75 * time.Second), StartedAt: started, EndedAt: started.Add(5 * time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    ✓ build        2m 49s  wait 2s",
+				"    ✓ test         1m 43s",
+				"    ✓ integration      5s  wait 1m 15s",
+			}, linesUnderCommitLine(out.String()))
+		})
+
+		t.Run("a job that has not started shows its status in place of a run time, and its wait so far, up to the time of the read", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, Jobs: []pipeline.Job{
+				{Name: "production", Status: "waiting", CreatedAt: started.Add(5 * time.Second), StartedAt: started.Add(5 * time.Second)},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(100*time.Second))
+
+			require.NoError(t, err)
+			require.Equal(t, "    ○ production  waiting  wait 1m 35s", linesUnderCommitLine(out.String())[1])
+		})
+
+		t.Run("the environments of the deploy jobs stay in one column after the waits, also on the line of a job with no wait, and a line with no environment ends at its wait", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-3 * time.Second), StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{Name: "migrate", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(30 * time.Second), Environment: "databases"},
+				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-75 * time.Second), StartedAt: started, EndedAt: started.Add(2*time.Minute + 5*time.Second), MatrixValues: "invoices", Environment: "workers"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"    ✓ build            1m 00s  wait 3s",
+				"    ✓ migrate             30s               → databases",
+				"    ✓ Deploy invoices  2m 05s  wait 1m 15s  → workers · invoices",
+			}, linesUnderCommitLine(out.String()))
+		})
+
+		t.Run("the waits of the jobs of one run do not move the columns of another run", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-75 * time.Second), StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second)},
+			}}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "production", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 50*time.Second), Environment: "production"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    ✓ build  2m 49s  wait 1m 15s",
+				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"    ✓ production  5m 50s  → production",
+			}, linesUnderCommitLine(out.String()))
+		})
 	})
 
 	t.Run("status icon", func(t *testing.T) {

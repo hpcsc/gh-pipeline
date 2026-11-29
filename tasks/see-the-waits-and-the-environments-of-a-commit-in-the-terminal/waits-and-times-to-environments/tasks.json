@@ -46,7 +46,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Show the wait of each job on its job line",
       "language": "Go",
       "testable": true,

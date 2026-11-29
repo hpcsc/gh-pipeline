@@ -425,6 +425,28 @@ jobs:
 			require.Regexp(t, `\n● Deploy  \[push\]  3m 0\ds  https://github.com/octo-org/payments/actions/runs/30433650\n    ● staging  2m 0\ds\n$`, stdout)
 		})
 
+		t.Run("prints the wait of each job for a runner from the creation time that GitHub gives, and no wait for a job that started less than 2 seconds after its creation", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433694,"name":"CI","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","html_url":"https://github.com/octo-org/payments/actions/runs/30433694","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433694/jobs", http.StatusOK, `{"total_count":3,"jobs":[`+
+					`{"id":86201401,"run_id":30433694,"name":"build","status":"completed","conclusion":"success","created_at":"2026-11-20T09:14:12Z","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:15:20Z"},`+
+					`{"id":86201402,"run_id":30433694,"name":"lint","status":"completed","conclusion":"success","created_at":"2026-11-20T09:14:12Z","started_at":"2026-11-20T09:14:13Z","completed_at":"2026-11-20T09:14:58Z"},`+
+					`{"id":86201403,"run_id":30433694,"name":"test","status":"completed","conclusion":"success","created_at":"2026-11-20T09:15:20Z","started_at":"2026-11-20T09:16:35Z","completed_at":"2026-11-20T09:19:35Z"}`+
+					`]}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433694\n"+
+				"    ✓ build  1m 00s  wait 8s\n"+
+				"    ✓ lint      45s\n"+
+				"    ✓ test   3m 00s  wait 1m 15s\n", stdout)
+		})
+
 		t.Run("reads the runs of the full sha of the commit that the ref names", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).

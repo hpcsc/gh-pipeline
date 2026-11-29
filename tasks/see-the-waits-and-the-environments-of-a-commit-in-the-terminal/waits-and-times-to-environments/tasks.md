@@ -171,13 +171,13 @@ the time that the caller gives for a job that has not ended.
 seconds or more. The waits of the jobs of one run are in one column, between the run times and the environments.
 
 **Acceptance Criteria:**
-- [ ] After the run time come two spaces, `wait `, and the wait in the format of a run time; a wait under 2 seconds
+- [x] After the run time come two spaces, `wait `, and the wait in the format of a run time; a wait under 2 seconds
   shows nothing.
-- [ ] A job that has not started shows its status in place of a run time, and its wait so far, up to the time of the
+- [x] A job that has not started shows its status in place of a run time, and its wait so far, up to the time of the
   read.
-- [ ] The waits of the jobs of one run are in one column, and the environments of the deploy jobs stay in one column
+- [x] The waits of the jobs of one run are in one column, and the environments of the deploy jobs stay in one column
   after them. A line ends at its last field, with no space after it.
-- [ ] `gh pipeline <ref>` prints the waits of jobs whose creation time GitHub gives, and no wait for a job that started
+- [x] `gh pipeline <ref>` prints the waits of jobs whose creation time GitHub gives, and no wait for a job that started
   less than 2 seconds after its creation. The test serves its own runs and jobs, and no shared fixture of
   `internal/cli/testdata` changes.
 

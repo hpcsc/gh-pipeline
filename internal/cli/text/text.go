@@ -12,6 +12,8 @@ import (
 	"github.com/rivo/uniseg"
 )
 
+const shortestWaitShown = 2 * time.Second
+
 func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 	var out strings.Builder
 	out.WriteString(commitLine(p.Commit) + "\n")
@@ -86,24 +88,33 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	icons := make([]string, len(jobs))
 	names := make([]string, len(jobs))
 	runTimes := make([]string, len(jobs))
+	waits := make([]string, len(jobs))
 	environments := make([]string, len(jobs))
-	var nameWidth, runTimeWidth int
+	var nameWidth, runTimeWidth, waitWidth int
 	for i, job := range jobs {
 		icons[i] = Icon(job.State())
 		names[i] = withoutControlCharacters(job.Name)
 		runTimes[i] = JobRunTimeOrStatus(job, now)
+		if wait, ok := job.WaitTime(now); ok && wait >= shortestWaitShown {
+			waits[i] = "  wait " + Duration(wait)
+		}
 		if environment, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
 			environments[i] = "  → " + withoutControlCharacters(environment.NameWithMatrixValues())
 		}
 		nameWidth = max(nameWidth, uniseg.StringWidth(names[i]))
 		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTimes[i]))
+		waitWidth = max(waitWidth, len(waits[i]))
 	}
 
 	indent := strings.Repeat(" ", 4*(depth+1))
 	var lines strings.Builder
 	for i := range jobs {
 		padding := strings.Repeat(" ", nameWidth-uniseg.StringWidth(names[i]))
-		fmt.Fprintf(&lines, "%s%s %s%s  %*s%s\n", indent, icons[i], names[i], padding, runTimeWidth, runTimes[i], environments[i])
+		wait := waits[i]
+		if environments[i] != "" {
+			wait += strings.Repeat(" ", waitWidth-len(wait))
+		}
+		fmt.Fprintf(&lines, "%s%s %s%s  %*s%s%s\n", indent, icons[i], names[i], padding, runTimeWidth, runTimes[i], wait, environments[i])
 	}
 	return lines.String()
 }
