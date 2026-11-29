@@ -207,22 +207,22 @@ it joins; the variation is a place for text on a line, with a width that the lay
 opens. With the switch on, each line of the graph shows its label. The switch needs no script, and an update keeps it.
 
 **Acceptance Criteria:**
-- [ ] The page has the switch: a checkbox with the label "Show how links are found", off, in the wrapper of the zoom
+- [x] The page has the switch: a checkbox with the label "Show how links are found", off, in the wrapper of the zoom
   controls and the frame of the graph, outside the parts that an update swaps. The tests read the switch as its id, its
   label and its checked state.
-- [ ] With the switch off, no label shows, and the graph shows what it shows today. `visibleTextOf` leaves out the text
+- [x] With the switch off, no label shows, and the graph shows what it shows today. `visibleTextOf` leaves out the text
   that only the switch shows, so the tests that compare the visible text of the graph keep their expected text.
-- [ ] With the switch on, the rule of its id shows the label of each line. The tests take the id from the switch to
+- [x] With the switch on, the rule of its id shows the label of each line. The tests take the id from the switch to
   find the rule, and match the wrapper that the rule names around the switch and the graph.
-- [ ] A line from the start point of a commit, or of a manual run, shows `recorded`. A line of a need shows
+- [x] A line from the start point of a commit, or of a manual run, shows `recorded`. A line of a need shows
   `from YAML`. A line to a run whose run name names its upstream run shows `exact`.
-- [ ] A line to a run of the rule ended last shows `derived` and `wait`, with the time from the end of the upstream run
+- [x] A line to a run of the rule ended last shows `derived` and `wait`, with the time from the end of the upstream run
   to the creation of the run, in the format of a run time. A line to a run of the rule earlier attempt shows `derived`
   and `earlier attempt`, with no wait. The tests of `exact` and `derived` include a run whose run name names no run of
   the commit, for example `Deploy after run 99`.
-- [ ] Each label stands at the place that the layout gives its line.
-- [ ] The switch hides while there is no graph, and under each rule of the page that hides the zoom controls.
-- [ ] The page has no inline script and loads no other script.
+- [x] Each label stands at the place that the layout gives its line.
+- [x] The switch hides while there is no graph, and under each rule of the page that hides the zoom controls.
+- [x] The page has no inline script and loads no other script.
 
 **Affected Files/Modules:**
 - `internal/server/commits_view.go` — the label of each line of the graph and of each box of a run

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -1888,7 +1889,7 @@ jobs:
 			require.Len(t, size, 3)
 			require.Equal(t, size[1], size[2])
 			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, body)
-			require.Regexp(t, `(?s)<div class="zoomable">\s*<fieldset class="zoom">.*?</fieldset>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>\s*</div>`, body)
+			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls"><fieldset class="zoom">.*?</fieldset>.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>\s*</div>`, body)
 			controls := zoomControlsOf(body)
 			require.Len(t, controls, 6)
 			for _, control := range controls[1:] {
@@ -1911,6 +1912,202 @@ jobs:
 			require.Regexp(t, `\.frame \{[^}]*overflow: auto;[^}]*max-height: \d+vh;`, body)
 		})
 
+		t.Run("the switch Show how links are found stands beside the zoom controls above the graph, and is off when the page opens", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			var shown []string
+			for _, control := range switchesOf(body) {
+				text := control.label
+				if control.on {
+					text += " (on)"
+				}
+				shown = append(shown, text)
+			}
+			require.Equal(t, []string{"Show how links are found"}, shown)
+			id := switchesOf(body)[0].id
+			require.Less(t, strings.Index(body, `</fieldset>`), strings.Index(body, `id="`+id+`"`))
+			require.Less(t, strings.Index(body, `id="`+id+`"`), strings.Index(body, `<svg class="graph"`))
+		})
+
+		t.Run("the label of each line stays hidden while the switch is off, and the rule of the id of the switch shows it while the switch is on, in the wrapper of the switch and the graph", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			id := switchesOf(body)[0].id
+			require.Equal(t, []string{"start 0 to run 0, solid: recorded"}, drawingOf(t, graphOf(body)).labeledLineEnds())
+			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 0s", visibleTextOf(graphOf(body)))
+			require.Regexp(t, `\.graph \.link-label \{[^}]*display: none;`, body)
+			require.Regexp(t, `\.zoomable:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.link-label \{ display: inline; \}`, body)
+			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls">.*?<input type="checkbox" id="`+regexp.QuoteMeta(id)+`">.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>\s*</div>`, body)
+		})
+
+		t.Run("with the switch on, a line from the start point of a commit or of a manual run shows recorded, a line of a need shows from YAML, and a line to a run whose run name names its upstream run shows exact, with no wait", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(6*time.Minute)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success"},
+				{ID: 86201102, Name: "test", Status: "completed", Conclusion: "success"},
+			}
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName, deploy.WorkflowPath, deploy.CreatedAt = "Deploy after run 30433701", ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+			release := runOf(30433705, "Release", "workflow_dispatch", "completed", "success")
+			release.Actor, release.CreatedAt = "hubot", started.Add(time.Hour)
+			ciFile := "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{release, deploy, ci}, github.WorkflowFiles{
+				".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.ElementsMatch(t, []string{
+				"start 0 to run 0, solid: recorded",
+				"run 0 job 0 to run 0 job 1, solid: from YAML",
+				"run 0 to run 1, solid: exact",
+				"start 1 to run 2, solid: recorded",
+			}, drawingOf(t, graphOf(page.Body.String())).labeledLineEnds())
+		})
+
+		t.Run("with the switch on, a line to a run of the rule ended last shows derived and wait with the time from the end of the upstream run to the creation of the run, in the format of a run time, also when its run name names no run of the commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(6*time.Minute)
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName, deploy.WorkflowPath, deploy.CreatedAt = "Deploy after run 99", ".github/workflows/deploy.yml", started.Add(7*time.Minute+5*time.Second)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy, ci}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.ElementsMatch(t, []string{
+				"start 0 to run 0, solid: recorded",
+				"run 0 to run 1, dashed: derived wait 1m 05s",
+			}, drawingOf(t, graphOf(page.Body.String())).labeledLineEnds())
+		})
+
+		t.Run("with the switch on, a line to a run of the rule earlier attempt shows derived and earlier attempt, with no wait", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.Attempt, ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = 2, ".github/workflows/ci.yml", started, started.Add(20*time.Minute), started.Add(26*time.Minute)
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName, deploy.WorkflowPath, deploy.CreatedAt = "Deploy", ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy, ci}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.ElementsMatch(t, []string{
+				"start 0 to run 0, solid: recorded",
+				"run 0 to run 1, dashed: derived earlier attempt",
+			}, drawingOf(t, graphOf(page.Body.String())).labeledLineEnds())
+		})
+
+		t.Run("with the switch on, the line from the start point of the commit to a workflow_run run with no upstream run on the commit shows upstream run not found, not recorded, in lines no longer than earlier attempt, which the gap holds", func(t *testing.T) {
+			files := map[string]github.WorkflowFiles{
+				"a stored file whose upstream workflow has no run on the commit": {".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on:\n  workflow_run:\n    workflows: [Build]\n    types: [completed]\njobs: {}\n"}},
+				"no stored file": {},
+			}
+			for name, stored := range files {
+				t.Run(name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					ci := runOf(30433701, "CI", "push", "completed", "success")
+					ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(6*time.Minute)
+					deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+					deploy.RunName, deploy.WorkflowPath, deploy.CreatedAt = "Deploy after run 99", ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy}, stored))
+
+					page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+					drawn := drawingOf(t, graphOf(page.Body.String()))
+					require.ElementsMatch(t, []string{
+						"start 0 to run 0, solid: recorded",
+						"start 0 to run 1, solid: upstream run not found",
+					}, drawn.labeledLineEnds())
+					for _, line := range drawn.lines {
+						for _, labelLine := range line.labelLines {
+							require.LessOrEqual(t, utf8.RuneCountInString(labelLine), utf8.RuneCountInString("earlier attempt"), labelLine)
+						}
+					}
+				})
+			}
+		})
+
+		t.Run("each label stands on its line, between the two ends of the line, and outside every start point, box of a run and box of a job", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(6*time.Minute)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success"},
+				{ID: 86201102, Name: "lint", Status: "completed", Conclusion: "success"},
+				{ID: 86201103, Name: "test", Status: "completed", Conclusion: "success"},
+			}
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+			release := runOf(30433705, "Release", "workflow_dispatch", "completed", "success")
+			release.Actor, release.CreatedAt = "hubot", started.Add(time.Hour)
+			ciFile := "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make lint\n  test:\n    needs: [build, lint]\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{release, deploy, ci}, github.WorkflowFiles{
+				".github/workflows/ci.yml":     {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: ciFile},
+				".github/workflows/deploy.yml": {BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs: {}\n"},
+			}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			drawn := drawingOf(t, graphOf(page.Body.String()))
+			require.Len(t, drawn.lines, 5)
+			for _, line := range drawn.lines {
+				require.NotEmpty(t, line.label)
+				require.Greater(t, line.labelX, line.fromX)
+				require.Less(t, line.labelX, line.toX)
+				onTheLine := float64(line.fromY) + float64(line.toY-line.fromY)*float64(line.labelX-line.fromX)/float64(line.toX-line.fromX)
+				require.InDelta(t, onTheLine, float64(line.labelY), 1, "the label %q is not on its line", line.label)
+				label := drawnBox{x: line.labelX, y: line.labelY, width: 1, height: 1}
+				if line.label == "from YAML" {
+					require.True(t, label.inside(drawn.runs[0].box), "the label of a need stands outside the box of its run %+v", drawn.runs[0].box)
+				} else {
+					for _, box := range drawn.boxes() {
+						require.True(t, label.apart(box), "the label %q stands inside %+v", line.label, box)
+					}
+				}
+				for _, run := range drawn.runs {
+					for _, job := range run.jobs {
+						require.True(t, label.apart(job), "the label %q stands inside the box of a job %+v", line.label, job)
+					}
+				}
+			}
+		})
+
+		t.Run("the switch stands in the wrapper that hides the zoom controls while there is no graph, so it hides with them", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, nil, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			require.Empty(t, graphOf(body))
+			switches := switchesOf(body)
+			require.Len(t, switches, 1)
+			require.False(t, switches[0].on)
+			require.Contains(t, body, `.zoomable:not(:has(.graph)) { display: none; }`)
+			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls"><fieldset class="zoom">.*?</fieldset>.*?<input type="checkbox" id="`+regexp.QuoteMeta(switches[0].id)+`">.*?</div>\s*<div class="frame">`, body)
+		})
 	})
 
 	t.Run("durations that count up", func(t *testing.T) {
@@ -2053,12 +2250,28 @@ jobs:
 
 			page := getAs(board, paymentsPath, viewer).Body.String()
 
-			require.Regexp(t, `(?s)<div class="zoomable">\s*<fieldset class="zoom">.*?</fieldset>\s*<div class="frame"><div id="graph"><svg class="graph"`, page)
+			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls"><fieldset class="zoom">.*?</fieldset>.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, page)
 			for _, part := range parts {
 				require.NotContains(t, partOf(t, page, part), `name="zoom"`, part)
 				require.NotContains(t, partOf(t, page, part), `class="frame"`, part)
 			}
 			require.NotEmpty(t, graphOf(partOf(t, page, "graph")))
+		})
+
+		t.Run("the switch Show how links are found stands outside the parts that an update swaps, so an update keeps it on", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
+
+			page := getAs(board, paymentsPath, viewer).Body.String()
+
+			switches := switchesOf(page)
+			require.Len(t, switches, 1)
+			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls">.*?<input type="checkbox" id="`+regexp.QuoteMeta(switches[0].id)+`">.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, page)
+			for _, part := range parts {
+				require.Empty(t, switchesOf(partOf(t, page, part)), part)
+				require.NotContains(t, partOf(t, page, part), `id="`+switches[0].id+`"`, part)
+			}
 		})
 
 		t.Run("a selected commit with no run has the zoom controls and the frame on the page with fit on, hidden while there is no graph, so its first run shows its graph fitted", func(t *testing.T) {
@@ -2365,7 +2578,25 @@ func graphOf(page string) string {
 }
 
 func visibleTextOf(part string) string {
-	return textOf(regexp.MustCompile(`(?s)<title>.*?</title>`).ReplaceAllString(part, " "))
+	withoutLinkLabels := regexp.MustCompile(`(?s)<text class="link-label".*?</text>`).ReplaceAllString(part, " ")
+	return textOf(regexp.MustCompile(`(?s)<title>.*?</title>`).ReplaceAllString(withoutLinkLabels, " "))
+}
+
+type switchControl struct {
+	id    string
+	label string
+	on    bool
+}
+
+func switchesOf(page string) []switchControl {
+	var switches []switchControl
+	for _, control := range regexp.MustCompile(`<input type="checkbox" id="([^"]+)"( checked)?><label for="([^"]+)">([^<]*)</label>`).FindAllStringSubmatch(page, -1) {
+		if control[1] != control[3] {
+			continue
+		}
+		switches = append(switches, switchControl{id: control[1], label: html.UnescapeString(control[4]), on: control[2] != ""})
+	}
+	return switches
 }
 
 func titlesOf(part string) []string {
@@ -2412,6 +2643,9 @@ func (r drawnRun) jobColumns() []int {
 type drawnLine struct {
 	fromX, fromY, toX, toY int
 	dashed                 bool
+	label                  string
+	labelLines             []string
+	labelX, labelY         int
 }
 
 type drawing struct {
@@ -2419,6 +2653,22 @@ type drawing struct {
 	starts        []drawnBox
 	runs          []drawnRun
 	lines         []drawnLine
+}
+
+func (d drawing) labeledLineEnds() []string {
+	var labeled []string
+	for i, ends := range d.lineEnds() {
+		labeled = append(labeled, ends+": "+d.lines[i].label)
+	}
+	return labeled
+}
+
+func (d drawing) boxes() []drawnBox {
+	boxes := slices.Clone(d.starts)
+	for _, run := range d.runs {
+		boxes = append(boxes, run.box)
+	}
+	return boxes
 }
 
 func (d drawing) lineEnds() []string {
@@ -2482,8 +2732,15 @@ func drawingOf(t *testing.T, graph string) drawing {
 			run.icons[len(run.icons)-1] = append(run.icons[len(run.icons)-1], place)
 		}
 	}
-	for _, line := range regexp.MustCompile(`<line class="line( dashed)?" x1="(\d+)" y1="(\d+)" x2="(\d+)" y2="(\d+)"/>`).FindAllStringSubmatch(graph, -1) {
-		drawn.lines = append(drawn.lines, drawnLine{fromX: number(line[2]), fromY: number(line[3]), toX: number(line[4]), toY: number(line[5]), dashed: line[1] != ""})
+	for _, line := range regexp.MustCompile(`<line class="line( dashed)?" x1="(\d+)" y1="(\d+)" x2="(\d+)" y2="(\d+)"/>(?:<text class="link-label" x="(\d+)" y="(\d+)"[^>]*>(.*?)</text>)?`).FindAllStringSubmatch(graph, -1) {
+		drawnLine := drawnLine{fromX: number(line[2]), fromY: number(line[3]), toX: number(line[4]), toY: number(line[5]), dashed: line[1] != ""}
+		if line[6] != "" {
+			drawnLine.label, drawnLine.labelX, drawnLine.labelY = textOf(line[8]), number(line[6]), number(line[7])
+			for _, labelLine := range regexp.MustCompile(`<tspan[^>]*>([^<]*)</tspan>`).FindAllStringSubmatch(line[8], -1) {
+				drawnLine.labelLines = append(drawnLine.labelLines, html.UnescapeString(labelLine[1]))
+			}
+		}
+		drawn.lines = append(drawn.lines, drawnLine)
 	}
 	return drawn
 }

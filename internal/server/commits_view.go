@@ -401,7 +401,7 @@ type shownGraph struct {
 	Width       int
 	Height      int
 	StartPoints []shownStartPoint
-	Lines       []layout.Line
+	Lines       []shownLine
 	RunBoxes    []shownRunBox
 }
 
@@ -410,7 +410,9 @@ func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, now tim
 	shown := shownGraph{
 		Width:  graph.Width,
 		Height: graph.Height,
-		Lines:  graph.Lines,
+	}
+	for _, line := range graph.Lines {
+		shown.Lines = append(shown.Lines, newShownLine(line, labelOfRunLink(line.RunLink)...))
 	}
 	for _, start := range graph.StartPoints {
 		shown.StartPoints = append(shown.StartPoints, newShownStartPoint(start, p.Commit, startedBy))
@@ -419,6 +421,21 @@ func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, now tim
 		shown.RunBoxes = append(shown.RunBoxes, newShownRunBox(box, now))
 	}
 	return shown
+}
+
+type shownLine struct {
+	FromX  int
+	FromY  int
+	ToX    int
+	ToY    int
+	Dashed bool
+	LabelX int
+	LabelY int
+	Label  []string
+}
+
+func newShownLine(line layout.Line, label ...string) shownLine {
+	return shownLine{FromX: line.FromX, FromY: line.FromY, ToX: line.ToX, ToY: line.ToY, Dashed: line.Dashed, LabelX: line.LabelX, LabelY: line.LabelY, Label: label}
 }
 
 type shownStartPoint struct {
@@ -472,7 +489,7 @@ type shownRunBox struct {
 	UpstreamNotFound bool
 	Address          string
 	JobBoxes         []shownJobBox
-	Lines            []layout.Line
+	Lines            []shownLine
 }
 
 func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
@@ -488,7 +505,9 @@ func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
 		RunTime:          newShownDuration(text.RunTimeOrStatus(box.Run, now), runTime, box.Run.State() == pipeline.InProgress),
 		UpstreamNotFound: box.Run.UpstreamNotFound(),
 		Address:          box.Run.URL,
-		Lines:            box.Lines,
+	}
+	for _, line := range box.Lines {
+		shown.Lines = append(shown.Lines, newShownLine(line, "from YAML"))
 	}
 	for _, jobBox := range box.JobBoxes {
 		shown.JobBoxes = append(shown.JobBoxes, newShownJobBox(jobBox, box.Run, now))
@@ -548,6 +567,20 @@ type shownIcon struct {
 	MatrixValues string
 	State        shownState
 	Address      string
+}
+
+func labelOfRunLink(link *layout.RunLink) []string {
+	if link.Upstream == nil {
+		if link.Run.UpstreamNotFound() {
+			return []string{"upstream run", "not found"}
+		}
+		return []string{"recorded"}
+	}
+	label := text.UpstreamMarks(link.Run)
+	if wait, ok := link.Run.UpstreamWaitTime(*link.Upstream); ok && link.Run.Rule == pipeline.EndedLast {
+		label = append(label, "wait "+text.Duration(wait))
+	}
+	return label
 }
 
 func cut(full string, columns int) string {

@@ -51,7 +51,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Label each line of the graph while the switch Show how links are found is on",
       "language": "Go",
       "testable": true,

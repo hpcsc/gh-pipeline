@@ -38,12 +38,16 @@
   .pill.failure { color: var(--alert); }
   .pill.in-progress, .pill.queued { color: #9a6700; }
   .pill.skipped, .pill.cancelled { color: var(--muted); }
-  .zoom { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 16px 0 8px; padding: 0; border: 0; font-size: 13px; }
+  .graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin: 16px 0 8px; }
+  .zoom { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; font-size: 13px; }
   .zoom legend { float: left; margin-right: 8px; padding: 0; color: var(--muted); }
   .zoom input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
   .zoom label { padding: 2px 10px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
   .zoom input:checked + label { color: var(--accent); background: #ddf4ff; border-color: var(--accent); font-weight: 600; }
   .zoom input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .switch { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .switch input { margin: 0; accent-color: var(--accent); }
+  .switch label { cursor: pointer; }
   .zoomable:not(:has(.graph)) { display: none; }
   .frame { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 8px; }
   .graph { display: block; max-width: 100%; height: auto; }
@@ -54,6 +58,8 @@
   .zoomable:has(#zoom-200:checked) .graph { max-width: none; width: calc(var(--width) * 2); }
   .graph .line { stroke: #afb8c1; stroke-width: 1.5; }
   .graph .dashed { stroke-dasharray: 6 4; }
+  {{/* internal/layout keeps each gap of the graph wide enough for a label of 11px */}}.graph .link-label { display: none; font-size: 11px; fill: var(--muted); paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  .zoomable:has(#show-links:checked) .graph .link-label { display: inline; }
   .graph .note { font-size: 12px; fill: var(--muted); }
   .graph .box { fill: #fff; stroke: var(--line); }
   .graph .start .box { fill: var(--page); }
@@ -139,13 +145,13 @@
 {{else}}<p>GitHub has no workflow run for this commit.</p>
 {{end}}{{end}}</div>
 <div class="zoomable">
-<fieldset class="zoom"><legend>Zoom</legend><input type="radio" name="zoom" id="zoom-fit" checked><label for="zoom-fit">Fit</label><input type="radio" name="zoom" id="zoom-50"><label for="zoom-50">50 %</label><input type="radio" name="zoom" id="zoom-75"><label for="zoom-75">75 %</label><input type="radio" name="zoom" id="zoom-100"><label for="zoom-100">100 %</label><input type="radio" name="zoom" id="zoom-150"><label for="zoom-150">150 %</label><input type="radio" name="zoom" id="zoom-200"><label for="zoom-200">200 %</label></fieldset>
+<div class="graph-controls"><fieldset class="zoom"><legend>Zoom</legend><input type="radio" name="zoom" id="zoom-fit" checked><label for="zoom-fit">Fit</label><input type="radio" name="zoom" id="zoom-50"><label for="zoom-50">50 %</label><input type="radio" name="zoom" id="zoom-75"><label for="zoom-75">75 %</label><input type="radio" name="zoom" id="zoom-100"><label for="zoom-100">100 %</label><input type="radio" name="zoom" id="zoom-150"><label for="zoom-150">150 %</label><input type="radio" name="zoom" id="zoom-200"><label for="zoom-200">200 %</label></fieldset><span class="switch"><input type="checkbox" id="show-links"><label for="show-links">Show how links are found</label></span></div>
 <div class="frame"><div id="graph">{{with .Selected}}{{if .RunCount}}{{with .Graph}}<svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}" style="--width: {{.Width}}px">
 <title>The runs and jobs of this commit</title>
-{{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
+{{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>{{template "link-label" .}}
 {{end}}{{range .StartPoints}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}{{if .Actor}} by {{.Actor}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else if .Actor}}<text x="12" y="44">by {{.CutActor}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
 {{end}}{{range .RunBoxes}}<a href="{{.Address}}"><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a>
-{{range .Lines}}<line class="line" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>
+{{range .Lines}}<line class="line" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>{{template "link-label" .}}
 {{end}}{{range .JobBoxes}}{{if .Icons}}<g class="job" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{len .Icons}} jobs</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="name" x="10" y="20">{{.CutName}}</text><text class="time" x="{{.Width}}" dx="-10" y="20" text-anchor="end">{{len .Icons}} jobs</text></g>
 {{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><text class="icon" x="1" y="12">{{.State.Icon}}</text></g></a>
 {{end}}{{else}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time" x="28" y="38"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text></g></a>
@@ -164,5 +170,6 @@
 </body>
 </html>
 {{end}}
+{{define "link-label"}}<text class="link-label" x="{{.LabelX}}" y="{{.LabelY}}" text-anchor="middle">{{range $i, $part := .Label}}<tspan x="{{$.LabelX}}" dy="{{if $i}}1.2em{{else if gt (len $.Label) 1}}-0.3em{{else}}0.35em{{end}}">{{$part}}</tspan>{{end}}</text>{{end}}
 {{define "live"}}{{with .LiveChip}}<span class="chip live" title="Live in {{$.LiveEnvironments}}">{{.}}</span>{{end}}{{end}}
 {{define "runs"}}{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{.State.Icon}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{end}}
