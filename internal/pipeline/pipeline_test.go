@@ -663,6 +663,193 @@ func TestPipeline(t *testing.T) {
 			require.False(t, ok)
 		})
 	})
+
+	t.Run("reached environments", func(t *testing.T) {
+		t.Run("gives each environment and set of matrix values that a deploy job of a run at any depth deployed to with success, with the time from the creation of the first run to the end of the job, in the order of their times", func(t *testing.T) {
+			lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(10 * time.Second), EndedAt: pushed.Add(2 * time.Minute)}
+			release := pipeline.Run{ID: 15, WorkflowName: "Release", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(11 * time.Minute), EndedAt: pushed.Add(14 * time.Minute),
+				Jobs: []pipeline.Job{{ID: 6, Name: "publish", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(13*time.Minute + 20*time.Second), Environment: "packages"}}}
+			deploy := withDownstream(pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(6 * time.Minute), EndedAt: pushed.Add(11 * time.Minute),
+				Jobs: []pipeline.Job{
+					{ID: 2, Name: "build", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(7 * time.Minute)},
+					{ID: 3, Name: "migrate", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(8 * time.Minute), Environment: "databases"},
+					{ID: 4, Name: "Deploy api", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(10*time.Minute + 5*time.Second), Environment: "workers", MatrixValues: "api"},
+					{ID: 5, Name: "Deploy invoices", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(9*time.Minute + 30*time.Second), Environment: "workers", MatrixValues: "invoices"},
+				}}, release)
+			ci := withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)}, deploy)
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{lint, ci}}
+
+			require.Equal(t, []pipeline.ReachedEnvironment{
+				{Environment: pipeline.Environment{Name: "databases"}, TimeToReach: 8 * time.Minute},
+				{Environment: pipeline.Environment{Name: "workers", MatrixValues: "invoices"}, TimeToReach: 9*time.Minute + 30*time.Second},
+				{Environment: pipeline.Environment{Name: "workers", MatrixValues: "api"}, TimeToReach: 10*time.Minute + 5*time.Second},
+				{Environment: pipeline.Environment{Name: "packages"}, TimeToReach: 13*time.Minute + 20*time.Second},
+			}, built.ReachedEnvironments())
+		})
+
+		t.Run("deploy jobs whose environments differ only in case give one reached environment, with the time and the spelling of the deploy job that ended last", func(t *testing.T) {
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(9 * time.Minute),
+				Jobs: []pipeline.Job{
+					{ID: 3, Name: "production", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(5 * time.Minute), Environment: "Production"},
+					{ID: 4, Name: "production again", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(7 * time.Minute), Environment: "production"},
+					{ID: 5, Name: "production early", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(6 * time.Minute), Environment: "PRODUCTION"},
+				}}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}
+
+			require.Equal(t, []pipeline.ReachedEnvironment{
+				{Environment: pipeline.Environment{Name: "production"}, TimeToReach: 7 * time.Minute},
+			}, built.ReachedEnvironments())
+		})
+
+		t.Run("reached environments with the same time come in the order of their names with no regard to case, then of their matrix values", func(t *testing.T) {
+			ended := pushed.Add(5 * time.Minute)
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: ended,
+				Jobs: []pipeline.Job{
+					{ID: 3, Name: "Deploy invoices", Status: "completed", Conclusion: "success", EndedAt: ended, Environment: "workers", MatrixValues: "invoices"},
+					{ID: 4, Name: "staging", Status: "completed", Conclusion: "success", EndedAt: ended, Environment: "Staging"},
+					{ID: 5, Name: "Deploy api", Status: "completed", Conclusion: "success", EndedAt: ended, Environment: "workers", MatrixValues: "api"},
+					{ID: 6, Name: "canary", Status: "completed", Conclusion: "success", EndedAt: ended, Environment: "canary"},
+				}}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}
+
+			require.Equal(t, []pipeline.ReachedEnvironment{
+				{Environment: pipeline.Environment{Name: "canary"}, TimeToReach: 5 * time.Minute},
+				{Environment: pipeline.Environment{Name: "Staging"}, TimeToReach: 5 * time.Minute},
+				{Environment: pipeline.Environment{Name: "workers", MatrixValues: "api"}, TimeToReach: 5 * time.Minute},
+				{Environment: pipeline.Environment{Name: "workers", MatrixValues: "invoices"}, TimeToReach: 5 * time.Minute},
+			}, built.ReachedEnvironments())
+		})
+
+		t.Run("a deploy job that failed, was cancelled, was skipped or has not ended gives no reached environment, and a job with no environment never counts", func(t *testing.T) {
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "in_progress", CreatedAt: pushed,
+				Jobs: []pipeline.Job{
+					{ID: 2, Name: "build", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(time.Minute)},
+					{ID: 3, Name: "staging", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(4 * time.Minute), Environment: "staging"},
+					{ID: 4, Name: "migrate", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(5 * time.Minute), Environment: "databases"},
+					{ID: 5, Name: "canary", Status: "completed", Conclusion: "cancelled", EndedAt: pushed.Add(5 * time.Minute), Environment: "canary"},
+					{ID: 6, Name: "preview", Status: "completed", Conclusion: "skipped", EndedAt: pushed.Add(5 * time.Minute), Environment: "preview"},
+					{ID: 7, Name: "rehearsal", Status: "completed", Conclusion: "neutral", EndedAt: pushed.Add(5 * time.Minute), Environment: "rehearsal"},
+					{ID: 8, Name: "Deploy api", Status: "in_progress", Environment: "workers", MatrixValues: "api"},
+					{ID: 9, Name: "production", Status: "waiting", Environment: "production"},
+				}}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}
+
+			require.Equal(t, []pipeline.ReachedEnvironment{
+				{Environment: pipeline.Environment{Name: "staging"}, TimeToReach: 4 * time.Minute},
+			}, built.ReachedEnvironments())
+		})
+
+		t.Run("the deploy jobs of the other runs on the SHA do not count", func(t *testing.T) {
+			built := pipeline.Pipeline{
+				Commit: commit,
+				Runs: []pipeline.Run{{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute),
+					Jobs: []pipeline.Job{{ID: 3, Name: "staging", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(6 * time.Minute), Environment: "staging"}}}},
+				OtherRuns: []pipeline.Run{{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(-time.Hour), EndedAt: pushed.Add(time.Minute),
+					Jobs: []pipeline.Job{{ID: 9, Name: "production", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(time.Minute), Environment: "production"}}}},
+			}
+
+			require.Equal(t, []pipeline.ReachedEnvironment{
+				{Environment: pipeline.Environment{Name: "staging"}, TimeToReach: 6 * time.Minute},
+			}, built.ReachedEnvironments())
+		})
+
+		t.Run("a pipeline with no run gives no reached environment", func(t *testing.T) {
+			built := pipeline.Pipeline{Commit: commit}
+
+			require.Empty(t, built.ReachedEnvironments())
+		})
+	})
+
+	t.Run("ended with only unsuccessful deploy jobs", func(t *testing.T) {
+		t.Run("a pipeline whose runs all completed, with each deploy job failed, cancelled or skipped, ended with only unsuccessful deploy jobs", func(t *testing.T) {
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "failure", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute),
+				Jobs: []pipeline.Job{
+					{ID: 2, Name: "build", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(time.Minute)},
+					{ID: 3, Name: "migrate", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(5 * time.Minute), Environment: "databases"},
+					{ID: 4, Name: "canary", Status: "completed", Conclusion: "cancelled", EndedAt: pushed.Add(5 * time.Minute), Environment: "canary"},
+					{ID: 5, Name: "production", Status: "completed", Conclusion: "skipped", EndedAt: pushed.Add(5 * time.Minute), Environment: "production"},
+				}}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}
+
+			require.True(t, built.EndedWithOnlyUnsuccessfulDeployJobs())
+		})
+
+		t.Run("the failed deploy job of a downstream run two levels down counts", func(t *testing.T) {
+			notify := pipeline.Run{ID: 14, WorkflowName: "Notify", Status: "completed", Conclusion: "failure", CreatedAt: pushed.Add(9 * time.Minute), EndedAt: pushed.Add(10 * time.Minute),
+				Jobs: []pipeline.Job{{ID: 4, Name: "production", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(10 * time.Minute), Environment: "production"}}}
+			deploy := withDownstream(pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(6 * time.Minute), EndedAt: pushed.Add(9 * time.Minute)}, notify)
+			ci := withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute),
+				Jobs: []pipeline.Job{{ID: 2, Name: "build", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(6 * time.Minute)}}}, deploy)
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}
+
+			require.True(t, built.EndedWithOnlyUnsuccessfulDeployJobs())
+		})
+
+		t.Run("a pipeline with a run at any depth that has not completed gives false, also when each deploy job that GitHub listed failed or was skipped", func(t *testing.T) {
+			preview := pipeline.Job{ID: 2, Name: "preview", Status: "completed", Conclusion: "skipped", EndedAt: pushed.Add(2 * time.Minute), Environment: "preview"}
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(2 * time.Minute), Jobs: []pipeline.Job{preview}}
+			pipelines := map[string]pipeline.Pipeline{
+				"a downstream run that GitHub queued with no job yet": {Commit: commit, Runs: []pipeline.Run{
+					withDownstream(ci, pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", CreatedAt: pushed.Add(2*time.Minute + 3*time.Second)}),
+				}},
+				"a run in progress whose listed jobs all ended": {Commit: commit, Runs: []pipeline.Run{
+					{ID: 13, WorkflowName: "Deploy", Status: "in_progress", CreatedAt: pushed, Jobs: []pipeline.Job{
+						preview,
+						{ID: 3, Name: "staging", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(5 * time.Minute), Environment: "staging"},
+					}},
+				}},
+				"a run in progress with a deploy job that waits": {Commit: commit, Runs: []pipeline.Run{
+					{ID: 13, WorkflowName: "Deploy", Status: "in_progress", CreatedAt: pushed, Jobs: []pipeline.Job{
+						{ID: 3, Name: "staging", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(5 * time.Minute), Environment: "staging"},
+						{ID: 4, Name: "production", Status: "waiting", Environment: "production"},
+					}},
+				}},
+			}
+			for name, built := range pipelines {
+				t.Run(name, func(t *testing.T) {
+					require.False(t, built.EndedWithOnlyUnsuccessfulDeployJobs())
+				})
+			}
+		})
+
+		t.Run("a completed run with a deploy job that GitHub still gives as not ended gives false, also when its other deploy jobs failed", func(t *testing.T) {
+			for _, status := range []string{"queued", "waiting", "in_progress"} {
+				t.Run(status, func(t *testing.T) {
+					deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute),
+						Jobs: []pipeline.Job{
+							{ID: 3, Name: "staging", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(5 * time.Minute), Environment: "staging"},
+							{ID: 4, Name: "production", Status: status, Environment: "production"},
+						}}
+					built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}
+
+					require.False(t, built.EndedWithOnlyUnsuccessfulDeployJobs())
+				})
+			}
+		})
+
+		t.Run("a pipeline with a deploy job that ended with success gives false", func(t *testing.T) {
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Status: "completed", Conclusion: "failure", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute),
+				Jobs: []pipeline.Job{
+					{ID: 3, Name: "staging", Status: "completed", Conclusion: "success", EndedAt: pushed.Add(4 * time.Minute), Environment: "staging"},
+					{ID: 4, Name: "production", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(6 * time.Minute), Environment: "production"},
+				}}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}
+
+			require.False(t, built.EndedWithOnlyUnsuccessfulDeployJobs())
+		})
+
+		t.Run("a pipeline with no deploy job gives false, also when a deploy job of an other run on the SHA failed", func(t *testing.T) {
+			built := pipeline.Pipeline{
+				Commit: commit,
+				Runs: []pipeline.Run{{ID: 12, WorkflowName: "CI", Event: "pull_request", Status: "completed", Conclusion: "failure", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute),
+					Jobs: []pipeline.Job{{ID: 2, Name: "build", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(6 * time.Minute)}}}},
+				OtherRuns: []pipeline.Run{{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "failure", CreatedAt: pushed, EndedAt: pushed.Add(time.Minute),
+					Jobs: []pipeline.Job{{ID: 9, Name: "production", Status: "completed", Conclusion: "failure", EndedAt: pushed.Add(time.Minute), Environment: "production"}}}},
+			}
+
+			require.False(t, built.EndedWithOnlyUnsuccessfulDeployJobs())
+		})
+	})
 }
 
 func withDownstream(run pipeline.Run, downstream ...pipeline.Run) pipeline.Run {

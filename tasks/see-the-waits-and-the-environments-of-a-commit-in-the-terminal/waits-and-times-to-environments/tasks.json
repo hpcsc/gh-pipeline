@@ -68,7 +68,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Give the environments that a pipeline reached, with the time to each, or tell that it reached none",
       "language": "Go",
       "testable": true,

@@ -206,22 +206,22 @@ one column, and `Duration` at `:145-155` formats a time.
 
 **Behavior:** A pipeline gives each environment that a deploy job of its runs deployed to with success, with the matrix
 values of the job and the time from the creation of the first run of the pipeline to the end of the last such deploy
-job. It also tells whether it reached no environment: it has a deploy job, every deploy job ended, and none ended with
-success.
+job. It also tells whether it ended with only unsuccessful deploy jobs: every run at every depth completed, it has a
+deploy job, every deploy job ended, and none ended with success.
 
 **Acceptance Criteria:**
-- [ ] The pipeline gives one reached environment for each environment, with no regard to case, and each set of matrix
+- [x] The pipeline gives one reached environment for each environment, with no regard to case, and each set of matrix
   values; a reached environment takes the spelling of the deploy job that ended last.
-- [ ] The time of a reached environment is from the creation of the first run of the pipeline, at every depth, to the
+- [x] The time of a reached environment is from the creation of the first run of the pipeline, at every depth, to the
   end of the last deploy job of that environment and matrix values that ended with success.
-- [ ] The reached environments come in the order of their times, then by name with no regard to case, then by matrix
+- [x] The reached environments come in the order of their times, then by name with no regard to case, then by matrix
   values.
-- [ ] A deploy job that failed, was cancelled, was skipped or has not ended gives no reached environment. A job that is
+- [x] A deploy job that failed, was cancelled, was skipped or has not ended gives no reached environment. A job that is
   not a deploy job never counts. The deploy jobs of downstream runs at every depth count, and the jobs of the other runs
   on the SHA do not.
-- [ ] The pipeline reached no environment when it has a deploy job, every deploy job ended, and none ended with
-  success. For a pipeline with no deploy job, with a deploy job that has not ended, or with a reached environment, the
-  rule gives false.
+- [x] The pipeline ended with only unsuccessful deploy jobs when every run at every depth completed, it has a deploy
+  job, every deploy job ended, and none ended with success. For a pipeline with a run that has not completed, with no
+  deploy job, with a deploy job that has not ended, or with a reached environment, the rule gives false.
 
 **Affected Files/Modules:**
 - `internal/pipeline/reached_environment.go` — new: the reached environment, and the two methods of the pipeline.

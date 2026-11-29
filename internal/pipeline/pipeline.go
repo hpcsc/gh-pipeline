@@ -3,6 +3,7 @@ package pipeline
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -165,6 +166,60 @@ func (p Pipeline) Duration(now time.Time) (time.Duration, bool) {
 		return ended.Sub(firstCreated), true
 	}
 	return now.Sub(firstCreated), true
+}
+
+func (p Pipeline) ReachedEnvironments() []ReachedEnvironment {
+	succeeded := slices.DeleteFunc(p.deployJobs(), func(job Job) bool { return job.State() != Success })
+	if len(succeeded) == 0 {
+		return nil
+	}
+	firstCreated := p.RunsAtEveryDepth()[0].CreatedAt
+	endedLastFirst := slices.SortedStableFunc(slices.Values(succeeded), func(a, b Job) int { return b.EndedAt.Compare(a.EndedAt) })
+
+	type nameAndMatrixValues struct{ name, matrixValues string }
+	found := map[nameAndMatrixValues]bool{}
+	var reached []ReachedEnvironment
+	for _, job := range endedLastFirst {
+		environment, _ := job.EnvironmentWithMatrixValues()
+		key := nameAndMatrixValues{strings.ToLower(environment.Name), environment.MatrixValues}
+		if found[key] {
+			continue
+		}
+		found[key] = true
+		reached = append(reached, ReachedEnvironment{Environment: environment, TimeToReach: job.EndedAt.Sub(firstCreated)})
+	}
+
+	slices.SortFunc(reached, func(a, b ReachedEnvironment) int {
+		return cmp.Or(
+			cmp.Compare(a.TimeToReach, b.TimeToReach),
+			cmp.Compare(strings.ToLower(a.Environment.Name), strings.ToLower(b.Environment.Name)),
+			cmp.Compare(a.Environment.MatrixValues, b.Environment.MatrixValues),
+		)
+	})
+	return reached
+}
+
+func (p Pipeline) EndedWithOnlyUnsuccessfulDeployJobs() bool {
+	if slices.ContainsFunc(p.RunsAtEveryDepth(), func(run Run) bool { return !run.State().Completed() }) {
+		return false
+	}
+	deployJobs := p.deployJobs()
+	return len(deployJobs) > 0 && !slices.ContainsFunc(deployJobs, func(job Job) bool {
+		state := job.State()
+		return !state.Completed() || state == Success
+	})
+}
+
+func (p Pipeline) deployJobs() []Job {
+	var deployJobs []Job
+	for _, run := range p.RunsAtEveryDepth() {
+		for _, job := range run.Jobs {
+			if _, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
+				deployJobs = append(deployJobs, job)
+			}
+		}
+	}
+	return deployJobs
 }
 
 func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {
