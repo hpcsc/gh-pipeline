@@ -36,7 +36,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Tell in the details of the selected run why it started",
       "language": "Go",
       "testable": true,

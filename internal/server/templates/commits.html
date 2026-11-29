@@ -129,6 +129,10 @@
   #details { margin-top: 16px; }
   .details { padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
   .details h4 { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .details .why { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 12px 0 0; font-size: 13px; }
+  .details .why dt { color: var(--muted); }
+  .details .why dd { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 600px) { .details .why { grid-template-columns: minmax(0, 1fr); } .details .why dd { margin-bottom: 4px; } }
   .other-runs { list-style: none; margin: 0; padding: 0; }
   .other-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .branch-selector { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
@@ -222,6 +226,14 @@
 <div id="details">{{with .Selected}}{{if .RunCount}}{{with .Run}}<section class="details">
 <h4><span class="run {{.State.Class}}" aria-hidden="true">{{.State.Icon}}</span> {{.Name}}</h4>
 <div class="meta"><span class="pill {{.State.Class}}">{{.State.Text}}</span><a href="{{.Address}}">Open on GitHub</a></div>
+<dl class="why">
+<dt>Why this run started</dt>
+<dd>{{with .Upstream}}The upstream run <a href="{{.DetailsAddress}}">{{.Name}} run {{.ID}}</a>{{if gt .Attempt 1}} attempt {{.Attempt}}{{end}} <span class="run {{.State.Class}}" aria-hidden="true">{{.State.Icon}}</span> {{.State.Text}}{{with .EndedAt}}, ended <time datetime="{{.Datetime}}">{{.Text}}</time>{{end}}{{else}}The event <span class="chip">{{.Event}}</span> by {{.Actor}}{{end}}</dd>
+{{with .UpstreamWaitTime}}<dt>Wait after the upstream run</dt>
+<dd>{{.}}</dd>
+{{end}}{{with .Marks}}<dt>Link to the upstream run</dt>
+<dd>{{range .}}<span class="chip">{{.}}</span> {{end}}</dd>
+{{end}}</dl>
 </section>{{else}}<p class="hint">Select the box of a run or a job in the graph to see its details.</p>{{end}}{{end}}{{end}}</div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>

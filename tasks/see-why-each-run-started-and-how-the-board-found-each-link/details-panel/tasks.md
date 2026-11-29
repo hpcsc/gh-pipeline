@@ -189,21 +189,21 @@ when it ended, how long this run waited after it, and the marks of the link. For
 and the person who started it.
 
 **Acceptance Criteria:**
-- [ ] `pipeline.Pipeline.UpstreamOf` gives the upstream run of a run at every depth of the pipeline, also of a run in
+- [x] `pipeline.Pipeline.UpstreamOf` gives the upstream run of a run at every depth of the pipeline, also of a run in
   the other runs on the SHA. A run at the top level has none.
-- [ ] The details of a run with an upstream run show "Why this run started" with the name of the workflow of the
+- [x] The details of a run with an upstream run show "Why this run started" with the name of the workflow of the
   upstream run and "run" with its ID, as a link to the details of that run. They show its attempt when it is above 1,
   its state, and, when it completed, the time of the board when it ended.
-- [ ] They show how long this run waited after the upstream run, in the format of a run time, when the pipeline gives
+- [x] They show how long this run waited after the upstream run, in the format of a run time, when the pipeline gives
   that wait.
-- [ ] They show the marks of the link that `gh pipeline` prints: `exact`, `derived`, or `derived` and
+- [x] They show the marks of the link that `gh pipeline` prints: `exact`, `derived`, or `derived` and
   `earlier attempt`. A run of the rule earlier attempt shows no wait. The tests of `exact` and `derived` include a run
   whose run name names no run of the commit.
-- [ ] The details of a run with no upstream run show its event, for example `push` or `workflow_dispatch`, and the
+- [x] The details of a run with no upstream run show its event, for example `push` or `workflow_dispatch`, and the
   login of the person who started it. A `workflow_run` run with no upstream run on the commit also shows the mark
   `upstream run not found`.
-- [ ] Each clock time of the details is a time of the board, in the form of the time of a push row.
-- [ ] Each name, event and login from GitHub shows as text, never as markup.
+- [x] Each clock time of the details is a time of the board, in the form of the time of a push row.
+- [x] Each name, event and login from GitHub shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/pipeline/pipeline.go` — the upstream run of a run of the pipeline

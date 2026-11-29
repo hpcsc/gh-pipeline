@@ -3266,6 +3266,117 @@ jobs:
 			require.Contains(t, details, "&lt;b&gt;CI&lt;/b&gt;")
 			require.NotContains(t, details, "<b>CI</b>")
 		})
+
+		t.Run("the details of a run with an upstream run tell why it started: the name of the workflow of the upstream run and run with its ID as a link to its details, its state, the time of the board when it ended, the wait after it in the format of a run time, and the marks of the link", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepRetry(t, storeIn(t, dataFolder))
+
+			page := getAs(board, commitPath+"/runs/30433702", viewer)
+
+			details := partOf(t, page.Body.String(), "details")
+			require.Equal(t, "Why this run started The upstream run CI run 30433701 ✓ success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run derived", textOf(elementOf(t, details, `class="why"`)))
+			require.Equal(t, []string{
+				"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702",
+				"CI run 30433701 → https://board.example.com" + commitPath + "/runs/30433701",
+			}, linksOf(details))
+			require.Equal(t, []shownTime{{datetime: "2026-11-20T09:20:03Z", text: "2026-11-20 09:20 UTC"}}, shownTimesOf(details))
+		})
+
+		t.Run("the marks of the link are those that gh pipeline prints: exact for a run whose run name names its upstream run, derived for the rule ended last, also when the run name names no run of the commit, and derived and earlier attempt, with no wait, for the rule earlier attempt", func(t *testing.T) {
+			links := []struct {
+				name      string
+				runName   string
+				ciAttempt int
+				ciRunTime time.Duration
+				why       string
+			}{
+				{name: "exact", runName: "Deploy after run 30433701", ciAttempt: 1, ciRunTime: 6 * time.Minute, why: "Why this run started The upstream run CI run 30433701 ✓ success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run exact"},
+				{name: "derived, with a run name that names no run", runName: "Deploy", ciAttempt: 1, ciRunTime: 6 * time.Minute, why: "Why this run started The upstream run CI run 30433701 ✓ success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run derived"},
+				{name: "derived, with a run name that names no run of the commit", runName: "Deploy after run 30433799", ciAttempt: 1, ciRunTime: 5 * time.Minute, why: "Why this run started The upstream run CI run 30433701 ✓ success, ended 2026-11-20 09:19 UTC Wait after the upstream run 2m 00s Link to the upstream run derived"},
+				{name: "earlier attempt", runName: "Deploy", ciAttempt: 2, ciRunTime: 20 * time.Minute, why: "Why this run started The upstream run CI run 30433701 attempt 2 ✓ success, ended 2026-11-20 09:34 UTC Link to the upstream run derived earlier attempt"},
+			}
+			for _, link := range links {
+				t.Run(link.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					ci := runOf(30433701, "CI", "push", "completed", "success")
+					ci.Attempt, ci.CreatedAt, ci.StartedAt, ci.EndedAt = link.ciAttempt, started, started, started.Add(link.ciRunTime)
+					deploy := runOf(30433702, "Deploy", "workflow_run", "queued", "")
+					deploy.RunName, deploy.WorkflowPath, deploy.CreatedAt = link.runName, ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy}, deployFile))
+
+					page := getAs(board, commitPath+"/runs/30433702", viewer)
+
+					require.Equal(t, link.why, textOf(elementOf(t, partOf(t, page.Body.String(), "details"), `class="why"`)))
+				})
+			}
+		})
+
+		t.Run("an upstream run that has not completed shows its state, and no end and no wait", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "in_progress", "")
+			ci.Attempt, ci.CreatedAt, ci.StartedAt = 2, started, started.Add(10*time.Minute)
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName, deploy.WorkflowPath, deploy.CreatedAt = "Deploy after run 30433701", ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy}, deployFile))
+
+			page := getAs(board, commitPath+"/runs/30433702", viewer)
+
+			details := partOf(t, page.Body.String(), "details")
+			require.Equal(t, "Why this run started The upstream run CI run 30433701 attempt 2 ● in progress Link to the upstream run exact", textOf(elementOf(t, details, `class="why"`)))
+			require.Empty(t, shownTimesOf(details))
+		})
+
+		t.Run("the details of a run with no upstream run tell its event and the login of the person who started it, and a workflow_run run with no upstream run on the commit also shows the mark upstream run not found", func(t *testing.T) {
+			why := map[string]string{
+				"30433701": "Why this run started The event push by ada-lovelace",
+				"30433702": "Why this run started The event workflow_run by grace-hopper Link to the upstream run upstream run not found",
+				"30433705": "Why this run started The event workflow_dispatch by hubot",
+			}
+			for id, expected := range why {
+				t.Run(id, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					ci := runOf(30433701, "CI", "push", "completed", "success")
+					ci.Actor, ci.CreatedAt, ci.StartedAt, ci.EndedAt = "ada-lovelace", started, started, started.Add(6*time.Minute)
+					deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+					deploy.Actor, deploy.WorkflowPath, deploy.CreatedAt = "grace-hopper", ".github/workflows/deploy.yml", started.Add(7*time.Minute)
+					release := runOf(30433705, "Release", "workflow_dispatch", "completed", "success")
+					release.Actor, release.CreatedAt = "hubot", started.Add(time.Hour)
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy, release}, github.WorkflowFiles{
+						".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on:\n  workflow_run:\n    workflows: [Build]\n    types: [completed]\njobs: {}\n"},
+					}))
+
+					page := getAs(board, commitPath+"/runs/"+id, viewer)
+
+					details := partOf(t, page.Body.String(), "details")
+					require.Equal(t, expected, textOf(elementOf(t, details, `class="why"`)))
+					require.Equal(t, []string{"Open on GitHub → https://github.com/octo-org/payments/actions/runs/" + id}, linksOf(details))
+				})
+			}
+		})
+
+		t.Run("each name, event and login from GitHub in why the run started shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "<b>CI</b>", "<s>push</s>", "completed", "success")
+			ci.Actor, ci.CreatedAt, ci.StartedAt, ci.EndedAt = "<i>ada</i>", started, started, started.Add(6*time.Minute)
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName, deploy.CreatedAt = "Deploy after run 30433701", started.Add(7*time.Minute)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy}, nil))
+
+			ofDeploy := partOf(t, getAs(board, commitPath+"/runs/30433702", viewer).Body.String(), "details")
+			ofCI := partOf(t, getAs(board, commitPath+"/runs/30433701", viewer).Body.String(), "details")
+
+			require.Contains(t, ofDeploy, "&lt;b&gt;CI&lt;/b&gt; run 30433701")
+			require.Contains(t, ofCI, "&lt;s&gt;push&lt;/s&gt;")
+			require.Contains(t, ofCI, "&lt;i&gt;ada&lt;/i&gt;")
+			require.NotContains(t, ofDeploy+ofCI, "<b>CI</b>")
+			require.NotContains(t, ofCI, "<s>push</s>")
+			require.NotContains(t, ofCI, "<i>ada</i>")
+		})
 	})
 
 	t.Run("updates", func(t *testing.T) {

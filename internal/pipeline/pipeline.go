@@ -60,6 +60,15 @@ func (p Pipeline) OtherRunsAtEveryDepth() []Run {
 	return p.atEveryDepth(p.OtherRuns)
 }
 
+func (p Pipeline) UpstreamOf(run Run) (Run, bool) {
+	for _, upstream := range append(p.RunsAtEveryDepth(), p.OtherRunsAtEveryDepth()...) {
+		if slices.ContainsFunc(upstream.Downstream, func(downstream Run) bool { return downstream.ID == run.ID }) {
+			return upstream, true
+		}
+	}
+	return Run{}, false
+}
+
 func (p Pipeline) atEveryDepth(tree []Run) []Run {
 	var runs []Run
 	var walk func(levelRuns []Run)

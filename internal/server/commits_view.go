@@ -318,7 +318,7 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	selected.Timeline = newShownTimeline(p, now)
 	for _, run := range p.RunsAtEveryDepth() {
 		if selection.selects(run) {
-			details := newRunDetails(run)
+			details := newRunDetails(run, p, selection)
 			selected.Run = &details
 		}
 	}

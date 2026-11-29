@@ -470,6 +470,47 @@ func TestPipeline(t *testing.T) {
 		})
 	})
 
+	t.Run("upstream of", func(t *testing.T) {
+		t.Run("gives the run whose downstream runs hold the run, at every depth of the runs of the commit", func(t *testing.T) {
+			notify := pipeline.Run{ID: 19, WorkflowName: "Notify", Event: "workflow_run", CreatedAt: pushed.Add(13 * time.Minute)}
+			deploy := withDownstream(pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", CreatedAt: pushed.Add(6 * time.Minute)}, notify)
+			ci := withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", CreatedAt: pushed}, deploy)
+			codeQL := pipeline.Run{ID: 16, WorkflowName: "CodeQL", Event: "push", CreatedAt: pushed.Add(time.Second)}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{codeQL, ci}}
+
+			upstreamOfDeploy, deployHasOne := built.UpstreamOf(deploy)
+			upstreamOfNotify, notifyHasOne := built.UpstreamOf(notify)
+
+			require.Equal(t, []any{ci, true, deploy, true}, []any{upstreamOfDeploy, deployHasOne, upstreamOfNotify, notifyHasOne})
+		})
+
+		t.Run("gives the upstream run of a run in the other runs on the SHA", func(t *testing.T) {
+			report := pipeline.Run{ID: 41, WorkflowName: "Report", Event: "workflow_run", CreatedAt: pushed.Add(time.Hour + 9*time.Minute)}
+			nightly := withDownstream(pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", CreatedAt: pushed.Add(time.Hour)}, report)
+			ci := pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", CreatedAt: pushed}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}, OtherRuns: []pipeline.Run{nightly}}
+
+			upstream, found := built.UpstreamOf(report)
+
+			require.True(t, found)
+			require.Equal(t, nightly, upstream)
+		})
+
+		t.Run("a run at the top level of the runs of the commit or of the other runs on the SHA has no upstream run", func(t *testing.T) {
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "workflow_run", CreatedAt: pushed.Add(6 * time.Minute)}
+			ci := withDownstream(pipeline.Run{ID: 12, WorkflowName: "CI", Event: "push", CreatedAt: pushed}, deploy)
+			nightly := pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", CreatedAt: pushed.Add(time.Hour)}
+			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}, OtherRuns: []pipeline.Run{nightly}}
+
+			for _, run := range []pipeline.Run{ci, nightly} {
+				upstream, found := built.UpstreamOf(run)
+
+				require.False(t, found, run.WorkflowName)
+				require.Equal(t, pipeline.Run{}, upstream, run.WorkflowName)
+			}
+		})
+	})
+
 	t.Run("state", func(t *testing.T) {
 		t.Run("a pipeline whose runs are all queued is queued", func(t *testing.T) {
 			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
