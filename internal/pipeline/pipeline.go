@@ -96,6 +96,32 @@ func (p Pipeline) State() (State, bool) {
 	}
 }
 
+func (p Pipeline) Result() (State, bool) {
+	runs := p.RunsAtEveryDepth()
+	if len(runs) == 0 {
+		return "", false
+	}
+
+	states := make([]State, len(runs))
+	for i, run := range runs {
+		states[i] = run.State()
+		if !states[i].Completed() {
+			return "", false
+		}
+	}
+
+	switch {
+	case slices.Contains(states, Failure):
+		return Failure, true
+	case slices.Contains(states, Cancelled):
+		return Cancelled, true
+	case !slices.ContainsFunc(states, func(state State) bool { return state != Skipped }):
+		return Skipped, true
+	default:
+		return Success, true
+	}
+}
+
 func (p Pipeline) RunCount() int {
 	return len(p.RunsAtEveryDepth())
 }
@@ -108,17 +134,16 @@ func (p Pipeline) JobCount() int {
 	return count
 }
 
-func (p Pipeline) Duration(now time.Time) (time.Duration, bool) {
+func (p Pipeline) EndedAt() (time.Time, bool) {
 	runs := p.RunsAtEveryDepth()
 	if len(runs) == 0 {
-		return 0, false
+		return time.Time{}, false
 	}
 
-	firstCreated := runs[0].CreatedAt
 	var lastEnded time.Time
 	for _, run := range runs {
 		if !run.State().Completed() {
-			return now.Sub(firstCreated), true
+			return time.Time{}, false
 		}
 		ends := []time.Time{lastEnded, run.EndedAt}
 		for _, job := range run.Jobs {
@@ -126,7 +151,20 @@ func (p Pipeline) Duration(now time.Time) (time.Duration, bool) {
 		}
 		lastEnded = slices.MaxFunc(ends, time.Time.Compare)
 	}
-	return lastEnded.Sub(firstCreated), true
+	return lastEnded, true
+}
+
+func (p Pipeline) Duration(now time.Time) (time.Duration, bool) {
+	runs := p.RunsAtEveryDepth()
+	if len(runs) == 0 {
+		return 0, false
+	}
+
+	firstCreated := runs[0].CreatedAt
+	if ended, ok := p.EndedAt(); ok {
+		return ended.Sub(firstCreated), true
+	}
+	return now.Sub(firstCreated), true
 }
 
 func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {

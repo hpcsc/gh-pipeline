@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give the result and the end of a pipeline whose runs have all completed",
       "language": "Go",
       "testable": true,
@@ -37,7 +37,9 @@
         "internal/cli/text/text_test.go:17-47",
         "internal/server/templates/commits.html:135"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/cli/text/result.go",
         "internal/cli/text/result_test.go"
@@ -56,7 +58,10 @@
         "internal/pipeline/pipeline.go:69-97",
         "internal/pipeline/pipeline.go:111-129"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/cli/watch/watch.go",
         "internal/cli/watch/watch_test.go"
@@ -75,7 +80,9 @@
         "internal/cli/root_test.go:127-148",
         "internal/cli/root_test.go:354-400"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/cli/root.go",
         "internal/cli/root_test.go",
@@ -95,7 +102,9 @@
         "docs/design.md:173-191",
         "docs/server.md:997-1006"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/cli.md",
         "docs/design.md"

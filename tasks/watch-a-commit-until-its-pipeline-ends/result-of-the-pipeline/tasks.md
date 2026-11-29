@@ -89,17 +89,17 @@ failed, else cancelled when a run was cancelled, else skipped when every run was
 latest end of a run or a job. A pipeline with no run, or with a run that has not completed, has neither.
 
 **Acceptance Criteria:**
-- [ ] When every run of the pipeline has completed, the result is failure when a run has a conclusion other than
+- [x] When every run of the pipeline has completed, the result is failure when a run has a conclusion other than
   success, skipped, neutral and cancelled; else cancelled when a run was cancelled; else skipped when every run was
   skipped or neutral; else success.
-- [ ] A cancelled run beside a run that succeeded gives the result cancelled, where `State` gives success, and `State`
+- [x] A cancelled run beside a run that succeeded gives the result cancelled, where `State` gives success, and `State`
   keeps its values.
-- [ ] A pipeline with no run, or with a run at any depth that has not completed, has no result.
-- [ ] A downstream run at any depth counts for the result; the other runs on the SHA do not.
-- [ ] The end of a pipeline whose runs have all completed is the latest end of a run or a job at every depth, also when
+- [x] A pipeline with no run, or with a run at any depth that has not completed, has no result.
+- [x] A downstream run at any depth counts for the result; the other runs on the SHA do not.
+- [x] The end of a pipeline whose runs have all completed is the latest end of a run or a job at every depth, also when
   that is the end of a run with no jobs. A pipeline with no run, or with a run that has not completed, has no end. The
   other runs on the SHA do not count.
-- [ ] `Duration` keeps its values for each pipeline of its tests.
+- [x] `Duration` keeps its values for each pipeline of its tests.
 
 **Affected Files/Modules:**
 - `internal/pipeline/pipeline.go` — the result and the end of a pipeline.
