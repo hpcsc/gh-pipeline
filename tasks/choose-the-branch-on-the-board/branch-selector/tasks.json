@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the branches of a repository in the store at version 8",
       "language": "Go",
       "testable": true,

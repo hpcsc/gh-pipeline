@@ -35,7 +35,7 @@ func TestStore(t *testing.T) {
 			}, modesInFolderOf(t, path))
 		})
 
-		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs, jobs, pull requests, workflow files, deployments and backfills", func(t *testing.T) {
+		t.Run("the first open creates the tables of installations, repositories, deliveries, commits, runs, jobs, pull requests, workflow files, deployments, backfills, branches and the commits of branches", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 
 			openStore(t, path)
@@ -49,10 +49,36 @@ func TestStore(t *testing.T) {
 				tables = append(tables, table)
 			}
 			require.NoError(t, rows.Err())
-			require.Equal(t, []string{"backfills", "commits", "deliveries", "deployments", "installations", "jobs", "pull_requests", "repositories", "runs", "workflow_files"}, tables)
+			require.Equal(t, []string{"backfills", "branch_commits", "branches", "commits", "deliveries", "deployments", "installations", "jobs", "pull_requests", "repositories", "runs", "workflow_files"}, tables)
 		})
 
-		t.Run("a store of the current version keeps every row at open, also its commits, runs, workflow files, pull requests, deployments with their commits behind, deployed commits and deploy jobs, and backfills", func(t *testing.T) {
+		t.Run("a commit of a branch goes with its commit and with its branch, and a commit can be a commit of two branches once each", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, mergeCommit, nil, nil))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)},
+				{Name: "hotfix", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+			}))
+			operator := asOperator(t, path)
+			_, err := operator.Exec(`PRAGMA foreign_keys = ON;
+				INSERT INTO branch_commits (repository_id, branch, sha) VALUES
+					(718302541, 'release/1.2', '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b'),
+					(718302541, 'hotfix', '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b'),
+					(718302541, 'hotfix', '7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b')`)
+			require.NoError(t, err)
+			_, err = operator.Exec(`INSERT INTO branch_commits (repository_id, branch, sha) VALUES (718302541, 'hotfix', '7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b')`)
+			require.ErrorContains(t, err, "UNIQUE constraint failed")
+
+			_, err = operator.Exec(`PRAGMA foreign_keys = ON; DELETE FROM commits WHERE sha = '7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b'; DELETE FROM branches WHERE name = 'release/1.2'`)
+
+			require.NoError(t, err)
+			require.Equal(t, 1, rowsIn(t, path, "branch_commits"))
+		})
+
+		t.Run("a store of the current version keeps every row at open, also its commits, runs, workflow files, pull requests, deployments with their commits behind, deployed commits and deploy jobs, backfills and branches", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			first, err := store.Open(context.Background(), path)
 			require.NoError(t, err)
@@ -64,6 +90,9 @@ func TestStore(t *testing.T) {
 			require.NoError(t, first.KeepCommitsBehind(context.Background(), payments.ID, productionDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true}))
 			keepDeployedCommit(t, first, payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
 			require.NoError(t, first.KeepDeployJob(context.Background(), payments.ID, invoicesToWorkers.ID, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			require.NoError(t, first.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			release := pipeline.Branch{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}
+			require.NoError(t, first.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{release}))
 			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
 			require.NoError(t, first.Close())
 
@@ -72,6 +101,8 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
+			require.Equal(t, "main", defaultBranchIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Branch{release}, otherBranchesIn(t, opened, payments.ID))
 			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
 			require.Equal(t, []pipeline.Run{deployRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
@@ -99,7 +130,7 @@ func TestStore(t *testing.T) {
 			}, keptDeliveries(t, path))
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 7, versionOf(t, path))
+			require.Equal(t, 8, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1, before the pull requests, opens with its installations, repositories and deliveries as they were, no commit, run, job, pull request or backfill, and every repository to backfill", func(t *testing.T) {
@@ -116,7 +147,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 7, versionOf(t, path))
+			require.Equal(t, 8, versionOf(t, path))
 		})
 
 		t.Run("a store of an earlier version that holds pull requests opens with none, because the rebuild drops the table of pull requests too", func(t *testing.T) {
@@ -133,7 +164,7 @@ func TestStore(t *testing.T) {
 
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
-			require.Equal(t, 7, versionOf(t, path))
+			require.Equal(t, 8, versionOf(t, path))
 		})
 
 		t.Run("a store of version 2, before the workflow files, opens with no workflow file, its installations and repositories as they were, and every repository to backfill", func(t *testing.T) {
@@ -153,7 +184,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
 			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 7, versionOf(t, path))
+			require.Equal(t, 8, versionOf(t, path))
 		})
 
 		t.Run("a store of version 3, before the deployments, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, because the rebuild drops the table of deployments too", func(t *testing.T) {
@@ -176,7 +207,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 7, versionOf(t, path))
+			require.Equal(t, 8, versionOf(t, path))
 		})
 
 		t.Run("a store of version 4, before the commits behind, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the commits of the live deployments", func(t *testing.T) {
@@ -200,7 +231,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 7, versionOf(t, path))
+			require.Equal(t, 8, versionOf(t, path))
 		})
 
 		t.Run("a store of version 5, before the deploy jobs, opens with no deployment, no commit, run, workflow file or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the deploy job of each deployment", func(t *testing.T) {
@@ -224,7 +255,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 7, versionOf(t, path))
+			require.Equal(t, 8, versionOf(t, path))
 		})
 
 		t.Run("a store of version 6, before the run names, opens with no commit, run, job, workflow file, deployment or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the run name of each run", func(t *testing.T) {
@@ -248,7 +279,40 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 7, versionOf(t, path))
+			require.Equal(t, 8, versionOf(t, path))
+		})
+
+		t.Run("a store of version 7, before the branches, opens with no commit, run, job, workflow file, pull request, deployment, branch, commit of a branch or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the branches of each repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments, ledger)
+			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			require.NoError(t, first.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
+			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+			require.NoError(t, first.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, first.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}}))
+			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+			require.NoError(t, first.Close())
+			_, err = asOperator(t, path).Exec(`INSERT INTO branch_commits (repository_id, branch, sha) VALUES (718302541, 'release/1.2', '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b'); PRAGMA user_version = 7`)
+			require.NoError(t, err)
+
+			opened := openStore(t, path)
+
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, map[string]int{"workflow_files": 0, "pull_requests": 0, "deployments": 0, "branches": 0, "branch_commits": 0, "backfills": 0}, map[string]int{
+				"workflow_files": rowsIn(t, path, "workflow_files"),
+				"pull_requests":  rowsIn(t, path, "pull_requests"),
+				"deployments":    rowsIn(t, path, "deployments"),
+				"branches":       rowsIn(t, path, "branches"),
+				"branch_commits": rowsIn(t, path, "branch_commits"),
+				"backfills":      rowsIn(t, path, "backfills"),
+			})
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+			require.Len(t, keptDeliveries(t, path), 1)
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
+			require.Equal(t, 8, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1 keeps a pull request with its head commit and its runs after the open", func(t *testing.T) {
@@ -308,17 +372,17 @@ func TestStore(t *testing.T) {
 			installRepositories(t, first, payments)
 			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
 			require.NoError(t, first.Close())
-			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 8`)
+			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 9`)
 			require.NoError(t, err)
 			tables := tablesOf(t, path)
 
 			_, err = store.Open(context.Background(), path)
 
 			require.ErrorContains(t, err, "the server cannot open the store "+path)
-			require.ErrorContains(t, err, "version 8")
+			require.ErrorContains(t, err, "version 9")
 			require.Equal(t, tables, tablesOf(t, path))
 			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 2}, rowsOfCommits(t, path))
-			require.Equal(t, 8, versionOf(t, path))
+			require.Equal(t, 9, versionOf(t, path))
 		})
 
 		failedRebuilds := []struct {
@@ -4622,6 +4686,333 @@ func TestStore(t *testing.T) {
 		})
 	})
 
+	t.Run("keep default branch", func(t *testing.T) {
+		t.Run("keeps the name of the default branch of a repository, which the default branch gives", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), ledger.ID, "trunk"))
+
+			err := opened.KeepDefaultBranch(context.Background(), payments.ID, "main")
+
+			require.NoError(t, err)
+			require.Equal(t, map[int64]string{payments.ID: "main", ledger.ID: "trunk"}, map[int64]string{
+				payments.ID: defaultBranchIn(t, opened, payments.ID),
+				ledger.ID:   defaultBranchIn(t, opened, ledger.ID),
+			})
+		})
+
+		t.Run("a later keep replaces the default branch, and the branch that was the default stays as a branch with its newest run", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "master"))
+			master := pipeline.Branch{Name: "master", NewestRunAt: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{master}))
+
+			err := opened.KeepDefaultBranch(context.Background(), payments.ID, "main")
+
+			require.NoError(t, err)
+			require.Equal(t, "main", defaultBranchIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Branch{master}, otherBranchesIn(t, opened, payments.ID))
+		})
+
+		t.Run("a branch with a run that becomes the default branch keeps its newest run, and leaves the other branches with runs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "main", NewestRunAt: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}}))
+
+			err := opened.KeepDefaultBranch(context.Background(), payments.ID, "main")
+
+			require.NoError(t, err)
+			require.Equal(t, "main", defaultBranchIn(t, opened, payments.ID))
+			require.Empty(t, otherBranchesIn(t, opened, payments.ID))
+		})
+
+		t.Run("a keep for a repository that the store does not hold keeps nothing and gives no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepDefaultBranch(context.Background(), ledger.ID, "main")
+
+			require.NoError(t, err)
+			require.Equal(t, 0, rowsIn(t, path, "branches"))
+		})
+
+		t.Run("a keep that the store refuses gives an error that names the branch and the repository, and keeps nothing", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON branches BEGIN SELECT RAISE(ABORT, 'the store refuses the keep'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepDefaultBranch(context.Background(), payments.ID, "main")
+
+			require.ErrorContains(t, err, "the server cannot keep the default branch main of the repository 718302541")
+			require.Equal(t, 0, rowsIn(t, path, "branches"))
+		})
+
+		t.Run("a replace of the default branch that the store refuses keeps the default branch as it was", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "master"))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON branches BEGIN SELECT RAISE(ABORT, 'the store refuses the keep'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepDefaultBranch(context.Background(), payments.ID, "main")
+
+			require.ErrorContains(t, err, "the server cannot keep the default branch main of the repository 718302541")
+			require.Equal(t, "master", defaultBranchIn(t, opened, payments.ID))
+		})
+
+		t.Run("a store that refuses to take the default from the branch that was the default gives an error that names the branch and the repository, and keeps the default branch as it was", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "master"))
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE UPDATE ON branches BEGIN SELECT RAISE(ABORT, 'the store refuses the keep'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepDefaultBranch(context.Background(), payments.ID, "main")
+
+			require.ErrorContains(t, err, "the server cannot keep the default branch main of the repository 718302541")
+			require.Equal(t, "master", defaultBranchIn(t, opened, payments.ID))
+		})
+	})
+
+	t.Run("keep branches", func(t *testing.T) {
+		t.Run("keeps each branch with the time of its newest run, which the other branches with runs give", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			release := pipeline.Branch{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}
+			hotfix := pipeline.Branch{Name: "hotfix", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)}
+
+			err := opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{release, hotfix})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Branch{release, hotfix}, otherBranchesIn(t, opened, payments.ID))
+		})
+
+		t.Run("keeps the later of the time that the store holds and the given time, so the keep of an older run does not move a branch down", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)},
+				{Name: "hotfix", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+			}))
+
+			err := opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)},
+				{Name: "hotfix", NewestRunAt: time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)},
+			})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Branch{
+				{Name: "hotfix", NewestRunAt: time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)},
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)},
+			}, otherBranchesIn(t, opened, payments.ID))
+		})
+
+		t.Run("two names that differ only in case are two branches", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			upper := pipeline.Branch{Name: "Release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}
+			lower := pipeline.Branch{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)}
+
+			err := opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{upper, lower})
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Branch{upper, lower}, otherBranchesIn(t, opened, payments.ID))
+		})
+
+		t.Run("a kept branch has no time of a backfill, neither asked nor finished", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}})
+
+			require.NoError(t, err)
+			var asked, finished sql.NullString
+			require.NoError(t, asOperator(t, path).QueryRow(`SELECT backfill_asked_at, backfill_finished_at FROM branches WHERE repository_id = 718302541 AND name = 'release/1.2'`).Scan(&asked, &finished))
+			require.Equal(t, []sql.NullString{{}, {}}, []sql.NullString{asked, finished})
+		})
+
+		t.Run("a keep for a repository that the store does not hold keeps nothing and gives no error", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+
+			err := opened.KeepBranches(context.Background(), ledger.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}})
+
+			require.NoError(t, err)
+			require.Equal(t, 0, rowsIn(t, path, "branches"))
+		})
+
+		t.Run("a keep that the store refuses gives an error that names the repository, and keeps none of the branches", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`CREATE TRIGGER refuse BEFORE INSERT ON branches WHEN NEW.name = 'hotfix' BEGIN SELECT RAISE(ABORT, 'the store refuses the keep'); END`)
+			require.NoError(t, err)
+
+			err = opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)},
+				{Name: "hotfix", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+			})
+
+			require.ErrorContains(t, err, "the server cannot keep the branches of the repository 718302541")
+			require.Equal(t, 0, rowsIn(t, path, "branches"))
+		})
+
+		t.Run("a store that cannot read whether it holds the repository gives an error that names the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			_, err := asOperator(t, path).Exec(`PRAGMA foreign_keys = OFF; ALTER TABLE repositories RENAME TO repositories_aside`)
+			require.NoError(t, err)
+
+			err = opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}})
+
+			require.ErrorContains(t, err, "the server cannot keep the branches of the repository 718302541")
+		})
+	})
+
+	t.Run("default branch", func(t *testing.T) {
+		t.Run("a repository with no default branch in the store gives none, also when it has branches with runs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "main", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}}))
+
+			name, found, err := opened.DefaultBranch(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.False(t, found)
+			require.Empty(t, name)
+		})
+
+		t.Run("a store that cannot read the branches gives an error that names the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE branches RENAME TO branches_aside`)
+			require.NoError(t, err)
+
+			_, _, err = opened.DefaultBranch(context.Background(), payments.ID)
+
+			require.ErrorContains(t, err, "the server cannot read the default branch of the repository 718302541")
+		})
+	})
+
+	t.Run("other branches with runs since", func(t *testing.T) {
+		t.Run("gives the branches whose newest run is at or after the time, the newest run first, two of the same time in the order of their names, at most the count asked, and leaves out the default branch", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			since := time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{
+				{Name: "main", NewestRunAt: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)},
+				{Name: "hotfix-b", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+				{Name: "release/1.1", NewestRunAt: time.Date(2026, 10, 29, 8, 59, 59, 0, time.UTC)},
+				{Name: "hotfix-a", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)},
+				{Name: "release/1.0", NewestRunAt: since},
+			}))
+			require.NoError(t, opened.KeepBranches(context.Background(), ledger.ID, []pipeline.Branch{{Name: "ledger-only", NewestRunAt: time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)}}))
+
+			branches, err := opened.OtherBranchesWithRunsSince(context.Background(), payments.ID, since, 3)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Branch{
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)},
+				{Name: "hotfix-a", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+				{Name: "hotfix-b", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+			}, branches)
+			all, err := opened.OtherBranchesWithRunsSince(context.Background(), payments.ID, since, 10)
+			require.NoError(t, err)
+			require.Equal(t, []string{"release/1.2", "hotfix-a", "hotfix-b", "release/1.0"}, namesOf(all))
+		})
+
+		t.Run("a repository that leaves the store takes its branches with it, and has none when it joins again", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}}))
+			ledgerRelease := pipeline.Branch{Name: "release/2.0", NewestRunAt: time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)}
+			require.NoError(t, opened.KeepBranches(context.Background(), ledger.ID, []pipeline.Branch{ledgerRelease}))
+			keepDeliveries(t, opened, "leave", "join")
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "leave", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Removed: []github.Repository{payments}}))
+
+			require.NoError(t, opened.MarkWorkedWith(context.Background(), "join", github.InstallationChange{InstallationID: 52817394, Account: "octo-org", Added: []github.Repository{payments}}))
+
+			_, found, err := opened.DefaultBranch(context.Background(), payments.ID)
+			require.NoError(t, err)
+			require.False(t, found)
+			require.Empty(t, otherBranchesIn(t, opened, payments.ID))
+			require.Equal(t, []pipeline.Branch{ledgerRelease}, otherBranchesIn(t, opened, ledger.ID))
+		})
+
+		t.Run("a store that cannot read the branches gives an error that names the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			_, err := asOperator(t, path).Exec(`ALTER TABLE branches RENAME TO branches_aside`)
+			require.NoError(t, err)
+
+			branches, err := opened.OtherBranchesWithRunsSince(context.Background(), payments.ID, time.Time{}, 100)
+
+			require.Nil(t, branches)
+			require.ErrorContains(t, err, "the server cannot read the branches of the repository 718302541")
+		})
+
+		t.Run("a name of a branch that the store cannot read gives an error that names the repository, and no branches", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}}))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE branches RENAME TO branches_aside;
+				CREATE VIEW branches AS SELECT repository_id, NULL AS name, default_branch, newest_run_at FROM branches_aside`)
+			require.NoError(t, err)
+
+			branches, err := opened.OtherBranchesWithRunsSince(context.Background(), payments.ID, time.Time{}, 100)
+
+			require.Nil(t, branches)
+			require.ErrorContains(t, err, "the server cannot read the branches of the repository 718302541")
+		})
+
+		t.Run("a branch that the store cannot read after a branch that it read gives an error that names the repository, and no branches", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)},
+				{Name: "release/1.1", NewestRunAt: time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)},
+				{Name: "hotfix", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+			}))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE branches RENAME TO branches_aside;
+				CREATE VIEW branches AS SELECT repository_id, CASE WHEN name = 'hotfix' THEN json('not json') ELSE name END AS name, default_branch, newest_run_at FROM branches_aside`)
+			require.NoError(t, err)
+
+			branches, err := opened.OtherBranchesWithRunsSince(context.Background(), payments.ID, time.Time{}, 100)
+
+			require.Nil(t, branches)
+			require.ErrorContains(t, err, "the server cannot read the branches of the repository 718302541")
+		})
+
+		t.Run("a time of a branch in the store that is not a time gives an error that names the repository, and no branches", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}}))
+			_, err := asOperator(t, path).Exec(`UPDATE branches SET newest_run_at = 'yesterday'`)
+			require.NoError(t, err)
+
+			branches, err := opened.OtherBranchesWithRunsSince(context.Background(), payments.ID, time.Time{}, 100)
+
+			require.Nil(t, branches)
+			require.ErrorContains(t, err, "the server cannot read the branches of the repository 718302541")
+		})
+	})
+
 	t.Run("delete deliveries received before", func(t *testing.T) {
 		t.Run("deletes each delivery received before the time, worked or not, and the deliveries received at the time or after it stay", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
@@ -5005,6 +5396,27 @@ func installRepositories(t *testing.T, opened *store.Store, repositories ...gith
 	id := fmt.Sprintf("installed-%d", repositories[0].ID)
 	keepDeliveries(t, opened, id)
 	require.NoError(t, opened.MarkWorkedWith(context.Background(), id, github.InstallationChange{InstallationID: repositories[0].InstallationID, Account: repositories[0].Owner, Added: repositories}))
+}
+
+func defaultBranchIn(t *testing.T, opened *store.Store, repositoryID int64) string {
+	name, found, err := opened.DefaultBranch(context.Background(), repositoryID)
+	require.NoError(t, err)
+	require.True(t, found)
+	return name
+}
+
+func otherBranchesIn(t *testing.T, opened *store.Store, repositoryID int64) []pipeline.Branch {
+	branches, err := opened.OtherBranchesWithRunsSince(context.Background(), repositoryID, time.Time{}, math.MaxInt)
+	require.NoError(t, err)
+	return branches
+}
+
+func namesOf(branches []pipeline.Branch) []string {
+	var names []string
+	for _, branch := range branches {
+		names = append(names, branch.Name)
+	}
+	return names
 }
 
 func repositoriesToBackfillIn(t *testing.T, opened *store.Store) []github.Repository {

@@ -23,7 +23,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 7
+const version = 8
 
 const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2
 	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)
@@ -31,7 +31,7 @@ const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 
 
 var ErrHoldsInstallation = errors.New("the store holds an installation of a GitHub App")
 
-var backfillTables = []string{"deployments", "workflow_files", "pull_requests", "jobs", "runs", "commits", "backfills"}
+var backfillTables = []string{"branch_commits", "branches", "deployments", "workflow_files", "pull_requests", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -140,6 +140,26 @@ var schema = []string{
 		repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
 		finished_at TEXT NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS branches (
+		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		default_branch INTEGER NOT NULL,
+		newest_run_at TEXT,
+		backfill_asked_at TEXT,
+		backfill_finished_at TEXT,
+		PRIMARY KEY (repository_id, name)
+	)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS default_branch_of_repository ON branches (repository_id) WHERE default_branch = 1`,
+	`CREATE INDEX IF NOT EXISTS branches_by_newest_run ON branches (repository_id, newest_run_at DESC, name)`,
+	`CREATE TABLE IF NOT EXISTS branch_commits (
+		repository_id INTEGER NOT NULL,
+		branch TEXT NOT NULL,
+		sha TEXT NOT NULL,
+		PRIMARY KEY (repository_id, branch, sha),
+		FOREIGN KEY (repository_id, branch) REFERENCES branches (repository_id, name) ON DELETE CASCADE,
+		FOREIGN KEY (repository_id, sha) REFERENCES commits (repository_id, sha) ON DELETE CASCADE
+	)`,
+	`CREATE INDEX IF NOT EXISTS branch_commits_of_commit ON branch_commits (repository_id, sha)`,
 }
 
 type Store struct {
@@ -1102,6 +1122,89 @@ func (s *Store) contentsOfFiles(ctx context.Context, repositoryID int64, blobSHA
 		contents[blobSHA] = content
 	}
 	return contents, rows.Err()
+}
+
+func (s *Store) KeepDefaultBranch(ctx context.Context, repositoryID int64, name string) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		_, err := conn.ExecContext(ctx, `UPDATE branches SET default_branch = 0 WHERE repository_id = ? AND name != ? AND default_branch = 1`, repositoryID, name)
+		if err != nil {
+			return err
+		}
+		_, err = conn.ExecContext(ctx,
+			`INSERT INTO branches (repository_id, name, default_branch) SELECT id, ?, 1 FROM repositories WHERE id = ?
+				ON CONFLICT (repository_id, name) DO UPDATE SET default_branch = 1`,
+			name, repositoryID,
+		)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the default branch %s of the repository %d: %w", name, repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) KeepBranches(ctx context.Context, repositoryID int64, branches []pipeline.Branch) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		for _, branch := range branches {
+			_, err := conn.ExecContext(ctx,
+				`INSERT INTO branches (repository_id, name, default_branch, newest_run_at) SELECT id, ?, 0, ? FROM repositories WHERE id = ?
+					ON CONFLICT (repository_id, name) DO UPDATE SET newest_run_at = max(coalesce(branches.newest_run_at, ''), excluded.newest_run_at)`,
+				branch.Name, s.timeText(branch.NewestRunAt), repositoryID,
+			)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the branches of the repository %d: %w", repositoryID, err)
+	}
+	return nil
+}
+
+func (s *Store) DefaultBranch(ctx context.Context, repositoryID int64) (name string, found bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT name FROM branches WHERE repository_id = ? AND default_branch = 1`, repositoryID).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("the server cannot read the default branch of the repository %d: %w", repositoryID, err)
+	}
+	return name, true, nil
+}
+
+func (s *Store) OtherBranchesWithRunsSince(ctx context.Context, repositoryID int64, since time.Time, count int) ([]pipeline.Branch, error) {
+	branches, err := s.otherBranchesWithRunsSince(ctx, repositoryID, since, count)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the branches of the repository %d: %w", repositoryID, err)
+	}
+	return branches, nil
+}
+
+func (s *Store) otherBranchesWithRunsSince(ctx context.Context, repositoryID int64, since time.Time, count int) ([]pipeline.Branch, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT newest_run_at, name FROM branches WHERE repository_id = ? AND default_branch = 0 AND newest_run_at >= ? ORDER BY newest_run_at DESC, name LIMIT ?`,
+		repositoryID, s.timeText(since), count,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var branches []pipeline.Branch
+	for rows.Next() {
+		var branch pipeline.Branch
+		var newestRunAt string
+		if err := rows.Scan(&newestRunAt, &branch.Name); err != nil {
+			return nil, err
+		}
+		if branch.NewestRunAt, err = s.timeOf(newestRunAt); err != nil {
+			return nil, err
+		}
+		branches = append(branches, branch)
+	}
+	return branches, rows.Err()
 }
 
 func (s *Store) DeletePullRequest(ctx context.Context, repositoryID int64, number int) error {

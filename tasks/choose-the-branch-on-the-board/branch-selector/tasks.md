@@ -151,24 +151,24 @@ are the first with the branches of a repository and with the commits of a branch
 drops and creates the tables of the backfill on its first open, and every repository backfills again.
 
 **Acceptance Criteria:**
-- [ ] `KeepDefaultBranch` keeps the name of the default branch of a repository, and a later keep replaces it.
-- [ ] `KeepBranches` keeps each branch with the later of the time that the store holds and the given time, so the keep
+- [x] `KeepDefaultBranch` keeps the name of the default branch of a repository, and a later keep replaces it.
+- [x] `KeepBranches` keeps each branch with the later of the time that the store holds and the given time, so the keep
   of an older run does not move a branch down.
-- [ ] A keep for a repository that the store does not hold keeps nothing and gives no error.
-- [ ] `DefaultBranch` gives the name, and found = false for a repository with no default branch in the store.
-- [ ] `BranchesWithRunsSince` gives the branches whose newest run is at or after the given time, the newest run first,
+- [x] A keep for a repository that the store does not hold keeps nothing and gives no error.
+- [x] `DefaultBranch` gives the name, and found = false for a repository with no default branch in the store.
+- [x] `BranchesWithRunsSince` gives the branches whose newest run is at or after the given time, the newest run first,
   two of the same time in the order of their names, at most the count asked, and leaves out the default branch.
-- [ ] A repository that leaves the store takes its branches with it.
-- [ ] The first open creates the table `branches`, keyed by the repository and the name, and the table
+- [x] A repository that leaves the store takes its branches with it.
+- [x] The first open creates the table `branches`, keyed by the repository and the name, and the table
   `branch_commits`, keyed by the repository, the branch and the SHA. A row of `branch_commits` goes with its commit and
   with its branch. `branches` has two times of the backfill of a branch, when a viewer asked for it and when it
   finished, empty for each branch that this change keeps.
-- [ ] A store of version 7 opens with no commit, run, job, workflow file, pull request, deployment, branch or backfill,
+- [x] A store of version 7 opens with no commit, run, job, workflow file, pull request, deployment, branch or backfill,
   its installations, repositories and deliveries as they were, every repository to backfill, and version 8. A store of
   version 8 keeps its branches at open.
-- [ ] A store whose version is above 8 is refused with a message that names the file and its version, and the open
+- [x] A store whose version is above 8 is refused with a message that names the file and its version, and the open
   changes nothing in it.
-- [ ] A store that refuses a write of a branch, which a test makes with a trigger, gives an error that names the
+- [x] A store that refuses a write of a branch, which a test makes with a trigger, gives an error that names the
   repository.
 
 **Affected Files/Modules:**
