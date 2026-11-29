@@ -52,8 +52,8 @@ Story acceptance criteria that this change covers:
   `internal/store/store.go`, `internal/server/backfiller.go` and `internal/server/commits_view.go` at the start of the
   run for the names and the lines.
 - When those names are not on `main` at the start, the backfill of a branch is not on `main`: stop and ask.
-- `internal/store/store.go` (line numbers of cb0855c): `KeepPush` (`:369-388`) keeps the commits of a push and the runs
-  of its newest commit in one write; `KeepDeployedCommit` (`:945-960`) keeps only for a row that the store holds when it
+- `internal/store/store.go` (line numbers of e2b9571): `KeepPush` (`:370-389`) keeps the commits of a push and the runs
+  of its newest commit in one write; `KeepDeployedCommit` (`:946-961`) keeps only for a row that the store holds when it
   writes, and says whether it kept. A check outside the write lock must not lead to a keep that can insert (learning "A
   worker check outside the write lock must not lead to a keep that can insert").
 - `internal/github/branch_change.go:16-35`: `ReadBranchChange` gives the repository and the branch of a push to any
@@ -102,14 +102,14 @@ of the newest commit, in one write, and says whether it kept them. It gives the 
 - `internal/store/store_test.go` — each criterion above.
 
 **Patterns to Follow:**
-- `internal/store/store.go:369-388`
-- `internal/store/store.go:945-960`
-- `internal/store/store.go:1326-1344`
+- `internal/store/store.go:370-389`
+- `internal/store/store.go:946-961`
+- `internal/store/store.go:1327-1345`
 
 **Testable:** Yes — the tests are written in this task.
 
-**Certainty:** high — `internal/store/store.go:369-388` keeps the commits of a push with the runs of its newest commit in
-one write, and `:945-960` keeps only for a row that it holds and says so.
+**Certainty:** high — `internal/store/store.go:370-389` keeps the commits of a push with the runs of its newest commit in
+one write, and `:946-961` keeps only for a row that it holds and says so.
 
 **Blast radius:** low — writes that keep rows only, for a branch that a viewer backfilled.
 
@@ -260,13 +260,13 @@ what a refused read does.
   Page of a Repository" and "Updates With No Reload".
 
 **Patterns to Follow:**
-- `docs/server.md:1392-1468`
-- `docs/server.md:1640-1700`
-- `docs/server.md:2128-2138`
+- `docs/server.md:1396-1472`
+- `docs/server.md:1644-1704`
+- `docs/server.md:2133-2143`
 
 **Testable:** No — documentation only.
 
-**Certainty:** high — `docs/server.md:1392-1468` tells a push to the default branch and a push to the branch of a live
+**Certainty:** high — `docs/server.md:1396-1472` tells a push to the default branch and a push to the branch of a live
 deployment.
 
 **Blast radius:** low — documentation only.

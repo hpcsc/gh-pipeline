@@ -56,8 +56,8 @@
       "certainty": "high",
       "blast_radius": "low",
       "patterns_to_follow": [
-        "docs/server.md:1296-1345",
-        "docs/server.md:1640-1665"
+        "docs/server.md:1298-1349",
+        "docs/server.md:1644-1669"
       ],
       "depends_on": [2],
       "affected_files": [

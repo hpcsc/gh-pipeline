@@ -50,7 +50,7 @@ Story acceptance criteria that this change covers:
 
 ## Codebase Context
 
-- On `main` before this change, the store holds the tables `branches` and `branch_commits` of version 8.
+- On `main` before this change, the store holds the tables `branches` and `branch_commits`, at version 8 or 9.
   `branch_commits` is keyed by the repository, the branch and the SHA, and a row goes with its commit and with its
   branch; no write fills it yet. `branches` has the two times of the backfill of a branch, when a viewer asked for it
   and when it finished, both empty. `Store.DefaultBranch` and `Store.BranchesWithRunsSince` give the default branch and
@@ -59,15 +59,16 @@ Story acceptance criteria that this change covers:
   name outside the selector, and says that the board holds no commit of a branch other than the default branch. Read
   `internal/store/store.go`, `internal/server/commits_view.go` and `internal/server/templates/commits.html` at the start
   of the run for the lines.
-- When the store does not hold these tables at the start, the schema of version 8 is not on `main`: stop and ask.
-- `internal/store/store.go` (line numbers of cb0855c): `KeepCommit` and `keepCommit` (`:359-400`) keep a commit of the
-  default branch with its runs and files in one step; `keepCommitOffDefaultBranch` (`:402-412`) keeps a commit that is
-  not a commit of the default branch and keeps the flag of a commit that it held; `Commits` (`:641-668`) gives the
-  commits of the default branch newest first; `Commit` (`:670-687`) gives a `HeldCommit` with `OnDefaultBranch`
-  (`internal/store/held_commit.go`); `RepositoriesToBackfill`, `MarkToBackfill` and `MarkBackfilled` (`:308-357`) mark
+- When the store does not hold these tables at the start, the schema of the branches is not on `main`: stop and ask.
+  This change moves no version of the store.
+- `internal/store/store.go` (line numbers of e2b9571): `KeepCommit` and `keepCommit` (`:360-401`) keep a commit of the
+  default branch with its runs and files in one step; `keepCommitOffDefaultBranch` (`:403-413`) keeps a commit that is
+  not a commit of the default branch and keeps the flag of a commit that it held; `Commits` (`:642-669`) gives the
+  commits of the default branch newest first; `Commit` (`:671-688`) gives a `HeldCommit` with `OnDefaultBranch`
+  (`internal/store/held_commit.go`); `RepositoriesToBackfill`, `MarkToBackfill` and `MarkBackfilled` (`:309-358`) mark
   a backfill and check that the store still holds what it kept. Three statements remove commits that are not commits
-  of the default branch: `oldHeadCommitStatement` (`:1404-1412`), `unneededCommitsStatement` (`:1414-1421`) and
-  `unneededCommitsOfTrimmedDeploymentsStatement` (`:1423-1431`). Each must leave a commit of a backfilled branch.
+  of the default branch: `oldHeadCommitStatement` (`:1405-1413`), `unneededCommitsStatement` (`:1415-1422`) and
+  `unneededCommitsOfTrimmedDeploymentsStatement` (`:1424-1432`). Each must leave a commit of a backfilled branch.
 - `internal/server/backfiller.go`: `backfillEach` (`:85-100`) backfills each repository that needs it, one at a time,
   at start, on a signal and every hour; `keep` (`:118-158`) reads the last 50 commits of the default branch, the runs
   of each commit with the days to keep runs, and the workflow files of their paths, and keeps each commit in one step;
@@ -80,9 +81,9 @@ Story acceptance criteria that this change covers:
 - `internal/server/server.go`: `newWithGitHubApp` (`:119-167`) and `newInLocalMode` (`:169-208`) make the views with
   `handleViews` before they make the backfiller, so the views cannot yet signal it. `updates.send`
   (`internal/server/updates.go:92-96`) sends an update to each open page of a repository.
-- `internal/server/commits_view.go`: `pushesOf` (`:151-164`) gives `pipeline.Pushes` the commits of the default branch;
-  `pushRowsOf` (`:192-203`) makes the rows; `selectedCommitOf` (`:224-262`) gives the start point "Pull request #N" to a
-  commit that is not a commit of the default branch and that an open pull request has as its head commit (`:256-259`).
+- `internal/server/commits_view.go`: `pushesOf` (`:150-163`) gives `pipeline.Pushes` the commits of the default branch;
+  `pushRowsOf` (`:191-202`) makes the rows; `selectedCommitOf` (`:223-261`) gives the start point "Pull request #N" to a
+  commit that is not a commit of the default branch and that an open pull request has as its head commit (`:255-258`).
 - `internal/pipeline/push.go:15` takes the commits and runs of any list, so the rule of the pushes over the first-parent
   chain needs no change for a branch (learning "The runs of a commit include the push runs of its other branches").
 - `internal/poll/fake_github_test.go:267-269` answers the newest commit of a branch; the fake of `internal/server` has
@@ -131,15 +132,15 @@ branch backfilled. The removals of commits leave each commit of a backfilled bra
 - `internal/store/store_test.go` — each keep, read, mark and removal.
 
 **Patterns to Follow:**
-- `internal/store/store.go:359-412`
-- `internal/store/store.go:641-687`
-- `internal/store/store.go:308-357`
-- `internal/store/store.go:1404-1431`
+- `internal/store/store.go:360-413`
+- `internal/store/store.go:642-688`
+- `internal/store/store.go:309-358`
+- `internal/store/store.go:1405-1432`
 - `internal/store/held_commit.go`
 
 **Testable:** Yes — the tests are written in this task.
 
-**Certainty:** medium — `internal/store/store.go:402-412` keeps a commit off the default branch and `:324-357` marks a
+**Certainty:** medium — `internal/store/store.go:403-413` keeps a commit off the default branch and `:325-358` marks a
 backfill done; the variation is the membership of a commit in a branch beside the flag of the default branch, which
 three removals must read.
 
@@ -244,15 +245,15 @@ board reads its commits. A page that shows a backfilled branch lists its pushes 
 - `internal/server/server.go` — the views get the signal of the backfiller in each mode.
 
 **Patterns to Follow:**
-- `internal/server/commits_view.go:151-164`
-- `internal/server/commits_view.go:192-262`
+- `internal/server/commits_view.go:150-163`
+- `internal/server/commits_view.go:191-261`
 - `internal/server/commits_view_test.go:651-700`
 - `internal/server/commits_view_test.go:813-880`
-- `internal/server/commits_view_test.go:1944-1993`
+- `internal/server/commits_view_test.go:1983-2032`
 
 **Testable:** Yes — the tests are written in this task.
 
-**Certainty:** high — `internal/server/commits_view.go:151-164` builds the pushes of the default branch with
+**Certainty:** high — `internal/server/commits_view.go:150-163` builds the pushes of the default branch with
 `pipeline.Pushes` from the commits of the store, and the list of a branch gives the same rule its commits.
 
 **Blast radius:** high — a page that a signed-in viewer opens with a GET starts reads of GitHub, about 452 calls for a
@@ -293,15 +294,15 @@ branch waits and the pushes after the update.
 - `docs/design.md` — "The Data From GitHub", "Webhooks" and "The Store".
 
 **Patterns to Follow:**
-- `docs/server.md:1875-1948`
-- `docs/server.md:2050-2066`
-- `docs/server.md:772-887`
+- `docs/server.md:1879-1952`
+- `docs/server.md:2054-2070`
+- `docs/server.md:773-888`
 - `docs/design.md:38-55`
 - `docs/design.md:392-421`
 
 **Testable:** No — documentation only.
 
-**Certainty:** high — `docs/server.md:1875-1948` tells the backfill of a repository with its reads, stops and log lines.
+**Certainty:** high — `docs/server.md:1879-1952` tells the backfill of a repository with its reads, stops and log lines.
 
 **Blast radius:** low — documentation only.
 

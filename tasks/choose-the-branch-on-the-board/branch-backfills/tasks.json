@@ -12,10 +12,10 @@
       "certainty": "medium",
       "blast_radius": "high",
       "patterns_to_follow": [
-        "internal/store/store.go:359-412",
-        "internal/store/store.go:641-687",
-        "internal/store/store.go:308-357",
-        "internal/store/store.go:1404-1431",
+        "internal/store/store.go:360-413",
+        "internal/store/store.go:642-688",
+        "internal/store/store.go:309-358",
+        "internal/store/store.go:1405-1432",
         "internal/store/held_commit.go"
       ],
       "depends_on": [],
@@ -57,11 +57,11 @@
       "certainty": "high",
       "blast_radius": "high",
       "patterns_to_follow": [
-        "internal/server/commits_view.go:151-164",
-        "internal/server/commits_view.go:192-262",
+        "internal/server/commits_view.go:150-163",
+        "internal/server/commits_view.go:191-261",
         "internal/server/commits_view_test.go:651-700",
         "internal/server/commits_view_test.go:813-880",
-        "internal/server/commits_view_test.go:1944-1993"
+        "internal/server/commits_view_test.go:1983-2032"
       ],
       "depends_on": [1, 2],
       "affected_files": [
@@ -80,9 +80,9 @@
       "certainty": "high",
       "blast_radius": "low",
       "patterns_to_follow": [
-        "docs/server.md:1875-1948",
-        "docs/server.md:2050-2066",
-        "docs/server.md:772-887",
+        "docs/server.md:1879-1952",
+        "docs/server.md:2054-2070",
+        "docs/server.md:773-888",
         "docs/design.md:38-55",
         "docs/design.md:392-421"
       ],

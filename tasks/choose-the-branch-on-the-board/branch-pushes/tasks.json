@@ -12,9 +12,9 @@
       "certainty": "high",
       "blast_radius": "low",
       "patterns_to_follow": [
-        "internal/store/store.go:369-388",
-        "internal/store/store.go:945-960",
-        "internal/store/store.go:1326-1344"
+        "internal/store/store.go:370-389",
+        "internal/store/store.go:946-961",
+        "internal/store/store.go:1327-1345"
       ],
       "depends_on": [],
       "affected_files": [
@@ -91,9 +91,9 @@
       "certainty": "high",
       "blast_radius": "low",
       "patterns_to_follow": [
-        "docs/server.md:1392-1468",
-        "docs/server.md:1640-1700",
-        "docs/server.md:2128-2138"
+        "docs/server.md:1396-1472",
+        "docs/server.md:1644-1704",
+        "docs/server.md:2133-2143"
       ],
       "depends_on": [4],
       "affected_files": [

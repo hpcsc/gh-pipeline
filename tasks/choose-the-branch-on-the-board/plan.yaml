@@ -3,9 +3,10 @@
 # deliver-story reads this to scaffold worktrees and launch /implement per wave.
 # Delivery is trunk: each deliverable lands on main before its dependents start, with no pull request.
 #
-# Findings behind the cut (scheduling metadata; none of this reaches a commit). Checked on main at cb0855c:
+# Findings behind the cut (scheduling metadata; none of this reaches a commit). Checked on main at e2b9571, after json-document
+# (US-004) and board-exact-links (US-012) landed:
 # - The store knows no branch other than the default branch. The table commits has only the flag on_default_branch
-#   (internal/store/store.go:57-66); Store.Commits gives only commits of the default branch (:641-668). The table
+#   (internal/store/store.go:57-66); Store.Commits gives only commits of the default branch (:642-669). The table
 #   repositories has no default branch (:41-46): the backfill reads it from GitHub each time (backfiller.go:125) and
 #   keeps it nowhere. The table runs has no head branch, and the keeper keeps no run of a commit that the store does
 #   not hold (internal/server/keeper.go:43-49), so the store cannot list the branches of the runs today.
@@ -19,16 +20,16 @@
 #   (internal/github/client.go:620-649, and the learning "GitHub answers of runs, compare and check suites"). A run of a
 #   push of a tag has the name of the tag as its head branch, and a workflow_run run has the head branch of the default
 #   branch when a pull request run starts it (learning).
-# - The page of a repository and of a commit is one handler (internal/server/commits_view.go:55-149) for two routes
-#   (server.go:302-303). Its fetch on each update uses ShownPath (:134-137, commits.html:108). The zoom is a control
+# - The page of a repository and of a commit is one handler (internal/server/commits_view.go:54-148) for two routes
+#   (server.go:302-303). Its fetch on each update uses ShownPath (:133-136, commits.html:108). The zoom is a control
 #   with no script outside the parts that an update swaps (commits.html:41-54, :141-142). The views are made before the
 #   backfiller in both modes (server.go:142 and :147, :196 and :199), and the backfiller sends no update.
 # - pipeline.Pushes (internal/pipeline/push.go:15) takes any list of commits with parents and runs, so the rule of the
 #   pushes over the first-parent chain serves a branch with no change.
-# - Three statements remove commits that are not commits of the default branch (store.go:1404-1431). A commit of another
+# - Three statements remove commits that are not commits of the default branch (store.go:1405-1432). A commit of another
 #   branch must not leave the store through them.
-# - The store is at version 6 (store.go:26). US-012 board-exact-links takes version 7 and is almost done in its
-#   worktree (2d8c9af). US-011 commit-timeline also moves the version (jobs.created_at).
+# - The store is at version 7 (store.go:26), the first with the run name of a run (board-exact-links, 8d1ca79). US-011
+#   commit-timeline also moves the version, for the creation time of a job.
 #
 # Plan choices (the story leaves them open; each is in the tasks and the designs, for the plan gate):
 #  1. "A branch with a run" is a branch that a run of the event push or workflow_dispatch names as its head branch. A
@@ -65,9 +66,10 @@
 #     before read, shared with the read of the branches of live deployments. A refused read marks the branch, not the
 #     repository, to backfill.
 # 10. One version of the store for the whole story: branch-selector creates the tables branches and branch_commits at
-#     version 8, with the two times of the backfill of a branch in branches. branch_commits and those two times stay
-#     empty until branch-backfills. So a board that runs between the deliverables rebuilds its store once, and only one
-#     deliverable meets the version changes of US-012 and US-011.
+#     the version after the one on main when its run starts: 8 on main at e2b9571, or 9 when US-011 commit-timeline
+#     landed version 8 first. branches holds the two times of the backfill of a branch. branch_commits and those two
+#     times stay empty until branch-backfills. So a board that runs between the deliverables rebuilds its store once
+#     for this story, and only one deliverable of it meets the version change of US-011.
 #
 # Rate limit (for the plan gate): branch-selector adds 2 calls, at most 20, to each backfill of a repository.
 # branch-backfills costs about 452 calls for the first selection of a branch of 50 commits with 4 runs from 4 workflow
@@ -77,60 +79,71 @@
 # when the branch moved.
 #
 # Files that this story shares with the plans of other stories. Each deliverable rebases onto what landed before it.
+# The line numbers are those of main at e2b9571.
 #
-# US-012, board-exact-links (running now; its commits are in its worktree). branch-selector starts after it lands.
-# - internal/store/store.go and store_test.go: board-exact-links adds the column run_name and version 7; branch-selector
-#   takes version 8 and changes the same version line (:26), the schema (:36-142) and the version tests (:89-229,
-#   :280-298). branch-backfills and branch-pushes add methods and change the removals of commits (:1404-1431), lines
-#   that board-exact-links does not change.
-# - internal/server/setup_test.go and internal/poll/fake_github_test.go: board-exact-links adds display_title to runJSON
-#   (:1369-1375 and :435-441); new-run-branches adds head_branch to the same map. branch-selector and branch-backfills
-#   add methods of fakeGitHub (other lines).
-# - internal/server/worker_test.go and internal/poll/repository_poller_test.go: board-exact-links gives the runs of the
-#   recorded payloads a run name (worker_test.go:3118-3139, repository_poller_test.go:3317-3330); new-run-branches and
-#   branch-pushes add tests to the groups of runs, of pushes and of branches.
-# - internal/server/backfiller_test.go: board-exact-links changes two lines; branch-selector and branch-backfills add
-#   tests.
-# - internal/server/commits_view_test.go: board-exact-links adds a test of an exact link to the group of the graph;
-#   branch-selector changes the tests of the heading of the list (:651, :697) and adds the group of the selector;
-#   branch-backfills adds the tests of the list of a branch.
-# - docs/server.md: board-exact-links changes "The Store" (:486 and the versions at :557-572), the bullets of the graph
-#   (:1015-1026, :1067-1068), the row of workflow_run (:1298) and "The Calls to GitHub" (:2168-2176). branch-selector
-#   changes the same sentence of the versions; new-run-branches changes the row of workflow_run and :1338-1344.
-# - docs/design.md: board-exact-links changes the row runs of "The Store" (:418), "The Board" (:462) and "The Upstream
-#   Run"; branch-backfills adds rows to "The Store" and "The Data From GitHub" and a bullet to "Webhooks".
+# The store version (the one collision that each plan must plan for). branch-selector of this plan and commit-timeline
+# of US-011 (tasks/see-the-runs-of-a-commit-on-a-timeline/plan.yaml) both move const version in
+# internal/store/store.go (:26). Each takes the version after the one on main when its run starts: 8, or 9 when the
+# other one landed first. The second to land changes its rebuild test (store_test.go:230-253 is the precedent), its
+# refusal of a newer version (:304-332), the versions sentence of "The Store" in docs/server.md (:557-573) and each of
+# its own criteria that names the number. No other deliverable of this plan moves the version.
 #
-# US-004, json-document (running now).
-# - internal/server/commits_view.go: json-document changes the address of a job in newShownJobBox (:504-507);
-#   branch-selector changes show (:55-149) and the address helpers (:264-274); branch-backfills changes pushesOf
-#   (:151-164), pushRowsOf (:192-203) and the start point in selectedCommitOf (:256-259). Different lines.
-# - Not shared: internal/pipeline/run.go (the branch of a run goes on github.RunOfCommit, not on pipeline.Run),
-#   internal/cli and docs/cli.md.
+# US-012 board-exact-links and US-004 json-document landed (2d8c9af and e55b10b). This plan reads main after both:
+# version 7 with the column run_name, runJSON with display_title in both fakes, Run.JobURL in internal/pipeline/run.go,
+# and newShownJobBox with run.JobURL in internal/server/commits_view.go. No deliverable of this plan changes the lines
+# that they changed, apart from the version (above) and runJSON: new-run-branches adds head_branch to the map of
+# runJSON (internal/server/setup_test.go:1369-1375, internal/poll/fake_github_test.go:435-441) that holds display_title.
 #
-# US-011, "See the runs of a commit on a timeline" (tasks/see-the-runs-of-a-commit-on-a-timeline/plan.yaml, planned at
-# the same time; deliverables viewer-time-zone, commit-timeline and reached-environments).
-# - internal/store/store.go and store_test.go: commit-timeline adds the column created_at of jobs and moves the version.
-#   branch-selector and commit-timeline both move the version from the one that main holds; the one that lands second
-#   takes the next number, 9, and changes its rebuild test and the versions sentence of docs/server.md to match.
-# - internal/server/commits_view.go: viewer-time-zone changes shownTimeLayout (:23) and the time in pushRowsOf (:198),
-#   the function that branch-backfills changes for the address of a row; commit-timeline and reached-environments
-#   change selectedCommit (:362-374) and selectedCommitOf (:224-262), where branch-backfills changes the start point
-#   (:256-259). branch-selector changes show (:55-149).
-# - internal/server/templates/commits.html: viewer-time-zone changes the time of a row (:114); commit-timeline changes
-#   the follow line (:108) and the parts under the header (:141-153); reached-environments changes the header
-#   (:130-140). branch-selector changes the heading and the note of the list (:111, :119) and adds the selector beside
-#   it, outside the parts that an update swaps; branch-backfills changes the note of the list (:119).
-# - internal/server/commits_view_test.go: each deliverable of both stories that changes the page.
+# US-011, "See the runs of a commit on a timeline" (deliverables viewer-time-zone, commit-timeline and
+# reached-environments), from its plan and from its planner:
+# - internal/store/store.go and store_test.go: commit-timeline adds the column created_at of jobs and moves the version
+#   (above). branch-backfills and branch-pushes change other methods and the removals of commits (:1405-1432).
+# - internal/server/commits_view.go: viewer-time-zone changes shownTimeLayout (:22) and one line of pushRowsOf (:197),
+#   next to the address of a row that branch-backfills changes in pushRowsOf (:191-202); commit-timeline and
+#   reached-environments change selectedCommit (:361-373) and selectedCommitOf (:223-261), where branch-backfills
+#   changes the start point (:255-258). US-011 does not change show or pushesOf; branch-selector changes show (:54-148)
+#   and the address helpers (:263-273), branch-backfills changes pushesOf (:150-163). US-011 puts its new shown types
+#   in the new file internal/server/timeline.go.
+# - internal/server/templates/commits.html: viewer-time-zone changes the time of a push row (:114); commit-timeline
+#   adds #timeline to the follow line (:108) and changes the parts under the header (:141-153); reached-environments
+#   changes the header (:130-140). branch-selector changes the heading and the note of the list (:111, :119) and adds
+#   the selector outside the parts that an update swaps, not on the follow line; branch-backfills changes the note of
+#   the list (:119).
+# - internal/server/commits_view_test.go: viewer-time-zone changes the first test of the group pushes (:272-290);
+#   commit-timeline and reached-environments change the header tests and add the group timeline. branch-selector
+#   changes the tests of the heading of the list (:651, :697) and adds the group of the selector; branch-backfills adds
+#   the tests of the list of a branch.
+# - internal/server/backfiller_test.go: commit-timeline changes the job fixtures of ciRunAt and deployRunAt
+#   (:2373-2412); branch-selector and branch-backfills add tests and change no fixture.
 # - internal/server/setup_test.go: commit-timeline changes jobJSON (:1377-1379), the lines after runJSON, which
-#   new-run-branches changes.
+#   new-run-branches changes; branch-selector and branch-backfills add methods of fakeGitHub.
 # - internal/server/worker_test.go and internal/poll/repository_poller_test.go: commit-timeline changes the jobs of the
 #   workflow_job tests and the test of the creation time of a job (repository_poller_test.go:1612-1640);
 #   new-run-branches and branch-pushes add tests.
-# - docs/server.md: viewer-time-zone changes the bullet of a push in "The Page of a Repository" (:798), where
+# - docs/server.md: viewer-time-zone changes the bullet of a push in "The Page of a Repository" (:799), where
 #   branch-selector and branch-backfills add the selector and the list of a branch; commit-timeline changes "The Store"
-#   and "Updates With No Reload" (:900-910), where branch-selector adds that the fetch keeps the branch.
-# - docs/design.md: commit-timeline changes the row jobs of "The Store" (:419); branch-backfills adds rows to the same
-#   table.
+#   (the jobs row :487 and the versions :557-573) and "Updates With No Reload" (:889-949), where branch-selector adds
+#   that the fetch keeps the branch and branch-backfills adds the update at the end of the backfill of a branch.
+# - docs/design.md: commit-timeline changes the row jobs of "The Store"; branch-backfills adds rows to the same table.
+# - Not shared: US-011 changes no keeper.go, server.go or backfiller.go; this plan changes no timeline.go,
+#   environments_view.go, environments.html or board.js.
+#
+# US-010, "See why each run started and how the board found each link" (planned at the same time by plan-us-010; its
+# plan was not written when this one was). It adds the panels of a selected run and a selected job, and a switch "Show
+# how links are found" that labels each line of the graph. Expected to share, from its criteria:
+# - internal/server/commits_view.go: the selected run and job of the page of a commit (selectedCommit, selectedCommitOf
+#   and the shown run and job boxes), and the address of the page when a run or a job is selected in it. Each link that
+#   US-010 adds to the page of a commit must keep the query branch of branch-selector, and each link of this plan keeps
+#   only the query branch.
+# - internal/server/templates/commits.html: the panels under the graph and the switch, which like the zoom stands
+#   outside the parts that an update swaps, beside the selector of branch-selector.
+# - internal/server/commits_view_test.go.
+# - docs/server.md: "The Page of a Commit" and "The Graph", where branch-backfills changes the start point of a commit
+#   of a backfilled branch.
+# - docs/design.md: "The Board".
+# - Not shared: internal/layout/graph.go, which no deliverable of this plan changes. When US-010 needs the creation time
+#   of a job (the wait of each job of a matrix), it reads the column of US-011 commit-timeline, or moves the version as
+#   the section on the store version above says.
 #
 # Live checks for a person on a real machine (no test can make them):
 # - A repository with a release branch: the selector lists it after the backfill, its first selection lists the same 50
@@ -140,7 +153,8 @@
 #   tag, and its page says that GitHub holds no such branch.
 # - GET /repos/{owner}/{repo}/actions/runs with both event and created: the bound of 1,000 runs holds for this filter
 #   too (checked live only for branch and created).
-# - The first start of a board of version 8 on a store of version 7: it backfills each repository again.
+# - The first start of a board with the version of branch-selector on a store of the version before: it backfills each
+#   repository again.
 #
 # Sizing notes (weighted files: Full counts 1, Low counts 1, None counts 0; test and doc files count as modified):
 # - The story as one deliverable: 17 tasks, 5 criteria and about 30 weighted files. Above every bound, so it is cut.
@@ -190,10 +204,10 @@
 #   on the local main, between two lands of this story, and no push to origin comes between them. The Boundaries of
 #   branch-backfills name it.
 #
-# High blast radius: branch-selector (a schema migration: the first start on version 8 drops and creates the tables of
-# the backfill and backfills every repository again, and a server of version 7 then refuses the store) and
-# branch-backfills (the three removals of commits decide which commits leave the store, and a page GET starts about 452
-# calls to GitHub). No deliverable is low certainty.
+# High blast radius: branch-selector (a schema migration: the first start on its new version, 8 or 9, drops and creates
+# the tables of the backfill and backfills every repository again, and a server of the version before then refuses the
+# store) and branch-backfills (the three removals of commits decide which commits leave the store, and a page GET
+# starts about 452 calls to GitHub). No deliverable is low certainty.
 #
 # Order and the files of this story that two deliverables share:
 # - branch-backfills and new-run-branches run in wave 2 at the same time. Both change internal/server/setup_test.go
@@ -215,8 +229,8 @@ deliverables:
     base: main
     wave: 1
     depends_on: []
-    certainty: medium # commit 8713616 moved the store version with its rebuild test, internal/server/backfiller.go:254-305 reads a bounded GitHub list with a 404 that gives none, internal/github/client.go:620-649 reads runs with the filter created, and the zoom of commits.html:142 is a control with no script; the variation is a page that takes a branch from its query and keeps it in each link and in the fetch of each update, and two lists of runs by event that give one value for each branch
-    blast_radius: high # a schema migration: the first start of each board on version 8 drops and creates the tables of the backfill and backfills every repository again, at the cost of calls to GitHub, and a server of version 7 then refuses the store
+    certainty: medium # commit 8d1ca79 moved the store version from 6 to 7 with its rebuild test, internal/server/backfiller.go:254-305 reads a bounded GitHub list with a 404 that gives none, internal/github/client.go:620-649 reads runs with the filter created, and the zoom of commits.html:142 is a control with no script; the variation is a page that takes a branch from its query and keeps it in each link and in the fetch of each update, and two lists of runs by event that give one value for each branch
+    blast_radius: high # a schema migration: the first start of each board on its new version (8, or 9 when US-011 commit-timeline moved the version first) drops and creates the tables of the backfill and backfills every repository again, at the cost of calls to GitHub, and a server of the version before then refuses the store
     tasks: tasks/choose-the-branch-on-the-board/branch-selector/tasks.md
     status: pending
   - id: branch-backfills

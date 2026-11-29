@@ -68,8 +68,8 @@ Story acceptance criteria that this change covers:
   only with a run from GitHub, so a new field of `RunOfCommit` that the store does not keep makes no keep at each pass;
   `Store.RunsNotCompleted` gives runs with no branch.
 - The fakes of GitHub serve runs through `runJSON` (`internal/server/setup_test.go:1369-1375`,
-  `internal/poll/fake_github_test.go:435-441`) with no `head_branch`, and `main` can hold `display_title` in the same
-  maps at the start; this change adds `head_branch` to them.
+  `internal/poll/fake_github_test.go:435-441`) with `display_title` and no `head_branch`; this change adds `head_branch` to
+  the same maps.
 - `internal/server/worker_test.go:181-200` checks that a delivery of a commit that the store does not hold reads nothing
   and counts as worked; `:3118-3139` and `internal/poll/repository_poller_test.go:3317-3330` hold the runs of the
   recorded payloads.
@@ -183,12 +183,12 @@ the limit that only the backfill adds a branch.
 - `docs/server.md` — "The Page of a Repository", "The Work of a Delivery" and "The Poll of the Repositories".
 
 **Patterns to Follow:**
-- `docs/server.md:1296-1345`
-- `docs/server.md:1640-1665`
+- `docs/server.md:1298-1349`
+- `docs/server.md:1644-1669`
 
 **Testable:** No — documentation only.
 
-**Certainty:** high — `docs/server.md:1296-1345` tells each change of a `workflow_run` delivery.
+**Certainty:** high — `docs/server.md:1298-1349` tells each change of a `workflow_run` delivery.
 
 **Blast radius:** low — documentation only.
 
