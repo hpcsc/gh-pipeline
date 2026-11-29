@@ -484,7 +484,7 @@ func TestClient(t *testing.T) {
 	t.Run("runs", func(t *testing.T) {
 		runsURL := "https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
 
-		t.Run("gives every run whose head sha is the commit, over every page of the answer, with the path of its workflow file and the login of the person who started the run, not of the person who started its last attempt, and reads no workflow file", func(t *testing.T) {
+		t.Run("gives every run whose head sha is the commit, over every page of the answer, with the path of its workflow file, its run name and the login of the person who started the run, not of the person who started its last attempt, and reads no workflow file", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer(runsURL+"&per_page=100", http.StatusOK, "runs_page_1.json", http.Header{
 					"Link": {`<https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="next", <https://api.github.com/repositories/1010101/actions/runs?head_sha=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b&page=2&per_page=100>; rel="last"`},
@@ -503,6 +503,7 @@ func TestClient(t *testing.T) {
 				{
 					ID:           30433650,
 					WorkflowName: "Deploy",
+					RunName:      "Deploy after run 30433642",
 					WorkflowPath: ".github/workflows/deploy.yml",
 					Event:        "workflow_run",
 					Actor:        "octocat",
@@ -515,6 +516,7 @@ func TestClient(t *testing.T) {
 				{
 					ID:           30433642,
 					WorkflowName: "CI",
+					RunName:      "Add a retry to the payment client",
 					WorkflowPath: ".github/workflows/ci.yml",
 					Event:        "push",
 					Actor:        "mona",
@@ -529,6 +531,7 @@ func TestClient(t *testing.T) {
 				{
 					ID:           30433677,
 					WorkflowName: "Notify",
+					RunName:      "Notify",
 					WorkflowPath: ".github/workflows/notify.yml",
 					Event:        "workflow_run",
 					Actor:        "octocat",
@@ -1704,6 +1707,7 @@ func TestClient(t *testing.T) {
 		Run: pipeline.Run{
 			ID:           30433650,
 			WorkflowName: "Deploy",
+			RunName:      "Deploy after run 30433642",
 			WorkflowPath: ".github/workflows/deploy.yml",
 			Event:        "workflow_run",
 			Actor:        "octocat",
@@ -1716,7 +1720,7 @@ func TestClient(t *testing.T) {
 	}
 
 	t.Run("newest runs if changed", func(t *testing.T) {
-		t.Run("gives the 100 newest runs of the repository in one read, each with the SHA of its commit, the path of its workflow file and the login of the person who started the run, the end of a completed run, and no jobs", func(t *testing.T) {
+		t.Run("gives the 100 newest runs of the repository in one read, each with the SHA of its commit, the path of its workflow file, its run name and the login of the person who started the run, the end of a completed run, and no jobs", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer(newestRunsURL, http.StatusOK, "runs_of_the_repository.json", http.Header{
 				"Etag": {`W/"7c41d0e2"`},
 				"Link": {`<https://api.github.com/repositories/1010101/actions/runs?page=2&per_page=100>; rel="next"`},
@@ -1733,6 +1737,7 @@ func TestClient(t *testing.T) {
 					Run: pipeline.Run{
 						ID:           30433677,
 						WorkflowName: "CI",
+						RunName:      "Retry the refund client on a timeout",
 						WorkflowPath: ".github/workflows/ci.yml",
 						Event:        "pull_request",
 						Actor:        "octocat",
@@ -1749,6 +1754,7 @@ func TestClient(t *testing.T) {
 					Run: pipeline.Run{
 						ID:           30433642,
 						WorkflowName: "CI",
+						RunName:      "Add a retry to the payment client",
 						WorkflowPath: ".github/workflows/ci.yml",
 						Event:        "push",
 						Actor:        "mona",

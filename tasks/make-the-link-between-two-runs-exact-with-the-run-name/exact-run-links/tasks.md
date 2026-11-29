@@ -108,12 +108,12 @@ Story acceptance criteria that this change covers:
 gives as `display_title`.
 
 **Acceptance Criteria:**
-- [ ] The runs of a commit, the newest runs, the runs in progress and one run by its ID each have the run name that
+- [x] The runs of a commit, the newest runs, the runs in progress and one run by its ID each have the run name that
   GitHub gives; the full-struct tests give each run its run name from the fixtures.
-- [ ] The run of a `workflow_run` delivery with the action requested, and with the action completed, has its run name.
-- [ ] The constant of `internal/server` that counts the columns of the workflow name in a run box is named for the
+- [x] The run of a `workflow_run` delivery with the action requested, and with the action completed, has its run name.
+- [x] The constant of `internal/server` that counts the columns of the workflow name in a run box is named for the
   workflow name, so "run name" names only the run name of a run.
-- [ ] No test of `internal/server` or `internal/poll` changes.
+- [x] No test of `internal/server` or `internal/poll` changes.
 
 **Affected Files/Modules:**
 - `internal/pipeline/run.go` — the run name of a run.

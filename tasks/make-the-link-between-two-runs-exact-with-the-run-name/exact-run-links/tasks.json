@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each run the run name that GitHub gives it",
       "language": "Go",
       "testable": true,
@@ -40,7 +40,9 @@
         "internal/pipeline/pipeline_test.go:47-210",
         "internal/pipeline/run.go:9-14"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/pipeline/run.go",
         "internal/pipeline/pipeline.go",
@@ -61,7 +63,9 @@
         "internal/cli/root_test.go:434-455",
         "internal/cli/root_test.go:127-149"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/cli/text/text.go",
         "internal/cli/text/text_test.go",
@@ -83,7 +87,9 @@
         "docs/design.md:112-143",
         "docs/design.md:61-79"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/cli.md",
         "docs/design.md"

@@ -16,6 +16,7 @@ const (
 type Run struct {
 	ID                int64
 	WorkflowName      string
+	RunName           string
 	WorkflowPath      string
 	Event             string
 	Actor             string

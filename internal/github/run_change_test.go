@@ -17,6 +17,7 @@ func TestRunChange(t *testing.T) {
 		requestedCI := pipeline.Run{
 			ID:           30433642,
 			WorkflowName: "CI",
+			RunName:      "Add a retry to the payment client",
 			WorkflowPath: ".github/workflows/ci.yml",
 			Event:        "push",
 			Actor:        "mona",
@@ -27,7 +28,7 @@ func TestRunChange(t *testing.T) {
 			StartedAt:    time.Date(2026, 11, 26, 10, 2, 11, 0, time.UTC),
 		}
 
-		t.Run("a workflow_run delivery with the action requested gives the queued run, with its repository and the head SHA of the run", func(t *testing.T) {
+		t.Run("a workflow_run delivery with the action requested gives the queued run, with its repository, its run name and the head SHA of the run", func(t *testing.T) {
 			change, found, err := github.ReadRunChange(recordedDelivery(t, "workflow_run", "workflow_run_requested.json"))
 
 			require.NoError(t, err)

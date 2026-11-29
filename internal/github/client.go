@@ -722,6 +722,7 @@ func pipelineRun(run *gogithub.WorkflowRun) pipeline.Run {
 	return pipeline.Run{
 		ID:           run.GetID(),
 		WorkflowName: run.GetName(),
+		RunName:      run.GetDisplayTitle(),
 		WorkflowPath: run.GetPath(),
 		Event:        run.GetEvent(),
 		Actor:        run.GetActor().GetLogin(),

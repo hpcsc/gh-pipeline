@@ -20,13 +20,13 @@ import (
 )
 
 const (
-	shownTimeLayout    = "2006-01-02 15:04 UTC"
-	noSuchRepository   = "The board has no repository with this name that you can read."
-	startPointColumns  = 22
-	runNameColumns     = 24
-	jobNameColumns     = 21
-	yamlNameColumns    = 15
-	boardScriptsPolicy = contentPolicy + "; script-src 'self'; connect-src 'self'"
+	shownTimeLayout     = "2006-01-02 15:04 UTC"
+	noSuchRepository    = "The board has no repository with this name that you can read."
+	startPointColumns   = 22
+	workflowNameColumns = 24
+	jobNameColumns      = 21
+	yamlNameColumns     = 15
+	boardScriptsPolicy  = contentPolicy + "; script-src 'self'; connect-src 'self'"
 )
 
 //go:embed templates/commits.html
@@ -475,7 +475,7 @@ func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
 		Width:            box.Width,
 		Height:           box.Height,
 		Name:             box.Run.WorkflowName,
-		CutName:          cut(box.Run.WorkflowName, runNameColumns),
+		CutName:          cut(box.Run.WorkflowName, workflowNameColumns),
 		State:            shownStates[box.Run.State()],
 		RunTime:          newShownDuration(text.RunTimeOrStatus(box.Run, now), runTime, box.Run.State() == pipeline.InProgress),
 		UpstreamNotFound: box.Run.UpstreamNotFound(),
