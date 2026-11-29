@@ -309,6 +309,7 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		startedBy = selected.PullRequest
 	}
 	selected.Graph = newShownGraph(p, startedBy, now)
+	selected.Timeline = newShownTimeline(p, now)
 	return selected, true, nil
 }
 
@@ -455,6 +456,16 @@ func newShownDuration(text string, duration time.Duration, countsUp bool) shownD
 	return shownDuration{Text: text, Seconds: int(max(duration, 0) / time.Second), CountsUp: countsUp}
 }
 
+func newShownRunTime(run pipeline.Run, now time.Time) shownDuration {
+	runTime, _ := run.RunTime(now)
+	return newShownDuration(text.RunTimeOrStatus(run, now), runTime, run.State() == pipeline.InProgress)
+}
+
+func newShownJobRunTime(job pipeline.Job, now time.Time) shownDuration {
+	runTime, _ := job.RunTime(now)
+	return newShownDuration(text.JobRunTimeOrStatus(job, now), runTime, job.State() == pipeline.InProgress)
+}
+
 type shownTime struct {
 	Datetime string
 	Text     string
@@ -475,6 +486,7 @@ type selectedCommit struct {
 	Duration    shownDuration
 	Completed   bool
 	Graph       shownGraph
+	Timeline    shownTimeline
 	OtherRuns   []otherRunRow
 }
 
@@ -590,7 +602,6 @@ type shownRunBox struct {
 }
 
 func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
-	runTime, _ := box.Run.RunTime(now)
 	shown := shownRunBox{
 		X:                box.X,
 		Y:                box.Y,
@@ -599,7 +610,7 @@ func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
 		Name:             box.Run.WorkflowName,
 		CutName:          cut(box.Run.WorkflowName, workflowNameColumns),
 		State:            shownStates[box.Run.State()],
-		RunTime:          newShownDuration(text.RunTimeOrStatus(box.Run, now), runTime, box.Run.State() == pipeline.InProgress),
+		RunTime:          newShownRunTime(box.Run, now),
 		UpstreamNotFound: box.Run.UpstreamNotFound(),
 		Address:          box.Run.URL,
 	}
@@ -635,8 +646,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJob
 		shown.CutName = cut(job.Name, jobNameColumns)
 		shown.CutKeyLine = cut(shown.KeyLine, oneJobKeyLineColumns)
 		shown.State = shownStates[job.State()]
-		runTime, _ := job.RunTime(now)
-		shown.RunTime = newShownDuration(text.JobRunTimeOrStatus(job, now), runTime, job.State() == pipeline.InProgress)
+		shown.RunTime = newShownJobRunTime(job, now)
 		shown.Address = run.JobURL(job)
 		return shown
 	}

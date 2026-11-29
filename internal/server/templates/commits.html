@@ -79,6 +79,28 @@
   .graph .failure > .icon { fill: var(--alert); }
   .graph .in-progress > .icon, .graph .queued > .icon { fill: #9a6700; }
   .graph .skipped > .icon, .graph .cancelled > .icon { fill: var(--muted); }
+  .timeline-frame { overflow-x: auto; margin-top: 16px; }
+  .timeline { min-width: 600px; font-size: 13px; }
+  .timeline .row { display: grid; grid-template-columns: 12em minmax(0, 1fr) 5em; gap: 12px; align-items: center; padding: 2px 0; }
+  .timeline .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .timeline .run-row .name { font-weight: 600; }
+  .timeline .job-row .name { padding-left: 20px; }
+  .timeline .axis .name { color: var(--muted); font-size: 12px; text-align: right; }
+  .timeline .time { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+  .timeline .bar { position: relative; height: 10px; }
+  .timeline .run-row .bar { height: 14px; }
+  .timeline .axis .bar { height: 22px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .timeline .tick { position: absolute; bottom: 4px; transform: translateX(-50%); font-size: 11px; line-height: 1; color: var(--muted); white-space: nowrap; }
+  .timeline .tick::after { content: ""; position: absolute; left: 50%; bottom: -5px; height: 4px; border-left: 1px solid var(--line); }
+  .timeline .run-part { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; }
+  .timeline .success { color: #1a7f37; }
+  .timeline .failure { color: var(--alert); }
+  .timeline .in-progress, .timeline .queued { color: #9a6700; }
+  .timeline .skipped, .timeline .cancelled { color: var(--muted); }
+  .timeline .run-part.success { background: #1a7f37; }
+  .timeline .run-part.failure { background: var(--alert); }
+  .timeline .run-part.in-progress, .timeline .run-part.queued { background: #9a6700; }
+  .timeline .run-part.skipped, .timeline .run-part.cancelled { background: var(--muted); }
   .top, .bottom { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
   .bottom { flex-wrap: wrap; row-gap: 4px; }
   .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -120,7 +142,7 @@
 {{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
 {{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page{{if .Viewer.Login}}: after a restart of the board, a reload signs you in again{{end}}.</p>
 <div hx-ext="sse" sse-connect="{{.FollowPath}}">
-<div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#commits,#commit-header,#graph,#other-runs,#follow"></div>
+<div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#commits,#commit-header,#graph,#timeline,#other-runs,#follow"></div>
 <div class="columns">
 <section class="commits">
 {{with .Branches}}<details class="branch-selector" id="branch-selector"><summary>Branch <b>{{$.ShownBranch}}</b></summary>
@@ -174,6 +196,11 @@
 {{end}}{{else}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time switch-off" x="28" y="38"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text><text class="key-line" x="28" y="38">{{.CutKeyLine}}</text></g></a>
 {{end}}{{end}}{{end}}</svg>{{end}}{{end}}{{end}}</div></div>
 </div>
+<div class="timeline-frame"><div id="timeline">{{with .Selected}}{{if .RunCount}}{{with .Timeline}}<div class="timeline">
+<div class="row axis"><span class="name"><time datetime="{{.Start.Datetime}}">{{.Start.Text}}</time></span><span class="bar">{{range .Ticks}}<span class="tick" style="left: {{.Left}}%">{{.Text}}</span>{{end}}</span><span class="time"></span></div>
+{{range .RunBars}}<div class="row run-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
+{{range .JobBars}}<div class="row job-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
+{{end}}{{end}}</div>{{end}}{{end}}{{end}}</div></div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>
 <ul class="other-runs">
@@ -188,5 +215,7 @@
 </html>
 {{end}}
 {{define "link-label"}}<text class="link-label" x="{{.LabelX}}" y="{{.LabelY}}" text-anchor="middle">{{range $i, $part := .Label}}<tspan x="{{$.LabelX}}" dy="{{if $i}}1.2em{{else if gt (len $.Label) 1}}-0.3em{{else}}0.35em{{end}}">{{$part}}</tspan>{{end}}</text>{{end}}
+{{define "run-part"}}{{$state := .State}}{{with .RunPart}}<span class="run-part {{$state.Class}}" style="left: {{.Left}}%; width: {{.Width}}%" title="{{.Title}}"></span>{{end}}{{end}}
+{{define "run-time"}}<span class="time"{{if .CountsUp}} data-seconds="{{.Seconds}}"{{end}}>{{.Text}}</span>{{end}}
 {{define "live"}}{{with .LiveChip}}<span class="chip live" title="Live in {{$.LiveEnvironments}}">{{.}}</span>{{end}}{{end}}
 {{define "runs"}}{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{.State.Icon}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{end}}

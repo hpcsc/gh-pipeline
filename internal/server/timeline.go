@@ -1,0 +1,96 @@
+package server
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/hpcsc/gh-pipeline/internal/cli/text"
+	"github.com/hpcsc/gh-pipeline/internal/layout"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+)
+
+type shownTimeline struct {
+	Start   shownTime
+	Ticks   []shownTick
+	RunBars []shownRunBar
+}
+
+func newShownTimeline(p pipeline.Pipeline, now time.Time) shownTimeline {
+	timeline := layout.PlaceOnTimeline(p, now)
+	shown := shownTimeline{Start: newShownTime(timeline.Start)}
+	for _, tick := range timeline.Ticks {
+		if tick.After > 0 {
+			shown.Ticks = append(shown.Ticks, newShownTick(tick))
+		}
+	}
+	for _, bar := range timeline.RunBars {
+		shown.RunBars = append(shown.RunBars, newShownRunBar(bar, now))
+	}
+	return shown
+}
+
+type shownTick struct {
+	Text string
+	Left string
+}
+
+func newShownTick(tick layout.Tick) shownTick {
+	return shownTick{Text: fmt.Sprintf("+%dm", int(tick.After.Minutes())), Left: percentOf(tick.Share)}
+}
+
+type shownRunBar struct {
+	Name    string
+	State   shownState
+	RunPart *shownBarPart
+	RunTime shownDuration
+	JobBars []shownJobBar
+}
+
+func newShownRunBar(bar layout.RunBar, now time.Time) shownRunBar {
+	runTime, _ := bar.Run.RunTime(now)
+	shown := shownRunBar{
+		Name:    bar.Run.WorkflowName,
+		State:   shownStates[bar.Run.State()],
+		RunPart: newShownBarPart(bar.RunPart, "run time "+text.Duration(runTime)),
+		RunTime: newShownRunTime(bar.Run, now),
+	}
+	for _, jobBar := range bar.JobBars {
+		shown.JobBars = append(shown.JobBars, newShownJobBar(jobBar, now))
+	}
+	return shown
+}
+
+type shownJobBar struct {
+	Name    string
+	State   shownState
+	RunPart *shownBarPart
+	RunTime shownDuration
+}
+
+func newShownJobBar(bar layout.JobBar, now time.Time) shownJobBar {
+	runTime, _ := bar.Job.RunTime(now)
+	return shownJobBar{
+		Name:    bar.Job.Name,
+		State:   shownStates[bar.Job.State()],
+		RunPart: newShownBarPart(bar.RunPart, "run time "+text.Duration(runTime)),
+		RunTime: newShownJobRunTime(bar.Job, now),
+	}
+}
+
+type shownBarPart struct {
+	Left  string
+	Width string
+	Title string
+}
+
+func newShownBarPart(part *layout.BarPart, title string) *shownBarPart {
+	if part == nil {
+		return nil
+	}
+	return &shownBarPart{Left: percentOf(part.From), Width: percentOf(part.To - part.From), Title: title}
+}
+
+func percentOf(share float64) string {
+	return strconv.FormatFloat(share*100, 'f', 2, 64)
+}

@@ -807,7 +807,7 @@ func TestCommitsView(t *testing.T) {
 			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
 			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, branches))
 		}
-		parts := []string{"token-problem", "commits", "commit-header", "graph", "other-runs", "follow"}
+		parts := []string{"token-problem", "commits", "commit-header", "graph", "timeline", "other-runs", "follow"}
 
 		t.Run("the selector names the shown branch and lists the default branch first, then each branch with a run in the 30 days before the page, the newest run first, each a link to the page of the repository with that branch", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -1674,7 +1674,7 @@ func TestCommitsView(t *testing.T) {
 			require.Contains(t, titlesOf(graph), "Manual run by a-very-long-login-of-the-release-team: 3f2a1c9 Retry payments")
 		})
 
-		t.Run("under the graph, the list of other runs on the SHA shows each other run and each run downstream of one, with its status icon, its workflow name, its event and a link to the run on GitHub", func(t *testing.T) {
+		t.Run("under the graph and the timeline, the list of other runs on the SHA shows each other run and each run downstream of one, with its status icon, its workflow name, its event and a link to the run on GitHub", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			ci := runOf(30433701, "CI", "push", "completed", "success")
@@ -1691,8 +1691,11 @@ func TestCommitsView(t *testing.T) {
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
-			others := otherRunsOf(page.Body.String())
-			require.True(t, strings.HasPrefix(textOf(page.Body.String()[strings.Index(page.Body.String(), "</svg>"):]), "Other runs on this SHA"))
+			body := page.Body.String()
+			others := otherRunsOf(body)
+			timeline := partOf(t, body, "timeline")
+			require.NotEmpty(t, timelineRowsOf(t, body))
+			require.True(t, strings.HasPrefix(textOf(body[strings.Index(body, timeline)+len(timeline):]), "Other runs on this SHA"))
 			require.Equal(t, []string{"Nightly: failure", "Nightly report: in progress", "Triage: success"}, iconTexts(others))
 			require.Contains(t, textOf(others), "✗ Nightly schedule")
 			require.Contains(t, textOf(others), "● Nightly report workflow_run")
@@ -2563,6 +2566,209 @@ jobs:
 		})
 	})
 
+	t.Run("timeline", func(t *testing.T) {
+		started := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour)
+
+		t.Run("a row stands for each run of the pipeline at every depth in the order of creation, with the icon of its state and the name of its workflow, and under it a row for each of its jobs in the order of the run, with the run time or the status at the right, and the other runs on the SHA get no row", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "failure")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started.Add(5*time.Second), started.Add(6*time.Minute+35*time.Second)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: started.Add(5 * time.Second), EndedAt: started.Add(2*time.Minute + 10*time.Second)},
+				{ID: 86201102, Name: "test", Status: "completed", Conclusion: "failure", StartedAt: started.Add(2*time.Minute + 30*time.Second), EndedAt: started.Add(6*time.Minute + 30*time.Second)},
+				{ID: 86201103, Name: "docs", Status: "completed", Conclusion: "skipped", StartedAt: started.Add(6 * time.Minute), EndedAt: started.Add(6 * time.Minute)},
+			}
+			codeQL := runOf(30433703, "CodeQL", "push", "completed", "success")
+			codeQL.CreatedAt, codeQL.StartedAt, codeQL.EndedAt = started.Add(time.Minute), started.Add(time.Minute), started.Add(3*time.Minute)
+			codeQL.Jobs = []pipeline.Job{{ID: 86201104, Name: "analyze", Status: "completed", Conclusion: "success", StartedAt: started.Add(time.Minute), EndedAt: started.Add(3 * time.Minute)}}
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.RunName = "Deploy after run 30433701"
+			deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = started.Add(7*time.Minute), started.Add(7*time.Minute), started.Add(10*time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201105, Name: "production", Status: "completed", Conclusion: "success", StartedAt: started.Add(7 * time.Minute), EndedAt: started.Add(10*time.Minute + 30*time.Second)}}
+			nightly := runOf(30433704, "Nightly", "schedule", "completed", "success")
+			nightly.CreatedAt = started.Add(2 * time.Minute)
+			nightly.Jobs = []pipeline.Job{{ID: 86201106, Name: "report", Status: "completed", Conclusion: "success"}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy, nightly, codeQL, ci}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{
+				"run: ✗ CI 6m 30s",
+				"job: ✓ build 2m 05s",
+				"job: ✗ test 4m 00s",
+				"job: – docs skipped",
+				"run: ✓ CodeQL 2m 00s",
+				"job: ✓ analyze 2m 00s",
+				"run: ✓ Deploy 3m 00s",
+				"job: ✓ production 3m 30s",
+			}, rowTextsOf(timelineRowsOf(t, page.Body.String())))
+		})
+
+		t.Run("the start of the axis shows the creation of the first run as a time of the board, and each other tick reads the minutes after the start at its place on the axis", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started.Add(10*time.Second), started.Add(13*time.Minute+10*time.Second)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			timeline := partOf(t, page.Body.String(), "timeline")
+			require.Equal(t, []shownTime{{datetime: started.Format(time.RFC3339), text: started.Format("2006-01-02 15:04 UTC")}}, shownTimesOf(timeline))
+			ticks := ticksOf(t, timeline)
+			var texts []string
+			for _, tick := range ticks {
+				texts = append(texts, tick.text)
+			}
+			require.Equal(t, []string{"+2m", "+4m", "+6m", "+8m", "+10m", "+12m"}, texts)
+			axis := 13*time.Minute + 10*time.Second
+			for i, tick := range ticks {
+				require.InDelta(t, float64(time.Duration(2*(i+1))*time.Minute)/float64(axis)*100, tick.left, 0.01, tick.text)
+			}
+		})
+
+		t.Run("each run part has the class of the state of its run or job that the graph uses and goes from its start to its end, the run part of a run or a job in progress ends at the end of the axis, and a queued or a skipped job has none", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				now := time.Now()
+				ci := runOf(30433701, "CI", "push", "completed", "success")
+				ci.CreatedAt, ci.StartedAt, ci.EndedAt = now.Add(-10*time.Minute), now.Add(-10*time.Minute), now.Add(-9*time.Minute)
+				ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "failure", StartedAt: ci.StartedAt, EndedAt: ci.StartedAt.Add(45 * time.Second)}}
+				deploy := runOf(30433702, "Deploy", "push", "in_progress", "")
+				deploy.CreatedAt, deploy.StartedAt = now.Add(-4*time.Minute), now.Add(-(3*time.Minute + 7*time.Second))
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201102, Name: "production", Status: "in_progress", StartedAt: now.Add(-(2*time.Minute + 5*time.Second))},
+					{ID: 86201103, Name: "smoke", Status: "queued"},
+					{ID: 86201104, Name: "docs", Status: "completed", Conclusion: "skipped", StartedAt: deploy.StartedAt, EndedAt: deploy.StartedAt},
+				}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci, deploy}, nil))
+
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+				require.Equal(t, []string{
+					"CI: success 0.0–10.0",
+					"build: failure 0.0–7.5",
+					"Deploy: in-progress 68.8–100.0",
+					"production: in-progress 79.2–100.0",
+					"smoke: no run part",
+					"docs: no run part",
+				}, runPartsOf(timelineRowsOf(t, page.Body.String())))
+			})
+		})
+
+		t.Run("the column at the right shows the run time or the status of each row as the boxes of the graph do, and the run time of a run or a job in progress carries its seconds, so it counts up", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				now := time.Now()
+				ci := runOf(30433701, "CI", "push", "completed", "success")
+				ci.CreatedAt, ci.StartedAt, ci.EndedAt = now.Add(-10*time.Minute), now.Add(-10*time.Minute), now.Add(-9*time.Minute)
+				ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: ci.StartedAt, EndedAt: ci.StartedAt.Add(45 * time.Second)}}
+				deploy := runOf(30433702, "Deploy", "push", "in_progress", "")
+				deploy.CreatedAt, deploy.StartedAt = now.Add(-4*time.Minute), now.Add(-(3*time.Minute + 7*time.Second))
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201102, Name: "production", Status: "in_progress", StartedAt: now.Add(-(2*time.Minute + 5*time.Second))},
+					{ID: 86201103, Name: "smoke", Status: "queued"},
+					{ID: 86201104, Name: "docs", Status: "completed", Conclusion: "skipped", StartedAt: deploy.StartedAt, EndedAt: deploy.StartedAt},
+				}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci, deploy}, nil))
+
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+				body := page.Body.String()
+				require.Equal(t, []string{
+					"run: ✓ CI 1m 00s",
+					"job: ✓ build 45s",
+					"run: ● Deploy 3m 07s",
+					"job: ● production 2m 05s",
+					"job: ○ smoke queued",
+					"job: – docs skipped",
+				}, rowTextsOf(timelineRowsOf(t, body)))
+				require.Equal(t, []countedDuration{{seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedDurationsOf(t, partOf(t, body, "timeline")))
+			})
+		})
+
+		t.Run("the title of a run part gives the run time of its run or job", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started.Add(5*time.Second), started.Add(6*time.Minute+35*time.Second)
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: started.Add(5 * time.Second), EndedAt: started.Add(2*time.Minute + 10*time.Second)}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			var titles []string
+			for _, row := range timelineRowsOf(t, page.Body.String()) {
+				titles = append(titles, row.runPart.title)
+			}
+			require.Equal(t, []string{"run time 6m 30s", "run time 2m 05s"}, titles)
+		})
+
+		t.Run("a name too long for its column shows cut with …, and the whole name shows as the title of the row", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy the payment service to production", "push", "completed", "success")
+			deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = started, started, started.Add(time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "Migrate the database of the ledger", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute)}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			var titles []string
+			for _, row := range timelineRowsOf(t, body) {
+				titles = append(titles, row.title)
+			}
+			require.Equal(t, []string{"Deploy the payment service to production", "Migrate the database of the ledger"}, titles)
+			require.Regexp(t, `\.timeline \.name \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;`, body)
+		})
+
+		t.Run("each name from GitHub shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "<b>CI</b>", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started, started.Add(time.Minute)
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "<i>build</i>", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute)}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			timeline := partOf(t, page.Body.String(), "timeline")
+			require.Equal(t, []string{"run: ✓ <b>CI</b> 1m 00s", "job: ✓ <i>build</i> 1m 00s"}, rowTextsOf(timelineRowsOf(t, page.Body.String())))
+			require.NotContains(t, timeline, "<b>")
+			require.NotContains(t, timeline, "<i>")
+		})
+
+		t.Run("a commit with no run shows no timeline", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			require.Contains(t, body, "GitHub has no workflow run for this commit")
+			require.Equal(t, `<div id="timeline"></div>`, partOf(t, body, "timeline"))
+		})
+
+		t.Run("the timeline stands under the graph in a frame that scrolls it sideways, and it fits the width of the page down to its least width", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			require.Regexp(t, `(?s)<svg class="graph".*?</svg></div></div>\s*</div>\s*<div class="timeline-frame"><div id="timeline"><div class="timeline">`, body)
+			require.Regexp(t, `\.timeline-frame \{[^}]*overflow-x: auto;`, body)
+			require.Regexp(t, `\.timeline \{[^}]*min-width: \d+px;`, body)
+			require.Regexp(t, `\.timeline \.row \{[^}]*grid-template-columns: [^;]*minmax\(0, 1fr\)`, body)
+		})
+	})
+
 	t.Run("durations that count up", func(t *testing.T) {
 		t.Run("a run and a job in progress and a pipeline that has not completed carry their whole seconds at the time of the page, and a completed, queued or skipped run time carries none", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -2584,7 +2790,7 @@ jobs:
 				page := getAs(board, "/repositories/octo-org/payments", viewer)
 
 				body := page.Body.String()
-				require.Equal(t, []countedDuration{{seconds: 600, text: "10m 00s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedDurationsOf(t, body))
+				require.Equal(t, []countedDuration{{seconds: 600, text: "10m 00s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedDurationsOf(t, body))
 				require.Contains(t, textOf(body), "Running for 10m 00s")
 				require.Contains(t, visibleTextOf(graphOf(body)), "✓ CI 1m 00s ✓ build 45s ● Deploy 3m 07s ● production 2m 05s ○ smoke queued – docs skipped")
 			})
@@ -2618,7 +2824,7 @@ jobs:
 
 				page := getAs(board, "/repositories/octo-org/payments", viewer)
 
-				require.Equal(t, []countedDuration{{seconds: 30, text: "30s"}, {seconds: 20, text: "20s"}, {seconds: 0, text: "0s"}}, countedDurationsOf(t, page.Body.String()))
+				require.Equal(t, []countedDuration{{seconds: 30, text: "30s"}, {seconds: 20, text: "20s"}, {seconds: 0, text: "0s"}, {seconds: 20, text: "20s"}, {seconds: 0, text: "0s"}}, countedDurationsOf(t, page.Body.String()))
 			})
 		})
 
@@ -2643,17 +2849,17 @@ jobs:
 
 	t.Run("updates", func(t *testing.T) {
 		const paymentsPath = "/repositories/octo-org/payments"
-		parts := []string{"token-problem", "commits", "commit-header", "graph", "other-runs", "follow"}
+		parts := []string{"token-problem", "commits", "commit-header", "graph", "timeline", "other-runs", "follow"}
 		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
 
-		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit, in place of a fetch in progress, and swaps the token problem of gh, the list, the header, the graph, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
+		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit, in place of a fetch in progress, and swaps the token problem of gh, the list, the header, the graph, the timeline, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
 
 			page := getAs(board, paymentsPath+"/commits/"+addRetry.SHA, viewer).Body.String()
 
-			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#commits,#commit-header,#graph,#other-runs,#follow"}, followOf(t, page))
+			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#commits,#commit-header,#graph,#timeline,#other-runs,#follow"}, followOf(t, page))
 			fetched := getAs(board, followOf(t, page).fetch, viewer)
 			require.Equal(t, http.StatusOK, fetched.Code)
 			for _, part := range parts {
@@ -3242,4 +3448,69 @@ func drawingOf(t *testing.T, graph string) drawing {
 		drawn.lines = append(drawn.lines, drawnLine)
 	}
 	return drawn
+}
+
+type timelineRow struct {
+	kind    string
+	title   string
+	text    string
+	runPart *timelinePart
+}
+
+type timelinePart struct {
+	class string
+	left  float64
+	width float64
+	title string
+}
+
+func timelineRowsOf(t *testing.T, page string) []timelineRow {
+	var rows []timelineRow
+	for _, row := range regexp.MustCompile(`(?s)<div class="row (run|job)-row" title="([^"]*)">(.*?)</div>`).FindAllStringSubmatch(partOf(t, page, "timeline"), -1) {
+		shown := timelineRow{kind: row[1], title: html.UnescapeString(row[2]), text: textOf(row[3])}
+		if part := regexp.MustCompile(`<span class="run-part ([a-z-]+)" style="left: ([0-9.]+)%; width: ([0-9.]+)%" title="([^"]*)"></span>`).FindStringSubmatch(row[3]); part != nil {
+			shown.runPart = &timelinePart{class: part[1], left: percentIn(t, part[2]), width: percentIn(t, part[3]), title: html.UnescapeString(part[4])}
+		}
+		rows = append(rows, shown)
+	}
+	return rows
+}
+
+func rowTextsOf(rows []timelineRow) []string {
+	var texts []string
+	for _, row := range rows {
+		texts = append(texts, row.kind+": "+row.text)
+	}
+	return texts
+}
+
+func runPartsOf(rows []timelineRow) []string {
+	var parts []string
+	for _, row := range rows {
+		if row.runPart == nil {
+			parts = append(parts, row.title+": no run part")
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s: %s %.1f–%.1f", row.title, row.runPart.class, row.runPart.left, row.runPart.left+row.runPart.width))
+	}
+	return parts
+}
+
+type timelineTick struct {
+	text string
+	left float64
+}
+
+func ticksOf(t *testing.T, timeline string) []timelineTick {
+	var ticks []timelineTick
+	for _, tick := range regexp.MustCompile(`<span class="tick" style="left: ([0-9.]+)%">([^<]*)</span>`).FindAllStringSubmatch(timeline, -1) {
+		ticks = append(ticks, timelineTick{text: html.UnescapeString(tick[2]), left: percentIn(t, tick[1])})
+	}
+	return ticks
+}
+
+func percentIn(t *testing.T, text string) float64 {
+	percent, err := strconv.ParseFloat(text, 64)
+	require.NoError(t, err)
+	return percent
 }

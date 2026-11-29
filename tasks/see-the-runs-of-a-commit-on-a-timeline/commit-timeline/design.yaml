@@ -17,15 +17,15 @@ types:
       - the axis starts at the creation of the first run of the pipeline at every depth
       - the axis ends at the last end of a run or a job, or at the time of the page while a run has not completed, and it spans one minute or more
       - one run bar stands for each run of the pipeline at every depth, in the order of creation; the other runs on the SHA have none
-    fields: [Start, Length, Ticks, RunBars]
+      - the ticks stand at the start and at each whole step after it, at the smallest step of 1, 2, 5, 10, 15, 30, 60 or 120 minutes that gives no more than 10 ticks after the start, and for a longer axis at the smallest whole multiple of 120 minutes that gives no more than 10 ticks after the start
+    fields: [Start, Ticks, RunBars]
     methods: []
   - name: Tick
     package: internal/layout
     change: new
-    does: one place on the axis, with its time after the start of the axis
-    owns:
-      - the ticks stand at the start and at each whole step after it, at the smallest step of 1, 2, 5, 10, 15, 30, 60 or 120 minutes that gives no more than 10 ticks after the start, and 120 minutes for a longer axis
-    fields: [After, At]
+    does: one place on the axis, with its time after the start of the axis and its share of the axis
+    owns: []
+    fields: [After, Share]
     methods: []
   - name: RunBar
     package: internal/layout

@@ -159,21 +159,21 @@ start and its ticks, and a row for each run and job with its icon, its name, its
 the timeline.
 
 **Acceptance Criteria:**
-- [ ] A selected commit with runs shows a row for each run, with the icon of its state and the name of its workflow,
+- [x] A selected commit with runs shows a row for each run, with the icon of its state and the name of its workflow,
   and under it a row for each of its jobs, with the icon of its state and its name, in the order of the placement.
-- [ ] The start of the axis shows the creation of the first run as a time of the board, and each other tick reads the
+- [x] The start of the axis shows the creation of the first run as a time of the board, and each other tick reads the
   minutes after the start, for example `+5m`.
-- [ ] Each run part has the class of the state of its run or job that the graph uses. The run part of a run or a job in
+- [x] Each run part has the class of the state of its run or job that the graph uses. The run part of a run or a job in
   progress ends at the end of the axis.
-- [ ] The column at the right shows the run time or the status of each row, as the boxes of the graph do, and the run
+- [x] The column at the right shows the run time or the status of each row, as the boxes of the graph do, and the run
   time of a run or a job in progress carries its seconds, so it counts up.
-- [ ] The title of a run part gives the run time of its run or job.
-- [ ] A name too long for its column shows cut with "…", and the whole name shows as the title of the row.
-- [ ] Each name from GitHub and from a workflow file shows as text, never as markup.
-- [ ] A commit with no run shows no timeline.
-- [ ] The timeline fits the width of the page. A page narrower than the least width of the timeline scrolls it
+- [x] The title of a run part gives the run time of its run or job.
+- [x] A name too long for its column shows cut with "…", and the whole name shows as the title of the row.
+- [x] Each name from GitHub and from a workflow file shows as text, never as markup.
+- [x] A commit with no run shows no timeline.
+- [x] The timeline fits the width of the page. A page narrower than the least width of the timeline scrolls it
   sideways inside its frame, and the page around it does not get wider.
-- [ ] The timeline is a part that an update swaps, with its own id in the parts of the follow, and the fetched page
+- [x] The timeline is a part that an update swaps, with its own id in the parts of the follow, and the fetched page
   holds it once.
 
 **Affected Files/Modules:**
