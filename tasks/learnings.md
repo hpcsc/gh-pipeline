@@ -1009,17 +1009,15 @@
 ## A rebase in clerk land after the audit reopens the audit and the match against the request
 - Type: constraint
 - Recorded: 2026-11-29
-- Observed: see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-reusable-workflows
-- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept --early then refuses until clerk mutants --base <the old base> --since-last-run reads the files that main changed, and that run shows the rows of the other run's code, which this run can only accept. In environments-of-reusable-workflows this cost one more mutants run of 334 mutants and five accepts for code of refreshes-of-the-pipeline.
-- Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline before its audit, above all when deliverables of two stories land one after the other; rebase onto main before clerk audit run
-
+- Observed: watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
+- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept then refuses until clerk mutants --base <the base of round 1> --since-last-run reads the files that main changed. A clerk mutants run with the new base reads only this run's files and does not satisfy it. That run shows the rows of the other run's code; the other run's accepts, with their reasons, are in .git/clerk/runs/<its run>/mutants-accepted.jsonl, so carry them with clerk mutants accept and name that run. It cost environments-of-reusable-workflows 334 mutants and five accepts, and result-of-the-pipeline 318 mutants and three accepts.
+- Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline, above all when deliverables of two stories land one after the other; rebase onto main before clerk audit run when it moved before the audit
 ## clerk land --tasks-file with an archived breakdown archives it again
 - Type: constraint
 - Recorded: 2026-11-29
-- Observed: see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-reusable-workflows
-- Learning: After clerk land archives the breakdown and stops for a fresh suite, a second clerk land in a repo with other part-built breakdowns asks for --tasks-file; given the path under tasks/completed/, it moved the breakdown to tasks/completed/completed/ in a new archive commit that the fast-forward took to main. Check git show --stat HEAD before the fast-forward command that clerk land prints.
-- Apply when: Running clerk land a second time in gh-pipeline, after a rebase stop or a reopened step, when it asks which breakdown to land
-
+- Observed: watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
+- Learning: After clerk land archives the breakdown and stops for a fresh suite, a second clerk land in a repo with other part-built breakdowns reads the open one (here 6 open tasks of another deliverable) and refuses; given the path under tasks/completed/, it passes and moves the breakdown to tasks/completed/completed/ in a new archive commit that the fast-forward takes to main. It happened in environments-of-reusable-workflows and in result-of-the-pipeline; each time a commit with git mv back to tasks/completed/<story>/<deliverable>/ fixed it (b2244d4, 1d2e793). Check git show --stat HEAD before the fast-forward command that clerk land prints.
+- Apply when: Running clerk land a second time in gh-pipeline, after a rebase stop or a reopened step, when it asks which breakdown to land or reports tasks still open that are not this run's
 ## The record of one job of a workflow file in internal/workflow is a declaration
 - Type: convention
 - Recorded: 2026-11-29
@@ -1040,3 +1038,31 @@
 - Observed: see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-reusable-workflows
 - Learning: clerk fixup mark stages the files it is given and commits the whole index, so a staged git mv of a file for another task rode into the fixup! commit of task 1, where that file did not exist yet. Stage nothing before clerk fixup mark, and make the rename of a file with its own git commit --fixup=<sha>.
 - Apply when: Folding a design-check or audit fix in gh-pipeline that renames a file with git mv, beside fixes of other task commits
+
+## tasks/<story>/decisions.md exists only in the main checkout
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
+- Learning: .git/info/exclude keeps /tasks/**/decisions.md out of git, so a worktree of a deliverable has no such file, and a run there reads it at facts.repo_root. result-of-the-pipeline did not find it in its worktree and missed entry 8, which asked for a clerk design note of the changed end of output; the note came after the audit, and its design check reopened the audit, with a fold, a mutants run and a suite.
+- Apply when: Decomposing or binding a deliverable of gh-pipeline from a worktree, at the step that reads tasks/<story>/decisions.md, or answering a tell of the orchestrator that names an entry of it
+
+## A task that changes what the watch writes also changes the --watch tests of TestRun
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 3 — watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
+- Learning: The --watch tests of TestRun in internal/cli/root_test.go assert the whole output of gh pipeline --watch, so a task that changes what the watch writes, such as a line at its end, turns them red. In result-of-the-pipeline the plan gave root_test.go only to the task of the exit status, and the task of the result line had to carry the new expected output of three tests in its commit.
+- Apply when: Decomposing a change of gh-pipeline to what gh pipeline --watch writes, to text.Write, or to another writer whose full output the tests of internal/cli check; put internal/cli/root_test.go in the affected files of that task
+
+## A --watch test of internal/cli can answer a commit with no run that came in one push
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 4 — watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
+- Learning: The watch ends at its first refresh for a commit with no run that came in one push with a newer commit, so a test through cli.Run needs no wait of 15 seconds; serve the answers of the no runs group of TestRun (the compare, the runs of the default branch and the check suite). A plan criterion that no --watch test answers a commit with no run left exit status 0 of a watch with no run unguarded, and the audit raised it as a medium finding.
+- Apply when: Planning or writing tests of internal/cli for the end, the output or the exit status of gh pipeline --watch for a commit with no run
+
+## In internal/cli/watch, end, stop and ended name three things
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: task 3 — watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
+- Learning: end names the end of the watch when the pipeline is over (Watch.mustEnd, output.end, which writes the result line); stop names the end at an answer of GitHub or an interrupt (isStoppingAnswer, Watch.stop, output.stop, errStopped); ended names the fact of Pipeline.EndedAt, that every run completed, at the latest end of a run or a job. The audit and a design check of result-of-the-pipeline each raised a name that crossed two of them: pipelineEnded, endedMoreThan, output.ended and output.stopped.
+- Apply when: Naming a method, a constant, a test or a docs sentence of gh pipeline --watch about how or when the watch ends, or using Pipeline.EndedAt in the watch
