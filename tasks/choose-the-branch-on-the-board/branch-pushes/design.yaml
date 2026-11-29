@@ -1,0 +1,52 @@
+design: planned
+# Time: no new wait or timer. The poll already waits between passes in a schedule.Loop, and the reads have the
+# timeouts of their clients. The tests of internal/server and internal/poll run the board in testing/synctest, so a
+# second pass and a timeout move with the fake clock.
+types:
+  - name: BranchChange
+    package: internal/github
+    change: changed
+    does: a push to a branch of a repository
+    owns:
+      - Before is empty for a push that creates the branch, and After is empty for a push that deletes it
+    fields: [Repository, Branch, Before, After]
+    methods: []
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - KeepBranchPush keeps the commits of a push only for a branch that is backfilled and does not wait for its backfill, checked in the same write, and says whether it kept them
+      - BackfilledBranches gives the backfilled branches of a repository, the newest run first
+    fields: []
+    methods: [KeepBranchPush, BackfilledBranches]
+  - name: keeper
+    package: internal/server
+    change: changed
+    does: keeps each change that a delivery or a pass of the poll gives
+    owns:
+      - KeepBranchPush reads the commits of a push to a backfilled branch and the runs of its newest commit when the store did not hold it, and marks the branch to backfill after a refused read
+    fields: []
+    methods: [KeepBranchPush]
+  - name: Keeper
+    package: internal/poll
+    change: changed
+    does: the keeps of the server that the poll calls
+    owns: []
+    fields: []
+    methods: [KeepBranchPush]
+  - name: RepositoryPoller
+    package: internal/poll
+    change: changed
+    does: reads the changes of each repository of the store in each pass of the poll
+    owns:
+      - a pass reads the newest commit of at most 50 backfilled branches, the newest run first, once for each branch, also when a live deployment names the branch
+      - a branch that GitHub no longer holds is read no more until the next start
+    fields: []
+    methods: []
+functions: []
+words:
+  - concept: a push to a branch whose last 50 commits the board backfilled
+    word: branch push
+    not: [branch change, branch update]
+dependencies: []

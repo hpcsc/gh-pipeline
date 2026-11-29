@@ -1,0 +1,75 @@
+design: planned
+# Time: the backfill of a branch runs in the schedule.Loop of the backfiller, which already waits an hour or for a
+# signal; no new wait or timer. The tests of internal/server run the board in testing/synctest, so the hourly pass and
+# the timeouts of the reads move with the fake clock. The mark of a branch to backfill keeps the time of the clock of
+# the process, and MarkBranchBackfilled takes the start of the backfill as an argument.
+types:
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - a commit of a branch is a row of branch_commits beside the commit, with its runs and workflow files kept by the rules of KeepCommit
+      - a commit that the store held keeps its flag of the default branch when it becomes a commit of a branch
+      - the removals of commits that are not commits of the default branch leave each commit of a backfilled branch
+      - a branch is marked backfilled only while the store holds what its backfill kept, and a mark to backfill that came after the backfill started stays
+    fields: []
+    methods: [KeepBranchCommit, BranchCommits, MarkBranchToBackfill, BranchesToBackfill, MarkBranchBackfilled, Branch]
+  - name: HeldBranch
+    package: internal/store
+    change: new
+    does: a branch that the store holds, with the state of its backfill
+    owns:
+      - a branch waits for its backfill from the mark until a backfill that started after the mark finishes
+    fields: [Branch, ToBackfill, Backfilled]
+    methods: []
+  - name: BranchToBackfill
+    package: internal/store
+    change: new
+    does: a branch that waits for its backfill, with its repository
+    owns: []
+    fields: [Repository, Branch]
+    methods: []
+  - name: HeldCommit
+    package: internal/store
+    change: changed
+    does: a commit that the store holds for a repository
+    owns:
+      - OnBackfilledBranch is true when a backfilled branch holds the commit
+    fields: [OnDefaultBranch, OnBackfilledBranch]
+    methods: []
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the commits, pull requests and deployments of each repository that needs a backfill, and the commits of each branch that waits for its backfill
+    owns:
+      - the branches that wait are backfilled before each backfill of a repository and after the last one
+      - the backfill of a branch reads the newest commit of the branch by its name as a branch, then its last 50 commits from that SHA
+      - a commit that the store holds costs no read of its runs
+      - the end of the backfill of a branch, with commits or with no branch on GitHub, sends an update to the open pages of its repository
+    fields: [updates]
+    methods: []
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: serves the page of a repository and the page of a commit
+    owns:
+      - the first page that shows a branch of the selector that is neither backfilled nor waiting marks it to backfill and signals the backfiller
+      - the list of a backfilled branch is the pushes of its 50 newest commits by the rule of pipeline.Pushes
+      - a commit of a backfilled branch reads Push at its start point
+    fields: []
+    methods: []
+functions: []
+words:
+  - concept: a branch whose last 50 commits the board read after a viewer selected it
+    word: backfilled branch
+    not: [read branch, followed branch, tracked branch, held branch]
+  - concept: the read of the last 50 commits of a branch and of their runs
+    word: backfill of a branch
+    not: [read of a branch, branch sync, branch fetch, branch import]
+  - concept: the rows of branch_commits of one branch
+    word: commits of a branch
+    not: [branch members, branch history]
+dependencies:
+  - internal/store -> internal/github
+  - internal/store -> internal/pipeline

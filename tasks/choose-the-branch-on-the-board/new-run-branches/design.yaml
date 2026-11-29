@@ -1,0 +1,27 @@
+design: planned
+# Time: no type of this design waits or sets a timer. KeepRun reads the clock of the process for the 30 days before the
+# keep, as it already does for the days to keep runs. The tests of internal/server and internal/poll run the board in
+# testing/synctest and date their runs from the fake clock, so no test waits on the real clock.
+types:
+  - name: RunOfCommit
+    package: internal/github
+    change: changed
+    does: a run from GitHub with the SHA of its commit
+    owns:
+      - Branch is the head branch of a run of the event push or workflow_dispatch, and empty for a run of any other event, by the one rule of the branch that a run names
+    fields: [HeadSHA, Branch, Run]
+    methods: []
+  - name: keeper
+    package: internal/server
+    change: changed
+    does: keeps each change that a delivery or a pass of the poll gives
+    owns:
+      - KeepRun keeps the branch of a run that GitHub created in the last 30 days, before its checks of the days to keep runs and of the commit, and sends no update for it
+    fields: []
+    methods: [KeepRun]
+functions: []
+words:
+  - concept: the branch that a run of a push or a manual run names
+    word: Branch
+    not: [HeadBranch, Ref]
+dependencies: []

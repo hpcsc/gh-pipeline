@@ -1,0 +1,97 @@
+{
+  "story": "The first selection of a branch backfills its last 50 commits into its list of pushes",
+  "story_id": "gh-pipeline/US-018",
+  "tasks_file": "tasks/choose-the-branch-on-the-board/branch-backfills/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Keep the commits of a backfilled branch in the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:359-412",
+        "internal/store/store.go:641-687",
+        "internal/store/store.go:308-357",
+        "internal/store/store.go:1404-1431",
+        "internal/store/held_commit.go"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/held_commit.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Backfill each branch that waits for its backfill",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:85-158",
+        "internal/server/backfiller.go:349-375",
+        "internal/github/client.go:133-147",
+        "internal/poll/fake_github_test.go:267-269",
+        "internal/server/backfiller_test.go:1038-1059"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go",
+        "internal/server/setup_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Show the pushes of a branch after the backfill that its first selection asks for",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/server/commits_view.go:151-164",
+        "internal/server/commits_view.go:192-262",
+        "internal/server/commits_view_test.go:651-700",
+        "internal/server/commits_view_test.go:813-880",
+        "internal/server/commits_view_test.go:1944-1993"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the board backfills a branch",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1875-1948",
+        "docs/server.md:2050-2066",
+        "docs/server.md:772-887",
+        "docs/design.md:38-55",
+        "docs/design.md:392-421"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/choose-the-branch-on-the-board/branch-backfills/design.yaml"
+}

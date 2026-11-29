@@ -1,0 +1,119 @@
+{
+  "story": "The page of a repository lists its branches with recent runs in a branch selector",
+  "story_id": "gh-pipeline/US-018",
+  "tasks_file": "tasks/choose-the-branch-on-the-board/branch-selector/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the branches of the runs that GitHub created since a time",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:620-649",
+        "internal/github/client.go:472-487",
+        "internal/github/client.go:287-313",
+        "internal/github/client_test.go:1161-1221",
+        "internal/github/client_test.go:2283-2320"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/branch.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/testdata/"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the branches of a repository in the store at version 8",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:34-142",
+        "internal/store/store.go:1452-1476",
+        "internal/store/store.go:641-668",
+        "internal/store/store.go:945-960",
+        "internal/store/store.go:1326-1344",
+        "internal/store/store_test.go:38-54",
+        "internal/store/store_test.go:206-229",
+        "internal/store/store_test.go:280-298"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep the default branch and the branches of the runs of the last 30 days in the backfill",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:118-158",
+        "internal/server/backfiller.go:254-305",
+        "internal/server/backfiller_test.go:572-615",
+        "internal/server/backfiller_test.go:1090-1135",
+        "internal/server/setup_test.go:1014-1020"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show the branch selector on the page of a repository and of a commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/commits_view.go:55-149",
+        "internal/server/commits_view.go:264-274",
+        "internal/server/templates/commits.html:107-128",
+        "internal/server/commits_view_test.go:697-725",
+        "internal/server/commits_view_test.go:1804-1843",
+        "internal/server/commits_view_test.go:1944-2008"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/commits_view.go",
+        "internal/server/templates/commits.html",
+        "internal/server/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md how the branch selector lists the branches",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:475-572",
+        "docs/server.md:772-849",
+        "docs/server.md:1944-1971",
+        "docs/server.md:2050-2099"
+      ],
+      "depends_on": [3, 4],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/choose-the-branch-on-the-board/branch-selector/design.yaml"
+}

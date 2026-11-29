@@ -1,0 +1,77 @@
+design: planned
+# Time: no type of this design waits or sets a timer. The backfill and the page read the clock of the process for the
+# 30 days before the read; the store reads take that time as an argument. The tests of internal/server run the board in
+# testing/synctest and date their runs from the fake clock (fakeClockStart), so no test waits on the real clock.
+types:
+  - name: Branch
+    package: internal/pipeline
+    change: new
+    does: names a branch of a repository with the time that GitHub created its newest run
+    owns:
+      - a branch is named by its exact name, with case
+    fields: [Name, NewestRunAt]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads the REST API of GitHub for one repository
+    owns:
+      - a run of the event push or workflow_dispatch names its head branch; a run of any other event, or with no head branch, names none
+      - BranchesOfRunsSince reads at most the 1,000 runs that GitHub gives for a filtered list of each event, and says when a list gave that many
+      - an answer of 404 to that read gives no branch
+    fields: []
+    methods: [BranchesOfRunsSince]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the table branches keeps the default branch of a repository and each branch that a run names, with the later time of its newest run
+      - the table branch_commits holds the commits of each backfilled branch; this change creates it and writes no row
+      - a keep of the branches of a repository that the store does not hold keeps nothing
+      - the tables of version 8 are the first with the branches, so the first open of a store of version 7 or older drops and creates the tables of the backfill, and every repository backfills again
+    fields: []
+    methods: [KeepDefaultBranch, KeepBranches, DefaultBranch, BranchesWithRunsSince]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the commits, pull requests and deployments of each repository that needs a backfill
+    owns:
+      - the backfill keeps the default branch before the commits, and the branches of the runs of the last 30 days after the live commits
+    fields: []
+    methods: []
+  - name: commitsView
+    package: internal/server
+    change: changed
+    does: serves the page of a repository and the page of a commit
+    owns:
+      - the query branch of the address names the shown branch; no branch, or the name of the default branch, shows the default branch
+      - a name that is neither the default branch nor in the selector gets 404
+      - each address of the page keeps the shown branch, also the address that the page fetches on each update
+    fields: []
+    methods: []
+  - name: shownBranch
+    package: internal/server
+    change: new
+    does: one entry of the branch selector of a page, for its template
+    owns:
+      - the entry of the shown branch is marked
+    fields: [Name, Address, Shown]
+    methods: []
+functions: []
+words:
+  - concept: the control of the page of a repository that lists its branches
+    word: branch selector
+    not: [branch picker, branch menu, branch dropdown]
+  - concept: the branch whose pushes the list of the page shows
+    word: shown branch
+    not: [current branch, active branch, selected branch]
+  - concept: the time that GitHub created the newest run of a branch
+    word: NewestRunAt
+    not: [LastRunAt, UpdatedAt, ActiveAt]
+  - concept: the table of the commits of each backfilled branch
+    word: branch_commits
+    not: [branch_shas, pushes]
+dependencies:
+  - internal/store -> internal/pipeline
+  - internal/github -> internal/pipeline

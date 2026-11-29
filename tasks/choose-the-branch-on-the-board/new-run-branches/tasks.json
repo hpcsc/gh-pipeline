@@ -1,0 +1,69 @@
+{
+  "story": "Each new run of a push or a manual run puts its branch in the branch selector",
+  "story_id": "gh-pipeline/US-018",
+  "tasks_file": "tasks/choose-the-branch-on-the-board/new-run-branches/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each run from GitHub the branch that it names",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/run_of_commit.go:8-15",
+        "internal/github/client_test.go:1722-1800",
+        "internal/github/run_change_test.go:15-68"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/run_of_commit.go",
+        "internal/github/client_test.go",
+        "internal/github/run_change_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the branch of each run that a delivery or a pass of the poll gives",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/keeper.go:39-81",
+        "internal/server/worker_test.go:181-200",
+        "internal/server/worker_test.go:353-380",
+        "internal/server/setup_test.go:1369-1375",
+        "internal/poll/repository_poller_test.go:114-152"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/keeper.go",
+        "internal/server/worker_test.go",
+        "internal/server/setup_test.go",
+        "internal/poll/fake_github_test.go",
+        "internal/poll/repository_poller_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Tell in docs/server.md that each new run puts its branch in the branch selector",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1296-1345",
+        "docs/server.md:1640-1665"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/choose-the-branch-on-the-board/new-run-branches/design.yaml"
+}

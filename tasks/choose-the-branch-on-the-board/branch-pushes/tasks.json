@@ -1,0 +1,105 @@
+{
+  "story": "A push to a backfilled branch shows in the list of that branch",
+  "story_id": "gh-pipeline/US-018",
+  "tasks_file": "tasks/choose-the-branch-on-the-board/branch-pushes/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Keep a push to a backfilled branch in the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/store.go:369-388",
+        "internal/store/store.go:945-960",
+        "internal/store/store.go:1326-1344"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Give each push to a branch the commits before and after it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/branch_change.go:16-35",
+        "internal/github/push_change.go:16-38",
+        "internal/github/branch_change_test.go:13-61"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/branch_change.go",
+        "internal/github/branch_change_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep each push to a backfilled branch that a delivery gives",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/keeper.go:126-178",
+        "internal/server/worker.go:94-110",
+        "internal/server/worker.go:161-178",
+        "internal/server/worker_test.go:792-1250"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/keeper.go",
+        "internal/server/worker.go",
+        "internal/server/worker_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Read the newest commit of each backfilled branch in each pass of the poll",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/poll/repository_poller.go:258-282",
+        "internal/poll/repository_poller.go:486-540",
+        "internal/poll/repository_poller.go:721-756",
+        "internal/poll/repository_poller_test.go:1161-1350"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/poll/repository_poller.go",
+        "internal/poll/repository_poller_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md how a push to a backfilled branch shows",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1392-1468",
+        "docs/server.md:1640-1700",
+        "docs/server.md:2128-2138"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/choose-the-branch-on-the-board/branch-pushes/design.yaml"
+}
