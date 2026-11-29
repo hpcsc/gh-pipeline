@@ -108,11 +108,11 @@ job. The commits view of the board links its job boxes and job icons through tha
 shows.
 
 **Acceptance Criteria:**
-- [ ] The address of a job of a run is the address of the run, `/job/` and the ID of the job, also for a run at an
+- [x] The address of a job of a run is the address of the run, `/job/` and the ID of the job, also for a run at an
   attempt above 1 and for a run on a GitHub Enterprise Server host.
-- [ ] The commits view of the board has no rule of its own for the address of a job, and each job box and each job
+- [x] The commits view of the board has no rule of its own for the address of a job, and each job box and each job
   icon of the graph links to the same address as before.
-- [ ] The test of the commits view at `internal/server/commits_view_test.go:1412-1436` passes with no change.
+- [x] The test of the commits view at `internal/server/commits_view_test.go:1412-1436` passes with no change.
 
 **Affected Files/Modules:**
 - `internal/pipeline/run.go` — the address of a job of a run. Put the method at the end of the file, after

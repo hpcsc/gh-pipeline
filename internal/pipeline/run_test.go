@@ -146,6 +146,29 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("job address", func(t *testing.T) {
+		t.Run("a job of a run has the address of the run, /job/ and the ID of the job", func(t *testing.T) {
+			run := pipeline.Run{ID: 30433701, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433701"}
+
+			require.Equal(t, []string{
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201101",
+				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201102",
+			}, []string{run.JobURL(pipeline.Job{ID: 86201101}), run.JobURL(pipeline.Job{ID: 86201102})})
+		})
+
+		t.Run("a job of a run at an attempt above 1 has the address of the run, /job/ and the ID of the job of that attempt", func(t *testing.T) {
+			run := pipeline.Run{ID: 30433702, Attempt: 2, URL: "https://github.com/octo-org/payments/actions/runs/30433702"}
+
+			require.Equal(t, "https://github.com/octo-org/payments/actions/runs/30433702/job/86201190", run.JobURL(pipeline.Job{ID: 86201190}))
+		})
+
+		t.Run("a job of a run on a GitHub Enterprise Server host has the address on that host", func(t *testing.T) {
+			run := pipeline.Run{ID: 4120, Attempt: 1, URL: "https://github.example.com/octo-org/payments/actions/runs/4120"}
+
+			require.Equal(t, "https://github.example.com/octo-org/payments/actions/runs/4120/job/9811", run.JobURL(pipeline.Job{ID: 9811}))
+		})
+	})
+
 	t.Run("state", func(t *testing.T) {
 		t.Run("a completed run takes its state from its conclusion, with neutral as skipped and every conclusion other than success, skipped, neutral and cancelled as failure", func(t *testing.T) {
 			states := map[string]pipeline.State{

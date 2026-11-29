@@ -7,7 +7,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -502,9 +501,6 @@ type shownJobBox struct {
 }
 
 func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJobBox {
-	addressOf := func(job pipeline.Job) string {
-		return run.URL + "/job/" + strconv.FormatInt(job.ID, 10)
-	}
 	shown := shownJobBox{X: box.X, Y: box.Y, Width: box.Width, Height: box.Height}
 	if len(box.Icons) == 0 {
 		job := box.Jobs[0]
@@ -513,7 +509,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJob
 		shown.State = shownStates[job.State()]
 		runTime, _ := job.RunTime(now)
 		shown.RunTime = newShownDuration(text.JobRunTimeOrStatus(job, now), runTime, job.State() == pipeline.InProgress)
-		shown.Address = addressOf(job)
+		shown.Address = run.JobURL(job)
 		return shown
 	}
 
@@ -528,7 +524,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJob
 			Name:         icon.Job.Name,
 			MatrixValues: icon.Job.MatrixValues,
 			State:        shownStates[icon.Job.State()],
-			Address:      addressOf(icon.Job),
+			Address:      run.JobURL(icon.Job),
 		})
 	}
 	return shown

@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give the address of each job of a run from the address of the run",
       "language": "Go",
       "testable": true,
@@ -40,7 +40,9 @@
         "internal/github/manifest.go:67-70",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/cli/document/document.go",
         "internal/cli/document/document_test.go"
@@ -61,7 +63,9 @@
         "internal/cli/watch/watch_test.go:639-720",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/cli/watch/watch.go",
         "internal/cli/watch/json_output.go",
@@ -84,7 +88,9 @@
         "internal/cli/root_test.go:2116-2124",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/cli/root.go",
         "internal/cli/root_test.go"
@@ -103,7 +109,9 @@
         "docs/cli.md:380-410",
         "docs/cli.md:315-357"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/cli.md"
       ]

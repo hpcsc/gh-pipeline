@@ -89,3 +89,7 @@ func (r Run) upstreamRunIDInRunName() (int64, bool) {
 func (r Run) UpstreamNotFound() bool {
 	return r.StartedByAnotherRun() && r.Rule == ""
 }
+
+func (r Run) JobURL(job Job) string {
+	return r.URL + "/job/" + strconv.FormatInt(job.ID, 10)
+}
