@@ -258,10 +258,11 @@ GitHub runs these events on the newest commit of the default branch, not on the 
 gh pipeline --watch [ref] [-R [HOST/]OWNER/REPO]
 ```
 
-`--watch` shows the pipeline of the commit again every 15 seconds, until no run of the pipeline is queued or in
-progress. The command reads the commit of the ref one time, as without `--watch`. Then the watch reads the pipeline
-at its start, and again 15 seconds after the end of each read. A refresh is one such read and what the watch writes of
-it. A read that takes long moves the next read, so two reads never overlap.
+`--watch` shows the pipeline of the commit again every 15 seconds, until the pipeline ends. Then it prints the result
+of the pipeline, and its exit status follows the result. The command reads the commit of the ref one time, as without
+`--watch`. Then the watch reads the pipeline at its start, and again 15 seconds after the end of each read. A refresh
+is one such read and what the watch writes of it. A read that takes long moves the next read, so two reads never
+overlap.
 
 ```shell
 $ gh pipeline --watch 9e0f1a2
@@ -274,6 +275,8 @@ $ gh pipeline --watch 9e0f1a2
         ✓ gate            4s
         ✓ staging     2m 10s  → staging
         ✓ production  3m 58s  → production
+
+✓ success  First queued run to last job: 12m 05s
 ```
 
 - The pipeline of a refresh is the output of the command without `--watch` at the time of that read. A run that
@@ -284,17 +287,65 @@ $ gh pipeline --watch 9e0f1a2
   standard output is a terminal, or when `GH_FORCE_TTY` is set, as for other `gh` commands.
 - Outside a terminal, for example in the log of a CI job, the watch writes nothing to the standard output until it
   ends. Then it writes the pipeline of its last refresh one time.
-- The watch ends at the first refresh in which no run of the pipeline is queued or in progress, at any level of the
-  tree. A run that waits for an approval does not end the watch. The runs in the list of other runs on this SHA do
-  not count. A watch that ends exits with 0, whatever the conclusions of its runs, as the command without `--watch`
-  does.
-- The watch does not wait for a first run. A commit with no run ends the watch at its first refresh, with the output
-  of the command for a commit with no run. A `workflow_run` run that GitHub creates after every other run of the
-  pipeline completed can come after the watch ended.
 - A failure at the read of the commit, before the first refresh, gives the message and the exit status 1 of the
   command without `--watch`.
-- The watch has no limit on its time, and no limit on the number of refreshes in a row that cannot reach GitHub. An
-  interrupt ends it.
+- The watch has no limit on its time while a run of the pipeline is queued or in progress, for example a run that
+  waits for an approval. It has no limit on the number of refreshes in a row that cannot reach GitHub. An interrupt
+  ends it.
+
+#### The End of the Watch
+
+The watch ends after three refreshes in a row in which no run of the pipeline is queued or in progress, at any level
+of the tree. The first refresh counts. One refresh is not enough: GitHub creates a `workflow_run` run some seconds
+after its upstream run ends, so a refresh between the two sees no run queued or in progress while a run of the
+pipeline is still to come.
+
+- A refresh with a run queued or in progress starts the row again, and so does a refresh that cannot reach GitHub.
+  A `workflow_run` run that a refresh gives within the row shows, and the watch goes on with it.
+- When every run of the pipeline has completed, and the latest end of a run or a job is more than one minute before a
+  refresh, the watch ends at once at that refresh. So a watch of a commit whose runs ended an hour ago ends at its
+  first refresh.
+- While the commit has no run, for example right after a push, the watch waits up to 5 minutes from its start for the
+  first run, with a refresh every 15 seconds. A run that shows in that time starts the rules above. After 5 minutes
+  with no run, the watch ends with the output of the command for a commit with no run.
+- A commit that came in one push with a newer commit ends the watch at once, at the first refresh that names the
+  newer commit, with the output of the command for it.
+- The runs in the list of other runs on this SHA do not count. They do not keep the watch going, and they do not end
+  the wait for the first run.
+- A `workflow_run` run that a run of another commit started, and that shows in the pipeline of the newest commit of
+  the default branch, counts for the end like any run of the pipeline.
+
+#### The Result
+
+When the pipeline ends, the watch writes the result line under the pipeline, after a blank line. The line shows the
+status icon of the result, the result, and the time from the first queued run to the end of the last job, in the
+format of a run time:
+
+```text
+✗ failure  First queued run to last job: 1h 24m
+```
+
+- The time runs from the time when GitHub created the first run of the pipeline to the latest end of a run or a job,
+  at any level of the tree. The board header shows the same time, with the same words.
+- In a terminal, the result line is on the normal screen, under the pipeline of the last refresh. Outside a
+  terminal, it comes after that pipeline on the standard output.
+- The runs in the list of other runs on this SHA do not count for the result. A failed `issue_comment` run does not
+  make the exit status 1.
+- A cancelled run beside a run that succeeded gives the result cancelled and the exit status 1, so that a script
+  stops. The [header of the board](server.md#the-header) shows success for the same pipeline.
+- A result of failure or cancelled writes nothing to the standard error, because the result line says it.
+
+| The watch ends | Result line | Exit status |
+| --- | --- | --- |
+| With the result success: every run completed, and none of the rules below applies | Yes | 0 |
+| With the result skipped: every run was skipped or neutral | Yes | 0 |
+| With the result failure: a run has a conclusion other than success, skipped, neutral and cancelled, for example `failure` or `timed_out` | Yes | 1 |
+| With the result cancelled: no run failed, and a run was cancelled | Yes | 1 |
+| With no run of the commit, after 5 minutes or for a commit that came in one push with a newer commit | No | 0 |
+| At an answer of GitHub that ends the watch | No: its message goes to the standard error | 1 |
+| At an interrupt or a terminate signal | No: its message goes to the standard error | 1 |
+
+The command without `--watch` prints no result line, and its exit status is 0 for any pipeline.
 
 #### A Refresh That Cannot Reach GitHub
 
@@ -327,6 +378,9 @@ limit. The command keeps these answers in memory for one run of the command, and
   refresh costs about 2 calls. That is about 8 calls a minute, and about 480 calls an hour, of the 5,000 calls an hour
   of a user token.
 - A deploy that waits for an approval, while nothing else changes, costs no call.
+- While the watch waits for the first run, each refresh reads the runs of the commit and searches for a newer commit
+  of its push, as the command without `--watch` does. Each of these reads also goes with the ETag of the answer
+  before.
 
 ## Build
 

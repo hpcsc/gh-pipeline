@@ -259,20 +259,20 @@ run> --watch; echo $?` prints the result line and 1.
 `docs/design.md` gives the same rules in "The CLI".
 
 **Acceptance Criteria:**
-- [ ] The section "Watch a Commit" of `docs/cli.md` tells the end after three refreshes in a row with no run queued or
+- [x] The section "Watch a Commit" of `docs/cli.md` tells the end after three refreshes in a row with no run queued or
   in progress and why one is not enough, the end at once when every run ended more than one minute before, the wait of
   up to 5 minutes for the first run, and the end at once for a commit that came in one push with a newer commit.
-- [ ] It shows the result line with an example, and tells that the time runs from the first queued run to the end of the
+- [x] It shows the result line with an example, and tells that the time runs from the first queued run to the end of the
   last job.
-- [ ] It gives the exit status in a table: 0 for success and skipped and for a watch that ends with no run, 1 for
+- [x] It gives the exit status in a table: 0 for success and skipped and for a watch that ends with no run, 1 for
   failure and cancelled, 1 for an answer of GitHub that ends the watch and for an interrupt. It tells that the other
   runs on this SHA do not count, and that a cancelled run beside a run that succeeded gives 1, where the board header
   shows success.
-- [ ] The `--watch` bullets of "The CLI" in `docs/design.md` say "no run queued or in progress", the end at once after
+- [x] The `--watch` bullets of "The CLI" in `docs/design.md` say "no run queued or in progress", the end at once after
   one minute, the wait of 5 minutes for the first run, and the exit status.
-- [ ] No statement of the section about the end at the first refresh with no run queued or in progress, or about exit
+- [x] No statement of the section about the end at the first refresh with no run queued or in progress, or about exit
   status 0 for any watch that ends, stays.
-- [ ] Each statement matches the code and the tests of Tasks 1 to 4.
+- [x] Each statement matches the code and the tests of Tasks 1 to 4.
 
 **Affected Files/Modules:**
 - `docs/cli.md` — the section "Watch a Commit".

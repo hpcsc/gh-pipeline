@@ -198,9 +198,13 @@ gh pipeline [ref | --pr <number>] [--watch] [--json] [--jq <expression> | --temp
 - The CLI uses [go-gh](https://github.com/cli/go-gh) for the host and the token of the `gh` session, so it works
   with GitHub Enterprise Server too. It gives the HTTP client of go-gh to go-github.
 - The CLI keeps each parsed workflow file in the cache folder of the user, by the SHA of the file.
-- `--watch` prints the pipeline again every 15 seconds. It stops after three checks in a row with no run in
-  progress. One check is not enough, because GitHub creates a `workflow_run` run some seconds after its upstream
-  run ends.
+- `--watch` prints the pipeline again every 15 seconds. It ends after three refreshes in a row with no run queued or
+  in progress. One refresh is not enough, because GitHub creates a `workflow_run` run some seconds after its upstream
+  run ends. When every run ended more than one minute before a refresh, it ends at once.
+- While the commit has no run, `--watch` waits up to 5 minutes for the first run.
+- At its end, `--watch` prints the result of the pipeline and the time from the first queued run to the end of the
+  last job. The exit status is 1 when a run failed or was cancelled, and 0 when every run passed or was skipped, or
+  when the commit has no run. The other runs on the SHA do not count.
 - `--json` together with `--watch` prints one JSON document, when the pipeline ends. `--jq` and `--template` filter
   the JSON with the jq and template packages of go-gh, as other `gh` commands do.
 
