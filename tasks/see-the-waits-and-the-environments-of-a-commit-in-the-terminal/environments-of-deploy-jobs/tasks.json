@@ -72,7 +72,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Show the environment of each deploy job on its job line",
       "language": "Go",
       "testable": true,

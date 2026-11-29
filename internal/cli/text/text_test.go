@@ -422,6 +422,54 @@ func TestWrite(t *testing.T) {
 				"    ✓ test       1m 43s",
 			}, linesUnderCommitLine(out.String()))
 		})
+
+		t.Run("a deploy job shows an arrow and its environment after its run time, a job of a matrix shows its matrix values after a dot, the environments of the jobs of a run are in one column, and a job with no environment ends at its run time", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{Name: "migrate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(30 * time.Second), Environment: "databases"},
+				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 5*time.Second), MatrixValues: "invoices", Environment: "workers"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"    ✓ build            1m 00s",
+				"    ✓ migrate             30s  → databases",
+				"    ✓ Deploy invoices  2m 05s  → workers · invoices",
+			}, linesUnderCommitLine(out.String()))
+		})
+
+		t.Run("a skipped deploy job shows skipped in place of a run time, and its environment", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(time.Minute), Jobs: []pipeline.Job{
+				{Name: "deploy", Status: "completed", Conclusion: "skipped", StartedAt: started, EndedAt: started, Environment: "production"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "    – deploy  skipped  → production", linesUnderCommitLine(out.String())[1])
+		})
+
+		t.Run("leaves out the control characters of an environment and of matrix values, and lines up the environments of jobs whose names hold characters two columns wide", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "🚀 deploy", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second), MatrixValues: "invoices\r", Environment: "workers\x1b[2K"},
+				{Name: "test", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second), Environment: "staging"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"    ✓ 🚀 deploy  2m 49s  → workers[2K · invoices",
+				"    ✓ test       1m 43s  → staging",
+			}, linesUnderCommitLine(out.String()))
+		})
 	})
 
 	t.Run("status icon", func(t *testing.T) {

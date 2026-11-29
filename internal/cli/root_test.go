@@ -223,6 +223,63 @@ func TestRun(t *testing.T) {
 			}
 		})
 
+		t.Run("prints the environment of each deploy job of a push run from the workflow file of the run, with the matrix values of a job of a matrix after a dot, and no environment for a job of a reusable workflow", func(t *testing.T) {
+			servicesFile := `name: Services
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  migrate:
+    needs: build
+    environment: databases
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./migrate
+  deploy:
+    name: Deploy ${{ matrix.service }}
+    needs: migrate
+    strategy:
+      matrix:
+        service: [api, invoices]
+    environment:
+      name: workers
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  release:
+    needs: deploy
+    uses: octo-org/workflows/.github/workflows/release.yml@v1
+    with:
+      environment: production
+`
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433690,"name":"Services","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/services.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433690","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433690/jobs", http.StatusOK, `{"total_count":5,"jobs":[`+
+					`{"id":86201201,"run_id":30433690,"name":"build","status":"completed","conclusion":"success","started_at":"2026-11-20T09:14:20Z","completed_at":"2026-11-20T09:15:20Z"},`+
+					`{"id":86201202,"run_id":30433690,"name":"migrate","status":"completed","conclusion":"success","started_at":"2026-11-20T09:15:25Z","completed_at":"2026-11-20T09:15:55Z"},`+
+					`{"id":86201203,"run_id":30433690,"name":"Deploy api","status":"completed","conclusion":"success","started_at":"2026-11-20T09:16:00Z","completed_at":"2026-11-20T09:18:10Z"},`+
+					`{"id":86201204,"run_id":30433690,"name":"Deploy invoices","status":"completed","conclusion":"success","started_at":"2026-11-20T09:16:00Z","completed_at":"2026-11-20T09:18:05Z"},`+
+					`{"id":86201205,"run_id":30433690,"name":"release / Publish","status":"completed","conclusion":"success","started_at":"2026-11-20T09:18:15Z","completed_at":"2026-11-20T09:19:00Z"}`+
+					`]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/services.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, fmt.Sprintf(`{"type":"file","encoding":"base64","content":%q}`, base64.StdEncoding.EncodeToString([]byte(servicesFile))), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ Services  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433690\n"+
+				"    ✓ build              1m 00s\n"+
+				"    ✓ migrate               30s  → databases\n"+
+				"    ✓ Deploy api         2m 10s  → workers · api\n"+
+				"    ✓ Deploy invoices    2m 05s  → workers · invoices\n"+
+				"    ✓ release / Publish     45s\n", stdout)
+		})
+
 		t.Run("a run and a job in progress show their run times up to the time of the read", func(t *testing.T) {
 			runStarted := time.Now().Add(-3 * time.Minute).UTC().Format(time.RFC3339)
 			jobStarted := time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)

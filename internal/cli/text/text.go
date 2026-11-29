@@ -86,11 +86,15 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	icons := make([]string, len(jobs))
 	names := make([]string, len(jobs))
 	runTimes := make([]string, len(jobs))
+	environments := make([]string, len(jobs))
 	var nameWidth, runTimeWidth int
 	for i, job := range jobs {
 		icons[i] = Icon(job.State())
 		names[i] = withoutControlCharacters(job.Name)
 		runTimes[i] = JobRunTimeOrStatus(job, now)
+		if environment, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
+			environments[i] = "  → " + withoutControlCharacters(environment.NameWithMatrixValues())
+		}
 		nameWidth = max(nameWidth, uniseg.StringWidth(names[i]))
 		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTimes[i]))
 	}
@@ -99,7 +103,7 @@ func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
 	var lines strings.Builder
 	for i := range jobs {
 		padding := strings.Repeat(" ", nameWidth-uniseg.StringWidth(names[i]))
-		fmt.Fprintf(&lines, "%s%s %s%s  %*s\n", indent, icons[i], names[i], padding, runTimeWidth, runTimes[i])
+		fmt.Fprintf(&lines, "%s%s %s%s  %*s%s\n", indent, icons[i], names[i], padding, runTimeWidth, runTimes[i], environments[i])
 	}
 	return lines.String()
 }

@@ -224,17 +224,17 @@ its matrix values, for example `→ workers · invoices`. The environments of th
 line of a job that is not a deploy job does not change.
 
 **Acceptance Criteria:**
-- [ ] After the run time of a deploy job come two spaces, `→ `, and the name of its environment; a job of a matrix
+- [x] After the run time of a deploy job come two spaces, `→ `, and the name of its environment; a job of a matrix
   shows its matrix values after ` · `.
-- [ ] The environments of the jobs of one run are in one column. A job with no environment ends at its run time, with
+- [x] The environments of the jobs of one run are in one column. A job with no environment ends at its run time, with
   no space after it.
-- [ ] A skipped deploy job shows `skipped` in place of a run time, and its environment.
-- [ ] The control characters of an environment and of matrix values are left out, and the column lines up with
+- [x] A skipped deploy job shows `skipped` in place of a run time, and its environment.
+- [x] The control characters of an environment and of matrix values are left out, and the column lines up with
   characters two columns wide.
-- [ ] `gh pipeline <ref>` prints the environment of a deploy job of a `push` run from the workflow file of the run, and
+- [x] `gh pipeline <ref>` prints the environment of a deploy job of a `push` run from the workflow file of the run, and
   the matrix values of a job of a matrix next to it, for example `→ workers · invoices`. The test serves its own runs,
   jobs and file, and no shared fixture of `internal/cli/testdata` changes.
-- [ ] A job of a reusable workflow prints no environment.
+- [x] A job of a reusable workflow prints no environment.
 
 **Affected Files/Modules:**
 - `internal/cli/text/text.go` — the environment column of the job lines.
