@@ -69,7 +69,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Exit with 1 when a run of the watched pipeline failed or was cancelled",
       "language": "Go",
       "testable": true,

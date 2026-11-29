@@ -213,19 +213,19 @@ success or skipped, and when the watch ended with no run of the commit. The comm
 status 0 for any pipeline.
 
 **Acceptance Criteria:**
-- [ ] A watched pipeline with a run that failed, at any depth, prints the pipeline and the result line, nothing to the
+- [x] A watched pipeline with a run that failed, at any depth, prints the pipeline and the result line, nothing to the
   standard error, and exits with 1.
-- [ ] A watched pipeline with a cancelled run beside a run that succeeded exits with 1.
-- [ ] A watched pipeline whose runs all passed or were skipped exits with 0.
-- [ ] A failed or cancelled run in the list of other runs on this SHA does not make the exit status 1.
-- [ ] An answer of GitHub that ends the watch, and an interrupt, still exit with 1 with their message on the standard
+- [x] A watched pipeline with a cancelled run beside a run that succeeded exits with 1.
+- [x] A watched pipeline whose runs all passed or were skipped exits with 0.
+- [x] A failed or cancelled run in the list of other runs on this SHA does not make the exit status 1.
+- [x] An answer of GitHub that ends the watch, and an interrupt, still exit with 1 with their message on the standard
   error.
-- [ ] Without `--watch`, a pipeline with a failed run exits with 0, as before.
-- [ ] `gh pipeline --help` says for `--watch` that the watch ends with the result of the pipeline, and that the exit
+- [x] Without `--watch`, a pipeline with a failed run exits with 0, as before.
+- [x] `gh pipeline --help` says for `--watch` that the watch ends with the result of the pipeline, and that the exit
   status is 1 when a run failed or was cancelled.
-- [ ] The test of a commit whose runs have all completed under `--watch` prints the result line, and its exit status
+- [x] The test of a commit whose runs have all completed under `--watch` prints the result line, and its exit status
   follows the result.
-- [ ] No test of `internal/cli` waits for a refresh: each `--watch` test answers runs that ended more than one minute
+- [x] No test of `internal/cli` waits for a refresh: each `--watch` test answers runs that ended more than one minute
   before the clock of the test, and none answers a commit with no run.
 
 **Affected Files/Modules:**

@@ -943,12 +943,12 @@ jobs:
 				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, readBody(t, "runs_of_a_chain.json"), nil)
 		}
 
-		t.Run("--help lists --watch, which shows the pipeline again every 15 seconds until no run of it is queued or in progress", func(t *testing.T) {
+		t.Run("--help lists --watch, which shows the pipeline again every 15 seconds until it ends, then its result, and exits with 1 when a run failed or was cancelled", func(t *testing.T) {
 			code, stdout, stderr := run(t, "--help")
 
 			require.Equal(t, 0, code, stderr)
 			require.Contains(t, stdout, "--watch ")
-			require.Contains(t, stdout, "show the pipeline again every 15 seconds until no run of it is queued or in progress")
+			require.Contains(t, stdout, "show the pipeline again every 15 seconds until it ends, then print its result; exit with 1 when a run failed or was cancelled")
 		})
 
 		t.Run("with GH_FORCE_TTY, the watch enters the alternate screen, leaves it at its end, and then writes the pipeline and the result line on the normal screen", func(t *testing.T) {
@@ -957,7 +957,8 @@ jobs:
 
 			code, stdout, stderr := run(t, "--watch", "main")
 
-			require.Equal(t, 0, code, stderr)
+			require.Equal(t, 1, code)
+			require.Empty(t, stderr)
 			require.Equal(t, "\x1b[?1049h\x1b[?7l\x1b[?7h\x1b[?1049l"+chainOutput+chainResultLine, stdout)
 		})
 
@@ -971,7 +972,8 @@ jobs:
 
 			code := cli.Run(context.Background(), []string{"gh-pipeline", "--watch", "main"}, out, &stderr)
 
-			require.Equal(t, 0, code, stderr.String())
+			require.Equal(t, 1, code)
+			require.Empty(t, stderr.String())
 			written, err := os.ReadFile(out.Name())
 			require.NoError(t, err)
 			require.Equal(t, chainOutput+chainResultLine, string(written))
@@ -1005,7 +1007,7 @@ jobs:
 			},
 		}
 		for _, commit := range commits {
-			t.Run("with "+commit.name+", reads the commit once, then the runs of its full sha, prints outside a terminal the same pipeline as without --watch once with the result line under it, and exits with 0", func(t *testing.T) {
+			t.Run("with "+commit.name+", reads the commit once, then the runs of its full sha, prints outside a terminal the same pipeline as without --watch once with the result line under it, nothing to the standard error, and exits with 1 for the failed Deploy", func(t *testing.T) {
 				useSession(t, commit.env)
 				t.Setenv("GH_TOKEN", "gho_github_token")
 				commitPath := commit.commitPath(t)
@@ -1013,7 +1015,8 @@ jobs:
 
 				code, stdout, stderr := run(t, commit.args...)
 
-				require.Equal(t, 0, code, stderr)
+				require.Equal(t, 1, code)
+				require.Empty(t, stderr)
 				require.Equal(t, chainOutput+chainResultLine, stdout)
 				var commitReads int
 				for _, path := range paths(gitHub.requests()) {
@@ -1025,6 +1028,53 @@ jobs:
 				require.Equal(t, []string{"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}, headSHAsOfRunsRequests(t, gitHub.requests(), "/repos/octo-org/payments/actions/runs"))
 			})
 		}
+
+		results := []struct {
+			name   string
+			runs   string
+			code   int
+			result string
+		}{
+			{name: "a pipeline whose runs all passed or were skipped", runs: readBody(t, "runs_that_passed.json"), code: 0, result: "✓ success  First queued run to last job: 46m 28s"},
+			{name: "a pipeline whose runs were all skipped", runs: `{"total_count":1,"workflow_runs":[{"id":30433677,"name":"Notify","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"workflow_run","status":"completed","conclusion":"skipped","path":".github/workflows/notify.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433677","created_at":"2026-11-20T10:00:37Z","updated_at":"2026-11-20T10:00:38Z","run_started_at":"2026-11-20T10:00:37Z"}]}`, code: 0, result: "– skipped  First queued run to last job: 1s"},
+			{name: "a pipeline with a cancelled run beside a run that succeeded", runs: readBody(t, "runs_with_a_cancelled_run.json"), code: 1, result: "⊘ cancelled  First queued run to last job: 6m 02s"},
+			{name: "a pipeline that passed with a failed run among the other runs on this SHA", runs: readBody(t, "runs_with_a_failed_other_run.json"), code: 0, result: "✓ success  First queued run to last job: 6m 02s"},
+		}
+		for _, example := range results {
+			t.Run(example.name+" prints the result line last, nothing to the standard error, and exits with "+strconv.Itoa(example.code), func(t *testing.T) {
+				newFakeGitHub(t).
+					answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+					answerRuns("api.github.com", "/repos/octo-org/payments").
+					answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, example.runs, nil)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--watch", "main")
+
+				require.Equal(t, example.code, code)
+				require.Empty(t, stderr)
+				require.True(t, strings.HasSuffix(stdout, "\n\n"+example.result+"\n"), stdout)
+			})
+		}
+
+		t.Run("a commit with no run that came in one push with a newer commit prints the newer commit at the first refresh, no result line and nothing to the standard error, and exits with 0", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, `{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d","commit":{"message":"Log the retry of the payment client"}}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs?head_sha=2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", http.StatusOK, `{"total_count":0,"workflow_runs":[]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+				answer("api.github.com", "/repos/octo-org/payments/compare/2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d...trunk", http.StatusOK, `{"status":"ahead","base_commit":{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d","commit":{"message":"Log the retry of the payment client","committer":{"date":"2026-11-20T09:12:30Z"}}},"commits":[{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","commit":{"message":"Add a retry to the payment client","committer":{"date":"2026-11-20T09:14:03Z"}},"parents":[{"sha":"2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"}]}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":1,"workflow_runs":[{"id":30433642,"head_branch":"trunk","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","event":"push","check_suite_id":41000001}]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/check-suites/41000001", http.StatusOK, `{"id":41000001,"head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","before":"0f1e2d3c4b5a69788796a5b4c3d2e1f0a9b8c7d6","after":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--watch", "main")
+
+			require.Equal(t, 0, code)
+			require.Empty(t, stderr)
+			require.Equal(t, "2c3d4e5  Log the retry of the payment client\n"+
+				"\n"+
+				"This commit came in one push with a newer commit. GitHub ran the workflows of the push for the newer commit:\n"+
+				"3f2a1c9  Add a retry to the payment client\n", stdout)
+		})
 
 		refusals := []struct {
 			name    string

@@ -26,8 +26,13 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+var errFailedOrCancelled = errors.New("a run of the watched pipeline failed or was cancelled")
+
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if err := newCommand(stdout, stderr).Run(ctx, args); err != nil {
+	switch err := newCommand(stdout, stderr).Run(ctx, args); {
+	case errors.Is(err, errFailedOrCancelled):
+		return 1
+	case err != nil:
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -52,7 +57,7 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:  "watch",
-				Usage: "show the pipeline again every 15 seconds until no run of it is queued or in progress",
+				Usage: "show the pipeline again every 15 seconds until it ends, then print its result; exit with 1 when a run failed or was cancelled",
 			},
 		},
 		Arguments: []cli.Argument{
@@ -156,8 +161,14 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return readPipeline(ctx, client, commit)
 	}
 	if cmd.Bool("watch") {
-		_, err := newWatch(read, cmd.Root().Writer, cmd.Root().ErrWriter).Run(ctx)
-		return err
+		watched, err := newWatch(read, cmd.Root().Writer, cmd.Root().ErrWriter).Run(ctx)
+		if err != nil {
+			return err
+		}
+		if result, _ := watched.Result(); result == pipeline.Failure || result == pipeline.Cancelled {
+			return errFailedOrCancelled
+		}
+		return nil
 	}
 
 	pipelineOfCommit, err := read(ctx)
