@@ -891,9 +891,9 @@
 
 ## A poll that finds new items by an ID above the newest held one reads them all before any keep and keeps them oldest first
 - Type: recurring-finding
-- Recorded: 2026-11-28
+- Recorded: 2026-11-29
 - Observed: task 2 — see-which-commit-is-live-in-each-environment-live-commits-from-polls
-- Learning: The plan of live-commits-from-polls kept the new deployments of one answer newest first, and the audit reproduced a high defect: a refused status read, a store error or a stop in the middle left the newer ones in the store, so the next pass counted the older ones as not new and never kept them. The fix reads every status of the answer before any keep and keeps them oldest first, with none older than a newer success of its environment, so the order adds no read of a live commit.
+- Learning: The plan of live-commits-from-polls kept the new deployments of one answer newest first, and the audit reproduced a high defect: a refused status read, a store error or a stop in the middle left the newer ones in the store, so the next pass counted the older ones as not new and never kept them. The fix reads every status of the answer before any keep and keeps them oldest first. Since rows-of-matrix-values the pass keeps each of them, also one older than a newer success of its environment, because that one can be the live deployment of another matrix value; so N new successes of one environment in one pass cost N compares.
 - Apply when: Decomposing or building a poll, a backfill or a keep of gh-pipeline whose rule of a new item is an ID or a time above the newest one that the store holds, such as deployments, runs, pull requests or check runs
 
 ## After audit folds, build and test each commit of the run in a scratch worktree before the land
@@ -930,3 +930,45 @@
 - Observed: task 4 — see-the-live-commit-for-each-matrix-value-matrix-values-of-deploy-jobs
 - Learning: deployJobs.keep marked each run that it read in a map of bool and took the file of a later deployment of that run from the store; when the first deployment left the store during the reads, its keep wrote nothing, and the later deployment kept its deploy job with no file for good. The cache now holds the github.WorkflowFiles that GitHub gave for each run. Three audit lenses noted the case in passing and none raised it.
 - Apply when: Writing a backfill or a keep of internal/server that reads GitHub once for a value that several items of one keep share, such as the run of several deploy jobs, the commit of several live deployments or the head commit of several pull requests, and that takes later items from the store
+
+## A bound on a read for each kept row must grow with the rows that the keep keeps
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 3 — see-the-live-commit-for-each-matrix-value-rows-of-matrix-values
+- Learning: rows-of-matrix-values made the backfill keep 10 deployments of each environment (up to 500) and left the bound of 50 deploy jobs that matrix-values-of-deploy-jobs set when the backfill kept 1 or 2 of each; pipeline.Environments counts a deployment whose deploy job is to read in no row, so the oldest environments lost their rows (audit round 1, medium, runtime). The fix gives deployJobs the bound of its caller: 500 for the backfill, 50 for a keep.
+- Apply when: Planning or building a change to gh-pipeline that keeps more rows in one backfill, poll or keep (deployments, runs, pull requests), when a later read for each kept row, such as a deploy job, a live commit or a workflow file, has a bound of its own; write the new bound of that read as a criterion
+
+## A rule over a derived view must still see the items that the view drops for data still to read
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 1 — see-the-live-commit-for-each-matrix-value-rows-of-matrix-values
+- Learning: pipeline.Environments dropped the deployments whose deploy job is to read before the rule of the status inactive looked for a success in another row, so a new success took the live commit away from every row until the board read its job (audit round 2, medium, runtime). Such a deployment now counts in no row and still counts as a success outside each row.
+- Apply when: Writing a rule of internal/pipeline or internal/server that filters out records whose data is not read yet, such as deployments with a deploy job to read or runs with no workflow file, when another rule of the same view reads the whole set, such as a success elsewhere or the newest item
+
+## The store keeps only the newest status of a deployment, so the time of an earlier status is gone
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 2 — see-the-live-commit-for-each-matrix-value-rows-of-matrix-values
+- Learning: A deployment that GitHub marked inactive after its success holds only the time of the status inactive, which GitHub wrote at the deploy of another deployment; the environments page showed it as the time of the deploy of the row (audit round 2, medium, runtime). pipeline.Deployment.DeployedAt gives CreatedAt for an inactive deployment.
+- Apply when: Showing or computing a time or a duration of a deployment of gh-pipeline from a status that is not its newest, such as the time of the success of an inactive live deployment, the length of a deploy, or a time on a chip or a page
+
+## In an audit, fold the corrections of the branch commits first, and make the commits of untouched files last
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: see-the-live-commit-for-each-matrix-value-rows-of-matrix-values
+- Learning: clerk fixup refuses a file that no commit of the branch touches, so such a fix is its own commit; in rows-of-matrix-values, two later folds next to the lines of those commits conflicted and had to become commits of their own too (5 fixup marks were ambiguous). Mark and replay each fold of a branch commit before you commit a fix to an untouched file, such as deployment.go, deploy_jobs.go or worker_test.go.
+- Apply when: The audit step of an implement run of gh-pipeline whose fixes touch both files of the branch commits and files that no commit of the branch touches, or a fold that clerk fixup replay reports as conflicted
+
+## A backfill that the half of the rate limit stops ends when each try keeps what it read
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 3 — see-the-live-commit-for-each-matrix-value-rows-of-matrix-values
+- Learning: A backfill of the local mode that passes one half of the rate limit starts again from the first commit after the reset, but reads no deploy job and no live commit that the store kept before the stop, so the reads that it adds are paid once and the backfill ends (a test of TestBackfiller proves it). A backfill never ends only when each try reads again a part that costs more than the half, as the statuses of 2,000 environments did in environments-page.
+- Apply when: Planning or reviewing a bound of a read of the backfill of gh-pipeline against the stop at one half of the rate limit in the local mode, or a claim that a backfill above the half never ends
+
+## In internal/pipeline, one environment and one set of matrix values is an Environment, and row is the word of the page
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: see-the-live-commit-for-each-matrix-value-rows-of-matrix-values
+- Learning: Three audit rounds and a design check of rows-of-matrix-values moved the names around pipeline.Environment: a method RowName and a flag succeededOutsideTheRow brought the page word row into internal/pipeline and were renamed NameWithMatrixValues and succeededElsewhere. The type keeps the word Environment, which its callers in internal/server and internal/poll read as the live deployment of an environment; row stays in internal/server (environmentRow), the docs and the names of tests.
+- Apply when: Naming a type, a method, a field or a local of internal/pipeline that is about the rows of the environments page, the matrix values of an environment or the live deployment of a row
