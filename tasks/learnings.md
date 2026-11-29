@@ -1009,9 +1009,9 @@
 ## A rebase in clerk land after the audit reopens the audit and the match against the request
 - Type: constraint
 - Recorded: 2026-11-29
-- Observed: watch-a-commit-until-its-pipeline-ends-result-of-the-pipeline
-- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept then refuses until clerk mutants --base <the base of round 1> --since-last-run reads the files that main changed. A clerk mutants run with the new base reads only this run's files and does not satisfy it. That run shows the rows of the other run's code; the other run's accepts, with their reasons, are in .git/clerk/runs/<its run>/mutants-accepted.jsonl, so carry them with clerk mutants accept and name that run. It cost environments-of-reusable-workflows 334 mutants and five accepts, and result-of-the-pipeline 318 mutants and three accepts.
-- Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline, above all when deliverables of two stories land one after the other; rebase onto main before clerk audit run when it moved before the audit
+- Observed: us-004-json-document
+- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept then refuses until clerk mutants --base <the base of round 1> --since-last-run reads the files that main changed. A clerk mutants run with the new base reads only this run's files and does not satisfy it. That run shows the rows of the other run's code; the other run's accepts, with their reasons, are in .git/clerk/runs/<its run>/mutants-accepted.jsonl, so carry them with clerk mutants accept and name that run. It cost environments-of-reusable-workflows 334 mutants and five accepts, and result-of-the-pipeline 318 mutants and three accepts. When main moves while a round runs, clerk audit stop, rebase onto main, run the suite, and start the round again with clerk audit run --restart --base <the new main>: the round then reviews only this run's diff and asks for no mutants of the other run's code. json-document did that in the refute phase: the stopped round kept no agent and lost 7.94 USD, and the restarted round cost 10.73 USD.
+- Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline, before or during the audit, above all when deliverables of two stories land one after the other; rebase onto main before clerk audit run when it moved before the audit, and stop the round and restart it when it moved during the round
 ## The record of one job of a workflow file in internal/workflow is a declaration
 - Type: convention
 - Recorded: 2026-11-29
@@ -1109,3 +1109,24 @@
 - Observed: task 4 — us-012-exact-run-links
 - Learning: exact-run-links linked runs by the run name in gh pipeline only, so 'The Upstream Run' of docs/design.md got the sentence that the store of the board keeps no run name. The plan of board-exact-links named 'The Store' and 'The Board' of docs/design.md but not that section, so the orchestrator added decision 3 of the story to remove it. When a story brings one rule to the CLI and to the board in different deliverables, the docs criteria of the later deliverable name each docs sentence of the earlier one that states the gap.
 - Apply when: Decomposing a story of gh-pipeline into deliverables that bring one rule, link or mark to gh pipeline and to the board at different times, such as an exact link, a new state or a new mark, and writing the docs criteria of the later deliverable
+
+## The HTTP client of gh turns control characters of an API answer into caret text
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 5 — us-004-json-document
+- Learning: api.NewHTTPClient of go-gh, which sessionHTTPClient uses, wraps each answer in asciisanitizer with JSON on: each C0 character other than tab, line feed, vertical tab and carriage return, and each C1 character, reaches the CLI as caret text such as ^[, and DEL stays. The content of a workflow file comes as base64 and is not sanitized, so a YAML key or an environment name can still hold a raw control character. In json-document, a test of internal/cli that expected the JSON escape \u001b of a subject got ^[, and docs/cli.md had claimed that a decoder gets the text that GitHub gives.
+- Apply when: Writing a test of internal/cli, a criterion or a docs sentence about control characters in a name, a subject or other text that gh pipeline reads from the GitHub API, or a guard of gh-pipeline against control sequences in a terminal
+
+## A view that lists the runs of a pipeline at every depth reads them from pipeline.Pipeline
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: task 2 — us-004-json-document
+- Learning: Pipeline.RunsAtEveryDepth and Pipeline.OtherRunsAtEveryDepth give the runs of the commit and the other runs on the SHA at every depth of their tree, in creation order, from one walk and sort; the upstream run of a run in such a list is the run whose Downstream holds it. The plan of json-document kept internal/pipeline unchanged and walked the tree in internal/cli/document, and the design lens raised the second copy of the order rule.
+- Apply when: Planning or building a view, an output or a page of gh-pipeline that lists the runs of a pipeline flat, at every depth, such as the JSON document, a table of runs or a filter, above all a plan that keeps internal/pipeline unchanged
+
+## A criterion of a writer names the bytes that the reader gets, not the count of Write calls
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 2 — us-004-json-document
+- Learning: The plan of json-document had the criterion that document.Write writes the document and a newline with one call, and its test counted the calls of a recording writer; the tests lens raised it as a coupled test, because no caller of the writer sees the count, and the fix compared the bytes in a buffer. text.Write also writes with one call, but no test or contract of gh-pipeline holds that.
+- Apply when: Decomposing or testing a writer of gh-pipeline, such as text.Write, document.Write or an output of the watch, above all a criterion or a test that says how many writes the writer makes
