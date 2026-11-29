@@ -238,23 +238,23 @@ its `needs`. The box of one job, and the name of a box of more than one job, lin
 link to its job on GitHub.
 
 **Acceptance Criteria:**
-- [ ] The page of a commit with `jobs/` and the ID of a job of a run of its pipeline at every depth answers 200, and
+- [x] The page of a commit with `jobs/` and the ID of a job of a run of its pipeline at every depth answers 200, and
   marks the box that holds the job with `aria-current="true"`. The ID of any job of a box of more than one job selects
   that box.
-- [ ] An ID that is not a number, the ID of a job of an other run on the SHA, of a job of another commit, or of no job
+- [x] An ID that is not a number, the ID of a job of an other run on the SHA, of a job of another commit, or of no job
   gets 404, with the message that the board holds no job with this ID on this commit, and no data of the commit.
-- [ ] The same viewers can open the page as the page of its commit, with a public address and in the local mode, as for
+- [x] The same viewers can open the page as the page of its commit, with a public address and in the local mode, as for
   the details of a run.
-- [ ] The box of one job links to the details of its job, in place of its job on GitHub. The name and the count of a
+- [x] The box of one job links to the details of its job, in place of its job on GitHub. The name and the count of a
   box of more than one job link to the details of the box through its first job. Each icon of such a box keeps its link
   to its job on GitHub. Each link is built as the links of the boxes of runs are.
-- [ ] The details show the icon and the name of the box, and the name of the workflow of its run as a link to the
+- [x] The details show the icon and the name of the box, and the name of the workflow of its run as a link to the
   details of the run. They show the YAML key as `jobs.<key>`, or "no YAML key found".
-- [ ] They show the `needs` of the YAML job: each needed key in the order of the YAML job, with at most 10 needs and
+- [x] They show the `needs` of the YAML job: each needed key in the order of the YAML job, with at most 10 needs and
   then `and N more`, or "none" when it needs no job. The bound is the bound of the key line that the switch "Show how
   links are found" shows in each box of jobs. A box with no YAML key shows no `needs`.
-- [ ] An update keeps the selection: the address that the page fetches on each update is the address of the job.
-- [ ] Each name, key and need shows as text, never as markup.
+- [x] An update keeps the selection: the address that the page fetches on each update is the address of the job.
+- [x] Each name, key and need shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/server/server.go` — the route of the details of a job

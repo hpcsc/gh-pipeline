@@ -144,7 +144,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	if selectedSHA == "" && len(pushes) > 0 {
 		selectedSHA = pushes[0].Newest.SHA
 	}
-	selection := selection{commitAddress: v.commitAddressOf(repository, selectedSHA), query: query, runID: r.PathValue("run")}
+	selection := selection{commitAddress: v.commitAddressOf(repository, selectedSHA), query: query, runID: r.PathValue("run"), jobID: r.PathValue("job")}
 	if selectedSHA != "" {
 		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pullRequests, selection, now)
 		if err != nil {
@@ -160,6 +160,11 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		}
 		if selection.namesRun() && selected.Run == nil {
 			data.Message = "The board holds no run with this ID on this commit."
+			v.render(w, http.StatusNotFound, data)
+			return
+		}
+		if selection.namesJob() && selected.JobBox == nil {
+			data.Message = "The board holds no job with this ID on this commit."
 			v.render(w, http.StatusNotFound, data)
 			return
 		}
@@ -314,12 +319,21 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	if !held.OnDefaultBranch {
 		startedBy = selected.PullRequest
 	}
-	selected.Graph = newShownGraph(p, startedBy, selection, now)
+	graph := layout.Place(p)
+	selected.Graph = newShownGraph(graph, p.Commit, startedBy, selection, now)
 	selected.Timeline = newShownTimeline(p, now)
 	for _, run := range p.RunsAtEveryDepth() {
 		if selection.selects(run) {
 			details := newRunDetails(run, p, selection)
 			selected.Run = &details
+		}
+	}
+	for _, runBox := range graph.RunBoxes {
+		for _, jobBox := range runBox.JobBoxes {
+			if selection.selectsBoxOf(jobBox.Jobs) {
+				details := newJobBoxDetails(jobBox, runBox.Run, selection, now)
+				selected.JobBox = &details
+			}
 		}
 	}
 	return selected, true, nil
@@ -500,6 +514,7 @@ type selectedCommit struct {
 	Graph       shownGraph
 	Timeline    shownTimeline
 	Run         *runDetails
+	JobBox      *jobBoxDetails
 	OtherRuns   []otherRunRow
 }
 
@@ -527,8 +542,7 @@ type shownGraph struct {
 	RunBoxes    []shownRunBox
 }
 
-func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, selection selection, now time.Time) shownGraph {
-	graph := layout.Place(p)
+func newShownGraph(graph layout.Graph, commit pipeline.Commit, startedBy *pipeline.PullRequest, selection selection, now time.Time) shownGraph {
 	shown := shownGraph{
 		Width:  graph.Width,
 		Height: graph.Height,
@@ -537,7 +551,7 @@ func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, selecti
 		shown.Lines = append(shown.Lines, newShownLine(line, labelOfRunLink(line.RunLink)...))
 	}
 	for _, start := range graph.StartPoints {
-		shown.StartPoints = append(shown.StartPoints, newShownStartPoint(start, p.Commit, startedBy))
+		shown.StartPoints = append(shown.StartPoints, newShownStartPoint(start, commit, startedBy))
 	}
 	for _, box := range graph.RunBoxes {
 		shown.RunBoxes = append(shown.RunBoxes, newShownRunBox(box, selection, now))
@@ -635,28 +649,37 @@ func newShownRunBox(box layout.RunBox, selection selection, now time.Time) shown
 		shown.Lines = append(shown.Lines, newShownLine(line, "from YAML"))
 	}
 	for _, jobBox := range box.JobBoxes {
-		shown.JobBoxes = append(shown.JobBoxes, newShownJobBox(jobBox, box.Run, now))
+		shown.JobBoxes = append(shown.JobBoxes, newShownJobBox(jobBox, box.Run, selection, now))
 	}
 	return shown
 }
 
 type shownJobBox struct {
-	X          int
-	Y          int
-	Width      int
-	Height     int
-	Name       string
-	CutName    string
-	KeyLine    string
-	CutKeyLine string
-	State      shownState
-	RunTime    shownDuration
-	Address    string
-	Icons      []shownIcon
+	X              int
+	Y              int
+	Width          int
+	Height         int
+	Name           string
+	CutName        string
+	KeyLine        string
+	CutKeyLine     string
+	State          shownState
+	RunTime        shownDuration
+	DetailsAddress string
+	Selected       bool
+	Icons          []shownIcon
 }
 
-func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJobBox {
-	shown := shownJobBox{X: box.X, Y: box.Y, Width: box.Width, Height: box.Height, KeyLine: keyLineOf(box.YAMLJob)}
+func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, now time.Time) shownJobBox {
+	shown := shownJobBox{
+		X:              box.X,
+		Y:              box.Y,
+		Width:          box.Width,
+		Height:         box.Height,
+		KeyLine:        keyLineOf(box.YAMLJob),
+		DetailsAddress: selection.jobBoxDetailsAddressOf(box.Jobs[0]),
+		Selected:       selection.selectsBoxOf(box.Jobs),
+	}
 	if len(box.Icons) == 0 {
 		job := box.Jobs[0]
 		shown.Name = job.Name
@@ -664,7 +687,6 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, now time.Time) shownJob
 		shown.CutKeyLine = cut(shown.KeyLine, oneJobKeyLineColumns)
 		shown.State = shownStates[job.State()]
 		shown.RunTime = newShownJobRunTime(job, now)
-		shown.Address = run.JobURL(job)
 		return shown
 	}
 
@@ -705,12 +727,17 @@ func keyLineOf(yamlJob *pipeline.YAMLJob) string {
 	if len(yamlJob.Needs) == 0 {
 		return keyLine
 	}
-	shownNeeds := yamlJob.Needs[:min(len(yamlJob.Needs), mostNeedsShown)]
+	shownNeeds, moreNeeds := needsShownOf(yamlJob)
 	keyLine += " · needs " + strings.Join(shownNeeds, ", ")
-	if more := len(yamlJob.Needs) - len(shownNeeds); more > 0 {
-		keyLine += fmt.Sprintf(" and %d more", more)
+	if moreNeeds > 0 {
+		keyLine += fmt.Sprintf(" and %d more", moreNeeds)
 	}
 	return keyLine
+}
+
+func needsShownOf(yamlJob *pipeline.YAMLJob) ([]string, int) {
+	shown := yamlJob.Needs[:min(len(yamlJob.Needs), mostNeedsShown)]
+	return shown, len(yamlJob.Needs) - len(shown)
 }
 
 func labelOfRunLink(link *layout.RunLink) []string {

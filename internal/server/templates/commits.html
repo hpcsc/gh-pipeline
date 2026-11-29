@@ -73,7 +73,9 @@
   .graph .job .box { fill: var(--page); }
   .graph a:hover .box { stroke: var(--accent); }
   .graph a[aria-current="true"] > g > .box { stroke: var(--accent); stroke-width: 2.5; }
-  .graph .github-link .hit { fill: transparent; }
+  .graph .github-link .hit, .graph .job > a > .hit { fill: transparent; }
+  .graph .job:has(> a:hover) > .box { stroke: var(--accent); }
+  .graph .job:has(> a[aria-current="true"]) > .box { stroke: var(--accent); stroke-width: 2.5; }
   .graph .github-link .arrow { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .graph .github-link:hover .hit { stroke: var(--accent); }
   .graph .github-link:hover .arrow { stroke: var(--accent); }
@@ -129,10 +131,10 @@
   #details { margin-top: 16px; }
   .details { padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
   .details h4 { margin: 0 0 8px; overflow-wrap: anywhere; }
-  .details .why { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 12px 0 0; font-size: 13px; }
-  .details .why dt { color: var(--muted); }
-  .details .why dd { margin: 0; overflow-wrap: anywhere; }
-  @media (max-width: 600px) { .details .why { grid-template-columns: minmax(0, 1fr); } .details .why dd { margin-bottom: 4px; } }
+  .details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 12px 0 0; font-size: 13px; }
+  .details dt { color: var(--muted); }
+  .details dd { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 600px) { .details dl { grid-template-columns: minmax(0, 1fr); } .details dd { margin-bottom: 4px; } }
   .other-runs { list-style: none; margin: 0; padding: 0; }
   .other-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .branch-selector { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
@@ -211,9 +213,9 @@
 {{end}}{{range .StartPoints}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}{{if .Actor}} by {{.Actor}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else if .Actor}}<text x="12" y="44">by {{.CutActor}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
 {{end}}{{range .RunBoxes}}<a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a><a class="github-link" href="{{.Address}}"><title>Open {{.Name}} on GitHub</title><g transform="translate({{.X}},{{.Y}}) translate({{.Width}},0)"><rect class="hit" x="-34" y="10" width="24" height="24" rx="4"/><path class="arrow" d="M-27 27 L-17 17 M-24 17 H-17 V24"/></g></a>
 {{range .Lines}}<line class="line" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>{{template "link-label" .}}
-{{end}}{{range .JobBoxes}}{{if .Icons}}<g class="job" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{len .Icons}} jobs&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="name switch-off" x="10" y="20">{{.CutName}}</text><text class="key-line" x="10" y="20">{{.CutKeyLine}}</text><text class="time" x="{{.Width}}" dx="-10" y="20" text-anchor="end">{{len .Icons}} jobs</text></g>
+{{end}}{{range .JobBoxes}}{{if .Icons}}<g class="job" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{len .Icons}} jobs&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><rect class="hit" width="{{.Width}}" height="26" rx="6"/><text class="name switch-off" x="10" y="20">{{.CutName}}</text><text class="key-line" x="10" y="20">{{.CutKeyLine}}</text><text class="time" x="{{.Width}}" dx="-10" y="20" text-anchor="end">{{len .Icons}} jobs</text></a></g>
 {{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><text class="icon" x="1" y="12">{{.State.Icon}}</text></g></a>
-{{end}}{{else}}<a href="{{.Address}}"><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time switch-off" x="28" y="38"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text><text class="key-line" x="28" y="38">{{.CutKeyLine}}</text></g></a>
+{{end}}{{else}}<a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time switch-off" x="28" y="38"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text><text class="key-line" x="28" y="38">{{.CutKeyLine}}</text></g></a>
 {{end}}{{end}}{{end}}</svg>{{end}}{{end}}{{end}}</div></div>
 </div>
 <div class="timeline-frame"><div id="timeline">{{with .Selected}}{{if .RunCount}}{{with .Timeline}}<div class="timeline">
@@ -233,6 +235,16 @@
 <dd>{{.}}</dd>
 {{end}}{{with .Marks}}<dt>Link to the upstream run</dt>
 <dd>{{range .}}<span class="chip">{{.}}</span> {{end}}</dd>
+{{end}}</dl>
+</section>{{else with .JobBox}}<section class="details">
+<h4>{{if .State.Icon}}<span class="run {{.State.Class}}" aria-hidden="true">{{.State.Icon}}</span> {{end}}{{.Name}}</h4>
+<dl class="yaml">
+<dt>Run</dt>
+<dd><a href="{{.RunDetailsAddress}}">{{.WorkflowName}}</a></dd>
+<dt>YAML key</dt>
+<dd>{{with .YAMLKey}}jobs.{{.}}{{else}}no YAML key found{{end}}</dd>
+{{if .YAMLKey}}<dt>Needs</dt>
+<dd>{{range $i, $need := .Needs}}{{if $i}}, {{end}}{{$need}}{{else}}none{{end}}{{with .MoreNeeds}} and {{.}} more{{end}}</dd>
 {{end}}</dl>
 </section>{{else}}<p class="hint">Select the box of a run or a job in the graph to see its details.</p>{{end}}{{end}}{{end}}</div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>

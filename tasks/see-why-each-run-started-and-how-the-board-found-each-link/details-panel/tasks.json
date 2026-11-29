@@ -62,7 +62,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Select a box of jobs of the graph by the address of one of its jobs",
       "language": "Go",
       "testable": true,
