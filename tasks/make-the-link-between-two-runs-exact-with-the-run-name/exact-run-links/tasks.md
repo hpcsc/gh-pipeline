@@ -194,13 +194,13 @@ from its store, so its tree does not change.
 where a link of the derived rule prints `derived`.
 
 **Acceptance Criteria:**
-- [ ] A run with the rule named in run name has the mark `exact` after its attempt number, and no mark `derived` or
+- [x] A run with the rule named in run name has the mark `exact` after its attempt number, and no mark `derived` or
   `earlier attempt`.
-- [ ] The run lines of the rules ended last and earlier attempt, and of a run with no upstream run, keep their marks.
-- [ ] `gh pipeline` on a commit whose runs GitHub gives with a `display_title` prints a Deploy run under the CI run that
+- [x] The run lines of the rules ended last and earlier attempt, and of a run with no upstream run, keep their marks.
+- [x] `gh pipeline` on a commit whose runs GitHub gives with a `display_title` prints a Deploy run under the CI run that
   its run name names, with the mark `exact`, where the derived rule picks another upstream run that ended later. The
   test serves its own runs, jobs and workflow files, and changes no shared fixture of `internal/cli/testdata`.
-- [ ] Only when main holds `internal/cli/document/document.go` as this run starts: the JSON document of `--json` gives
+- [x] Only when main holds `internal/cli/document/document.go` as this run starts: the JSON document of `--json` gives
   the rule named in run name the word `exact`, with a case in `internal/cli/document/document_test.go`. Else the JSON
   document is not part of this task.
 

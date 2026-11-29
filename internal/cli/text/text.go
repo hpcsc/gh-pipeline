@@ -64,11 +64,13 @@ func runLine(run pipeline.Run, depth int, now time.Time) string {
 	if run.Attempt > 1 {
 		fields = append(fields, fmt.Sprintf("attempt %d", run.Attempt))
 	}
-	if run.Rule != "" {
+	switch run.Rule {
+	case pipeline.NamedInRunName:
+		fields = append(fields, "exact")
+	case pipeline.EndedLast:
 		fields = append(fields, "derived")
-	}
-	if run.Rule == pipeline.EarlierAttempt {
-		fields = append(fields, "earlier attempt")
+	case pipeline.EarlierAttempt:
+		fields = append(fields, "derived", "earlier attempt")
 	}
 	if run.UpstreamNotFound() {
 		fields = append(fields, "upstream run not found")

@@ -170,6 +170,32 @@ func TestRun(t *testing.T) {
 				"    ✗ production  1h 01m\n", stdout)
 		})
 
+		t.Run("a workflow_run run whose run name names a run of the commit prints under that run with the mark exact, also when the derived rule picks another upstream run that ended later", func(t *testing.T) {
+			deployFile := "name: Deploy\non:\n  workflow_run:\n    workflows: [CI, Lint]\n    types: [completed]\n  workflow_dispatch:\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"
+			noJobs := `{"total_count":0,"jobs":[]}`
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":3,"workflow_runs":[`+
+					`{"id":30433650,"name":"Deploy","display_title":"Deploy after run 30433642","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"workflow_run","status":"completed","conclusion":"success","path":".github/workflows/deploy.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433650","created_at":"2026-11-20T09:20:15Z","updated_at":"2026-11-20T09:27:53Z","run_started_at":"2026-11-20T09:20:20Z"},`+
+					`{"id":30433646,"name":"Lint","display_title":"Add a retry to the payment client","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/lint.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433646","created_at":"2026-11-20T09:14:11Z","updated_at":"2026-11-20T09:20:14Z","run_started_at":"2026-11-20T09:14:13Z"},`+
+					`{"id":30433642,"name":"CI","display_title":"Add a retry to the payment client","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/ci.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433642","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"}`+
+					`]}`, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433650/jobs", http.StatusOK, noJobs, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433646/jobs", http.StatusOK, noJobs, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs/30433642/jobs", http.StatusOK, noJobs, nil).
+				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusOK, contentsBody(deployFile), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"+
+				"  └ ✓ Deploy  [workflow_run]  7m 33s  exact  https://github.com/octo-org/payments/actions/runs/30433650\n"+
+				"✓ Lint  [push]  6m 01s  https://github.com/octo-org/payments/actions/runs/30433646\n", stdout)
+		})
+
 		t.Run("reads the workflow file of each run of the commit and of each other run on the sha at the commit, and a path of more than one run once", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).

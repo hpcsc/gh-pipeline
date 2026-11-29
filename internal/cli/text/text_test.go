@@ -213,6 +213,20 @@ func TestWrite(t *testing.T) {
 			}, linesUnderCommitLine(out.String()))
 		})
 
+		t.Run("a run whose run name names its upstream run has the mark exact after its attempt number, and no mark derived or earlier attempt", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "failure", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Rule: pipeline.NamedInRunName}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"  └ ✗ Deploy  [workflow_run]  7m 33s  attempt 2  exact  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+			}, linesOfRuns(out.String()))
+		})
+
 		t.Run("the downstream runs of one run print in the order of the pipeline, before the next run at the top level", func(t *testing.T) {
 			var out bytes.Buffer
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", Rule: pipeline.EndedLast}
