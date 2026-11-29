@@ -138,17 +138,19 @@ func TestEnvironmentsView(t *testing.T) {
 			)
 		})
 
-		t.Run("each set of matrix values of a deploy job has its own row, named by the environment and the matrix values, with the short SHA, the subject, the time, the branch and the count of its own live commit, and its own newer deploy", func(t *testing.T) {
+		t.Run("each set of matrix values of a deploy job has its own row, named by the environment and the matrix values as the name rule gives them, with the short SHA, the subject, the time, the branch and the count of its own live commit, and its own newer deploy", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
 			keepDeployments(t, dataFolder, payments,
+				byDeployJob(deployed(1805, "workers", releaseFix, "success", morning.Add(4*time.Hour))),
 				byDeployJob(deployed(1804, "workers", refundRetryHead.SHA, "in_progress", morning.Add(3*time.Hour))),
 				byDeployJob(deployed(1803, "workers", releaseFix, "failure", morning.Add(2*time.Hour))),
 				byDeployJob(deployed(1802, "workers", releaseFix, "success", morning.Add(time.Hour))),
 				byDeployJob(deployed(1801, "workers", addRetry.SHA, "success", morning)),
 			)
+			keepDeployJob(t, opened, payments, 1805, "regions (invoices, eu)")
 			keepDeployJob(t, opened, payments, 1804, "Deploy invoices to workers")
 			keepDeployJob(t, opened, payments, 1803, "Deploy emails to workers")
 			keepDeployJob(t, opened, payments, 1802, "Deploy invoices to workers")
@@ -164,6 +166,7 @@ func TestEnvironmentsView(t *testing.T) {
 			requireInOrder(t, textOf(partOf(t, page.Body.String(), "environments")),
 				"workers · emails 3f2a1c9 Add a retry to the payment client 2026-11-20 09:36 UTC main 1 commit behind Failed 9e8d7c6",
 				"workers · invoices 9e8d7c6 Release 1.2 with the payment retry 2026-11-20 10:36 UTC main Up to date In progress 4a5b6c7",
+				"workers · invoices, eu 9e8d7c6 Release 1.2 with the payment retry 2026-11-20 13:36 UTC main –",
 			)
 		})
 
@@ -203,17 +206,6 @@ func TestEnvironmentsView(t *testing.T) {
 				"workers · emails 3f2a1c9 2026-11-20 09:36 UTC main –",
 				"workers · invoices 9e8d7c6 2026-11-20 14:36 UTC main –",
 			)
-		})
-
-		t.Run("a row with more than one matrix value shows them as the name rule gives them", func(t *testing.T) {
-			dataFolder := t.TempDir()
-			board, viewer := boardWithPayments(t, dataFolder)
-			keepDeployments(t, dataFolder, payments, byDeployJob(deployed(1801, "workers", releaseFix, "success", morning)))
-			keepDeployJob(t, storeIn(t, dataFolder), payments, 1801, "regions (invoices, eu)")
-
-			page := getAs(board, environmentsPath, viewer)
-
-			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "workers · invoices, eu 9e8d7c6 2026-11-20 09:36 UTC main –")
 		})
 
 		t.Run("the page with rows of matrix values reads nothing from GitHub other than the list of the viewer", func(t *testing.T) {
