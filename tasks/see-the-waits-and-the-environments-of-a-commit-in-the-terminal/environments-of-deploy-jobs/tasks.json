@@ -1,0 +1,115 @@
+{
+  "story": "gh pipeline shows the environment of each job that names one in its workflow file",
+  "story_id": "gh-pipeline/US-005",
+  "tasks_file": "tasks/see-the-waits-and-the-environments-of-a-commit-in-the-terminal/environments-of-deploy-jobs/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read from the workflow file the environment that each job names",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/workflow/workflow.go:61-81",
+        "internal/workflow/workflow.go:52-59",
+        "internal/workflow/workflow_test.go:169-189",
+        "internal/workflow/workflow_test.go:327-343"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/workflow/workflow.go",
+        "internal/workflow/workflow_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Give each job of a run the environment of its YAML job",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/workflow_file.go:21-34",
+        "internal/github/workflow_file_test.go:56-110",
+        "internal/pipeline/job.go:35-37",
+        "internal/pipeline/environment.go:33-38"
+      ],
+      "depends_on": [
+        1
+      ],
+      "affected_files": [
+        "internal/github/workflow_file.go",
+        "internal/github/workflow_file_test.go",
+        "internal/pipeline/job.go",
+        "internal/pipeline/job_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the workflow file of every run of the commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:153-163",
+        "internal/cli/root_test.go:173-189",
+        "internal/cli/root_test.go:255-268"
+      ],
+      "depends_on": [
+        2
+      ],
+      "affected_files": [
+        "internal/cli/workflow_files.go",
+        "internal/cli/root.go",
+        "internal/cli/root_test.go",
+        "internal/github/pipeline_reader.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show the environment of each deploy job on its job line",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:85-105",
+        "internal/cli/text/text_test.go:317-425",
+        "internal/cli/root_test.go:150-171"
+      ],
+      "depends_on": [
+        3
+      ],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/cli.md which job is a deploy job and how its line shows the environment",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:16-73"
+      ],
+      "depends_on": [
+        4
+      ],
+      "affected_files": [
+        "docs/cli.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-waits-and-the-environments-of-a-commit-in-the-terminal/environments-of-deploy-jobs/design.yaml"
+}

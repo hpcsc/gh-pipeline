@@ -1,0 +1,49 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. The read of the workflow files is one call for
+# each path, and the job line takes the time of the read from text.Write as it does today.
+# Home of the read: runsWithWorkflowFiles in internal/cli/workflow_files.go, unless main holds
+# internal/github/pipeline_reader.go (github.PipelineReader, which holds the reads of printPipeline) when the run
+# starts; then the read of the file of every run changes there, and the run records it with clerk design note.
+types:
+  - name: Workflow
+    package: internal/workflow
+    change: changed
+    does: one parsed workflow file, with the upstream workflows of its workflow_run trigger and the pattern of the name of each job
+    owns:
+      - EnvironmentOf gives the environment that the job of a name names in the file, found with the rule of the YAML key, so the first job in the order of the file whose pattern matches the full name gives it
+      - the environment of a job is the name of its environment in the file, in the form of a name alone or of a map with a name, as the file spells it
+      - a job that names no environment, a job whose environment name holds an expression, a job that calls a reusable workflow, and a name that matches no job give no environment
+    fields: []
+    methods: [EnvironmentOf]
+  - name: WorkflowFile
+    package: internal/github
+    change: changed
+    does: the content of one workflow file at a commit, with the hash of the file
+    owns:
+      - GiveYAMLJobs gives each job its YAML job, its matrix values and the environment of its YAML job, from one parse of the file
+    fields: []
+    methods: [GiveYAMLJobs]
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of the last attempt of a run
+    owns:
+      - Environment is the name of the environment that the workflow file of its run names for the job, and is empty for a job that is not a deploy job
+      - a job with an environment is a deploy job
+      - EnvironmentWithMatrixValues gives the environment of a deploy job with the matrix values of the job, as one Environment, and false for a job that is not a deploy job
+    fields: [Environment]
+    methods: [EnvironmentWithMatrixValues]
+functions:
+  - runsWithWorkflowFiles(ctx context.Context, client *github.Client, sha string, runs []pipeline.Run) ([]pipeline.Run, error)
+words:
+  - concept: a job that deploys to an environment; the CLI finds it as a job whose workflow file names an environment, and the board as the job that the newest status of a deployment names, the same word for the same job
+    word: deploy job
+    not: [deployment job, environment job, deploying job, deploy step]
+  - concept: the name of a GitHub environment that a job names
+    word: environment
+    not: [stage, target, env, deployment target]
+dependencies:
+  - internal/cli -> internal/github
+  - internal/github -> internal/workflow
+  - internal/workflow -> internal/pipeline
+  - internal/cli/text -> internal/pipeline

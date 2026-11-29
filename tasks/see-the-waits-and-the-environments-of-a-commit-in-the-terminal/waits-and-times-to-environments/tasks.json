@@ -1,0 +1,132 @@
+{
+  "story": "gh pipeline shows where the time went from the first queued run to each environment",
+  "story_id": "gh-pipeline/US-005",
+  "tasks_file": "tasks/see-the-waits-and-the-environments-of-a-commit-in-the-terminal/waits-and-times-to-environments/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each job the time when GitHub created it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:694-703",
+        "internal/github/client_test.go:484-648",
+        "internal/github/job_change_test.go:15-45"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/job.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/job_change_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Give each job its wait for a runner",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/job.go:16-25",
+        "internal/pipeline/job_test.go:16-46"
+      ],
+      "depends_on": [
+        1
+      ],
+      "affected_files": [
+        "internal/pipeline/job.go",
+        "internal/pipeline/job_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Show the wait of each job on its job line",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:85-105",
+        "internal/cli/text/text_test.go:317-425",
+        "internal/cli/root_test.go:215-228"
+      ],
+      "depends_on": [
+        2
+      ],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Give the environments that a pipeline reached, with the time to each, or tell that it reached none",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pipeline.go:55-67",
+        "internal/pipeline/pipeline.go:111-130",
+        "internal/pipeline/pipeline_test.go:429-470",
+        "internal/pipeline/deployment.go:75-78"
+      ],
+      "depends_on": [
+        3
+      ],
+      "affected_files": [
+        "internal/pipeline/reached_environment.go",
+        "internal/pipeline/pipeline_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Print the line Live after, or the line that the commit reached no environment",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:15-39",
+        "internal/cli/text/text_test.go:272-315"
+      ],
+      "depends_on": [
+        4
+      ],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Tell in docs/cli.md how the waits and the line Live after show where the time went",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:16-73"
+      ],
+      "depends_on": [
+        5
+      ],
+      "affected_files": [
+        "docs/cli.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-waits-and-the-environments-of-a-commit-in-the-terminal/waits-and-times-to-environments/design.yaml"
+}

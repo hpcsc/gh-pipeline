@@ -1,0 +1,63 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. Job.Wait takes the time of the read from its
+# caller, as Job.RunTime does, and text.Write gets it from printPipeline as it does today. The tests of internal/pipeline
+# and internal/cli/text pass a fixed time; a test of internal/cli sets the times of its jobs relative to time.Now, as
+# internal/cli/root_test.go:215-228 does. The reached environments read only the times of completed jobs.
+types:
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of the last attempt of a run
+    owns:
+      - CreatedAt is the time when GitHub created the job, and is zero when GitHub gives none
+      - Wait gives the wait of the job for a runner, from its creation to its start for a job in progress or completed, and from its creation to the time that the caller gives for a job that has not started
+      - a skipped job, a job with no creation time and a job whose start is before its creation have no wait
+    fields: [CreatedAt]
+    methods: [Wait]
+  - name: ReachedEnvironment
+    package: internal/pipeline
+    change: new
+    does: an environment, with the matrix values of its deploy job, that a deploy job of the pipeline deployed to with success, with the time from the first queued run
+    owns:
+      - Environment holds the name of the environment, in the spelling of the deploy job that ended last, and the matrix values
+      - After is the time from the creation of the first run of the pipeline, at every depth, to the end of the last deploy job of that environment and matrix values that ended with success
+    fields: [Environment, After]
+    methods: []
+  - name: Pipeline
+    package: internal/pipeline
+    change: changed
+    does: the runs that one commit started, each under its upstream run, and the other runs on its SHA
+    owns:
+      - ReachedEnvironments gives one reached environment for each environment, with no regard to case, and each set of matrix values that a deploy job of the runs at every depth deployed to with success, in the order of their times, then by name with no regard to case, then by matrix values
+      - the jobs of the other runs on the SHA, and the jobs that are not deploy jobs, do not count
+      - ReachedNoEnvironment is true when the runs have a deploy job, every deploy job ended, and none of them ended with success
+    fields: []
+    methods: [ReachedEnvironments, ReachedNoEnvironment]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of its host
+    owns:
+      - each job that the client reads has the time when GitHub created it
+    fields: []
+    methods: [Runs, Jobs, JobsIfChanged, Job]
+  - name: JobChange
+    package: internal/github
+    change: changed
+    does: one job that GitHub sent or that a read gave, with the ID and the attempt of its run
+    owns:
+      - the job of a workflow_job delivery has the time when GitHub created it; the store keeps no such time
+    fields: []
+    methods: []
+functions:
+  - text.Write(w io.Writer, p pipeline.Pipeline, now time.Time) error
+words:
+  - concept: the time from the creation of a job to its start
+    word: wait
+    not: [queue time, queued time, latency, delay, waiting time, pickup time]
+  - concept: an environment, with the matrix values of its deploy job, that a deploy job of the pipeline deployed to with success, with the time from the first queued run
+    word: reached environment
+    not: [live environment, arrival, deployed environment, landed environment, destination]
+dependencies:
+  - internal/github -> internal/pipeline
+  - internal/cli/text -> internal/pipeline

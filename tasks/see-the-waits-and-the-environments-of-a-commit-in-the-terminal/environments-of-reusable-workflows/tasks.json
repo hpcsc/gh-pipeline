@@ -1,0 +1,112 @@
+{
+  "story": "gh pipeline shows the environment that a caller job sends to its reusable workflow",
+  "story_id": "gh-pipeline/US-005",
+  "tasks_file": "tasks/see-the-waits-and-the-environments-of-a-commit-in-the-terminal/environments-of-reusable-workflows/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read from a workflow file what each caller job calls and sends, and the environment of each called job",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/workflow/workflow.go:89-115",
+        "internal/workflow/workflow.go:117-135",
+        "internal/workflow/workflow_test.go:231-252",
+        "internal/workflow/workflow_test.go:190-229"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/workflow/workflow.go",
+        "internal/workflow/workflow_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Read the file of each reusable workflow from the repository and at the ref that its uses value names",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:308-341",
+        "internal/github/client.go:643-669",
+        "internal/github/client_test.go:708-806"
+      ],
+      "depends_on": [
+        1
+      ],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/workflow_file.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Give each job of a reusable workflow the environment that its caller job sends",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/workflow_file.go:21-58",
+        "internal/github/workflow_file_test.go:56-110"
+      ],
+      "depends_on": [
+        2
+      ],
+      "affected_files": [
+        "internal/github/workflow_file.go",
+        "internal/github/workflow_file_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show the environment of each job of a reusable workflow in the output of gh pipeline",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:153-163",
+        "internal/cli/root_test.go:191-213",
+        "internal/cli/root_test.go:255-268"
+      ],
+      "depends_on": [
+        3
+      ],
+      "affected_files": [
+        "internal/cli/workflow_files.go",
+        "internal/cli/root_test.go",
+        "internal/github/pipeline_reader.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/cli.md and docs/design.md where the environment of a job of a reusable workflow comes from",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:16-73",
+        "docs/design.md:143-171"
+      ],
+      "depends_on": [
+        4
+      ],
+      "affected_files": [
+        "docs/cli.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-waits-and-the-environments-of-a-commit-in-the-terminal/environments-of-reusable-workflows/design.yaml"
+}

@@ -1,0 +1,66 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. The read of the reusable workflows is one call
+# for each uses value, at most 20, through the same HTTP client as the other reads of the command.
+# Home of the read: runsWithWorkflowFiles in internal/cli/workflow_files.go, or github.PipelineReader in
+# internal/github/pipeline_reader.go when main holds that file; the run records the home with clerk design note.
+types:
+  - name: Workflow
+    package: internal/workflow
+    change: changed
+    does: one parsed workflow file, with the upstream workflows of its workflow_run trigger and the pattern of the name of each job
+    owns:
+      - Uses gives the uses value of each caller job of the file, each once, in the order of the file
+      - EnvironmentOfCalledJob gives a job of a reusable workflow, which GitHub names <caller name> / <called name>, the environment of its called job, from the reusable workflow that its caller job calls, given by uses value
+      - the called job is the job of the reusable workflow that the called name matches with the rule of the YAML key; its environment is the name that it names, or, when it names its environment with one inputs expression, the value that the caller job sends for that input in its with
+      - input names match with no regard to case; a with value with an expression, an input that the caller job does not send, and any other expression give no environment
+      - a skipped caller job, which GitHub names with the caller name alone, gets the environment of the first job of the reusable workflow, in the order of the file, that gives one
+      - a called job that calls another reusable workflow, a job whose reusable workflow is not given, and a job that is not a job of a caller job get no environment
+    fields: []
+    methods: [Uses, EnvironmentOfCalledJob]
+  - name: ReusableWorkflows
+    package: internal/github
+    change: new
+    does: the files of the reusable workflows that the caller jobs of the workflow files of a commit call, by the uses value of the caller job
+    owns:
+      - GiveEnvironments gives each job of a reusable workflow that has no environment the environment of its called job, from the workflow file of its run and the reusable workflow that its caller job calls, and parses each file once
+      - a job whose run has no workflow file, whose reusable workflow it does not hold, or whose file is not YAML keeps no environment
+    fields: []
+    methods: [GiveEnvironments]
+  - name: WorkflowFiles
+    package: internal/github
+    change: changed
+    does: the workflow files of the runs of a commit, by the path of the file
+    owns:
+      - Uses gives the uses value of each caller job of each file, each once, sorted, and none for a file that is not YAML
+    fields: []
+    methods: [Uses]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of its host
+    owns:
+      - ReusableWorkflowFiles reads the file of each uses value once, at most 20, the first in sorted order
+      - a uses value ./.github/workflows/<file> is read from the repository of the client at the commit; a uses value <owner>/<repository>/.github/workflows/<file>@<ref> from that repository at that ref, on the host of the client with its token
+      - a uses value of another form is not read, such as a path outside .github/workflows, a path with .., no ref for another repository, a file that is not .yml or .yaml, or an owner or repository with characters other than letters, digits, -, _ and .
+      - a file that GitHub answers with 404, or with a 403 that is not a rate limit, gives no file and no error; a rate limit, a refused token and any other refusal give an error, as the read of a workflow file does
+    fields: []
+    methods: [ReusableWorkflowFiles]
+functions:
+  - runsWithWorkflowFiles(ctx context.Context, client *github.Client, sha string, runs []pipeline.Run) ([]pipeline.Run, error)
+words:
+  - concept: a job of a workflow file that calls a reusable workflow with uses
+    word: caller job
+    not: [calling job, parent job, invoking job, wrapper job]
+  - concept: a job of a reusable workflow, which GitHub names <caller name> / <called name>
+    word: called job
+    not: [child job, inner job, nested job, sub-job]
+  - concept: a workflow file that a caller job calls with uses, in the repository or in another repository
+    word: reusable workflow
+    not: [called workflow, child workflow, sub-workflow, shared workflow, workflow template]
+  - concept: the value of uses of a caller job, which names the repository, the path and the ref of a reusable workflow
+    word: uses value
+    not: [workflow reference, call path, ref string, workflow spec]
+dependencies:
+  - internal/cli -> internal/github
+  - internal/github -> internal/workflow
+  - internal/workflow -> internal/pipeline
