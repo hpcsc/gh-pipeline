@@ -165,23 +165,23 @@ to 5 minutes for the first run. At its end, it writes the result line under the 
 the first refresh with no run queued or in progress.
 
 **Acceptance Criteria:**
-- [ ] The watch ends after three refreshes in a row in which no run of the pipeline, at any depth, is queued or in
+- [x] The watch ends after three refreshes in a row in which no run of the pipeline, at any depth, is queued or in
   progress. The first refresh counts. A refresh with a run queued or in progress starts the row again, and so does a
   refresh that cannot reach GitHub.
-- [ ] The watch ends at once, at the first refresh in which every run of the pipeline has completed and the end of the
+- [x] The watch ends at once, at the first refresh in which every run of the pipeline has completed and the end of the
   pipeline is more than one minute before the time of that refresh; also at the first refresh of the watch.
-- [ ] A `workflow_run` run that a later read gives within the row of three refreshes shows, and the watch goes on with
+- [x] A `workflow_run` run that a later read gives within the row of three refreshes shows, and the watch goes on with
   it. A run that waits for an approval keeps the watch going.
-- [ ] While the pipeline has no run, the watch waits for the first run up to 5 minutes from its start, with a refresh
+- [x] While the pipeline has no run, the watch waits for the first run up to 5 minutes from its start, with a refresh
   every 15 seconds. A run that shows within the 5 minutes starts the rules above. At 5 minutes with no run, the watch
   ends with the output of the command for a commit with no run.
-- [ ] A commit that came in one push with a newer commit ends the watch at once, at the first refresh that names that
+- [x] A commit that came in one push with a newer commit ends the watch at once, at the first refresh that names that
   commit, with the output of the command for it.
-- [ ] The other runs on this SHA neither keep the watch going, nor end the wait for the first run.
-- [ ] At its end, after the pipeline of the last refresh, the watch writes the line of `text.WriteResult`: in a
+- [x] The other runs on this SHA neither keep the watch going, nor end the wait for the first run.
+- [x] At its end, after the pipeline of the last refresh, the watch writes the line of `text.WriteResult`: in a
   terminal on the normal screen after it leaves the alternate screen, outside a terminal after the pipeline. A watch
   that ends with no run, at an answer of GitHub that ends it, or at an interrupt writes no result line.
-- [ ] The tests of the end at the first refresh with no run queued or in progress change to these rules. Each test runs
+- [x] The tests of the end at the first refresh with no run queued or in progress change to these rules. Each test runs
   in `testing/synctest` with a read that does no network I/O, and dates its runs from the start of the fake clock.
 
 **Affected Files/Modules:**

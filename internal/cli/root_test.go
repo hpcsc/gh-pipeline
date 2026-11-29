@@ -935,6 +935,7 @@ jobs:
 			"        ✗ production  1h 01m\n" +
 			"      └ – Notify  [workflow_run]  skipped  derived  https://github.com/octo-org/payments/actions/runs/30433677\n" +
 			"            – notify  skipped\n"
+		chainResultLine := "\n✗ failure  First queued run to last job: 1h 24m\n"
 		answerChain := func(t *testing.T, commitPath string) *fakeGitHub {
 			return newFakeGitHub(t).
 				answer("api.github.com", commitPath, http.StatusOK, commitBody, nil).
@@ -950,17 +951,17 @@ jobs:
 			require.Contains(t, stdout, "show the pipeline again every 15 seconds until no run of it is queued or in progress")
 		})
 
-		t.Run("with GH_FORCE_TTY, the watch enters the alternate screen, leaves it at its end, and then writes the pipeline on the normal screen", func(t *testing.T) {
+		t.Run("with GH_FORCE_TTY, the watch enters the alternate screen, leaves it at its end, and then writes the pipeline and the result line on the normal screen", func(t *testing.T) {
 			answerChain(t, "/repos/octo-org/payments/commits/main")
 			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1"})
 
 			code, stdout, stderr := run(t, "--watch", "main")
 
 			require.Equal(t, 0, code, stderr)
-			require.Equal(t, "\x1b[?1049h\x1b[?7l\x1b[?7h\x1b[?1049l"+chainOutput, stdout)
+			require.Equal(t, "\x1b[?1049h\x1b[?7l\x1b[?7h\x1b[?1049l"+chainOutput+chainResultLine, stdout)
 		})
 
-		t.Run("a file that a terminal does not hold, with no GH_FORCE_TTY, is not a terminal, so the watch writes the pipeline with no control sequence", func(t *testing.T) {
+		t.Run("a file that a terminal does not hold, with no GH_FORCE_TTY, is not a terminal, so the watch writes the pipeline and the result line with no control sequence", func(t *testing.T) {
 			answerChain(t, "/repos/octo-org/payments/commits/main")
 			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
 			out, err := os.Create(filepath.Join(t.TempDir(), "out"))
@@ -973,7 +974,7 @@ jobs:
 			require.Equal(t, 0, code, stderr.String())
 			written, err := os.ReadFile(out.Name())
 			require.NoError(t, err)
-			require.Equal(t, chainOutput, string(written))
+			require.Equal(t, chainOutput+chainResultLine, string(written))
 		})
 
 		commits := []struct {
@@ -1004,7 +1005,7 @@ jobs:
 			},
 		}
 		for _, commit := range commits {
-			t.Run("with "+commit.name+", reads the commit once, then the runs of its full sha, prints outside a terminal the same pipeline as without --watch once, and exits with 0", func(t *testing.T) {
+			t.Run("with "+commit.name+", reads the commit once, then the runs of its full sha, prints outside a terminal the same pipeline as without --watch once with the result line under it, and exits with 0", func(t *testing.T) {
 				useSession(t, commit.env)
 				t.Setenv("GH_TOKEN", "gho_github_token")
 				commitPath := commit.commitPath(t)
@@ -1013,7 +1014,7 @@ jobs:
 				code, stdout, stderr := run(t, commit.args...)
 
 				require.Equal(t, 0, code, stderr)
-				require.Equal(t, chainOutput, stdout)
+				require.Equal(t, chainOutput+chainResultLine, stdout)
 				var commitReads int
 				for _, path := range paths(gitHub.requests()) {
 					if path == commitPath {

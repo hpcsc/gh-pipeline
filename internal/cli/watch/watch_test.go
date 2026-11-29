@@ -28,10 +28,14 @@ const commitLine = "3f2a1c9  Add a retry to the payment client\n\n"
 var (
 	commit = pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client"}
 
-	ciInProgress     = pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "in_progress", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433642", CreatedAt: start.Add(-3 * time.Minute), StartedAt: start.Add(-3 * time.Minute)}
-	ciInProgressLine = "● CI  [push]  3m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"
-	ciSucceeded      = pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433642", CreatedAt: start.Add(-3 * time.Minute), StartedAt: start.Add(-3 * time.Minute), EndedAt: start.Add(-time.Minute)}
-	ciSucceededLine  = "✓ CI  [push]  2m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"
+	ciInProgress          = pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "in_progress", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433642", CreatedAt: start.Add(-3 * time.Minute), StartedAt: start.Add(-3 * time.Minute)}
+	ciInProgressLine      = "● CI  [push]  3m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"
+	ciSucceeded           = pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433642", CreatedAt: start.Add(-3 * time.Minute), StartedAt: start.Add(-3 * time.Minute), EndedAt: start.Add(-time.Minute)}
+	ciSucceededLine       = "✓ CI  [push]  2m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n"
+	ciSucceededResultLine = "\n✓ success  First queued run to last job: 2m 00s\n"
+
+	ciSucceededJustBefore     = pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433642", CreatedAt: start.Add(-3 * time.Minute), StartedAt: start.Add(-3 * time.Minute), EndedAt: start.Add(-5 * time.Second)}
+	ciSucceededJustBeforeLine = "✓ CI  [push]  2m 55s  https://github.com/octo-org/payments/actions/runs/30433642\n"
 
 	deploySucceeded     = pipeline.Run{ID: 30433650, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, Rule: pipeline.EndedLast, URL: "https://github.com/octo-org/payments/actions/runs/30433650", CreatedAt: start.Add(-50 * time.Second), StartedAt: start.Add(-50 * time.Second), EndedAt: start.Add(-10 * time.Second)}
 	deploySucceededLine = "  └ ✓ Deploy  [workflow_run]  40s  derived  https://github.com/octo-org/payments/actions/runs/30433650\n"
@@ -83,38 +87,124 @@ func TestWatch(t *testing.T) {
 
 				watching := startWatch(t, read)
 
-				synctest.Sleep(15 * time.Second)
 				ended := watching.waitForEnd(t)
 				require.Equal(t, withDeploy, ended.pipeline)
-				require.Equal(t, commitLine+ciSucceededLine+deploySucceededLine, watching.out.String())
+				require.Equal(t, commitLine+ciSucceededLine+deploySucceededLine+"\n✓ success  First queued run to last job: 2m 50s\n", watching.out.String())
 			})
 		})
 	})
 
 	t.Run("end", func(t *testing.T) {
-		t.Run("ends at the first refresh in which no run of the pipeline is queued or in progress, gives its caller the pipeline of that refresh, and reads no more", func(t *testing.T) {
+		justBefore := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciSucceededJustBefore}}
+
+		t.Run("ends after three refreshes in a row in which no run of the pipeline is queued or in progress, the first refresh included, gives its caller the pipeline of the last one, and reads no more", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: inProgress}, {pipeline: succeeded}}}
+				read := &fakeRead{answers: []readAnswer{{pipeline: justBefore}}}
 
 				watching := startWatch(t, read)
 
-				ended := watching.waitForEnd(t)
-				require.Equal(t, ending{pipeline: succeeded, at: 30 * time.Second}, ended)
+				require.Equal(t, ending{pipeline: justBefore, at: 30 * time.Second}, watching.waitForEnd(t))
 				synctest.Sleep(time.Hour)
 				require.Equal(t, []time.Duration{0, 15 * time.Second, 30 * time.Second}, read.startedAt())
 			})
 		})
 
-		t.Run("a commit with no run ends the watch at its first refresh, and writes that GitHub has no workflow run for it yet", func(t *testing.T) {
+		t.Run("a workflow_run run that a read gives within the row of three refreshes starts the row again, and the watch goes on with it", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				deployQueued := pipeline.Run{ID: 30433650, WorkflowName: "Deploy", Event: "workflow_run", Status: "queued", Attempt: 1, Rule: pipeline.EndedLast, CreatedAt: start.Add(25 * time.Second)}
+				deployEnded := pipeline.Run{ID: 30433650, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, Rule: pipeline.EndedLast, CreatedAt: start.Add(25 * time.Second), StartedAt: start.Add(26 * time.Second), EndedAt: start.Add(40 * time.Second)}
+				withDeployEnded := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{withDownstream(ciSucceededJustBefore, deployEnded)}}
+				read := &fakeRead{answers: []readAnswer{
+					{pipeline: justBefore},
+					{pipeline: justBefore},
+					{pipeline: pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{withDownstream(ciSucceededJustBefore, deployQueued)}}},
+					{pipeline: withDeployEnded},
+				}}
+
+				watching := startWatch(t, read)
+
+				require.Equal(t, ending{pipeline: withDeployEnded, at: 75 * time.Second}, watching.waitForEnd(t))
+				require.Equal(t, refreshesUntil(75*time.Second), read.startedAt())
+			})
+		})
+
+		t.Run("a refresh that cannot reach GitHub starts the row again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ciReRun := pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 2, CreatedAt: start.Add(-3 * time.Minute), StartedAt: start.Add(10 * time.Second), EndedAt: start.Add(25 * time.Second)}
+				reRun := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciReRun}}
+				read := &fakeRead{answers: []readAnswer{{pipeline: justBefore}, {err: errors.New("github.com answered 502: Bad Gateway")}, {pipeline: reRun}}}
+
+				watching := startWatch(t, read)
+
+				require.Equal(t, ending{pipeline: reRun, at: time.Minute}, watching.waitForEnd(t))
+				require.Equal(t, refreshesUntil(time.Minute), read.startedAt())
+			})
+		})
+
+		t.Run("ends at once at the first refresh at which every run of the pipeline has completed and the end of the pipeline is more than one minute before, and not at a refresh at which it is one minute before", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: succeeded}}}
+
+				watching := startWatch(t, read)
+
+				require.Equal(t, ending{pipeline: succeeded, at: 15 * time.Second}, watching.waitForEnd(t))
+				require.Equal(t, []time.Duration{0, 15 * time.Second}, read.startedAt())
+			})
+		})
+
+		t.Run("ends at once at its first refresh when every run of the pipeline ended more than one minute before", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ciLongBefore := ciSucceeded
+				ciLongBefore.EndedAt = start.Add(-time.Minute - time.Nanosecond)
+				longBefore := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciLongBefore}}
+				read := &fakeRead{answers: []readAnswer{{pipeline: longBefore}}}
+
+				watching := startWatch(t, read)
+
+				require.Equal(t, ending{pipeline: longBefore, at: 0}, watching.waitForEnd(t))
+				require.Equal(t, []time.Duration{0}, read.startedAt())
+			})
+		})
+
+		t.Run("while the commit has no run, the watch reads every 15 seconds up to 5 minutes from its start, then ends and writes that GitHub has no workflow run for it yet, with no result line", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				noRun := pipeline.Pipeline{Commit: commit}
 				read := &fakeRead{answers: []readAnswer{{pipeline: noRun}}}
 
 				watching := startWatch(t, read)
 
-				ended := watching.waitForEnd(t)
-				require.Equal(t, ending{pipeline: noRun, at: 0}, ended)
+				require.Equal(t, ending{pipeline: noRun, at: 5 * time.Minute}, watching.waitForEnd(t))
+				require.Equal(t, refreshesUntil(5*time.Minute), read.startedAt())
 				require.Equal(t, commitLine+"GitHub has no workflow run for this commit yet.\n", watching.out.String())
+			})
+		})
+
+		t.Run("a run that shows at the last refresh within the 5 minutes keeps the watch going", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var answers []readAnswer
+				for range refreshesUntil(4*time.Minute + 45*time.Second) {
+					answers = append(answers, readAnswer{pipeline: pipeline.Pipeline{Commit: commit}})
+				}
+				read := &fakeRead{answers: append(answers, readAnswer{pipeline: inProgress})}
+
+				watching := startWatch(t, read)
+
+				synctest.Sleep(time.Hour)
+				require.False(t, watching.hasEnded())
+			})
+		})
+
+		t.Run("a commit that came in one push with a newer commit ends the watch at once, at the first refresh that names that commit, and writes that commit with no result line", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				newer := pipeline.Commit{SHA: "9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c", Subject: "Log the retry of the payment client"}
+				pushedWith := pipeline.Pipeline{Commit: commit, PushedWith: &newer}
+				read := &fakeRead{answers: []readAnswer{{pipeline: pipeline.Pipeline{Commit: commit}}, {pipeline: pushedWith}}}
+
+				watching := startWatch(t, read)
+
+				require.Equal(t, ending{pipeline: pushedWith, at: 15 * time.Second}, watching.waitForEnd(t))
+				require.Equal(t, commitLine+"This commit came in one push with a newer commit. GitHub ran the workflows of the push for the newer commit:\n"+
+					"9b8c7d6  Log the retry of the payment client\n", watching.out.String())
 			})
 		})
 
@@ -138,18 +228,30 @@ func TestWatch(t *testing.T) {
 
 		t.Run("an other run on this SHA in progress does not keep the watch going", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				withTriage := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciSucceeded}, OtherRuns: []pipeline.Run{triageInProgress}}
+				withTriage := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciSucceededJustBefore}, OtherRuns: []pipeline.Run{triageInProgress}}
 				read := &fakeRead{answers: []readAnswer{{pipeline: withTriage}}}
 
 				watching := startWatch(t, read)
 
-				require.Equal(t, ending{pipeline: withTriage, at: 0}, watching.waitForEnd(t))
+				require.Equal(t, ending{pipeline: withTriage, at: 30 * time.Second}, watching.waitForEnd(t))
+			})
+		})
+
+		t.Run("an other run on this SHA does not end the wait for the first run", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				triageSucceeded := pipeline.Run{ID: 30433702, WorkflowName: "Triage", Event: "issue_comment", Status: "completed", Conclusion: "success", Attempt: 1, CreatedAt: start.Add(-time.Hour), StartedAt: start.Add(-time.Hour), EndedAt: start.Add(-time.Hour + time.Minute)}
+				onlyTriage := pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{triageSucceeded}}
+				read := &fakeRead{answers: []readAnswer{{pipeline: onlyTriage}}}
+
+				watching := startWatch(t, read)
+
+				require.Equal(t, ending{pipeline: onlyTriage, at: 5 * time.Minute}, watching.waitForEnd(t))
 			})
 		})
 	})
 
 	t.Run("output outside a terminal", func(t *testing.T) {
-		t.Run("writes nothing until the watch ends, then the pipeline of the last refresh once", func(t *testing.T) {
+		t.Run("writes nothing until the pipeline ends, then the pipeline of the last refresh once with the result line under it", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: succeeded}}}
 
@@ -158,7 +260,7 @@ func TestWatch(t *testing.T) {
 				synctest.Wait()
 				require.Empty(t, watching.out.String())
 				watching.waitForEnd(t)
-				require.Equal(t, commitLine+ciSucceededLine, watching.out.String())
+				require.Equal(t, commitLine+ciSucceededLine+ciSucceededResultLine, watching.out.String())
 				require.Empty(t, watching.errOut.String())
 			})
 		})
@@ -170,6 +272,31 @@ func TestWatch(t *testing.T) {
 				defer stop()
 
 				_, err := watch.OutsideTerminal(read.read, closedPipe{}, io.Discard).Run(ctx)
+
+				require.ErrorIs(t, err, io.ErrClosedPipe)
+			})
+		})
+
+		t.Run("a writer that fails at the end of a watch of a commit with no run gives its error", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				newer := pipeline.Commit{SHA: "9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c", Subject: "Log the retry of the payment client"}
+				read := &fakeRead{answers: []readAnswer{{pipeline: pipeline.Pipeline{Commit: commit, PushedWith: &newer}}}}
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+
+				_, err := watch.OutsideTerminal(read.read, closedPipe{}, io.Discard).Run(ctx)
+
+				require.ErrorIs(t, err, io.ErrClosedPipe)
+			})
+		})
+
+		t.Run("a writer that fails at the result line gives its error", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: succeeded}}}
+				ctx, stop := context.WithCancel(t.Context())
+				defer stop()
+
+				_, err := watch.OutsideTerminal(read.read, &closedAfterFirstWrite{}, io.Discard).Run(ctx)
 
 				require.ErrorIs(t, err, io.ErrClosedPipe)
 			})
@@ -253,14 +380,14 @@ func TestWatch(t *testing.T) {
 			})
 		})
 
-		t.Run("at a refresh with no run queued or in progress, the watch leaves the alternate screen, then writes the pipeline of that refresh once on the normal screen", func(t *testing.T) {
+		t.Run("when the pipeline ends, the watch leaves the alternate screen, then writes the pipeline of the last refresh once on the normal screen with the result line under it", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: succeeded}}}
 
 				watching := startWatchInTerminal(t, read)
 
 				watching.waitForEnd(t)
-				require.Equal(t, enterAlternateScreen+drawn(append(commitLines, ciAt("3m 00s"))...)+leaveAlternateScreen+commitLine+ciSucceededLine, watching.out.String())
+				require.Equal(t, enterAlternateScreen+drawn(append(commitLines, ciAt("3m 00s"))...)+leaveAlternateScreen+commitLine+ciSucceededLine+ciSucceededResultLine, watching.out.String())
 			})
 		})
 
@@ -310,6 +437,21 @@ func TestWatch(t *testing.T) {
 			})
 		}
 
+		t.Run("at an interrupt after a refresh in which every run completed, the watch leaves the alternate screen, then writes the pipeline of that refresh with no result line", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciSucceededJustBefore}}}}}
+				watching := startWatchInTerminal(t, read)
+				synctest.Sleep(5 * time.Second)
+
+				watching.stop()
+
+				require.EqualError(t, watching.waitForEnd(t).err, "the watch stopped before the pipeline ended")
+				require.Equal(t, enterAlternateScreen+
+					drawn(append(commitLines, "✓ CI  [push]  2m 55s  https://github.com/octo-org/payments/actions/runs/30433642")...)+
+					leaveAlternateScreen+commitLine+ciSucceededJustBeforeLine, watching.out.String())
+			})
+		})
+
 		t.Run("a first read that fails with an answer that ends the watch leaves the alternate screen and writes no pipeline", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				read := &fakeRead{answers: []readAnswer{{err: fmt.Errorf("github.com %w: Bad credentials", github.ErrTokenRefused)}}}
@@ -342,7 +484,7 @@ func TestWatch(t *testing.T) {
 					synctest.Sleep(15*time.Second - time.Nanosecond)
 					require.Equal(t, []time.Duration{0}, read.startedAt())
 					require.Equal(t, ending{pipeline: succeeded, at: 15 * time.Second}, watching.waitForEnd(t))
-					require.Equal(t, commitLine+ciSucceededLine, watching.out.String())
+					require.Equal(t, commitLine+ciSucceededLine+ciSucceededResultLine, watching.out.String())
 				})
 			})
 		}
@@ -387,6 +529,18 @@ func TestWatch(t *testing.T) {
 				})
 			})
 		}
+
+		t.Run("an answer that ends the watch after a refresh in which no run is queued or in progress writes no result line", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				notFound := fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound)
+				read := &fakeRead{answers: []readAnswer{{pipeline: pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciSucceededJustBefore}}}, {err: notFound}}}
+
+				watching := startWatch(t, read)
+
+				require.ErrorIs(t, watching.waitForEnd(t).err, github.ErrNotFound)
+				require.Equal(t, commitLine+ciSucceededJustBeforeLine, watching.out.String())
+			})
+		})
 
 		firstReads := map[string]error{
 			"an answer 404": fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound),
@@ -439,6 +593,19 @@ func TestWatch(t *testing.T) {
 				require.EqualError(t, ended.err, "the watch stopped before the pipeline ended")
 				require.Equal(t, commitLine+ciInProgressLine, watching.out.String())
 				require.Empty(t, watching.errOut.String())
+			})
+		})
+
+		t.Run("after a refresh in which no run is queued or in progress writes no result line", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciSucceededJustBefore}}}}}
+				watching := startWatch(t, read)
+				synctest.Sleep(20 * time.Second)
+
+				watching.stop()
+
+				require.EqualError(t, watching.waitForEnd(t).err, "the watch stopped before the pipeline ended")
+				require.Equal(t, commitLine+ciSucceededJustBeforeLine, watching.out.String())
 			})
 		})
 
@@ -592,8 +759,28 @@ func (b *lockedBuffer) String() string {
 	return b.text.String()
 }
 
+func refreshesUntil(last time.Duration) []time.Duration {
+	var refreshes []time.Duration
+	for at := time.Duration(0); at <= last; at += 15 * time.Second {
+		refreshes = append(refreshes, at)
+	}
+	return refreshes
+}
+
 type closedPipe struct{}
 
 func (closedPipe) Write([]byte) (int, error) {
 	return 0, io.ErrClosedPipe
+}
+
+type closedAfterFirstWrite struct {
+	wrote bool
+}
+
+func (c *closedAfterFirstWrite) Write(p []byte) (int, error) {
+	if c.wrote {
+		return 0, io.ErrClosedPipe
+	}
+	c.wrote = true
+	return len(p), nil
 }

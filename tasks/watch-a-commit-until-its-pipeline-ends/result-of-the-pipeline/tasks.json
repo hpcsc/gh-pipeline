@@ -47,7 +47,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "End the watch when its pipeline has ended, and write the result at the end",
       "language": "Go",
       "testable": true,

@@ -23,6 +23,10 @@ func (o outsideTerminalOutput) refreshFailed(_ *refresh, err error, at time.Time
 }
 
 func (o outsideTerminalOutput) end(last *refresh) error {
+	return last.writeWithResult(o.out)
+}
+
+func (o outsideTerminalOutput) stop(last *refresh) error {
 	if last == nil {
 		return nil
 	}

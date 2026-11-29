@@ -11,7 +11,12 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 )
 
-const refreshEvery = 15 * time.Second
+const (
+	refreshEvery            = 15 * time.Second
+	completedRefreshesToEnd = 3
+	endsAtOnceAfter         = time.Minute
+	waitForFirstRun         = 5 * time.Minute
+)
 
 var errStopped = errors.New("the watch stopped before the pipeline ended")
 
@@ -20,6 +25,7 @@ type output interface {
 	refreshed(r *refresh)
 	refreshFailed(last *refresh, err error, at time.Time)
 	end(last *refresh) error
+	stop(last *refresh) error
 }
 
 type Watch struct {
@@ -36,48 +42,63 @@ func OutsideTerminal(read func(context.Context) (pipeline.Pipeline, error), out 
 }
 
 func (w *Watch) Run(ctx context.Context) (pipeline.Pipeline, error) {
+	started := time.Now()
 	w.output.start()
 	var last *refresh
+	var completedInARow int
 	for {
 		read, err := w.read(ctx)
 		at := time.Now()
 		switch {
 		case ctx.Err() != nil:
-			return w.end(last, errStopped)
-		case w.isEndingAnswer(err):
-			return w.end(last, err)
+			return w.stop(last, errStopped)
+		case w.isStoppingAnswer(err):
+			return w.stop(last, err)
 		case err != nil:
+			completedInARow = 0
 			w.output.refreshFailed(last, err, at)
 		default:
 			last = &refresh{pipeline: read, at: at}
-			if last.noRunQueuedOrInProgress() {
-				return w.end(last, nil)
+			if last.everyRunCompleted() {
+				completedInARow++
+			} else {
+				completedInARow = 0
+			}
+			if w.mustEnd(last, completedInARow, at.Sub(started)) {
+				return last.pipeline, w.output.end(last)
 			}
 			w.output.refreshed(last)
 		}
 
 		select {
 		case <-ctx.Done():
-			return w.end(last, errStopped)
+			return w.stop(last, errStopped)
 		case <-time.After(refreshEvery):
 		}
 	}
 }
 
-func (w *Watch) isEndingAnswer(err error) bool {
+func (w *Watch) isStoppingAnswer(err error) bool {
 	_, limited := errors.AsType[*github.RateLimitRefusal](err)
 	return limited || errors.Is(err, github.ErrTokenRefused) || errors.Is(err, github.ErrForbidden) || errors.Is(err, github.ErrNotFound)
 }
 
-func (w *Watch) end(last *refresh, err error) (pipeline.Pipeline, error) {
-	var ended pipeline.Pipeline
+func (w *Watch) mustEnd(last *refresh, completedInARow int, watched time.Duration) bool {
+	if last.pipeline.RunCount() == 0 {
+		return last.pipeline.PushedWith != nil || watched >= waitForFirstRun
+	}
+	return completedInARow >= completedRefreshesToEnd || last.pipelineEndedMoreThan(endsAtOnceAfter)
+}
+
+func (w *Watch) stop(last *refresh, err error) (pipeline.Pipeline, error) {
+	var stopped pipeline.Pipeline
 	if last != nil {
-		ended = last.pipeline
+		stopped = last.pipeline
 	}
-	if writeErr := w.output.end(last); writeErr != nil {
-		return ended, errors.Join(err, writeErr)
+	if writeErr := w.output.stop(last); writeErr != nil {
+		return stopped, errors.Join(err, writeErr)
 	}
-	return ended, err
+	return stopped, err
 }
 
 type refresh struct {
@@ -85,11 +106,23 @@ type refresh struct {
 	at       time.Time
 }
 
-func (r *refresh) noRunQueuedOrInProgress() bool {
-	state, found := r.pipeline.State()
-	return !found || state.Completed()
+func (r *refresh) everyRunCompleted() bool {
+	_, completed := r.pipeline.EndedAt()
+	return completed
+}
+
+func (r *refresh) pipelineEndedMoreThan(before time.Duration) bool {
+	ended, completed := r.pipeline.EndedAt()
+	return completed && r.at.Sub(ended) > before
 }
 
 func (r *refresh) write(w io.Writer) error {
 	return text.Write(w, r.pipeline, r.at)
+}
+
+func (r *refresh) writeWithResult(w io.Writer) error {
+	if err := r.write(w); err != nil {
+		return err
+	}
+	return text.WriteResult(w, r.pipeline)
 }
