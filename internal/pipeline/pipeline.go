@@ -246,7 +246,7 @@ func upstreamRun(run Run, createdBefore []Run) (int, Rule, bool) {
 			continue
 		}
 		candidates = append(candidates, i)
-		if !earlier.EndedAt.After(run.CreatedAt) {
+		if _, waited := run.UpstreamWaitTime(earlier); waited {
 			endedBefore = append(endedBefore, i)
 		}
 	}
