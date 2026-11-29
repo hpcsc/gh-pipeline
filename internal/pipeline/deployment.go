@@ -84,3 +84,27 @@ func (d Deployment) succeeded() bool {
 func (d Deployment) inactive() bool {
 	return d.Status == "inactive"
 }
+
+type Deployments []Deployment
+
+func (d Deployments) GiveEnvironments(runs []Run) []Run {
+	environmentOfJob := map[int64]string{}
+	for _, deployment := range d {
+		if deployment.JobID != 0 {
+			environmentOfJob[deployment.JobID] = deployment.Environment
+		}
+	}
+	var given []Run
+	for _, run := range runs {
+		var jobs []Job
+		for _, job := range run.Jobs {
+			if job.Environment == "" {
+				job.Environment = environmentOfJob[job.ID]
+			}
+			jobs = append(jobs, job)
+		}
+		run.Jobs = jobs
+		given = append(given, run)
+	}
+	return given
+}

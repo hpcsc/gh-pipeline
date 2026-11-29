@@ -118,6 +118,88 @@ func TestDeployment(t *testing.T) {
 	})
 }
 
+func TestDeployments(t *testing.T) {
+	t.Run("give environments", func(t *testing.T) {
+		t.Run("each job with no environment takes the environment of its deployment, in the spelling of the deployment", func(t *testing.T) {
+			deployments := pipeline.Deployments{
+				{ID: 7643573724, Environment: "Production", JobID: 128900490455},
+				{ID: 7643573725, Environment: "workers", MatrixValues: "invoices", JobID: 128900490460},
+			}
+			runs := []pipeline.Run{
+				{ID: 42535454275, WorkflowName: "Production", Jobs: []pipeline.Job{
+					{ID: 128900490450, Name: "build"},
+					{ID: 128900490455, Name: "call-deploy / netlify-deploy"},
+				}},
+				{ID: 42535454290, WorkflowName: "Workers", Jobs: []pipeline.Job{
+					{ID: 128900490460, Name: "deploy (invoices)", MatrixValues: "invoices"},
+				}},
+			}
+
+			given := deployments.GiveEnvironments(runs)
+
+			require.Equal(t, []pipeline.Run{
+				{ID: 42535454275, WorkflowName: "Production", Jobs: []pipeline.Job{
+					{ID: 128900490450, Name: "build"},
+					{ID: 128900490455, Name: "call-deploy / netlify-deploy", Environment: "Production"},
+				}},
+				{ID: 42535454290, WorkflowName: "Workers", Jobs: []pipeline.Job{
+					{ID: 128900490460, Name: "deploy (invoices)", MatrixValues: "invoices", Environment: "workers"},
+				}},
+			}, given)
+		})
+
+		t.Run("a job whose workflow file names its environment keeps that environment", func(t *testing.T) {
+			deployments := pipeline.Deployments{{ID: 7643573724, Environment: "production", JobID: 128900490455}}
+			runs := []pipeline.Run{{ID: 42535454275, Jobs: []pipeline.Job{{ID: 128900490455, Name: "deploy", Environment: "Staging"}}}}
+
+			given := deployments.GiveEnvironments(runs)
+
+			require.Equal(t, []pipeline.Run{{ID: 42535454275, Jobs: []pipeline.Job{{ID: 128900490455, Name: "deploy", Environment: "Staging"}}}}, given)
+		})
+
+		t.Run("a deployment with no job ID gives no environment, also to a job with no ID", func(t *testing.T) {
+			deployments := pipeline.Deployments{{ID: 7643573724, Environment: "production"}}
+			runs := []pipeline.Run{{ID: 42535454275, Jobs: []pipeline.Job{{Name: "deploy"}}}}
+
+			given := deployments.GiveEnvironments(runs)
+
+			require.Equal(t, []pipeline.Run{{ID: 42535454275, Jobs: []pipeline.Job{{Name: "deploy"}}}}, given)
+		})
+
+		t.Run("a job with no deployment keeps no environment", func(t *testing.T) {
+			runs := []pipeline.Run{{ID: 42535454275, Jobs: []pipeline.Job{{ID: 128900490455, Name: "deploy"}}}}
+
+			given := pipeline.Deployments{}.GiveEnvironments(runs)
+
+			require.Equal(t, []pipeline.Run{{ID: 42535454275, Jobs: []pipeline.Job{{ID: 128900490455, Name: "deploy"}}}}, given)
+		})
+
+		t.Run("a deployment of a job that is not in the runs changes nothing, and the runs keep their order, the order of their jobs and the matrix values of each job", func(t *testing.T) {
+			deployments := pipeline.Deployments{
+				{ID: 7643573730, Environment: "production", JobID: 99},
+				{ID: 7643573731, Environment: "workers", MatrixValues: "emails", JobID: 3},
+			}
+			runs := []pipeline.Run{
+				{ID: 20, Jobs: []pipeline.Job{
+					{ID: 3, Name: "deploy (invoices)", MatrixValues: "invoices"},
+					{ID: 1, Name: "deploy (emails)", MatrixValues: "emails"},
+				}},
+				{ID: 10, Jobs: []pipeline.Job{{ID: 2, Name: "test"}}},
+			}
+
+			given := deployments.GiveEnvironments(runs)
+
+			require.Equal(t, []pipeline.Run{
+				{ID: 20, Jobs: []pipeline.Job{
+					{ID: 3, Name: "deploy (invoices)", MatrixValues: "invoices", Environment: "workers"},
+					{ID: 1, Name: "deploy (emails)", MatrixValues: "emails"},
+				}},
+				{ID: 10, Jobs: []pipeline.Job{{ID: 2, Name: "test"}}},
+			}, given)
+		})
+	})
+}
+
 func TestCommitsBehind(t *testing.T) {
 	t.Run("up to date", func(t *testing.T) {
 		t.Run("a commit on the branch with no commit after it is up to date", func(t *testing.T) {

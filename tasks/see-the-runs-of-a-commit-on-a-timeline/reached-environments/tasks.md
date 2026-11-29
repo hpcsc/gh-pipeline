@@ -107,10 +107,10 @@ Story acceptance criteria that this change covers:
 environment of its deployment: the deployment whose job ID is the ID of the job.
 
 **Acceptance Criteria:**
-- [ ] A job with no environment takes the environment of its deployment, in the spelling of the deployment.
-- [ ] A job whose workflow file names its environment keeps that environment.
-- [ ] A deployment with no job ID gives no environment, and a job with no deployment keeps no environment.
-- [ ] A deployment of a job that is not in the runs changes nothing, and the order of the runs and of their jobs, and
+- [x] A job with no environment takes the environment of its deployment, in the spelling of the deployment.
+- [x] A job whose workflow file names its environment keeps that environment.
+- [x] A deployment with no job ID gives no environment, and a job with no deployment keeps no environment.
+- [x] A deployment of a job that is not in the runs changes nothing, and the order of the runs and of their jobs, and
   the matrix values of each job, do not change.
 
 **Affected Files/Modules:**
