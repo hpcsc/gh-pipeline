@@ -184,10 +184,13 @@ link that the run name names. `docs/design.md` gives the run name in the table `
 - [ ] Each sentence of `docs/server.md` that names the first start on tables of version 6 is still true with version 7.
 - [ ] `docs/design.md` lists the run name in the table `runs` in place of `display_title`, and says that the line
   between two runs is dashed for a derived link and solid for an exact link.
+- [ ] "The Upstream Run" of `docs/design.md` no longer says that the store of the board keeps no run name and that the
+  board links each run with the derived rule: it says that the board links a run to the run that its run name names,
+  as `gh pipeline` does (decision 3 of the story).
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Store", the lines of the graph, and "The Calls to GitHub".
-- `docs/design.md` — "The Store" and "The Board".
+- `docs/design.md` — "The Upstream Run", "The Store" and "The Board".
 
 **Patterns to Follow:**
 - `docs/server.md:557-572`
