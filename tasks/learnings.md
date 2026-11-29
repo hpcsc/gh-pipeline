@@ -972,3 +972,17 @@
 - Observed: see-the-live-commit-for-each-matrix-value-rows-of-matrix-values
 - Learning: Three audit rounds and a design check of rows-of-matrix-values moved the names around pipeline.Environment: a method RowName and a flag succeededOutsideTheRow brought the page word row into internal/pipeline and were renamed NameWithMatrixValues and succeededElsewhere. The type keeps the word Environment, which its callers in internal/server and internal/poll read as the live deployment of an environment; row stays in internal/server (environmentRow), the docs and the names of tests.
 - Apply when: Naming a type, a method, a field or a local of internal/pipeline that is about the rows of the environments page, the matrix values of an environment or the live deployment of a row
+
+## actionlint gives a caller job WorkflowCall only when it names no key of a steps job, environment included
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 1 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-deploy-jobs
+- Learning: actionlint v1.7.12 sets Job.WorkflowCall only when a job with uses has none of runs-on, environment and the other keys of a steps job; a caller job that writes environment gets Environment and no WorkflowCall, and GitHub refuses that file. In environments-of-deploy-jobs, a WorkflowCall == nil check beside the environment of a job was dead code, and a test with environment on a caller job failed for that reason.
+- Apply when: Reading the environment, the with or the uses of a job in internal/workflow of gh-pipeline, such as the environment that a caller job sends to its reusable workflow, or a check that tells a caller job from a steps job
+
+## The audit raises the sequential reads of Client.WorkflowFiles as a medium runtime finding that earns a round
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 3 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-environments-of-deploy-jobs
+- Learning: Client.WorkflowFiles reads each distinct path with one contents request after the other, and the performance lens of the audit of environments-of-deploy-jobs measured one round trip for each path and raised it as medium runtime, which alone earns a second round. The run declined it, because Client.Runs already reads the jobs of each run in sequence and the keeper and the backfill of the board share and pace that method; a plan that adds reads there must state the sequential cost and that decision in the breakdown or the brief.
+- Apply when: Planning or building a change of gh-pipeline that adds paths or reads to Client.WorkflowFiles or another one-at-a-time read of github.Client, such as the reusable workflows of environments-of-reusable-workflows, a read for each run of the CLI, or a refresh of --watch
