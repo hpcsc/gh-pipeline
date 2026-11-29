@@ -115,19 +115,20 @@ Story acceptance criteria that this change covers:
 every depth with the bars of its jobs, each part of a bar as a share of the axis.
 
 **Acceptance Criteria:**
-- [ ] The axis starts at the creation of the first run of the pipeline at every depth, and ends at the last end of a
+- [x] The axis starts at the creation of the first run of the pipeline at every depth, and ends at the last end of a
   run or a job; while a run has not completed, it ends at the time given. It spans one minute or more.
-- [ ] One tick stands at the start. The other ticks stand at each whole step after the start: the smallest step of 1,
-  2, 5, 10, 15, 30, 60 or 120 minutes that gives no more than 10 ticks after the start, and 120 minutes for a longer
-  axis. Each tick gives its time after the start and its place on the axis.
-- [ ] One run bar stands for each run of the pipeline at every depth, in the order of creation, also a manual run and a
+- [x] One tick stands at the start. The other ticks stand at each whole step after the start: the smallest step of 1,
+  2, 5, 10, 15, 30, 60 or 120 minutes that gives no more than 10 ticks after the start, and for a longer axis the
+  smallest whole multiple of 120 minutes that gives no more than 10 ticks after the start, also for an axis whose
+  length is the longest that a time.Duration holds. Each tick gives its time after the start and its place on the axis.
+- [x] One run bar stands for each run of the pipeline at every depth, in the order of creation, also a manual run and a
   run downstream of another run. The other runs on the SHA and the runs downstream of them have no bar.
-- [ ] The job bars of a run are in the order of the run.
-- [ ] The run part of a run or a job goes from its start to its end, or to the time given while it is in progress,
+- [x] The job bars of a run are in the order of the run.
+- [x] The run part of a run or a job goes from its start to its end, or to the time given while it is in progress,
   where it ends at the end of the axis. A run or a job that has not started and a skipped job have no run part.
-- [ ] The wait part of a job goes from its creation to its start, or to the time given while it waits, and ends where
+- [x] The wait part of a job goes from its creation to its start, or to the time given while it waits, and ends where
   its run part starts. A job with no creation time, a skipped job and a job with no wait have no wait part.
-- [ ] Each part stays inside the axis, from its start to its end.
+- [x] Each part stays inside the axis, from its start to its end.
 
 **Affected Files/Modules:**
 - `internal/layout/timeline.go` — new: the timeline of a pipeline
@@ -212,9 +213,11 @@ an update keeps the choice.
 
 **Acceptance Criteria:**
 - [ ] The page has the controls "Show": "Graph", on, and "Timeline", off, each a radio button with its label.
-- [ ] With "Timeline" on, the rule of its id hides the zoom controls and the frame of the graph, and shows the timeline.
-  With "Graph" on, the rule of its id hides the timeline. The tests read each control as its id, its label and its
-  checked state, and match the wrapper that the rule of each id names around the controls, the graph and the timeline.
+- [ ] With "Timeline" on, the rule of its id hides the row of the graph controls, with the zoom controls and the switch
+  "Show how links are found", and the frame of the graph, and shows the timeline. With "Graph" on, the rule of its id
+  hides the timeline. The tests read each control as its id, its label and its checked state, and match the wrapper
+  that the rule of each id names around the controls, the graph and the timeline.
+- [ ] The controls "Show" stand outside the row of the graph controls, so they stay on the page with "Timeline" on.
 - [ ] A selected commit with no run has the controls on the page with "Graph" on, hidden while there is no graph, so
   its first run shows the graph, fitted.
 - [ ] The controls stand outside the parts that an update swaps, so an update keeps the choice.

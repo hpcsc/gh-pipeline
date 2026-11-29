@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Place each run and job of a pipeline on one time axis",
       "language": "Go",
       "testable": true,
@@ -43,7 +43,9 @@
         "internal/server/commits_view_test.go:1900-1926",
         "internal/server/commits_view_test.go:1978-1997"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/timeline.go",
         "internal/server/commits_view.go",
@@ -65,7 +67,9 @@
         "internal/server/commits_view_test.go:1843-1885",
         "internal/server/commits_view_test.go:2033-2059"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/templates/commits.html",
         "internal/server/commits_view_test.go"
@@ -92,7 +96,9 @@
         "internal/server/worker_test.go:254-287",
         "internal/poll/repository_poller_test.go:1612-1646"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go",
@@ -115,7 +121,9 @@
         "task:4",
         "internal/cli/text/text.go:100-102"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "internal/server/timeline.go",
         "internal/server/templates/commits.html",
@@ -137,7 +145,9 @@
         "docs/design.md:411-421",
         "docs/design.md:437-466"
       ],
-      "depends_on": [5],
+      "depends_on": [
+        5
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"
