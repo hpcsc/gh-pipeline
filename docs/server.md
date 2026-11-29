@@ -1139,9 +1139,11 @@ of one environment, and each of those rows has the name of the newest deployment
   deployment of the environment succeeds, also on the deployments of the other matrix values, so without this rule the
   success of one matrix value takes the live commit from each other row. In an environment of one row, a deployment
   with the status `inactive` is never the live deployment. The row shows the short SHA of the commit of the live
-  deployment, its subject when the store holds the commit, and the time of the deploy: the time of the newest status of
-  the live deployment, in UTC, which is the time of the status `inactive` for a live deployment that has it. A row with
-  no live deployment says "No successful deploy found".
+  deployment, its subject when the store holds the commit, and the time of the deploy: the time of the status
+  `success`, in UTC. The store keeps only the newest status of a deployment, so it keeps no time of the success of a
+  live deployment with the status `inactive`, whose status GitHub wrote at the deploy of another row. For such a
+  deployment, the row shows the time when GitHub created the deployment, at the start of its deploy. A row with no live
+  deployment says "No successful deploy found".
 - The branch that the live commit was deployed from: the ref of the live deployment with no `refs/heads/`, or a tag or
   a SHA as GitHub gives it. Beside it, the commits behind: "Up to date" when the live commit is the newest commit of the
   branch, "1 commit behind" or "N commits behind" with the number of commits that the branch holds after the live

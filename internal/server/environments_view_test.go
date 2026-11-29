@@ -184,6 +184,27 @@ func TestEnvironmentsView(t *testing.T) {
 			)
 		})
 
+		t.Run("a row whose live deployment has the status inactive shows the time when GitHub created that deployment, not the time of the deploy of another row", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			emailsInactive := byDeployJob(deployed(1801, "workers", addRetry.SHA, "inactive", morning.Add(5*time.Hour)))
+			emailsInactive.CreatedAt = morning
+			keepDeployments(t, dataFolder, payments,
+				byDeployJob(deployed(1802, "workers", releaseFix, "success", morning.Add(5*time.Hour))),
+				emailsInactive,
+			)
+			opened := storeIn(t, dataFolder)
+			keepDeployJob(t, opened, payments, 1802, "Deploy invoices to workers")
+			keepDeployJob(t, opened, payments, 1801, "Deploy emails to workers")
+
+			page := getAs(board, environmentsPath, viewer)
+
+			requireInOrder(t, textOf(partOf(t, page.Body.String(), "environments")),
+				"workers · emails 3f2a1c9 2026-11-20 09:36 UTC main –",
+				"workers · invoices 9e8d7c6 2026-11-20 14:36 UTC main –",
+			)
+		})
+
 		t.Run("a row with more than one matrix value shows them as the name rule gives them", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)

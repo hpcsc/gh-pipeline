@@ -49,6 +49,13 @@ func (d Deployment) Commit() Commit {
 	return Commit{SHA: d.SHA, Subject: d.Subject}
 }
 
+func (d Deployment) DeployedAt() time.Time {
+	if d.inactive() {
+		return d.CreatedAt
+	}
+	return d.StatusAt
+}
+
 func (d Deployment) CommitsBehindBranch() (CommitsBehind, bool) {
 	if d.Behind == nil || !d.fromBranch() {
 		return CommitsBehind{}, false

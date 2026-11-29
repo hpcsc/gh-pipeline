@@ -4,6 +4,7 @@ package pipeline_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/stretchr/testify/require"
@@ -96,6 +97,23 @@ func TestDeployment(t *testing.T) {
 
 			require.Equal(t, pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry the refund once"}, commit)
 			require.Equal(t, "4a5b6c7", commit.ShortSHA())
+		})
+	})
+
+	t.Run("deployed at", func(t *testing.T) {
+		createdAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+		statusAt := time.Date(2026, 11, 20, 14, 0, 0, 0, time.UTC)
+
+		t.Run("a deployment with the status success was deployed at the time of that status", func(t *testing.T) {
+			deployment := pipeline.Deployment{ID: 1801, Environment: "production", Status: "success", CreatedAt: createdAt, StatusAt: statusAt}
+
+			require.Equal(t, statusAt, deployment.DeployedAt())
+		})
+
+		t.Run("a deployment with the status inactive was deployed at the time when GitHub created it, because the board keeps only its newest status, which GitHub wrote when another deployment succeeded", func(t *testing.T) {
+			deployment := pipeline.Deployment{ID: 1801, Environment: "workers", MatrixValues: "emails", Status: "inactive", CreatedAt: createdAt, StatusAt: statusAt}
+
+			require.Equal(t, createdAt, deployment.DeployedAt())
 		})
 	})
 }
