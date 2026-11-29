@@ -250,28 +250,28 @@ address of the page names the shown branch, and each link of the list keeps it. 
 list for every branch.
 
 **Acceptance Criteria:**
-- [ ] The selector names the shown branch and lists the default branch first, then at most 100 branches with a run in
+- [x] The selector names the shown branch and lists the default branch first, then at most 100 branches with a run in
   the 30 days before the page, the newest run first.
-- [ ] Each entry is a link to the page of the repository with that branch: the default branch with no branch in the
+- [x] Each entry is a link to the page of the repository with that branch: the default branch with no branch in the
   address, each other branch with its name in the query `branch`. A name with a slash, a hash, a plus sign, a percent
   sign or an ampersand opens the page of that branch.
-- [ ] The page of a repository and the page of a commit with a branch in the address show that branch: the selector
+- [x] The page of a repository and the page of a commit with a branch in the address show that branch: the selector
   marks its entry, and the heading of the list reads "Pushes to " and the name. With no branch in the address, or with
   the name of the default branch, the page shows the default branch.
-- [ ] A name that is neither the default branch nor a branch of the selector, also a name of the selector in another
+- [x] A name that is neither the default branch nor a branch of the selector, also a name of the selector in another
   case, gets the answer 404 with no data of the repository.
-- [ ] The list of a branch other than the default branch shows no push, and says that the board holds no commit of this
+- [x] The list of a branch other than the default branch shows no push, and says that the board holds no commit of this
   branch yet. The page of the repository with that branch selects no commit.
-- [ ] The open pull requests show under the list for every branch, and each row of a pull request links to the page of
+- [x] The open pull requests show under the list for every branch, and each row of a pull request links to the page of
   its head commit with the shown branch in the address.
-- [ ] On each update, the page of a repository fetches its address with the branch, and the page of a commit fetches
+- [x] On each update, the page of a repository fetches its address with the branch, and the page of a commit fetches
   the page of that commit with the branch, so an update keeps the shown branch.
-- [ ] The selector needs no script, and stands outside the parts that an update swaps, so an open selector stays open.
-- [ ] A repository whose store holds no default branch yet shows no selector, and its list keeps the heading "Pushes to
+- [x] The selector needs no script, and stands outside the parts that an update swaps, so an open selector stays open.
+- [x] A repository whose store holds no default branch yet shows no selector, and its list keeps the heading "Pushes to
   the default branch".
-- [ ] A long name wraps inside the selector, and the page does not get wider.
-- [ ] The page reads nothing from GitHub for the selector, with a public address and in the local mode.
-- [ ] The template data of the page names the selector and its entries with the exported fields that the planned design
+- [x] A long name wraps inside the selector, and the page does not get wider.
+- [x] The page reads nothing from GitHub for the selector, with a public address and in the local mode.
+- [x] The template data of the page names the selector and its entries with the exported fields that the planned design
   lists.
 
 **Affected Files/Modules:**

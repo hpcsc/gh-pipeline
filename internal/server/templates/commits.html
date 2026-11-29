@@ -95,6 +95,12 @@
   .hint { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
   .other-runs { list-style: none; margin: 0; padding: 0; }
   .other-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .branch-selector { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+  .branch-selector summary { padding: 4px 10px; cursor: pointer; overflow-wrap: anywhere; }
+  .branch-selector ul { list-style: none; margin: 0; padding: 0 10px 8px; max-height: 50vh; overflow-y: auto; }
+  .branch-selector li { padding: 4px 0; border-bottom: 0; }
+  .branch-selector a { overflow-wrap: anywhere; }
+  .branch-selector a[aria-current="true"] { font-weight: 600; }
   a { color: var(--accent); }
   button { padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
 </style>
@@ -116,15 +122,22 @@
 <div hx-ext="sse" sse-connect="{{.FollowPath}}">
 <div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#commits,#commit-header,#graph,#other-runs,#follow"></div>
 <div class="columns">
-<section class="commits" id="commits">
-{{if .Pushes}}<h3>Pushes to the default branch</h3>
-<ol>
+<section class="commits">
+{{with .Branches}}<details class="branch-selector" id="branch-selector"><summary>Branch <b>{{$.ShownBranch}}</b></summary>
+<ul>
+{{range .}}  <li><a href="{{.Address}}"{{if .Shown}} aria-current="true"{{end}}>{{.Name}}</a></li>
+{{end}}</ul>
+</details>
+{{end}}<div id="commits">
+{{if or .Pushes .ShowsOtherBranch}}<h3>Pushes to {{with .ShownBranch}}{{.}}{{else}}the default branch{{end}}</h3>
+{{end}}{{if .Pushes}}<ol>
 {{range .Pushes}}  <li{{if .Pipeline.Selected}} class="selected" aria-current="true"{{end}}>
     <div class="top"><span class="sha">{{.Pipeline.ShortSHA}}</span><time datetime="{{.CommittedAt.Datetime}}">{{.CommittedAt.Text}}</time></div>
     <div class="subject"><a href="{{.Pipeline.Address}}">{{.Subject}}</a></div>
     <div class="bottom">{{template "runs" .Pipeline}}{{if .OlderCount}}<span class="chip">+{{.OlderCount}} in push</span>{{end}}{{template "live" .Pipeline}}</div>
   </li>
 {{end}}</ol>
+{{else if .ShowsOtherBranch}}<p>The board holds no commit of this branch yet.</p>
 {{else if .FullName}}<p>The board holds no commit of this repository yet.</p>
 {{end}}{{if .OpenPullRequests}}<h3>Open pull requests</h3>
 <ol>
@@ -134,7 +147,8 @@
     <div class="bottom">{{template "runs" .Pipeline}}{{template "live" .Pipeline}}</div>
   </li>
 {{end}}</ol>
-{{end}}</section>
+{{end}}</div>
+</section>
 <section class="commit">
 <div id="commit-header">{{with .Selected}}<div class="sha">{{.SHA}}</div>
 <h3>{{.Subject}}</h3>

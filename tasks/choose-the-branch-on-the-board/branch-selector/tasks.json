@@ -79,7 +79,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Show the branch selector on the page of a repository and of a commit",
       "language": "Go",
       "testable": true,

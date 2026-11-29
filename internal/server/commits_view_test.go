@@ -795,6 +795,304 @@ func TestCommitsView(t *testing.T) {
 		}
 	})
 
+	t.Run("branch selector", func(t *testing.T) {
+		const paymentsAddress = "https://board.example.com/repositories/octo-org/payments"
+		now := time.Now().UTC().Truncate(time.Second)
+		release := pipeline.Branch{Name: "release/1.2", NewestRunAt: now.Add(-time.Hour)}
+		hotfix := pipeline.Branch{Name: "hotfix", NewestRunAt: now.Add(-48 * time.Hour)}
+		stale := pipeline.Branch{Name: "release/1.0", NewestRunAt: now.Add(-31 * 24 * time.Hour)}
+		retryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
+		refundRetry := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: retryHead.SHA}
+		keepBranches := func(t *testing.T, opened *store.Store, branches ...pipeline.Branch) {
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, branches))
+		}
+		parts := []string{"token-problem", "commits", "commit-header", "graph", "other-runs", "follow"}
+
+		t.Run("the selector names the shown branch and lists the default branch first, then each branch with a run in the 30 days before the page, the newest run first, each a link to the page of the repository with that branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepBranches(t, storeIn(t, dataFolder), hotfix, stale, release)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, branchSelector{shown: "Branch main", entries: []selectorEntry{
+				{name: "main", address: paymentsAddress, shown: true},
+				{name: "release/1.2", address: paymentsAddress + "?branch=release%2F1.2"},
+				{name: "hotfix", address: paymentsAddress + "?branch=hotfix"},
+			}}, branchSelectorOf(t, page.Body.String()))
+		})
+
+		t.Run("the selector lists at most 100 branches after the default branch, those with the newest runs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			var branches []pipeline.Branch
+			expected := []string{"main"}
+			for n := 1; n <= 101; n++ {
+				branches = append(branches, pipeline.Branch{Name: fmt.Sprintf("feature-%03d", n), NewestRunAt: now.Add(-time.Duration(n) * time.Minute)})
+				if n <= 100 {
+					expected = append(expected, fmt.Sprintf("feature-%03d", n))
+				}
+			}
+			keepBranches(t, storeIn(t, dataFolder), branches...)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			var names []string
+			for _, entry := range branchSelectorOf(t, page.Body.String()).entries {
+				names = append(names, entry.name)
+			}
+			require.Equal(t, expected, names)
+		})
+
+		t.Run("a name with a slash, a hash, a plus sign, a percent sign or an ampersand links to the page of that branch, which shows it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			odd := pipeline.Branch{Name: "fix/a#b+c%d&e", NewestRunAt: now.Add(-2 * time.Hour)}
+			keepBranches(t, storeIn(t, dataFolder), release, odd)
+			entries := branchSelectorOf(t, getAs(board, "/repositories/octo-org/payments", viewer).Body.String()).entries
+			require.Equal(t, selectorEntry{name: "fix/a#b+c%d&e", address: paymentsAddress + "?branch=fix%2Fa%23b%2Bc%25d%26e"}, entries[2])
+
+			page := getAs(board, strings.TrimPrefix(entries[2].address, "https://board.example.com"), viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, "Branch fix/a#b+c%d&e", branchSelectorOf(t, page.Body.String()).shown)
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "commits")), "Pushes to fix/a#b+c%d&e")
+		})
+
+		t.Run("the page of a repository with another branch in the address shows that branch: the selector marks its entry, the heading of the list names it, the list shows no push and says that the board holds no commit of the branch yet, and the page selects no commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			keepBranches(t, opened, release)
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer)
+
+			body := page.Body.String()
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, branchSelector{shown: "Branch release/1.2", entries: []selectorEntry{
+				{name: "main", address: paymentsAddress},
+				{name: "release/1.2", address: paymentsAddress + "?branch=release%2F1.2", shown: true},
+			}}, branchSelectorOf(t, body))
+			require.Equal(t, "Pushes to release/1.2 The board holds no commit of this branch yet.", textOf(partOf(t, body, "commits")))
+			require.Empty(t, textOf(partOf(t, body, "commit-header")))
+			require.Empty(t, graphOf(body))
+		})
+
+		t.Run("the page of a commit with another branch in the address shows that commit, and the selector and the heading show that branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			keepBranches(t, opened, release)
+
+			page := getAs(board, "/repositories/octo-org/payments/commits/"+addRetry.SHA+"?branch=release%2F1.2", viewer)
+
+			body := page.Body.String()
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, "Branch release/1.2", branchSelectorOf(t, body).shown)
+			require.Equal(t, "Pushes to release/1.2 The board holds no commit of this branch yet.", textOf(partOf(t, body, "commits")))
+			require.Contains(t, textOf(partOf(t, body, "commit-header")), "Add a retry to the payment client Ada Lovelace")
+			require.NotEmpty(t, graphOf(body))
+		})
+
+		t.Run("with no branch in the address, or with the name of the default branch, the page shows the default branch: the selector marks it, the heading of the list names it, and the page selects its newest push", func(t *testing.T) {
+			for _, path := range []string{"/repositories/octo-org/payments", "/repositories/octo-org/payments?branch=main"} {
+				t.Run(path, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+					keepBranches(t, opened, release)
+
+					page := getAs(board, path, viewer)
+
+					body := page.Body.String()
+					require.Equal(t, http.StatusOK, page.Code)
+					require.Equal(t, "Branch main", branchSelectorOf(t, body).shown)
+					require.True(t, branchSelectorOf(t, body).entries[0].shown)
+					requireInOrder(t, partOf(t, body, "commits"), "Pushes to main", "Add a retry to the payment client")
+					require.Equal(t, []string{"3f2a1c9"}, markedRows(body))
+					require.Equal(t, "/repositories/octo-org/payments/commits/"+addRetry.SHA, followOf(t, body).fetch)
+					require.Contains(t, linkAddresses(partOf(t, body, "commits")), paymentsAddress+"/commits/"+addRetry.SHA)
+				})
+			}
+		})
+
+		t.Run("a name that is neither the default branch nor a branch of the selector, also a name of the selector or the default branch in another case, and a branch whose newest run is older than the 30 days, gets 404 with no data of the repository", func(t *testing.T) {
+			for _, name := range []string{"nosuch", "Release/1.2", "Main", "release/1.0"} {
+				t.Run(name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+					require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, nil, nil))
+					keepBranches(t, opened, release, stale)
+
+					for _, path := range []string{"/repositories/octo-org/payments", "/repositories/octo-org/payments/commits/" + addRetry.SHA} {
+						page := getAs(board, path+"?"+url.Values{"branch": {name}}.Encode(), viewer)
+
+						body := page.Body.String()
+						require.Equal(t, http.StatusNotFound, page.Code, path)
+						require.Contains(t, body, "The board lists no branch with this name in this repository.", path)
+						require.NotContains(t, body, "Add a retry to the payment client", path)
+						require.NotContains(t, body, "Retry the refund client on a timeout", path)
+						require.NotContains(t, body, `id="branch-selector"`, path)
+						require.NotContains(t, body, "release/1.2", path)
+					}
+				})
+			}
+		})
+
+		t.Run("the open pull requests show under the list for every branch, and each row links to the page of its head commit with the shown branch in the address", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, retryHead, []pipeline.Run{runOf(30433702, "CI", "pull_request", "completed", "failure")}, nil))
+			keepBranches(t, opened, release)
+
+			onRelease := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer).Body.String()
+			onMain := getAs(board, "/repositories/octo-org/payments", viewer).Body.String()
+
+			requireInOrder(t, partOf(t, onRelease, "commits"), "Pushes to release/1.2", "The board holds no commit of this branch yet.", "Open pull requests", "PR #58", "Retry the refund client on a timeout")
+			require.Equal(t, []string{paymentsAddress + "/commits/" + retryHead.SHA + "?branch=release%2F1.2"}, linkAddresses(partOf(t, onRelease, "commits")))
+			requireInOrder(t, partOf(t, onMain, "commits"), "The board holds no commit of this repository yet.", "Open pull requests", "PR #58")
+			require.Equal(t, []string{paymentsAddress + "/commits/" + retryHead.SHA}, linkAddresses(partOf(t, onMain, "commits")))
+		})
+
+		t.Run("on each update, the page of a repository fetches its address with the branch, and the page of a commit fetches the page of that commit with the branch, so an update keeps the shown branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
+			keepBranches(t, opened, release)
+
+			ofRepository := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer).Body.String()
+			ofCommit := getAs(board, "/repositories/octo-org/payments/commits/"+addRetry.SHA+"?branch=release%2F1.2", viewer).Body.String()
+
+			require.Equal(t, "/repositories/octo-org/payments?branch=release%2F1.2", followOf(t, ofRepository).fetch)
+			require.Equal(t, "/repositories/octo-org/payments/commits/"+addRetry.SHA+"?branch=release%2F1.2", followOf(t, ofCommit).fetch)
+			fetched := getAs(board, followOf(t, ofCommit).fetch, viewer).Body.String()
+			require.Equal(t, "Pushes to release/1.2 The board holds no commit of this branch yet.", textOf(partOf(t, fetched, "commits")))
+			require.Equal(t, followOf(t, ofCommit).fetch, followOf(t, fetched).fetch)
+		})
+
+		t.Run("the selector is a disclosure with no script, outside the parts that an update swaps, so an open selector stays open", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
+			keepBranches(t, opened, release)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer).Body.String()
+
+			require.Regexp(t, `<section class="commits">\s*<details class="branch-selector" id="branch-selector"><summary>`, page)
+			require.Equal(t, 1, strings.Count(page, "<details"))
+			for _, part := range parts {
+				require.NotContains(t, partOf(t, page, part), "branch-selector", part)
+			}
+			require.NotContains(t, followOf(t, page).parts, "branch-selector")
+		})
+
+		t.Run("a long name wraps inside the selector, so the page does not get wider", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepBranches(t, storeIn(t, dataFolder), release)
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer).Body.String()
+
+			require.Regexp(t, `\.branch-selector summary \{[^}]*overflow-wrap: anywhere;`, page)
+			require.Regexp(t, `\.branch-selector a \{[^}]*overflow-wrap: anywhere;`, page)
+		})
+
+		t.Run("a repository whose store holds no default branch yet shows no selector, its list keeps the heading Pushes to the default branch, and a branch in its address gets 404", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{release}))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			require.Equal(t, http.StatusOK, page.Code)
+			require.NotContains(t, body, `id="branch-selector"`)
+			requireInOrder(t, partOf(t, body, "commits"), "Pushes to the default branch", "Add a retry to the payment client")
+			require.Equal(t, http.StatusNotFound, getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer).Code)
+		})
+
+		t.Run("the page reads nothing from GitHub for the selector, with a public address", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			keepBranches(t, opened, release)
+			viewer := signIn(t, board, "a1b2c3")
+			before := len(gitHub.requests())
+
+			page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer)
+
+			require.Equal(t, "Branch release/1.2", branchSelectorOf(t, page.Body.String()).shown)
+			require.Equal(t, []string{
+				"GET https://api.github.com/user/installations?per_page=100",
+				"GET https://api.github.com/user/installations/51234567/repositories?per_page=100",
+			}, gitHub.requests()[before:])
+		})
+
+		t.Run("in the local mode, the page shows the selector and reads nothing from GitHub", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{payments}))
+			keepBranches(t, opened, release)
+			gitHub := newFakeGitHub()
+			config := localConfig(dataFolder, "127.0.0.1:8080")
+			config.Repositories = []github.Repository{payments}
+			config.HTTPClient = gitHub.httpClient()
+			board, err := newBoard(t, config)
+			require.NoError(t, err)
+
+			page := get(board, atLoopback+"/repositories/octo-org/payments?branch=release%2F1.2")
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, branchSelector{shown: "Branch release/1.2", entries: []selectorEntry{
+				{name: "main", address: "/repositories/octo-org/payments"},
+				{name: "release/1.2", address: "/repositories/octo-org/payments?branch=release%2F1.2", shown: true},
+			}}, branchSelectorOf(t, page.Body.String()))
+			require.Empty(t, gitHub.requests())
+		})
+
+		failures := []struct {
+			name   string
+			change string
+		}{
+			{name: "the default branch", change: `ALTER TABLE branches RENAME TO branches_aside`},
+			{name: "the branches with runs", change: `ALTER TABLE branches RENAME TO branches_aside; CREATE VIEW branches AS SELECT repository_id, name, default_branch FROM branches_aside`},
+		}
+		for _, failure := range failures {
+			t.Run("a store that cannot read "+failure.name+" shows a message and writes the error to the log", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+				board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+				keepBranches(t, opened, release)
+				execute(t, asOperator(t, dataFolder), failure.change)
+
+				page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
+
+				require.Equal(t, http.StatusInternalServerError, page.Code)
+				require.Contains(t, page.Body.String(), "The board cannot read the branches of this repository from its store.")
+				require.NotContains(t, page.Body.String(), "Add a retry to the payment client")
+				requireLogged(t, log, `level=ERROR msg="the board cannot read the branches of a repository" repository=octo-org/payments`)
+			})
+		}
+	})
+
 	t.Run("selected commit", func(t *testing.T) {
 		t.Run("the page of a commit older than the 50 newest commits of the default branch still opens by its address", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -2683,6 +2981,28 @@ func zoomControlsOf(page string) []zoomControl {
 		controls = append(controls, zoomControl{id: control[1], label: html.UnescapeString(control[4]), on: control[2] != ""})
 	}
 	return controls
+}
+
+type selectorEntry struct {
+	name    string
+	address string
+	shown   bool
+}
+
+type branchSelector struct {
+	shown   string
+	entries []selectorEntry
+}
+
+func branchSelectorOf(t *testing.T, page string) branchSelector {
+	part := partOf(t, page, "branch-selector")
+	summary := regexp.MustCompile(`(?s)<summary>(.*?)</summary>`).FindStringSubmatch(part)
+	require.Len(t, summary, 2)
+	selector := branchSelector{shown: textOf(summary[1])}
+	for _, found := range regexp.MustCompile(`<a href="([^"]*)"( aria-current="true")?>([^<]*)</a>`).FindAllStringSubmatch(part, -1) {
+		selector.entries = append(selector.entries, selectorEntry{name: html.UnescapeString(found[3]), address: html.UnescapeString(found[1]), shown: found[2] != ""})
+	}
+	return selector
 }
 
 func linkAddresses(page string) []string {

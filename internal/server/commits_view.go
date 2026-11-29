@@ -28,6 +28,7 @@ const (
 	oneJobKeyLineColumns   = 25
 	manyJobsKeyLineColumns = 17
 	mostNeedsShown         = 10
+	branchesInSelector     = 100
 	boardScriptsPolicy     = contentPolicy + "; script-src 'self'; connect-src 'self'"
 )
 
@@ -63,6 +64,9 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		FollowPath          string
 		ShownPath           string
 		Message             string
+		ShownBranch         string
+		ShowsOtherBranch    bool
+		Branches            []selectorEntry
 		Pushes              []pushRow
 		OpenPullRequests    []pullRequestRow
 		Selected            *selectedCommit
@@ -92,7 +96,29 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data.FollowPath = v.pathOf(repository, "updates")
 
 	now := time.Now()
-	pushes, runs, err := v.pushesOf(r.Context(), repository, now)
+	branches, err := v.branchesOf(r.Context(), repository, now)
+	if err != nil {
+		v.config.Log.Error("the board cannot read the branches of a repository", "repository", repository.FullName(), "error", err)
+		data.Message = "The board cannot read the branches of this repository from its store."
+		v.render(w, http.StatusInternalServerError, data)
+		return
+	}
+	shown, listed := branches.shownBranchOf(r.URL.Query().Get("branch"))
+	if !listed {
+		data.Message = "The board lists no branch with this name in this repository."
+		v.render(w, http.StatusNotFound, data)
+		return
+	}
+	query := branches.queryOf(shown)
+	data.ShownBranch = shown
+	data.ShowsOtherBranch = !branches.isDefault(shown)
+	data.Branches = v.branchSelectorOf(repository, branches, shown)
+
+	var pushes []pipeline.Push
+	var runs map[string][]pipeline.Run
+	if branches.isDefault(shown) {
+		pushes, runs, err = v.pushesOf(r.Context(), repository, now)
+	}
 	if err != nil {
 		v.config.Log.Error("the board cannot read the commits of a repository", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the commits of this repository from its store."
@@ -133,12 +159,12 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Selected = &selected
 	}
-	data.ShownPath = v.pathOf(repository)
+	data.ShownPath = v.pathOf(repository) + query
 	if selectedSHA != "" {
-		data.ShownPath = v.pathOf(repository, "commits", selectedSHA)
+		data.ShownPath = v.pathOf(repository, "commits", selectedSHA) + query
 	}
 
-	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA, liveIn)
+	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA, liveIn, query)
 	if err != nil {
 		v.config.Log.Error("the board cannot read the pull requests of a repository", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the pull requests of this repository from its store."
@@ -148,6 +174,29 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data.Pushes = v.pushRowsOf(repository, pushes, runs, selectedSHA, liveIn)
 	data.OpenPullRequests = openPullRequests
 	v.render(w, http.StatusOK, data)
+}
+
+func (v *commitsView) branchesOf(ctx context.Context, repository github.Repository, now time.Time) (selectorBranches, error) {
+	defaultBranch, found, err := v.store.DefaultBranch(ctx, repository.ID)
+	if err != nil {
+		return selectorBranches{}, err
+	}
+	if !found {
+		return selectorBranches{}, nil
+	}
+	otherBranches, err := v.store.OtherBranchesWithRunsSince(ctx, repository.ID, now.Add(-branchSelectorPeriod), branchesInSelector)
+	if err != nil {
+		return selectorBranches{}, err
+	}
+	return selectorBranches{defaultBranch: defaultBranch, otherBranches: otherBranches}, nil
+}
+
+func (v *commitsView) branchSelectorOf(repository github.Repository, branches selectorBranches, shown string) []selectorEntry {
+	var entries []selectorEntry
+	for _, name := range branches.names() {
+		entries = append(entries, selectorEntry{Name: name, Address: v.addressOf(repository) + branches.queryOf(name), Shown: name == shown})
+	}
+	return entries
 }
 
 func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository, now time.Time) ([]pipeline.Push, map[string][]pipeline.Run, error) {
@@ -204,7 +253,7 @@ func (v *commitsView) pushRowsOf(repository github.Repository, pushes []pipeline
 	return rows
 }
 
-func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository github.Repository, pullRequests []pipeline.PullRequest, selectedSHA string, liveIn map[string][]string) ([]pullRequestRow, error) {
+func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository github.Repository, pullRequests []pipeline.PullRequest, selectedSHA string, liveIn map[string][]string, query string) ([]pullRequestRow, error) {
 	var rows []pullRequestRow
 	for _, pullRequest := range pullRequests {
 		if pullRequest.Merged() {
@@ -215,7 +264,7 @@ func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository gith
 			return nil, err
 		}
 		rows = append(rows, pullRequestRow{
-			Pipeline: newShownPipeline(pipeline.New(pipeline.Commit{SHA: pullRequest.HeadSHA}, runs, nil), v.commitAddressOf(repository, pullRequest.HeadSHA), pullRequest.HeadSHA == selectedSHA, liveIn[pullRequest.HeadSHA]),
+			Pipeline: newShownPipeline(pipeline.New(pipeline.Commit{SHA: pullRequest.HeadSHA}, runs, nil), v.commitAddressOf(repository, pullRequest.HeadSHA)+query, pullRequest.HeadSHA == selectedSHA, liveIn[pullRequest.HeadSHA]),
 			Number:   pullRequest.Number,
 			Title:    pullRequest.Title,
 		})
@@ -279,6 +328,51 @@ func (v *commitsView) render(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Security-Policy", boardScriptsPolicy)
 	w.WriteHeader(status)
 	_ = v.pages.ExecuteTemplate(w, "commits", data)
+}
+
+type selectorEntry struct {
+	Name    string
+	Address string
+	Shown   bool
+}
+
+type selectorBranches struct {
+	defaultBranch string
+	otherBranches []pipeline.Branch
+}
+
+func (b selectorBranches) shownBranchOf(asked string) (string, bool) {
+	if asked == "" || asked == b.defaultBranch {
+		return b.defaultBranch, true
+	}
+	for _, other := range b.otherBranches {
+		if other.Name == asked {
+			return asked, true
+		}
+	}
+	return "", false
+}
+
+func (b selectorBranches) isDefault(name string) bool {
+	return name == b.defaultBranch
+}
+
+func (b selectorBranches) queryOf(name string) string {
+	if b.isDefault(name) {
+		return ""
+	}
+	return "?" + url.Values{"branch": {name}}.Encode()
+}
+
+func (b selectorBranches) names() []string {
+	if b.defaultBranch == "" {
+		return nil
+	}
+	names := []string{b.defaultBranch}
+	for _, other := range b.otherBranches {
+		names = append(names, other.Name)
+	}
+	return names
 }
 
 type pushRow struct {
