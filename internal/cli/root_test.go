@@ -793,6 +793,202 @@ jobs:
 		})
 	})
 
+	t.Run("watch", func(t *testing.T) {
+		chainOutput := "3f2a1c9  Add a retry to the payment client\n" +
+			"\n" +
+			"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642\n" +
+			"    ✓ build  2m 49s\n" +
+			"    ✓ test   1m 43s\n" +
+			"  └ ✗ Deploy  [workflow_run]  1h 07m  derived  https://github.com/octo-org/payments/actions/runs/30433650\n" +
+			"        ✓ gate            5s\n" +
+			"        ✓ staging     5m 22s\n" +
+			"        ✗ production  1h 01m\n" +
+			"      └ – Notify  [workflow_run]  skipped  derived  https://github.com/octo-org/payments/actions/runs/30433677\n" +
+			"            – notify  skipped\n"
+		answerChain := func(t *testing.T, commitPath string) *fakeGitHub {
+			return newFakeGitHub(t).
+				answer("api.github.com", commitPath, http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, readBody(t, "runs_of_a_chain.json"), nil)
+		}
+
+		t.Run("--help lists --watch, which shows the pipeline again every 15 seconds until no run of it is queued or in progress", func(t *testing.T) {
+			code, stdout, stderr := run(t, "--help")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, "--watch ")
+			require.Contains(t, stdout, "show the pipeline again every 15 seconds until no run of it is queued or in progress")
+		})
+
+		t.Run("with GH_FORCE_TTY, the watch enters the alternate screen, leaves it at its end, and then writes the pipeline on the normal screen", func(t *testing.T) {
+			answerChain(t, "/repos/octo-org/payments/commits/main")
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1"})
+
+			code, stdout, stderr := run(t, "--watch", "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "\x1b[?1049h\x1b[?7l\x1b[?7h\x1b[?1049l"+chainOutput, stdout)
+		})
+
+		t.Run("a file that a terminal does not hold, with no GH_FORCE_TTY, is not a terminal, so the watch writes the pipeline with no control sequence", func(t *testing.T) {
+			answerChain(t, "/repos/octo-org/payments/commits/main")
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+			out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+			require.NoError(t, err)
+			defer func() { require.NoError(t, out.Close()) }()
+			var stderr bytes.Buffer
+
+			code := cli.Run(context.Background(), []string{"gh-pipeline", "--watch", "main"}, out, &stderr)
+
+			require.Equal(t, 0, code, stderr.String())
+			written, err := os.ReadFile(out.Name())
+			require.NoError(t, err)
+			require.Equal(t, chainOutput, string(written))
+		})
+
+		commits := []struct {
+			name       string
+			args       []string
+			env        map[string]string
+			commitPath func(t *testing.T) string
+		}{
+			{
+				name:       "a ref",
+				args:       []string{"--watch", "main"},
+				env:        map[string]string{"GH_REPO": "octo-org/payments"},
+				commitPath: func(*testing.T) string { return "/repos/octo-org/payments/commits/main" },
+			},
+			{
+				name:       "GH_REPO and no ref, with the newest commit of the default branch",
+				args:       []string{"--watch"},
+				env:        map[string]string{"GH_REPO": "octo-org/payments"},
+				commitPath: func(*testing.T) string { return "/repos/octo-org/payments/commits/trunk" },
+			},
+			{
+				name: "no ref and no -R, with the commit at HEAD of the local clone",
+				args: []string{"--watch"},
+				commitPath: func(t *testing.T) string {
+					useLocalClone(t, "https://github.com/octo-org/payments.git")
+					return "/repos/octo-org/payments/commits/" + commitHead(t)
+				},
+			},
+		}
+		for _, commit := range commits {
+			t.Run("with "+commit.name+", reads the commit once, then the runs of its full sha, prints outside a terminal the same pipeline as without --watch once, and exits with 0", func(t *testing.T) {
+				useSession(t, commit.env)
+				t.Setenv("GH_TOKEN", "gho_github_token")
+				commitPath := commit.commitPath(t)
+				gitHub := answerChain(t, commitPath).answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil)
+
+				code, stdout, stderr := run(t, commit.args...)
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, chainOutput, stdout)
+				var commitReads int
+				for _, path := range paths(gitHub.requests()) {
+					if path == commitPath {
+						commitReads++
+					}
+				}
+				require.Equal(t, 1, commitReads)
+				require.Equal(t, []string{"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}, headSHAsOfRunsRequests(t, gitHub.requests(), "/repos/octo-org/payments/actions/runs"))
+			})
+		}
+
+		refusals := []struct {
+			name    string
+			args    []string
+			answer  func(t *testing.T) *fakeGitHub
+			message string
+		}{
+			{
+				name: "a ref that names no commit",
+				args: []string{"--watch", "nosuch"},
+				answer: func(t *testing.T) *fakeGitHub {
+					t.Setenv("GH_REPO", "octo-org/payments")
+					return newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/nosuch", http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: nosuch","status":"422"}`, nil)
+				},
+				message: `the ref "nosuch" names no commit in the repository octo-org/payments`,
+			},
+			{
+				name: "a repository that the token cannot read",
+				args: []string{"--watch", "main"},
+				answer: func(t *testing.T) *fakeGitHub {
+					t.Setenv("GH_REPO", "octo-org/payments")
+					return newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusNotFound, `{"message":"Not Found","status":"404"}`, nil)
+				},
+				message: "the repository octo-org/payments on github.com does not exist, or the token cannot read it",
+			},
+			{
+				name: "a commit at HEAD that is not on GitHub",
+				args: []string{"--watch"},
+				answer: func(t *testing.T) *fakeGitHub {
+					useLocalClone(t, "https://github.com/octo-org/payments.git")
+					head := commitHead(t)
+					return newFakeGitHub(t).answer("api.github.com", "/repos/octo-org/payments/commits/"+head, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+head+`","status":"422"}`, nil)
+				},
+				message: "at HEAD is not on GitHub: push it, then run the command again",
+			},
+		}
+		for _, refusal := range refusals {
+			t.Run(refusal.name+" prints its message, exits with 1, and reads no runs", func(t *testing.T) {
+				useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+				gitHub := refusal.answer(t)
+
+				code, stdout, stderr := run(t, refusal.args...)
+
+				require.Equal(t, 1, code)
+				require.Empty(t, stdout)
+				require.Contains(t, stderr, refusal.message)
+				require.NotContains(t, paths(gitHub.requests()), "/repos/octo-org/payments/actions/runs")
+			})
+		}
+
+		t.Run("a 404 on the runs at the first refresh prints the message of a repository that the token cannot read to the standard error, nothing to the standard output, and exits with 1", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusNotFound, `{"message":"Not Found","status":"404"}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--watch", "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the repository octo-org/payments on github.com does not exist, or the token cannot read it")
+		})
+
+		t.Run("outside a terminal, a refresh that cannot reach GitHub writes its line to the standard error and nothing to the standard output, and an interrupt in the wait after it ends the command with exit status 1", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusBadGateway, `{"message":"Server Error","status":"502"}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+			watching, interrupt := context.WithTimeout(context.Background(), 2*time.Second)
+			t.Cleanup(interrupt)
+			stderr := &interruptAtWrite{interrupt: interrupt}
+			var stdout bytes.Buffer
+
+			code := cli.Run(watching, []string{"gh-pipeline", "--watch", "main"}, &stdout, stderr)
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout.String())
+			require.Regexp(t, `^\d\d:\d\d:\d\d  the refresh cannot reach GitHub: github.com answered 502: Server Error; the next refresh tries again in 15s\nthe watch stopped before the pipeline ended\n$`, stderr.text.String())
+		})
+
+		t.Run("an interrupt during the first refresh ends the command with exit status 1 and the message of the watch", func(t *testing.T) {
+			interrupted, interrupt := context.WithCancel(context.Background())
+			t.Cleanup(interrupt)
+			answerChain(t, "/repos/octo-org/payments/commits/main").whenAsked("api.github.com", "/repos/octo-org/payments/actions/runs", interrupt)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+			var stdout, stderr bytes.Buffer
+
+			code := cli.Run(interrupted, []string{"gh-pipeline", "--watch", "main"}, &stdout, &stderr)
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout.String())
+			require.Equal(t, "the watch stopped before the pipeline ended\n", stderr.String())
+		})
+	})
+
 	t.Run("serve", func(t *testing.T) {
 		t.Run("starts the board with the data folder, the public address and the listen address of the flags, and exits with 0 when the process stops", func(t *testing.T) {
 			useServeEnv(t, nil)
@@ -1652,6 +1848,16 @@ func keepRunsCreatedDaysAgo(t *testing.T, dataFolder string, daysAgo ...float64)
 
 const credentialsFileWithNoWebhookSecret = `{"id":1042117,"slug":"gh-pipeline-board-example-com","name":"gh-pipeline board.example.com","owner":"octo-org","client_id":"Iv23liQx7pT2wZr9KmNa","client_secret":"5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f","webhook_secret":"","private_key":"private key of the test App"}`
 
+type interruptAtWrite struct {
+	interrupt func()
+	text      bytes.Buffer
+}
+
+func (w *interruptAtWrite) Write(p []byte) (int, error) {
+	w.interrupt()
+	return w.text.Write(p)
+}
+
 type lockedBuffer struct {
 	mu   sync.Mutex
 	text bytes.Buffer
@@ -1719,7 +1925,7 @@ func freeAddress(t *testing.T) string {
 }
 
 func useSession(t *testing.T, env map[string]string) {
-	for _, name := range []string{"GH_HOST", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_DEBUG"} {
+	for _, name := range []string{"GH_HOST", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_DEBUG", "GH_FORCE_TTY"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("GH_PATH", filepath.Join(t.TempDir(), "no-gh"))
@@ -1885,6 +2091,7 @@ type fakeGitHub struct {
 	mu         sync.Mutex
 	answers    map[string]answer
 	notChanged map[string]string
+	asked      map[string]func()
 	received   []request
 }
 
@@ -1892,7 +2099,7 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 	listener, err := net.Listen("unix", gitHubSocket)
 	require.NoError(t, err)
 
-	gitHub := &fakeGitHub{t: t, answers: map[string]answer{}, notChanged: map[string]string{}}
+	gitHub := &fakeGitHub{t: t, answers: map[string]answer{}, notChanged: map[string]string{}, asked: map[string]func(){}}
 	server := httptest.NewUnstartedServer(gitHub)
 	require.NoError(t, server.Listener.Close())
 	server.Listener = listener
@@ -1912,6 +2119,13 @@ func (f *fakeGitHub) answerNotChanged(host, path, etag string) *fakeGitHub {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.notChanged[host+path] = etag
+	return f
+}
+
+func (f *fakeGitHub) whenAsked(host, path string, do func()) *fakeGitHub {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked[host+path] = do
 	return f
 }
 
@@ -1962,7 +2176,12 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.received = append(f.received, request{host: r.Host, path: r.URL.EscapedPath(), query: r.URL.RawQuery, authorization: r.Header.Get("Authorization"), ifNoneMatch: r.Header.Get("If-None-Match")})
 	found, ok := f.find(r)
 	etag, registered := f.notChanged[r.Host+r.URL.EscapedPath()]
+	asked := f.asked[r.Host+r.URL.EscapedPath()]
 	f.mu.Unlock()
+
+	if asked != nil {
+		asked()
+	}
 
 	if registered && r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)

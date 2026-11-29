@@ -264,22 +264,22 @@ reads of its pipeline to the watch, which makes them again at each refresh. The 
 same reads once, through the same function, and prints what it prints today.
 
 **Acceptance Criteria:**
-- [ ] `gh pipeline --help` lists `--watch`, with a use that says that it shows the pipeline again every 15 seconds
+- [x] `gh pipeline --help` lists `--watch`, with a use that says that it shows the pipeline again every 15 seconds
   until no run of it is queued or in progress.
-- [ ] `gh pipeline --watch [ref]` reads the commit once, as without `--watch` (a ref, the newest commit of the default
+- [x] `gh pipeline --watch [ref]` reads the commit once, as without `--watch` (a ref, the newest commit of the default
   branch with `-R` or `GH_REPO` and no ref, or `HEAD`), and gives the watch one function that makes, at each refresh,
   the reads of the command after the commit: the runs, their jobs, the workflow files of the `workflow_run` runs, and
   with no run the newer commit of the push.
-- [ ] The command without `--watch` makes those reads once through the same function, and its output, its requests
+- [x] The command without `--watch` makes those reads once through the same function, and its output, its requests
   and its exit status are the same as before (the tests of the groups runs, no runs and other runs hold).
-- [ ] With `--watch`, a commit whose runs have all completed prints, outside a terminal, the same pipeline as without
+- [x] With `--watch`, a commit whose runs have all completed prints, outside a terminal, the same pipeline as without
   `--watch`, once, and exits with 0.
-- [ ] With `--watch`, a ref that names no commit, a repository that the token cannot read, or a commit at `HEAD` that is
+- [x] With `--watch`, a ref that names no commit, a repository that the token cannot read, or a commit at `HEAD` that is
   not on GitHub gives its message and exits with 1, as without `--watch`, before any refresh.
-- [ ] With `--watch`, a 404 on the runs at the first refresh prints the message of a repository that the token cannot
+- [x] With `--watch`, a 404 on the runs at the first refresh prints the message of a repository that the token cannot
   read to the standard error, nothing to the standard output, and exits with 1.
-- [ ] An interrupt ends the command with exit status 1 and the message of the watch.
-- [ ] No test of `internal/cli` waits for a refresh: each `--watch` test answers runs that all completed more than one
+- [x] An interrupt ends the command with exit status 1 and the message of the watch.
+- [x] No test of `internal/cli` waits for a refresh: each `--watch` test answers runs that all completed more than one
   minute before the clock of the test, and none answers a commit with no run, a run not completed, or an error that
   the watch tries again.
 

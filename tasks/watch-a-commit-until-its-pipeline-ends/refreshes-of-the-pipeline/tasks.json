@@ -77,7 +77,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Follow the commit of a ref with gh pipeline --watch",
       "language": "Go",
       "testable": true,

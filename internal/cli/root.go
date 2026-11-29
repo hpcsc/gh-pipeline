@@ -16,8 +16,10 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/repository"
+	"github.com/cli/go-gh/v2/pkg/term"
 	"github.com/hpcsc/gh-pipeline/internal/cli/text"
 	"github.com/hpcsc/gh-pipeline/internal/cli/version"
+	"github.com/hpcsc/gh-pipeline/internal/cli/watch"
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
@@ -47,6 +49,10 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 				Aliases: []string{"R"},
 				Usage:   "select another repository using the [HOST/]OWNER/REPO format",
 				Sources: cli.EnvVars("GH_REPO"),
+			},
+			&cli.BoolFlag{
+				Name:  "watch",
+				Usage: "show the pipeline again every 15 seconds until no run of it is queued or in progress",
 			},
 		},
 		Arguments: []cli.Argument{
@@ -146,24 +152,48 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	runs, err := client.Runs(ctx, commit.SHA, time.Time{})
+	read := func(ctx context.Context) (pipeline.Pipeline, error) {
+		return readPipeline(ctx, client, commit)
+	}
+	if cmd.Bool("watch") {
+		_, err := newWatch(read, cmd.Root().Writer, cmd.Root().ErrWriter).Run(ctx)
+		return err
+	}
+
+	pipelineOfCommit, err := read(ctx)
 	if err != nil {
 		return err
 	}
+	return text.Write(cmd.Root().Writer, pipelineOfCommit, time.Now())
+}
+
+func newWatch(read func(context.Context) (pipeline.Pipeline, error), out, errOut io.Writer) *watch.Watch {
+	file, isFile := out.(*os.File)
+	if os.Getenv("GH_FORCE_TTY") != "" || isFile && term.IsTerminal(file) {
+		return watch.InTerminal(read, out)
+	}
+	return watch.OutsideTerminal(read, out, errOut)
+}
+
+func readPipeline(ctx context.Context, client *github.Client, commit pipeline.Commit) (pipeline.Pipeline, error) {
+	runs, err := client.Runs(ctx, commit.SHA, time.Time{})
+	if err != nil {
+		return pipeline.Pipeline{}, err
+	}
 	runs, err = runsWithWorkflowFiles(ctx, client, commit.SHA, runs)
 	if err != nil {
-		return err
+		return pipeline.Pipeline{}, err
 	}
 
 	var pushedWith *pipeline.Commit
 	if len(runs) == 0 {
 		pushedWith, err = client.PushedWith(ctx, commit.SHA)
 		if err != nil {
-			return err
+			return pipeline.Pipeline{}, err
 		}
 	}
 
-	return text.Write(cmd.Root().Writer, pipeline.New(commit, runs, pushedWith), time.Now())
+	return pipeline.New(commit, runs, pushedWith), nil
 }
 
 func serve(ctx context.Context, cmd *cli.Command) error {
