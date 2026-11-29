@@ -807,7 +807,7 @@ func TestCommitsView(t *testing.T) {
 			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
 			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, branches))
 		}
-		parts := []string{"token-problem", "commits", "commit-header", "graph", "timeline", "other-runs", "follow"}
+		parts := []string{"token-problem", "commits", "commit-header", "graph", "timeline", "details", "other-runs", "follow"}
 
 		t.Run("the selector names the shown branch and lists the default branch first, then each branch with a run in the 30 days before the page, the newest run first, each a link to the page of the repository with that branch", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -1674,7 +1674,7 @@ func TestCommitsView(t *testing.T) {
 			require.Contains(t, titlesOf(graph), "Manual run by a-very-long-login-of-the-release-team: 3f2a1c9 Retry payments")
 		})
 
-		t.Run("under the graph and the timeline, the list of other runs on the SHA shows each other run and each run downstream of one, with its status icon, its workflow name, its event and a link to the run on GitHub", func(t *testing.T) {
+		t.Run("under the graph, the timeline and the details, the list of other runs on the SHA shows each other run and each run downstream of one, with its status icon, its workflow name, its event and a link to the run on GitHub", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			ci := runOf(30433701, "CI", "push", "completed", "success")
@@ -1693,9 +1693,10 @@ func TestCommitsView(t *testing.T) {
 
 			body := page.Body.String()
 			others := otherRunsOf(body)
-			timeline := partOf(t, body, "timeline")
+			details := partOf(t, body, "details")
 			require.NotEmpty(t, timelineRowsOf(t, body))
-			require.True(t, strings.HasPrefix(textOf(body[strings.Index(body, timeline)+len(timeline):]), "Other runs on this SHA"))
+			requireInOrder(t, body, `id="timeline"`, `id="details"`, `id="other-runs"`)
+			require.True(t, strings.HasPrefix(textOf(body[strings.Index(body, details)+len(details):]), "Other runs on this SHA"))
 			require.Equal(t, []string{"Nightly: failure", "Nightly report: in progress", "Triage: success"}, iconTexts(others))
 			require.Contains(t, textOf(others), "✗ Nightly schedule")
 			require.Contains(t, textOf(others), "● Nightly report workflow_run")
@@ -1766,7 +1767,7 @@ func TestCommitsView(t *testing.T) {
 			require.Equal(t, "Push 3f2a1c9 Retry payments ✗ CI 6m 30s ✓ build 2m 05s ✗ test 4m 00s – docs skipped ○ Deploy waiting ○ production waiting", visibleTextOf(graphOf(page.Body.String())))
 		})
 
-		t.Run("each box of a run links to the address of its run on GitHub, and each box of a job to the address of its run, /job/ and the ID of the job, and the other runs on the SHA get no box", func(t *testing.T) {
+		t.Run("each box of a run links to its details and its link ↗ to the address of its run on GitHub, each box of a job links to the address of its run, /job/ and the ID of the job, and the other runs on the SHA get no box", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			ci := runOf(30433701, "CI", "push", "completed", "success")
@@ -1783,9 +1784,11 @@ func TestCommitsView(t *testing.T) {
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
 			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b/runs/30433701",
 				"https://github.com/octo-org/payments/actions/runs/30433701",
 				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201101",
 				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201102",
+				"https://board.example.com/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b/runs/30433702",
 				"https://github.com/octo-org/payments/actions/runs/30433702",
 				"https://github.com/octo-org/payments/actions/runs/30433702/job/86201103",
 			}, linkAddresses(graphOf(page.Body.String())))
@@ -1817,7 +1820,7 @@ func TestCommitsView(t *testing.T) {
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
 			graph := graphOf(page.Body.String())
-			require.Equal(t, "Push 3f2a1c9 Add a retry to the pa… ✓ Deploy the payment serv… 0s ✓ Migrate the database… 0s", visibleTextOf(graph))
+			require.Equal(t, "Push 3f2a1c9 Add a retry to the pa… ✓ Deploy the payment s… 0s ✓ Migrate the database… 0s", visibleTextOf(graph))
 			require.Subset(t, titlesOf(graph), []string{
 				"Push: 3f2a1c9 Add a retry to the payment client and log each retry",
 				"Deploy the payment service to production: success",
@@ -1842,11 +1845,11 @@ func TestCommitsView(t *testing.T) {
 		t.Run("a name that just fits its box shows whole", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
-			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "Deploy to the production", "push", "completed", "success")}, nil))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "Deploy the production", "push", "completed", "success")}, nil))
 
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
-			require.Contains(t, visibleTextOf(graphOf(page.Body.String())), "✓ Deploy to the production 0s")
+			require.Contains(t, visibleTextOf(graphOf(page.Body.String())), "✓ Deploy the production 0s")
 		})
 
 		t.Run("a commit with no run draws no graph", func(t *testing.T) {
@@ -1981,6 +1984,7 @@ jobs:
 				"analyze (javascript) · javascript: in progress",
 			})
 			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b/runs/30433701",
 				"https://github.com/octo-org/payments/actions/runs/30433701",
 				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201101",
 				"https://github.com/octo-org/payments/actions/runs/30433701/job/86201102",
@@ -2991,19 +2995,292 @@ jobs:
 		})
 	})
 
+	t.Run("details", func(t *testing.T) {
+		retry := pipeline.Commit{SHA: addRetry.SHA, Subject: "Retry payments", Author: "Ada Lovelace", CommittedAt: addRetry.CommittedAt}
+		started := retry.CommittedAt
+		commitPath := "/repositories/octo-org/payments/commits/" + retry.SHA
+		deployFile := github.WorkflowFiles{
+			".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+		}
+		runsOfRetry := func() []pipeline.Run {
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt, ci.EndedAt = ".github/workflows/ci.yml", started, started, started.Add(6*time.Minute)
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}}
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "failure")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started.Add(7*time.Minute), started.Add(7*time.Minute), started.Add(9*time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201102, Name: "deploy", Status: "completed", Conclusion: "failure", StartedAt: deploy.StartedAt, EndedAt: deploy.EndedAt}}
+			nightly := runOf(30433703, "Nightly", "schedule", "completed", "success")
+			nightly.CreatedAt = started.Add(time.Hour)
+			return []pipeline.Run{ci, deploy, nightly}
+		}
+		keepRetry := func(t *testing.T, opened *store.Store) {
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, runsOfRetry(), deployFile))
+		}
+
+		t.Run("the address of the commit with runs/ and the ID of a run of its pipeline at every depth shows the page of that commit and marks the box of that run and no other box", func(t *testing.T) {
+			marked := map[string]string{"30433701": "CI: success", "30433702": "Deploy: failure"}
+			for id, box := range marked {
+				t.Run(id, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board, viewer := boardWithPayments(t, dataFolder)
+					keepRetry(t, storeIn(t, dataFolder))
+
+					page := getAs(board, commitPath+"/runs/"+id, viewer)
+
+					body := page.Body.String()
+					require.Equal(t, http.StatusOK, page.Code)
+					require.Contains(t, textOf(partOf(t, body, "commit-header")), retry.SHA+" Retry payments Ada Lovelace")
+					require.Equal(t, []string{"3f2a1c9"}, markedRows(body))
+					require.Equal(t, []string{box}, markedBoxes(graphOf(body)))
+				})
+			}
+		})
+
+		t.Run("an ID that is not a number, the ID of an other run on the SHA, of a run of another commit, or of no run gets 404 with the message that the board holds no run with this ID on this commit, and no data of the commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepRetry(t, opened)
+			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{runOf(30433690, "CI", "push", "completed", "success")}, nil))
+
+			var answers []string
+			for _, id := range []string{"deploy", "30433703", "30433690", "30433799"} {
+				page := getAs(board, commitPath+"/runs/"+id, viewer)
+
+				body := page.Body.String()
+				require.Equal(t, http.StatusNotFound, page.Code, id)
+				require.Contains(t, body, "The board holds no run with this ID on this commit.", id)
+				require.NotContains(t, body, "Retry payments", id)
+				require.NotContains(t, body, "Ada Lovelace", id)
+				require.Empty(t, graphOf(body), id)
+				answers = append(answers, body)
+			}
+			require.Equal(t, []string{answers[0], answers[0], answers[0], answers[0]}, answers)
+		})
+
+		t.Run("a viewer whose list does not hold the repository gets 404 and no data of the commit at the address of one of its runs", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			ledger := github.Repository{ID: 718302588, InstallationID: 51234567, Owner: "octo-org", Name: "ledger"}
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, ledger)
+			refunds := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Add the ledger of refunds", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt}
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, refunds, []pipeline.Run{runOf(30433701, "Ledger CI", "push", "completed", "success")}, nil))
+
+			page := getAs(board, "/repositories/octo-org/ledger/commits/"+refunds.SHA+"/runs/30433701", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.Contains(t, page.Body.String(), "The board has no repository with this name that you can read")
+			require.NotContains(t, page.Body.String(), "Add the ledger of refunds")
+			require.NotContains(t, page.Body.String(), "Grace Hopper")
+			require.NotContains(t, page.Body.String(), "Ledger CI")
+		})
+
+		t.Run("a GET of the address of a run with no sign-in goes to /signin, which keeps the path with the run", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+
+			page := get(board, commitPath+"/runs/30433702")
+
+			require.Equal(t, http.StatusSeeOther, page.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2Frepositories%2Focto-org%2Fpayments%2Fcommits%2F3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b%2Fruns%2F30433702", page.Header().Get("Location"))
+		})
+
+		t.Run("a browser with no sign-in comes back to the address of the run after GitHub signs it in, and the page asks the browser to keep no copy of it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			keepRetry(t, opened)
+			browser := newBrowser(t)
+
+			toSignIn, err := url.Parse(browser.get(board, commitPath+"/runs/30433702").Header().Get("Location"))
+			require.NoError(t, err)
+			state := authorizeState(t, browser.get(board, toSignIn.RequestURI()))
+			signedIn := browser.get(board, "/signin/done?"+url.Values{"code": {"a1b2c3"}, "state": {state}}.Encode())
+			page := browser.get(board, path(t, signedIn.Header().Get("Location")))
+
+			require.Equal(t, "https://board.example.com"+commitPath+"/runs/30433702", signedIn.Header().Get("Location"))
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, "no-store", page.Header().Get("Cache-Control"))
+			require.Equal(t, []string{"Deploy: failure"}, markedBoxes(graphOf(page.Body.String())))
+		})
+
+		t.Run("in the local mode, the address of a run of a repository that the start gives opens with no sign-in, and the box of each run links to its details at a path from the root of the board", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{payments}))
+			keepRetry(t, opened)
+			config := localConfig(dataFolder, "127.0.0.1:8080")
+			config.Repositories = []github.Repository{payments}
+			board, err := newBoard(t, config)
+			require.NoError(t, err)
+
+			page := get(board, atLoopback+commitPath+"/runs/30433702")
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, []string{"Deploy: failure"}, markedBoxes(graphOf(page.Body.String())))
+			require.Equal(t, []string{commitPath + "/runs/30433701", commitPath + "/runs/30433702"}, runBoxAddresses(graphOf(page.Body.String())))
+		})
+
+		t.Run("the box of each run links to the address of its details, from the address of the board, with the shown branch when the page names one", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepRetry(t, opened)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Now().Add(-time.Hour)}}))
+
+			onMain := getAs(board, "/repositories/octo-org/payments", viewer).Body.String()
+			onRelease := getAs(board, commitPath+"?branch=release%2F1.2", viewer).Body.String()
+
+			require.Equal(t, []string{"https://board.example.com" + commitPath + "/runs/30433701", "https://board.example.com" + commitPath + "/runs/30433702"}, runBoxAddresses(graphOf(onMain)))
+			require.Equal(t, []string{"https://board.example.com" + commitPath + "/runs/30433701?branch=release%2F1.2", "https://board.example.com" + commitPath + "/runs/30433702?branch=release%2F1.2"}, runBoxAddresses(graphOf(onRelease)))
+		})
+
+		t.Run("a link ↗ in the graph at the top right of the box of each run opens the run on GitHub, so it scales with the graph at every zoom", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepRetry(t, storeIn(t, dataFolder))
+
+			page := getAs(board, commitPath, viewer)
+
+			graph := graphOf(page.Body.String())
+			drawn := drawingOf(t, graph)
+			links := gitHubLinksOf(t, graph)
+			var named []string
+			for _, link := range links {
+				named = append(named, link.title+": "+link.address)
+			}
+			require.Equal(t, []string{
+				"Open CI on GitHub: https://github.com/octo-org/payments/actions/runs/30433701",
+				"Open Deploy on GitHub: https://github.com/octo-org/payments/actions/runs/30433702",
+			}, named)
+			for i, link := range links {
+				run := drawn.runs[i]
+				require.True(t, link.box.inside(run.box), "%+v is not inside the box of its run %+v", link.box, run.box)
+				require.Greater(t, link.box.x, run.box.x+run.box.width/2)
+				require.NotEmpty(t, run.jobs)
+				for _, job := range run.jobs {
+					require.LessOrEqual(t, link.box.y+link.box.height, job.y)
+				}
+			}
+		})
+
+		t.Run("under the drawing and above the other runs on the SHA, the details show the icon and the name of the selected run, its state, and the link Open on GitHub to the run", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepRetry(t, storeIn(t, dataFolder))
+
+			page := getAs(board, commitPath+"/runs/30433702", viewer)
+
+			body := page.Body.String()
+			details := partOf(t, body, "details")
+			requireInOrder(t, body, `id="graph"`, `id="timeline"`, `id="details"`, `id="other-runs"`)
+			requireInOrder(t, textOf(details), "✗ Deploy", "failure", "Open on GitHub")
+			require.Contains(t, linksOf(details), "Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702")
+		})
+
+		t.Run("the details stand outside the wrapper of the graph and the timeline, whose rules hide the graph or the timeline, so no control of the drawing hides them", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			keepRetry(t, storeIn(t, dataFolder))
+
+			page := getAs(board, commitPath+"/runs/30433702", viewer)
+
+			body := page.Body.String()
+			drawingParts := elementOf(t, body, `class="graph-or-timeline"`)
+			require.Contains(t, drawingParts, `id="graph"`)
+			require.Contains(t, drawingParts, `id="timeline"`)
+			require.NotContains(t, drawingParts, `id="details"`)
+			require.Contains(t, textOf(partOf(t, body, "details")), "Deploy")
+		})
+
+		t.Run("a page of a commit with a graph and no selection shows a hint to select the box of a run or a job in its details, and a commit with no run or with only other runs on the SHA shows no details", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepRetry(t, opened)
+			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, nil, nil))
+			scheduled := pipeline.Commit{SHA: "6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b", Subject: "Run the nightly report", Author: "Mona Lisa", CommittedAt: addRetry.CommittedAt.Add(-2 * time.Hour)}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, scheduled, []pipeline.Run{runOf(30433680, "Nightly", "schedule", "completed", "success")}, nil))
+
+			withGraph := getAs(board, commitPath, viewer).Body.String()
+			withNoRun := getAs(board, "/repositories/octo-org/payments/commits/"+older.SHA, viewer).Body.String()
+			withOtherRuns := getAs(board, "/repositories/octo-org/payments/commits/"+scheduled.SHA, viewer).Body.String()
+
+			require.Equal(t, "Select the box of a run or a job in the graph to see its details.", textOf(partOf(t, withGraph, "details")))
+			require.Empty(t, textOf(partOf(t, withNoRun, "details")))
+			require.Empty(t, textOf(partOf(t, withOtherRuns, "details")))
+		})
+
+		t.Run("the details are a part that an update swaps, and on each update the page fetches the address of the selected run, with the shown branch, whose page holds the part once", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepRetry(t, opened)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Now().Add(-time.Hour)}}))
+
+			onMain := getAs(board, commitPath+"/runs/30433702", viewer).Body.String()
+			onRelease := getAs(board, commitPath+"/runs/30433702?branch=release%2F1.2", viewer).Body.String()
+
+			require.Contains(t, strings.Split(followOf(t, onMain).parts, ","), "#details")
+			require.Equal(t, commitPath+"/runs/30433702", followOf(t, onMain).fetch)
+			require.Equal(t, commitPath+"/runs/30433702?branch=release%2F1.2", followOf(t, onRelease).fetch)
+			fetched := getAs(board, followOf(t, onMain).fetch, viewer).Body.String()
+			require.Equal(t, 1, strings.Count(fetched, `id="details"`))
+			require.Contains(t, textOf(partOf(t, fetched, "details")), "Deploy")
+		})
+
+		t.Run("the page of a run makes no call to GitHub other than the read of the viewer's list", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", paymentsOnly)
+			board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			keepRetry(t, opened)
+			viewer := signIn(t, board, "a1b2c3")
+			before := len(gitHub.requests())
+
+			page := getAs(board, commitPath+"/runs/30433702", viewer)
+
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "details")), "Deploy")
+			require.Equal(t, []string{
+				"GET https://api.github.com/user/installations?per_page=100",
+				"GET https://api.github.com/user/installations/51234567/repositories?per_page=100",
+			}, gitHub.requests()[before:])
+		})
+
+		t.Run("each name from GitHub in the details shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "<b>CI</b>", "push", "completed", "success")}, nil))
+
+			page := getAs(board, commitPath+"/runs/30433701", viewer)
+
+			details := partOf(t, page.Body.String(), "details")
+			require.Contains(t, details, "&lt;b&gt;CI&lt;/b&gt;")
+			require.NotContains(t, details, "<b>CI</b>")
+		})
+	})
+
 	t.Run("updates", func(t *testing.T) {
 		const paymentsPath = "/repositories/octo-org/payments"
-		parts := []string{"token-problem", "commits", "commit-header", "graph", "timeline", "other-runs", "follow"}
+		parts := []string{"token-problem", "commits", "commit-header", "graph", "timeline", "details", "other-runs", "follow"}
 		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
 
-		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit, in place of a fetch in progress, and swaps the token problem of gh, the list, the header, the graph, the timeline, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
+		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit, in place of a fetch in progress, and swaps the token problem of gh, the list, the header, the graph, the timeline, the details, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			board, viewer := boardWithPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
 
 			page := getAs(board, paymentsPath+"/commits/"+addRetry.SHA, viewer).Body.String()
 
-			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#commits,#commit-header,#graph,#timeline,#other-runs,#follow"}, followOf(t, page))
+			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#commits,#commit-header,#graph,#timeline,#details,#other-runs,#follow"}, followOf(t, page))
 			fetched := getAs(board, followOf(t, page).fetch, viewer)
 			require.Equal(t, http.StatusOK, fetched.Code)
 			for _, part := range parts {
@@ -3414,6 +3691,53 @@ func markedRows(page string) []string {
 		shortSHAs = append(shortSHAs, row[1])
 	}
 	return shortSHAs
+}
+
+func markedBoxes(graph string) []string {
+	var titles []string
+	for _, box := range regexp.MustCompile(`<a [^>]*aria-current="true"[^>]*><g class="[^"]*" transform="[^"]*"><title>([^<]*)</title>`).FindAllStringSubmatch(graph, -1) {
+		titles = append(titles, html.UnescapeString(box[1]))
+	}
+	return titles
+}
+
+func runBoxAddresses(graph string) []string {
+	var addresses []string
+	for _, box := range regexp.MustCompile(`<a href="([^"]*)"[^>]*><g class="run `).FindAllStringSubmatch(graph, -1) {
+		addresses = append(addresses, html.UnescapeString(box[1]))
+	}
+	return addresses
+}
+
+type gitHubLink struct {
+	address string
+	title   string
+	box     drawnBox
+}
+
+func gitHubLinksOf(t *testing.T, graph string) []gitHubLink {
+	number := func(text string) int {
+		value, err := strconv.Atoi(text)
+		require.NoError(t, err)
+		return value
+	}
+	var links []gitHubLink
+	for _, link := range regexp.MustCompile(`<a class="github-link" href="([^"]*)"><title>([^<]*)</title><g transform="translate\((\d+),(\d+)\) translate\((\d+),0\)"><rect class="hit" x="(-?\d+)" y="(-?\d+)" width="(\d+)" height="(\d+)"`).FindAllStringSubmatch(graph, -1) {
+		links = append(links, gitHubLink{
+			address: html.UnescapeString(link[1]),
+			title:   html.UnescapeString(link[2]),
+			box:     drawnBox{x: number(link[3]) + number(link[5]) + number(link[6]), y: number(link[4]) + number(link[7]), width: number(link[8]), height: number(link[9])},
+		})
+	}
+	return links
+}
+
+func linksOf(part string) []string {
+	var links []string
+	for _, link := range regexp.MustCompile(`(?s)<a [^>]*href="([^"]*)"[^>]*>(.*?)</a>`).FindAllStringSubmatch(part, -1) {
+		links = append(links, textOf(link[2])+" → "+html.UnescapeString(link[1]))
+	}
+	return links
 }
 
 func liveChipsOf(rows string) []string {

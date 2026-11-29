@@ -72,6 +72,11 @@
   .graph .start .box { fill: var(--page); }
   .graph .job .box { fill: var(--page); }
   .graph a:hover .box { stroke: var(--accent); }
+  .graph a[aria-current="true"] > g > .box { stroke: var(--accent); stroke-width: 2.5; }
+  .graph .github-link .hit { fill: transparent; }
+  .graph .github-link .arrow { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .graph .github-link:hover .hit { stroke: var(--accent); }
+  .graph .github-link:hover .arrow { stroke: var(--accent); }
   .graph .job-icon .hit { fill: transparent; }
   .graph a:hover .job-icon .hit { stroke: var(--accent); }
   .graph text { font-size: 13px; fill: var(--ink); }
@@ -121,6 +126,9 @@
   .chip.live { color: #1a7f37; border-color: #1a7f37; }
   .commit h4 { margin: 24px 0 4px; font-size: 15px; }
   .hint { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+  #details { margin-top: 16px; }
+  .details { padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
+  .details h4 { margin: 0 0 8px; overflow-wrap: anywhere; }
   .other-runs { list-style: none; margin: 0; padding: 0; }
   .other-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .branch-selector { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
@@ -148,7 +156,7 @@
 {{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
 {{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page{{if .Viewer.Login}}: after a restart of the board, a reload signs you in again{{end}}.</p>
 <div hx-ext="sse" sse-connect="{{.FollowPath}}">
-<div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#commits,#commit-header,#graph,#timeline,#other-runs,#follow"></div>
+<div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#commits,#commit-header,#graph,#timeline,#details,#other-runs,#follow"></div>
 <div class="columns">
 <section class="commits">
 {{with .Branches}}<details class="branch-selector" id="branch-selector"><summary>Branch <b>{{$.ShownBranch}}</b></summary>
@@ -197,7 +205,7 @@
 <title>The runs and jobs of this commit</title>
 {{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>{{template "link-label" .}}
 {{end}}{{range .StartPoints}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}{{if .Actor}} by {{.Actor}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else if .Actor}}<text x="12" y="44">by {{.CutActor}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
-{{end}}{{range .RunBoxes}}<a href="{{.Address}}"><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a>
+{{end}}{{range .RunBoxes}}<a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a><a class="github-link" href="{{.Address}}"><title>Open {{.Name}} on GitHub</title><g transform="translate({{.X}},{{.Y}}) translate({{.Width}},0)"><rect class="hit" x="-34" y="10" width="24" height="24" rx="4"/><path class="arrow" d="M-27 27 L-17 17 M-24 17 H-17 V24"/></g></a>
 {{range .Lines}}<line class="line" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>{{template "link-label" .}}
 {{end}}{{range .JobBoxes}}{{if .Icons}}<g class="job" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{len .Icons}} jobs&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="name switch-off" x="10" y="20">{{.CutName}}</text><text class="key-line" x="10" y="20">{{.CutKeyLine}}</text><text class="time" x="{{.Width}}" dx="-10" y="20" text-anchor="end">{{len .Icons}} jobs</text></g>
 {{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><text class="icon" x="1" y="12">{{.State.Icon}}</text></g></a>
@@ -211,6 +219,10 @@
 {{end}}{{end}}<p class="note">The hatched part of the bar of a job is the wait for a runner, and the solid part is the run time.</p>
 </div>{{end}}{{end}}{{end}}</div></div>
 </div>
+<div id="details">{{with .Selected}}{{if .RunCount}}{{with .Run}}<section class="details">
+<h4><span class="run {{.State.Class}}" aria-hidden="true">{{.State.Icon}}</span> {{.Name}}</h4>
+<div class="meta"><span class="pill {{.State.Class}}">{{.State.Text}}</span><a href="{{.Address}}">Open on GitHub</a></div>
+</section>{{else}}<p class="hint">Select the box of a run or a job in the graph to see its details.</p>{{end}}{{end}}{{end}}</div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>
 <ul class="other-runs">

@@ -123,27 +123,27 @@ to the run on GitHub. The box of each run links to that address, and a link ↗ 
 update keeps the selection.
 
 **Acceptance Criteria:**
-- [ ] The page of a commit with `runs/` and the ID of a run of its pipeline at every depth answers 200 with the page of
+- [x] The page of a commit with `runs/` and the ID of a run of its pipeline at every depth answers 200 with the page of
   that commit, and marks the box of that run with `aria-current="true"`.
-- [ ] An ID that is not a number, the ID of an other run on the SHA, of a run of another commit, or of no run gets
+- [x] An ID that is not a number, the ID of an other run on the SHA, of a run of another commit, or of no run gets
   404, with the message that the board holds no run with this ID on this commit, and no data of the commit.
-- [ ] The same viewers can open the page as the page of its commit. With a public address, a viewer whose list from
+- [x] The same viewers can open the page as the page of its commit. With a public address, a viewer whose list from
   GitHub does not hold the repository gets 404 with no data of the commit, a browser with no sign-in goes to `/signin`,
   which keeps the path with the run, and the page asks the browser to keep no copy of it. In the local mode, each
   request to the loopback address for a repository that the start names opens it with no sign-in.
-- [ ] The box of each run links to the address of its details. The link is built as the link of a row to its commit
+- [x] The box of each run links to the address of its details. The link is built as the link of a row to its commit
   is, so in the local mode it is a path from the root of the board. Each link keeps each value of the address that the
   other links of the page keep, for example the shown branch when the page names one.
-- [ ] A link ↗ at the top right of the box of each run opens the run on GitHub, at every zoom.
-- [ ] Under the drawing and above the other runs on the SHA, the part `details` shows the icon and the name of the
+- [x] A link ↗ at the top right of the box of each run opens the run on GitHub, at every zoom.
+- [x] Under the drawing and above the other runs on the SHA, the part `details` shows the icon and the name of the
   selected run, its state, and the link "Open on GitHub" to the run. The details stand outside each wrapper whose rules
   hide the graph, so no control of the drawing hides them.
-- [ ] A page of a commit with a graph and no selection shows a hint in the part `details`: select the box of a run or a
+- [x] A page of a commit with a graph and no selection shows a hint in the part `details`: select the box of a run or a
   job to see its details. A commit with no run shows no details.
-- [ ] The details are a part that an update swaps, with its id in the parts of the follow. The address that the page
+- [x] The details are a part that an update swaps, with its id in the parts of the follow. The address that the page
   fetches on each update is the address of the details, and the fetched page holds the part once.
-- [ ] The page makes no call to GitHub other than the read of the list of the viewer.
-- [ ] Each name from GitHub shows as text, never as markup.
+- [x] The page makes no call to GitHub other than the read of the list of the viewer.
+- [x] Each name from GitHub shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/server/server.go` — the route of the details of a run

@@ -22,7 +22,7 @@ const (
 	shownTimeLayout        = "2006-01-02 15:04 UTC"
 	noSuchRepository       = "The board has no repository with this name that you can read."
 	startPointColumns      = 22
-	workflowNameColumns    = 24
+	workflowNameColumns    = 21
 	jobNameColumns         = 21
 	yamlNameColumns        = 15
 	oneJobKeyLineColumns   = 25
@@ -144,8 +144,9 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	if selectedSHA == "" && len(pushes) > 0 {
 		selectedSHA = pushes[0].Newest.SHA
 	}
+	selection := selection{commitAddress: v.commitAddressOf(repository, selectedSHA), query: query, runID: r.PathValue("run")}
 	if selectedSHA != "" {
-		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pullRequests, now)
+		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pullRequests, selection, now)
 		if err != nil {
 			v.config.Log.Error("the board cannot read the selected commit of a repository", "repository", repository.FullName(), "sha", selectedSHA, "error", err)
 			data.Message = "The board cannot read this commit from its store."
@@ -157,11 +158,16 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 			v.render(w, http.StatusNotFound, data)
 			return
 		}
+		if selection.namesRun() && selected.Run == nil {
+			data.Message = "The board holds no run with this ID on this commit."
+			v.render(w, http.StatusNotFound, data)
+			return
+		}
 		data.Selected = &selected
 	}
 	data.ShownPath = v.pathOf(repository) + query
 	if selectedSHA != "" {
-		data.ShownPath = v.pathOf(repository, "commits", selectedSHA) + query
+		data.ShownPath = v.pathOf(repository, append([]string{"commits", selectedSHA}, selection.belowCommit()...)...) + query
 	}
 
 	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA, liveIn, query)
@@ -272,7 +278,7 @@ func (v *commitsView) openPullRequestRowsOf(ctx context.Context, repository gith
 	return rows, nil
 }
 
-func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Repository, sha string, pullRequests []pipeline.PullRequest, now time.Time) (selectedCommit, bool, error) {
+func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Repository, sha string, pullRequests []pipeline.PullRequest, selection selection, now time.Time) (selectedCommit, bool, error) {
 	held, found, err := v.store.Commit(ctx, repository.ID, sha)
 	if err != nil {
 		return selectedCommit{}, false, err
@@ -308,8 +314,14 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	if !held.OnDefaultBranch {
 		startedBy = selected.PullRequest
 	}
-	selected.Graph = newShownGraph(p, startedBy, now)
+	selected.Graph = newShownGraph(p, startedBy, selection, now)
 	selected.Timeline = newShownTimeline(p, now)
+	for _, run := range p.RunsAtEveryDepth() {
+		if selection.selects(run) {
+			details := newRunDetails(run)
+			selected.Run = &details
+		}
+	}
 	return selected, true, nil
 }
 
@@ -487,6 +499,7 @@ type selectedCommit struct {
 	Completed   bool
 	Graph       shownGraph
 	Timeline    shownTimeline
+	Run         *runDetails
 	OtherRuns   []otherRunRow
 }
 
@@ -514,7 +527,7 @@ type shownGraph struct {
 	RunBoxes    []shownRunBox
 }
 
-func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, now time.Time) shownGraph {
+func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, selection selection, now time.Time) shownGraph {
 	graph := layout.Place(p)
 	shown := shownGraph{
 		Width:  graph.Width,
@@ -527,7 +540,7 @@ func newShownGraph(p pipeline.Pipeline, startedBy *pipeline.PullRequest, now tim
 		shown.StartPoints = append(shown.StartPoints, newShownStartPoint(start, p.Commit, startedBy))
 	}
 	for _, box := range graph.RunBoxes {
-		shown.RunBoxes = append(shown.RunBoxes, newShownRunBox(box, now))
+		shown.RunBoxes = append(shown.RunBoxes, newShownRunBox(box, selection, now))
 	}
 	return shown
 }
@@ -597,11 +610,13 @@ type shownRunBox struct {
 	RunTime          shownDuration
 	UpstreamNotFound bool
 	Address          string
+	DetailsAddress   string
+	Selected         bool
 	JobBoxes         []shownJobBox
 	Lines            []shownLine
 }
 
-func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
+func newShownRunBox(box layout.RunBox, selection selection, now time.Time) shownRunBox {
 	shown := shownRunBox{
 		X:                box.X,
 		Y:                box.Y,
@@ -613,6 +628,8 @@ func newShownRunBox(box layout.RunBox, now time.Time) shownRunBox {
 		RunTime:          newShownRunTime(box.Run, now),
 		UpstreamNotFound: box.Run.UpstreamNotFound(),
 		Address:          box.Run.URL,
+		DetailsAddress:   selection.runDetailsAddressOf(box.Run),
+		Selected:         selection.selects(box.Run),
 	}
 	for _, line := range box.Lines {
 		shown.Lines = append(shown.Lines, newShownLine(line, "from YAML"))

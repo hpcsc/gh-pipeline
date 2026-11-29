@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Select a run of the graph by the address of the page of its commit",
       "language": "Go",
       "testable": true,
@@ -49,7 +49,9 @@
         "internal/server/commits_view_test.go:1225-1311",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/pipeline/pipeline.go",
         "internal/pipeline/pipeline_test.go",
@@ -73,7 +75,9 @@
         "internal/server/commits_view_test.go:1613-1691",
         "internal/layout/graph.go:47-55"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/server.go",
         "internal/server/commits_view.go",
@@ -97,7 +101,9 @@
         "internal/server/commits_view.go:503-514",
         "internal/server/commits_view_test.go:1900-1958"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/server/details.go",
         "internal/server/templates/commits.html",
@@ -118,7 +124,9 @@
         "docs/server.md:889-950",
         "docs/design.md:437-466"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"
