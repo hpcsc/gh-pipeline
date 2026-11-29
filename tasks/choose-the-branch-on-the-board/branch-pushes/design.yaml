@@ -16,16 +16,20 @@ types:
     change: changed
     does: the SQLite database of the board
     owns:
-      - KeepBranchPush keeps the commits of a push only for a branch that is backfilled and does not wait for its backfill, checked in the same write, and says whether it kept them
-      - BackfilledBranches gives the backfilled branches of a repository, the newest run first
+      - one SQL condition owns the rule of a branch whose pushes the store keeps - backfilled, waiting for no backfill, not the default branch
+      - KeepBranchPush keeps the commits of a push only for such a branch, checked in the same write, and says whether it kept them
+      - KeepsPushesOf says whether the store keeps the pushes of a branch
+      - MarkWaitingBranchToBackfill gives a new time to the mark of a branch that waits for its backfill, and says whether it marked one
+      - BranchesToKeepPushesOf gives the branches of a repository whose pushes the store keeps, the newest run first
     fields: []
-    methods: [KeepBranchPush, BackfilledBranches]
+    methods: [KeepBranchPush, KeepsPushesOf, BranchesToKeepPushesOf, MarkWaitingBranchToBackfill]
   - name: keeper
     package: internal/server
     change: changed
     does: keeps each change that a delivery or a pass of the poll gives
     owns:
-      - KeepBranchPush reads the commits of a push to a backfilled branch and the runs of its newest commit when the store did not hold it, and marks the branch to backfill after a refused read
+      - KeepBranchPush reads the commits of a push to a branch whose pushes the store keeps and the runs of its newest commit when the store did not hold it, and marks the branch to backfill after a refused read
+      - a push to a branch that waits for its backfill gives its mark a new time before the check of its pushes, so a backfill that read the newest commit before the push backfills the branch again, and the backfiller gets a signal only for a branch that it marked
     fields: []
     methods: [KeepBranchPush]
   - name: Keeper
@@ -40,13 +44,14 @@ types:
     change: changed
     does: reads the changes of each repository of the store in each pass of the poll
     owns:
-      - a pass reads the newest commit of at most 50 backfilled branches, the newest run first, once for each branch, also when a live deployment names the branch
+      - a pass reads the newest commit of at most 50 branches whose pushes the store keeps, the newest run first, once for each branch, also when a live deployment names the branch
+      - the first read of a branch after it starts to keep pushes asks with no SHA before
       - a branch that GitHub no longer holds is read no more until the next start
     fields: []
     methods: []
 functions: []
 words:
-  - concept: a push to a branch whose last 50 commits the board backfilled
+  - concept: a push to a branch whose pushes the store keeps - backfilled, waiting for no backfill, not the default branch
     word: branch push
     not: [branch change, branch update]
 dependencies: []
