@@ -316,18 +316,18 @@ and outside one, a refresh that cannot reach GitHub, the answers and the interru
 status, and the calls that each refresh costs.
 
 **Acceptance Criteria:**
-- [ ] A section "Watch a Commit" after "Other Runs on This SHA" gives the usage, and tells that the watch reads the
+- [x] A section "Watch a Commit" after "Other Runs on This SHA" gives the usage, and tells that the watch reads the
   commit once, then reads the pipeline at its start and 15 seconds after the end of each read.
-- [ ] It tells the output in a terminal (each refresh on the alternate screen in place of the one before, the last
+- [x] It tells the output in a terminal (each refresh on the alternate screen in place of the one before, the last
   pipeline on the normal screen at the end, `GH_FORCE_TTY`) and outside a terminal (the last pipeline once, at the end).
-- [ ] It tells what a refresh that cannot reach GitHub shows in a terminal and outside one, which answers of GitHub end
+- [x] It tells what a refresh that cannot reach GitHub shows in a terminal and outside one, which answers of GitHub end
   the watch, and what an interrupt does, with the exit status of each.
-- [ ] It tells that the watch ends at the first refresh in which no run of the pipeline is queued or in progress, that
+- [x] It tells that the watch ends at the first refresh in which no run of the pipeline is queued or in progress, that
   the other runs on this SHA do not count, and that a watch that ends exits with 0.
-- [ ] It tells that each read of the CLI that repeats asks with the ETag of the answer before, so a refresh costs one
+- [x] It tells that each read of the CLI that repeats asks with the ETag of the answer before, so a refresh costs one
   call of the rate limit for each answer that changed, with the numbers for a commit with a run in progress and for a
   deploy that waits for an approval.
-- [ ] Each statement matches the code and the tests of Tasks 1 to 4.
+- [x] Each statement matches the code and the tests of Tasks 1 to 4.
 
 **Affected Files/Modules:**
 - `docs/cli.md` — the section "Watch a Commit".

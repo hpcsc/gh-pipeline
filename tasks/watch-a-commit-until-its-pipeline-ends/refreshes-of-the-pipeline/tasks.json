@@ -102,7 +102,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document gh pipeline --watch in docs/cli.md",
       "language": "Markdown",
       "testable": false,

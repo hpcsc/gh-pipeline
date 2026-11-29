@@ -235,6 +235,82 @@ GitHub runs these events on the newest commit of the default branch, not on the 
 - A commit whose only runs are other runs prints `GitHub has no workflow run for this commit yet.`, and then the
   list. The command does not search for a newer commit of its push.
 
+### Watch a Commit
+
+```shell
+gh pipeline --watch [ref] [-R [HOST/]OWNER/REPO]
+```
+
+`--watch` shows the pipeline of the commit again every 15 seconds, until no run of the pipeline is queued or in
+progress. The command reads the commit of the ref one time, as without `--watch`. Then the watch reads the pipeline
+at its start, and again 15 seconds after the end of each read. A refresh is one such read and what the watch writes of
+it. A read that takes long moves the next read, so two reads never overlap.
+
+```shell
+$ gh pipeline --watch 9e0f1a2
+9e0f1a2  Retry the refund of the payment client
+
+✓ CI  [push]  5m 40s  https://github.com/octo-org/payments/actions/runs/30470102
+    ✓ build  2m 38s
+    ✓ test   1m 51s
+  └ ✓ Deploy  [workflow_run]  6m 20s  derived  https://github.com/octo-org/payments/actions/runs/30470120
+        ✓ gate            4s
+        ✓ staging     2m 10s  → staging
+        ✓ production  3m 58s  → production
+```
+
+- The pipeline of a refresh is the output of the command without `--watch` at the time of that read. A run that
+  starts after the watch starts, for example a deploy after CI, shows at the next refresh.
+- In a terminal, the watch draws each refresh on the alternate screen of the terminal, in place of the refresh
+  before. When the watch ends, for any reason, it leaves the alternate screen. Then it writes the pipeline of the last
+  refresh one time on the normal screen, so the pipeline stays in the scrollback. The output is a terminal when the
+  standard output is a terminal, or when `GH_FORCE_TTY` is set, as for other `gh` commands.
+- Outside a terminal, for example in the log of a CI job, the watch writes nothing to the standard output until it
+  ends. Then it writes the pipeline of its last refresh one time.
+- The watch ends at the first refresh in which no run of the pipeline is queued or in progress, at any level of the
+  tree. A run that waits for an approval does not end the watch. The runs in the list of other runs on this SHA do
+  not count. A watch that ends exits with 0, whatever the conclusions of its runs, as the command without `--watch`
+  does.
+- The watch does not wait for a first run. A commit with no run ends the watch at its first refresh, with the output
+  of the command for a commit with no run. A `workflow_run` run that GitHub creates after every other run of the
+  pipeline completed can come after the watch ended.
+- A failure at the read of the commit, before the first refresh, gives the message and the exit status 1 of the
+  command without `--watch`.
+- The watch has no limit on its time, and no limit on the number of refreshes in a row that cannot reach GitHub. An
+  interrupt ends it.
+
+#### A Refresh That Cannot Reach GitHub
+
+When a refresh cannot reach GitHub, for example after an error of the connection, a timeout or an answer 5xx, the
+watch shows one line with the time of the refresh and the error. The next refresh tries again 15 seconds later.
+
+```text
+09:14:27  the refresh cannot reach GitHub: github.com answered 502: Bad Gateway; the next refresh tries again in 15s
+```
+
+- In a terminal, the line is under the pipeline of the last refresh that read it, and the next refresh that reads
+  replaces both. Outside a terminal, the line goes to the standard error at once.
+- An answer that the next refresh gets again ends the watch with its message and the exit status 1: a token that
+  GitHub refuses (401), an answer 403 that is not a rate limit, an answer 404 (a repository that does not exist or
+  that the token cannot read), and a rate limit, with the time when the limit resets. The watch first writes the
+  pipeline of the last refresh that read it, when one did.
+- An interrupt (Ctrl-C) or a terminate signal ends the watch at once, during a read or during a wait. The watch
+  writes the pipeline of the last refresh that read it, when one did, and the message
+  `the watch stopped before the pipeline ended`. The exit status is 1.
+
+#### The Calls of a Refresh
+
+Each GET that the command made before goes to GitHub again with the ETag of the answer before, in `If-None-Match`.
+When nothing changed, GitHub answers 304, the command uses the answer before, and GitHub counts no call of the rate
+limit. The command keeps these answers in memory for one run of the command, and writes none of them to disk.
+
+- The first refresh costs the calls of the command without `--watch`. Each later refresh costs one call for each
+  answer that changed.
+- For a commit with one run in progress, the list of the runs of the commit and the jobs of that run change, so a
+  refresh costs about 2 calls. That is about 8 calls a minute, and about 480 calls an hour, of the 5,000 calls an hour
+  of a user token.
+- A deploy that waits for an approval, while nothing else changes, costs no call.
+
 ## Build
 
 ```shell
