@@ -536,6 +536,347 @@ jobs:
 			require.Equal(t, "staging", parsed.EnvironmentOf("Deploy production"))
 		})
 	})
+
+	t.Run("uses", func(t *testing.T) {
+		t.Run("a workflow gives the uses value of each caller job once, in the order of the file", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  release:
+    uses: octo-org/workflows/.github/workflows/release.yml@v1
+  deploy-staging:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+  deploy-production:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+`)
+
+			require.Equal(t, []string{"octo-org/workflows/.github/workflows/release.yml@v1", "./.github/workflows/deploy.yml"}, parsed.Uses())
+		})
+
+		t.Run("a workflow with no caller job gives no uses value", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+`)
+
+			require.Empty(t, parsed.Uses())
+		})
+	})
+
+	t.Run("environment of called job", func(t *testing.T) {
+		t.Run("a called job whose reusable workflow names its environment gives that name", func(t *testing.T) {
+			caller := parse(t, `
+on: push
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy.yml
+`)
+			reusable := parse(t, `
+on: workflow_call
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  roll-out:
+    name: Roll out
+    environment:
+      name: Production
+      url: https://example.com
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			reusableWorkflows := map[string]workflow.Workflow{"./.github/workflows/deploy.yml": reusable}
+
+			require.Equal(t, []string{"Production", ""}, []string{
+				caller.EnvironmentOfCalledJob("deploy / Roll out", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("deploy / build", reusableWorkflows),
+			})
+		})
+
+		t.Run("a called job whose environment is an input gives the value that the caller job sends for it, with no regard to case and to the spaces inside the braces", func(t *testing.T) {
+			caller := parse(t, `
+on: push
+jobs:
+  deploy-staging:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      Environment: staging
+      region: eu-west-1
+      database: ledger
+`)
+			reusable := parse(t, `
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+      region:
+        type: string
+      database:
+        type: string
+jobs:
+  deploy:
+    environment: ${{ inputs.ENVIRONMENT }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  notify:
+    environment: ${{inputs.region}}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./notify
+  migrate:
+    environment:
+      name: ${{   Inputs.Database   }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./migrate
+`)
+			reusableWorkflows := map[string]workflow.Workflow{"./.github/workflows/deploy.yml": reusable}
+
+			require.Equal(t, []string{"staging", "eu-west-1", "ledger"}, []string{
+				caller.EnvironmentOfCalledJob("deploy-staging / deploy", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("deploy-staging / notify", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("deploy-staging / migrate", reusableWorkflows),
+			})
+		})
+
+		t.Run("a with value that holds an expression, an input that the caller job does not send, and an environment with any other expression give no environment", func(t *testing.T) {
+			caller := parse(t, `
+on: push
+jobs:
+  deploy:
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ github.ref_name }}
+      region: eu-west-1
+`)
+			reusable := parse(t, `
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+      region:
+        type: string
+      database:
+        type: string
+        default: ledger
+jobs:
+  deploy:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  migrate:
+    environment: ${{ inputs.database }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./migrate
+  regional:
+    environment: prod-${{ inputs.region }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy region
+  fallback:
+    environment: ${{ inputs.region || 'staging' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy fallback
+  notify:
+    environment: ${{ inputs.region }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./notify
+`)
+			reusableWorkflows := map[string]workflow.Workflow{"./.github/workflows/deploy.yml": reusable}
+
+			require.Equal(t, []string{"", "", "", "", "eu-west-1"}, []string{
+				caller.EnvironmentOfCalledJob("deploy / deploy", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("deploy / migrate", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("deploy / regional", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("deploy / fallback", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("deploy / notify", reusableWorkflows),
+			})
+		})
+
+		t.Run("a job of a matrix of the reusable workflow gets the environment of its YAML job", func(t *testing.T) {
+			caller := parse(t, `
+on: push
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      environment: production
+`)
+			reusable := parse(t, `
+on: workflow_call
+jobs:
+  deploy:
+    name: Deploy ${{ matrix.service }}
+    strategy:
+      matrix:
+        service: [api, web]
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  migrate:
+    strategy:
+      matrix:
+        database: [orders, ledger]
+    environment: databases
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./migrate
+`)
+			reusableWorkflows := map[string]workflow.Workflow{"./.github/workflows/release.yml": reusable}
+
+			require.Equal(t, []string{"production", "databases"}, []string{
+				caller.EnvironmentOfCalledJob("release / Deploy web", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("release / migrate (ledger)", reusableWorkflows),
+			})
+		})
+
+		t.Run("a skipped caller job, named with its name alone, gets the environment of the first job of the reusable workflow in the order of the file that gives one", func(t *testing.T) {
+			caller := parse(t, `
+on: push
+jobs:
+  deploy-staging:
+    name: Deploy to staging
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+`)
+			reusable := parse(t, `
+on: workflow_call
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  rollout:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  deploy:
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy production
+`)
+			reusableWorkflows := map[string]workflow.Workflow{"./.github/workflows/deploy.yml": reusable}
+
+			require.Equal(t, "staging", caller.EnvironmentOfCalledJob("Deploy to staging", reusableWorkflows))
+		})
+
+		t.Run("a job of a matrix caller job gets the environment that its caller job sends", func(t *testing.T) {
+			caller := parse(t, `
+on: push
+jobs:
+  deploy:
+    strategy:
+      matrix:
+        region: [eu, us]
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+  preview:
+    name: Preview ${{ matrix.region }}
+    strategy:
+      matrix:
+        region: [eu, us]
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: preview
+`)
+			reusable := parse(t, `
+on: workflow_call
+jobs:
+  roll-out:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			reusableWorkflows := map[string]workflow.Workflow{"./.github/workflows/deploy.yml": reusable}
+
+			require.Equal(t, []string{"production", "preview"}, []string{
+				caller.EnvironmentOfCalledJob("deploy (us) / roll-out", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("Preview eu / roll-out", reusableWorkflows),
+			})
+		})
+
+		t.Run("a called job that calls another reusable workflow, a called name that matches no job of the reusable workflow, a job whose reusable workflow is not given, and a job that is not a job of a caller job give no environment", func(t *testing.T) {
+			caller := parse(t, `
+on: push
+jobs:
+  build:
+    environment: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      environment: production
+  publish:
+    uses: octo-org/workflows/.github/workflows/publish.yml@v1
+    with:
+      environment: production
+`)
+			release := parse(t, `
+on: workflow_call
+jobs:
+  package:
+    uses: ./.github/workflows/package.yml
+    with:
+      environment: production
+  sign:
+    environment: signing
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./sign
+`)
+			pkg := parse(t, `
+on: workflow_call
+jobs:
+  upload:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./upload
+`)
+			reusableWorkflows := map[string]workflow.Workflow{
+				"./.github/workflows/release.yml": release,
+				"./.github/workflows/package.yml": pkg,
+			}
+
+			require.Equal(t, []string{"", "", "", "", "", "signing"}, []string{
+				caller.EnvironmentOfCalledJob("release / package / upload", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("release / package", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("release / verify", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("publish / upload", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("build", reusableWorkflows),
+				caller.EnvironmentOfCalledJob("release / sign", reusableWorkflows),
+			})
+		})
+	})
 }
 
 type match struct {

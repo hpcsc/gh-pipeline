@@ -18,11 +18,14 @@ const (
 	maxWildcards = 10
 )
 
-var expression = regexp.MustCompile(`\$\{\{.*?\}\}`)
+var (
+	expression      = regexp.MustCompile(`\$\{\{.*?\}\}`)
+	inputExpression = regexp.MustCompile(`(?i)^\$\{\{\s*inputs\.([a-z_][a-z0-9_-]*)\s*\}\}$`)
+)
 
 type Workflow struct {
 	UpstreamWorkflows []string
-	patterns          []jobPattern
+	declarations      []declaration
 }
 
 func Parse(content []byte) (Workflow, error) {
@@ -50,22 +53,47 @@ func Parse(content []byte) (Workflow, error) {
 }
 
 func (w Workflow) YAMLJobOf(jobName string) (pipeline.YAMLJob, string, bool) {
-	pattern, matrixValues, found := w.patternOf(jobName)
-	return pattern.yamlJob, matrixValues, found
+	d, matched, found := w.declarationMatching(jobName)
+	return d.YAMLJob, matched.matrixValues, found
 }
 
 func (w Workflow) EnvironmentOf(jobName string) string {
-	pattern, _, _ := w.patternOf(jobName)
-	return pattern.environment
+	d, _, _ := w.declarationMatching(jobName)
+	return d.environment
 }
 
-func (w Workflow) patternOf(jobName string) (jobPattern, string, bool) {
-	for _, pattern := range w.patterns {
-		if matrixValues, matched := pattern.match(jobName); matched {
-			return pattern, matrixValues, true
+func (w Workflow) Uses() []string {
+	var uses []string
+	for _, d := range w.declarations {
+		if d.uses != "" && !slices.Contains(uses, d.uses) {
+			uses = append(uses, d.uses)
 		}
 	}
-	return jobPattern{}, "", false
+	return uses
+}
+
+func (w Workflow) EnvironmentOfCalledJob(jobName string, reusableWorkflows map[string]Workflow) string {
+	caller, matched, _ := w.declarationMatching(jobName)
+	reusable := reusableWorkflows[caller.uses]
+	if matched.calledName != "" {
+		called, _, _ := reusable.declarationMatching(matched.calledName)
+		return called.environmentWhenCalledBy(caller)
+	}
+	for _, called := range reusable.declarations {
+		if environment := called.environmentWhenCalledBy(caller); environment != "" {
+			return environment
+		}
+	}
+	return ""
+}
+
+func (w Workflow) declarationMatching(jobName string) (declaration, nameMatch, bool) {
+	for _, d := range w.declarations {
+		if matched, found := d.pattern.match(jobName); found {
+			return d, matched, true
+		}
+	}
+	return declaration{}, nameMatch{}, false
 }
 
 func (w *Workflow) add(jobInFile *actionlint.Job, jobsByLowerKey map[string]*actionlint.Job) {
@@ -87,21 +115,59 @@ func (w *Workflow) add(jobInFile *actionlint.Job, jobsByLowerKey map[string]*act
 			yamlJob.Needs = append(yamlJob.Needs, key)
 		}
 	}
-	w.patterns = append(w.patterns, newJobPattern(yamlJob, rawName, jobInFile))
+	w.declarations = append(w.declarations, newDeclaration(yamlJob, rawName, jobInFile))
+}
+
+type declaration struct {
+	pipeline.YAMLJob
+	environment      string
+	environmentInput string
+	uses             string
+	with             map[string]string
+	pattern          jobPattern
+}
+
+func newDeclaration(yamlJob pipeline.YAMLJob, rawName string, jobInFile *actionlint.Job) declaration {
+	d := declaration{YAMLJob: yamlJob, pattern: newJobPattern(rawName, jobInFile)}
+	if environment := jobInFile.Environment; environment != nil && environment.Name != nil {
+		if groups := inputExpression.FindStringSubmatch(environment.Name.Value); groups != nil {
+			d.environmentInput = strings.ToLower(groups[1])
+		} else if !actionlint.ContainsExpression(environment.Name.Value) {
+			d.environment = environment.Name.Value
+		}
+	}
+	if call := jobInFile.WorkflowCall; call != nil {
+		d.uses = call.Uses.Value
+		d.with = map[string]string{}
+		for name, input := range call.Inputs {
+			d.with[name] = input.Value.Value
+		}
+	}
+	return d
+}
+
+func (d declaration) environmentWhenCalledBy(caller declaration) string {
+	if d.environmentInput == "" {
+		return d.environment
+	}
+	if value := caller.with[d.environmentInput]; !actionlint.ContainsExpression(value) {
+		return value
+	}
+	return ""
+}
+
+type nameMatch struct {
+	matrixValues string
+	calledName   string
 }
 
 type jobPattern struct {
-	yamlJob     pipeline.YAMLJob
-	matrix      bool
-	environment string
-	forms       []*regexp.Regexp
+	matrix bool
+	forms  []*regexp.Regexp
 }
 
-func newJobPattern(yamlJob pipeline.YAMLJob, rawName string, jobInFile *actionlint.Job) jobPattern {
-	pattern := jobPattern{yamlJob: yamlJob, matrix: jobInFile.Strategy != nil && jobInFile.Strategy.Matrix != nil}
-	if environment := jobInFile.Environment; environment != nil && environment.Name != nil && !actionlint.ContainsExpression(environment.Name.Value) {
-		pattern.environment = environment.Name.Value
-	}
+func newJobPattern(rawName string, jobInFile *actionlint.Job) jobPattern {
+	pattern := jobPattern{matrix: jobInFile.Strategy != nil && jobInFile.Strategy.Matrix != nil}
 	parts := expression.Split(rawName, -1)
 	if len(parts)-1 > maxWildcards {
 		return pattern
@@ -128,22 +194,25 @@ func newJobPattern(yamlJob pipeline.YAMLJob, rawName string, jobInFile *actionli
 	return pattern
 }
 
-func (p jobPattern) match(jobName string) (string, bool) {
+func (p jobPattern) match(jobName string) (nameMatch, bool) {
 	for _, form := range p.forms {
 		groups := form.FindStringSubmatch(jobName)
 		if groups == nil {
 			continue
 		}
-		if !p.matrix {
-			return "", true
-		}
+		var matched nameMatch
 		var matrixValues []string
 		for i, group := range form.SubexpNames()[1:] {
-			if value := groups[i+1]; group != calledGroup && !actionlint.ContainsExpression(value) {
+			value := groups[i+1]
+			switch {
+			case group == calledGroup:
+				matched.calledName = value
+			case p.matrix && !actionlint.ContainsExpression(value):
 				matrixValues = append(matrixValues, value)
 			}
 		}
-		return strings.Join(matrixValues, ", "), true
+		matched.matrixValues = strings.Join(matrixValues, ", ")
+		return matched, true
 	}
-	return "", false
+	return nameMatch{}, false
 }

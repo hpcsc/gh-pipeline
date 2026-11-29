@@ -103,21 +103,21 @@ and the `with`, the reusable workflow gives the called job by its called name, a
 environment, or the input whose value names it.
 
 **Acceptance Criteria:**
-- [ ] A workflow file gives the uses value of each caller job, each once, in the order of the file, and a file with no
+- [x] A workflow file gives the uses value of each caller job, each once, in the order of the file, and a file with no
   caller job gives none.
-- [ ] A called job whose reusable workflow names its environment by name gives that name.
-- [ ] A called job whose environment is `${{ inputs.<name> }}` gives the value that the caller job sends for that
+- [x] A called job whose reusable workflow names its environment by name gives that name.
+- [x] A called job whose environment is `${{ inputs.<name> }}` gives the value that the caller job sends for that
   input in its `with`. The input name matches with no regard to case, with or with no spaces inside the braces.
-- [ ] A `with` value that holds an expression, an input that the caller job does not send, and an environment with any
+- [x] A `with` value that holds an expression, an input that the caller job does not send, and an environment with any
   other expression give no environment.
-- [ ] The called job is found in the reusable workflow with the rule of the YAML key, so a job of a matrix in the
+- [x] The called job is found in the reusable workflow with the rule of the YAML key, so a job of a matrix in the
   reusable workflow gets the environment of its YAML job.
-- [ ] A skipped caller job, which GitHub names with the caller name alone, gets the environment of the first job of the
+- [x] A skipped caller job, which GitHub names with the caller name alone, gets the environment of the first job of the
   reusable workflow, in the order of the file, that gives one; the test gives that job a key that sorts after the
   other jobs.
-- [ ] A job of a matrix caller job, named `<caller name> (<values>) / <called name>`, gets the environment by the same
+- [x] A job of a matrix caller job, named `<caller name> (<values>) / <called name>`, gets the environment by the same
   rule.
-- [ ] A job whose called job calls another reusable workflow, a job whose reusable workflow is not given, and a job
+- [x] A job whose called job calls another reusable workflow, a job whose reusable workflow is not given, and a job
   that is not a job of a caller job get no environment from this rule.
 
 **Affected Files/Modules:**

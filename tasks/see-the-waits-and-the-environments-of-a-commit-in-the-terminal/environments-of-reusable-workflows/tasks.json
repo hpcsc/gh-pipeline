@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read from a workflow file what each caller job calls and sends, and the environment of each called job",
       "language": "Go",
       "testable": true,
