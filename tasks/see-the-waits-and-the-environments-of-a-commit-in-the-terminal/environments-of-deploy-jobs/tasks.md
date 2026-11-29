@@ -184,14 +184,14 @@ its environment. The reads of the workflow files move from `printPipeline` to on
 workflow files changes there in place of a new file.
 
 **Acceptance Criteria:**
-- [ ] The command reads the workflow file of each run of the commit at the commit, the other runs on the SHA too, and
+- [x] The command reads the workflow file of each run of the commit at the commit, the other runs on the SHA too, and
   reads a path once when more than one run has it.
-- [ ] The upstream run of each `workflow_run` run, and the marks of the runs, stay as they are.
-- [ ] A run whose workflow file is not at the commit, names a directory or is not YAML prints its jobs as before, and
+- [x] The upstream run of each `workflow_run` run, and the marks of the runs, stay as they are.
+- [x] A run whose workflow file is not at the commit, names a directory or is not YAML prints its jobs as before, and
   the command exits with 0.
-- [ ] A rate limit while the command reads the workflow file of a run of another event than `workflow_run` prints when
+- [x] A rate limit while the command reads the workflow file of a run of another event than `workflow_run` prints when
   the limit resets, nothing to the standard output, and exits with 1.
-- [ ] `printPipeline` in `internal/cli/root.go` reads the workflow files through one call, and has no other change;
+- [x] `printPipeline` in `internal/cli/root.go` reads the workflow files through one call, and has no other change;
   when main holds `internal/github/pipeline_reader.go`, `printPipeline` does not change.
 
 **Affected Files/Modules:**

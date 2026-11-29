@@ -170,31 +170,42 @@ func TestRun(t *testing.T) {
 				"    ✗ production  1h 01m\n", stdout)
 		})
 
-		t.Run("reads the workflow file of each workflow_run run, and of no other run", func(t *testing.T) {
+		t.Run("reads the workflow file of each run of the commit and of each other run on the sha at the commit, and a path of more than one run once", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
-				answerRuns("api.github.com", "/repos/octo-org/payments")
+				answerRuns("api.github.com", "/repos/octo-org/payments").
+				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, `{"total_count":4,"workflow_runs":[`+
+					`{"id":30433642,"name":"CI","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"push","status":"completed","conclusion":"success","path":".github/workflows/ci.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433642","created_at":"2026-11-20T09:14:10Z","updated_at":"2026-11-20T09:20:12Z","run_started_at":"2026-11-20T09:14:12Z"},`+
+					`{"id":30433644,"name":"CI","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"pull_request","status":"completed","conclusion":"success","path":".github/workflows/ci.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433644","created_at":"2026-11-20T09:14:11Z","updated_at":"2026-11-20T09:14:58Z","run_started_at":"2026-11-20T09:14:13Z"},`+
+					`{"id":30433650,"name":"Deploy","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"workflow_run","status":"completed","conclusion":"failure","path":".github/workflows/deploy.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433650","created_at":"2026-11-20T09:20:15Z","updated_at":"2026-11-20T10:38:35Z","run_started_at":"2026-11-20T09:31:02Z"},`+
+					`{"id":30433702,"name":"Triage","head_sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","run_attempt":1,"event":"issue_comment","status":"completed","conclusion":"success","path":".github/workflows/triage.yml","html_url":"https://github.com/octo-org/payments/actions/runs/30433702","created_at":"2026-11-20T11:05:00Z","updated_at":"2026-11-20T11:05:14Z","run_started_at":"2026-11-20T11:05:02Z"}`+
+					`]}`, nil)
 			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
 
 			code, _, stderr := run(t, "main")
 
 			require.Equal(t, 0, code, stderr)
 			var workflowFiles []string
-			for _, path := range paths(gitHub.requests()) {
-				if strings.HasPrefix(path, "/repos/octo-org/payments/contents/") {
-					workflowFiles = append(workflowFiles, path)
+			for _, r := range gitHub.requests() {
+				if strings.HasPrefix(r.path, "/repos/octo-org/payments/contents/") {
+					workflowFiles = append(workflowFiles, r.path+"?"+r.query)
 				}
 			}
-			require.ElementsMatch(t, []string{"/repos/octo-org/payments/contents/.github/workflows/deploy.yml", "/repos/octo-org/payments/contents/.github/workflows/notify.yml"}, workflowFiles)
+			require.ElementsMatch(t, []string{
+				"/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+				"/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+				"/repos/octo-org/payments/contents/.github/workflows/triage.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+			}, workflowFiles)
 		})
 
-		t.Run("a workflow_run run whose workflow file is not at the commit, or names a directory, prints at the top level with the mark upstream run not found", func(t *testing.T) {
+		t.Run("a workflow_run run whose workflow file is not at the commit, names a directory or is not YAML prints at the top level with the mark upstream run not found", func(t *testing.T) {
 			answers := map[string]struct {
 				status int
 				body   string
 			}{
 				"not at the commit": {status: http.StatusNotFound, body: `{"message":"Not Found","status":"404"}`},
 				"a directory":       {status: http.StatusOK, body: `[{"type":"file","name":"release.yml","path":".github/workflows/deploy.yml/release.yml"}]`},
+				"not YAML":          {status: http.StatusOK, body: fmt.Sprintf(`{"type":"file","encoding":"base64","content":%q}`, base64.StdEncoding.EncodeToString([]byte("on: [workflow_run\njobs: {")))},
 			}
 			for name, answer := range answers {
 				t.Run(name, func(t *testing.T) {
@@ -252,18 +263,22 @@ func TestRun(t *testing.T) {
 			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
 		})
 
-		t.Run("a rate limit while the command reads a workflow file prints when the limit resets, nothing to the standard output, and exits with 1", func(t *testing.T) {
-			newFakeGitHub(t).
-				answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
-				answerRuns("api.github.com", "/repos/octo-org/payments").
-				answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/deploy.yml?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
-			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+		t.Run("a rate limit while the command reads the workflow file of a workflow_run run or of a push run prints when the limit resets, nothing to the standard output, and exits with 1", func(t *testing.T) {
+			for _, workflowFile := range []string{"deploy.yml", "ci.yml"} {
+				t.Run(workflowFile, func(t *testing.T) {
+					newFakeGitHub(t).
+						answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+						answerRuns("api.github.com", "/repos/octo-org/payments").
+						answer("api.github.com", "/repos/octo-org/payments/contents/.github/workflows/"+workflowFile+"?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
+					useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
 
-			code, stdout, stderr := run(t, "main")
+					code, stdout, stderr := run(t, "main")
 
-			require.Equal(t, 1, code)
-			require.Empty(t, stdout)
-			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
+					require.Equal(t, 1, code)
+					require.Empty(t, stdout)
+					require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
+				})
+			}
 		})
 
 		t.Run("a rate limit while the command reads the jobs prints when the limit resets, nothing to the standard output, and exits with 1", func(t *testing.T) {

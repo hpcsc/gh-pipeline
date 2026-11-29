@@ -49,7 +49,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Read the workflow file of every run of the commit",
       "language": "Go",
       "testable": true,
