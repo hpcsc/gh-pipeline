@@ -952,8 +952,8 @@
 ## In an audit, fold the corrections of the branch commits first, and make the commits of untouched files last
 - Type: pattern
 - Recorded: 2026-11-29
-- Observed: see-the-live-commit-for-each-matrix-value-rows-of-matrix-values
-- Learning: clerk fixup refuses a file that no commit of the branch touches, so such a fix is its own commit; in rows-of-matrix-values, two later folds next to the lines of those commits conflicted and had to become commits of their own too (5 fixup marks were ambiguous). Mark and replay each fold of a branch commit before you commit a fix to an untouched file, such as deployment.go, deploy_jobs.go or worker_test.go.
+- Observed: see-the-live-commit-for-each-matrix-value-rows-of-matrix-values; us-011-reached-environments
+- Learning: clerk fixup refuses a file that no commit of the branch touches, so such a fix is its own commit; in rows-of-matrix-values, two later folds next to the lines of those commits conflicted and had to become commits of their own too (5 fixup marks were ambiguous). Mark and replay each fold of a branch commit before you commit a fix to an untouched file, such as deployment.go, deploy_jobs.go or worker_test.go. The exception is a fold that calls code of the untouched file: in reached-environments a design check moved a rule to the new method Job.Reached in job.go, and the fold of task 3 called it. Then commit the untouched file first, mark the folds, and rebase with a GIT_SEQUENCE_EDITOR script that moves its pick line before the commit that uses it, with --autosquash and --exec of go build and go vet, so each commit builds.
 - Apply when: The audit step of an implement run of gh-pipeline whose fixes touch both files of the branch commits and files that no commit of the branch touches, or a fold that clerk fixup replay reports as conflicted
 
 ## A backfill that the half of the rate limit stops ends when each try keeps what it read
@@ -1008,8 +1008,8 @@
 ## A rebase in clerk land after the audit reopens the audit and the match against the request
 - Type: constraint
 - Recorded: 2026-11-29
-- Observed: us-012-board-exact-links
-- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept, and clerk audit accept --early too, then refuses until clerk mutants --base <the base of round 1> --since-last-run reads the files that main changed. A clerk mutants run with the new base reads only this run's files and does not satisfy it. That run shows the rows of the other run's code; the other run's accepts, with their reasons, are in .git/clerk/runs/<its run>/mutants-accepted.jsonl, so carry them with clerk mutants accept and name that run. It cost environments-of-reusable-workflows 334 mutants and five accepts, result-of-the-pipeline 318 mutants and three accepts, and board-exact-links 144 mutants and one accept. When main moves while a round runs, clerk audit stop, rebase onto main, run the suite, and start the round again with clerk audit run --restart --base <the new main>: the round then reviews only this run's diff and asks for no mutants of the other run's code. json-document did that in the refute phase: the stopped round kept no agent and lost 7.94 USD, and the restarted round cost 10.73 USD.
+- Observed: us-012-board-exact-links; us-011-reached-environments
+- Learning: When main moved during the run, clerk land rebases the branch after clerk audit accept, and the new code tree reopens the audit and match-request steps; clerk audit accept, and clerk audit accept --early too, then refuses until clerk mutants --base <the base of round 1> --since-last-run reads the files that main changed. A clerk mutants run with the new base reads only this run's files and does not satisfy it. That run shows the rows of the other run's code; the other run's accepts, with their reasons, are in .git/clerk/runs/<its run>/mutants-accepted.jsonl, so carry them with clerk mutants accept and name that run. It cost environments-of-reusable-workflows 334 mutants and five accepts, result-of-the-pipeline 318 mutants and three accepts, and board-exact-links 144 mutants and one accept. In reached-environments the run of 328 mutants stopped at the limit of 10 minutes and left the row 'incomplete run <time>' open: a complete run with --base main gave a verdict for each line of the branch, and an accept of the incomplete row that names that run closed it. When main moves while a round runs, clerk audit stop, rebase onto main, run the suite, and start the round again with clerk audit run --restart --base <the new main>: the round then reviews only this run's diff and asks for no mutants of the other run's code. json-document did that in the refute phase: the stopped round kept no agent and lost 7.94 USD, and the restarted round cost 10.73 USD.
 - Apply when: An orchestrator or git log says that main moved under a run of gh-pipeline, before or during the audit, above all when deliverables of two stories land one after the other; run git log -1 main before clerk audit run and again when the round ends, rebase onto main before clerk audit run when it moved before the audit, and stop the round and restart it when it moved during the round
 ## The record of one job of a workflow file in internal/workflow is a declaration
 - Type: convention
@@ -1254,3 +1254,24 @@
 - Observed: task 3 — us-018-branch-backfills
 - Learning: The test helper boardAfterSetupWith writes credentials whose private key does not parse, so each installation token fails and each backfill stops with that error. A test of internal/server that signs a viewer in and also reads GitHub through the App, such as a page that starts the backfill of a branch and waits for its update, uses backfillingBoard, which writes a key that parses, with a fake that answers the sign-in and the installations of the viewer.
 - Apply when: Writing a test of internal/server that signs a viewer in and also needs a read of GitHub with an installation token, such as an end-to-end test of a page and a backfill
+
+## require.Equal fails between a named slice type and its plain slice
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 2 — us-011-reached-environments
+- Learning: testify compares types as well as values, so a store or client method that changes its return type from []pipeline.Deployment to the named pipeline.Deployments fails every test that compares its result with a []pipeline.Deployment literal: in reached-environments the audit called that change small, and it failed 31 tests in internal/store and internal/poll. A plain slice is assignable to a parameter of the named type, so a caller gets the methods of the named type with := and no conversion.
+- Apply when: Planning or fixing a change of the return type of a method of store.Store, github.Client or another reader of gh-pipeline to a named collection type, such as pipeline.Deployments or github.WorkflowFiles, or judging an audit finding that asks for it
+
+## In gh-pipeline, live is the live commit of an environment now, and reached is what a deploy job did
+- Type: convention
+- Recorded: 2026-11-29
+- Observed: task 3 — us-011-reached-environments
+- Learning: Environment.Live, shownPipeline.LiveChip, liveIn and the Live chip of a row name the commit that an environment runs now; an environment that a deploy job deployed to with success, also after a later deployment replaced it, is reached: Job.Reached, Pipeline.ReachedEnvironments, shownReachedEnvironment and the ReachedChip of a job bar. The plan of reached-environments named the chip of a bar LiveChip, and its design check raised one word for two concepts in one package. The text on the page can still say live, as the story does.
+- Apply when: Naming a type, a field, a method, a test helper or a docs word of internal/pipeline or internal/server about the environments that a commit, a job or a deployment reached or runs now, or planning one in a design.yaml
+
+## New data on the jobs of the selected commit reaches the header, the graph, the timeline and the details
+- Type: recurring-finding
+- Recorded: 2026-11-29
+- Observed: task 2 — us-011-reached-environments
+- Learning: selectedCommitOf builds one pipeline, and the header, the graph, the timeline and the details of a run or a box of jobs all read its jobs. reached-environments gave the jobs their environments from deployments for the header and the timeline, and the details table of a box of jobs changed with them: docs/server.md still said that a job of a reusable workflow shows no environment there, and no task named the docs sentence or a test. The run found it only after task 3.
+- Apply when: Decomposing a story of gh-pipeline that gives the jobs or the runs of the selected commit new data in selectedCommitOf, such as an environment, a matrix value, a time or a link; name each page part that reads them, with its docs sentence and a test, in the affected files
