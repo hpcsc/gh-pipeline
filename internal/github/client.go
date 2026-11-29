@@ -16,7 +16,12 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 )
 
-const maxReusableWorkflows = 20
+const (
+	maxReusableWorkflows = 20
+	maxFilteredRuns      = 1000
+)
+
+var eventsThatNameABranch = []string{"push", "workflow_dispatch"}
 
 var (
 	workflowOfRepository      = regexp.MustCompile(`^\./(\.github/workflows/[^/]+\.ya?ml)$`)
@@ -310,6 +315,66 @@ func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) (
 	}
 
 	return runs, nil
+}
+
+func (c *Client) BranchesOfRunsSince(ctx context.Context, since time.Time) (branches []pipeline.Branch, eventsAtBound []string, err error) {
+	newestRunAt := map[string]time.Time{}
+	for _, event := range eventsThatNameABranch {
+		runs, atBound, err := c.runsOfEventSince(ctx, event, since)
+		if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
+			return nil, nil, nil
+		}
+		if err != nil {
+			return nil, nil, c.explain(err)
+		}
+		if atBound {
+			eventsAtBound = append(eventsAtBound, event)
+		}
+
+		for _, run := range runs {
+			branch, named := c.branchNamedBy(run)
+			if named && run.GetCreatedAt().After(newestRunAt[branch]) {
+				newestRunAt[branch] = run.GetCreatedAt().Time
+			}
+		}
+	}
+
+	for name, at := range newestRunAt {
+		branches = append(branches, pipeline.Branch{Name: name, NewestRunAt: at})
+	}
+	slices.SortFunc(branches, func(a, b pipeline.Branch) int {
+		if byTime := b.NewestRunAt.Compare(a.NewestRunAt); byTime != 0 {
+			return byTime
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+
+	return branches, eventsAtBound, nil
+}
+
+func (c *Client) runsOfEventSince(ctx context.Context, event string, since time.Time) (runs []*gogithub.WorkflowRun, atBound bool, err error) {
+	options := &gogithub.ListWorkflowRunsOptions{Event: event, Created: ">=" + since.UTC().Format(time.RFC3339), ListOptions: gogithub.ListOptions{PerPage: 100}}
+	// GitHub answers a filtered list of runs with empty pages after the first 1,000 runs, which fill 10 pages
+	for range maxFilteredRuns / options.PerPage {
+		listed, response, err := c.rest.Actions.ListRepositoryWorkflowRuns(ctx, c.owner, c.name, options)
+		if err != nil {
+			return nil, false, err
+		}
+		runs = append(runs, listed.WorkflowRuns...)
+		if response.NextPage == 0 {
+			return runs, len(runs) >= maxFilteredRuns, nil
+		}
+		options.Page = response.NextPage
+	}
+
+	return runs, true, nil
+}
+
+func (c *Client) branchNamedBy(run *gogithub.WorkflowRun) (string, bool) {
+	if !slices.Contains(eventsThatNameABranch, run.GetEvent()) {
+		return "", false
+	}
+	return run.GetHeadBranch(), run.GetHeadBranch() != ""
 }
 
 func (c *Client) WorkflowFiles(ctx context.Context, sha string, paths []string) (WorkflowFiles, error) {

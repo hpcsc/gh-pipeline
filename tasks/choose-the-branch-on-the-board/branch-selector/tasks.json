@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the branches of the runs that GitHub created since a time",
       "language": "Go",
       "testable": true,
@@ -44,7 +44,9 @@
         "internal/store/store_test.go:206-229",
         "internal/store/store_test.go:280-298"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go"
@@ -65,7 +67,10 @@
         "internal/server/backfiller_test.go:1090-1135",
         "internal/server/setup_test.go:1014-1020"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/backfiller.go",
         "internal/server/backfiller_test.go",
@@ -88,7 +93,9 @@
         "internal/server/commits_view_test.go:1804-1843",
         "internal/server/commits_view_test.go:1944-2008"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/commits_view.go",
         "internal/server/templates/commits.html",
@@ -109,7 +116,10 @@
         "docs/server.md:1944-1971",
         "docs/server.md:2050-2099"
       ],
-      "depends_on": [3, 4],
+      "depends_on": [
+        3,
+        4
+      ],
       "affected_files": [
         "docs/server.md"
       ]

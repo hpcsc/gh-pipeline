@@ -108,14 +108,14 @@ time, and gives each branch that those runs name, with the time of its newest ru
 holds the name of a branch and the time of its newest run.
 
 **Acceptance Criteria:**
-- [ ] `Client.BranchesOfRunsSince` reads the runs of the event `push`, and then the runs of the event
+- [x] `Client.BranchesOfRunsSince` reads the runs of the event `push`, and then the runs of the event
   `workflow_dispatch`, each with the filter `created` from the given time and 100 runs in each page.
-- [ ] It gives each head branch of those runs once, with the newest time that GitHub created a run of it, newest
+- [x] It gives each head branch of those runs once, with the newest time that GitHub created a run of it, newest
   first; two branches with the same time come in the order of their names.
-- [ ] A run whose event is neither `push` nor `workflow_dispatch`, and a run with no head branch, name no branch.
-- [ ] It reads at most 10 pages of each event, the 1,000 runs that GitHub gives for a filtered list, and says whether
+- [x] A run whose event is neither `push` nor `workflow_dispatch`, and a run with no head branch, name no branch.
+- [x] It reads at most 10 pages of each event, the 1,000 runs that GitHub gives for a filtered list, and says whether
   a list of an event gave 1,000 runs.
-- [ ] An answer of 404 gives no branch and no error. A 401, a 403 and any other refusal give the errors of `explain`,
+- [x] An answer of 404 gives no branch and no error. A 401, a 403 and any other refusal give the errors of `explain`,
   and a used-up rate limit gives the refusal of the rate limit.
 
 **Affected Files/Modules:**

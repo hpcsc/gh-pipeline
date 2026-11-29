@@ -1,0 +1,59 @@
+{
+  "total_count": 3,
+  "workflow_runs": [
+    {
+      "id": 30600011,
+      "name": "Deploy",
+      "display_title": "Deploy",
+      "head_branch": "release/1.2",
+      "head_sha": "5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c",
+      "run_number": 40,
+      "run_attempt": 1,
+      "event": "workflow_dispatch",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/deploy.yml",
+      "workflow_id": 7741300,
+      "html_url": "https://github.com/octo-org/payments/actions/runs/30600011",
+      "created_at": "2026-11-28T07:00:00Z",
+      "updated_at": "2026-11-28T07:12:00Z",
+      "run_started_at": "2026-11-28T07:00:00Z"
+    },
+    {
+      "id": 30600012,
+      "name": "Nightly",
+      "display_title": "Nightly",
+      "head_branch": "main",
+      "head_sha": "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b",
+      "run_number": 88,
+      "run_attempt": 1,
+      "event": "schedule",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/nightly.yml",
+      "workflow_id": 7741301,
+      "html_url": "https://github.com/octo-org/payments/actions/runs/30600012",
+      "created_at": "2026-11-28T06:00:00Z",
+      "updated_at": "2026-11-28T06:20:00Z",
+      "run_started_at": "2026-11-28T06:00:00Z"
+    },
+    {
+      "id": 30600013,
+      "name": "Deploy",
+      "display_title": "Deploy",
+      "head_branch": "main",
+      "head_sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+      "run_number": 39,
+      "run_attempt": 1,
+      "event": "workflow_dispatch",
+      "status": "completed",
+      "conclusion": "success",
+      "path": ".github/workflows/deploy.yml",
+      "workflow_id": 7741300,
+      "html_url": "https://github.com/octo-org/payments/actions/runs/30600013",
+      "created_at": "2026-11-20T09:00:00Z",
+      "updated_at": "2026-11-20T09:11:00Z",
+      "run_started_at": "2026-11-20T09:00:00Z"
+    }
+  ]
+}

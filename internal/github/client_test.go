@@ -653,6 +653,244 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("branches of runs since", func(t *testing.T) {
+		since := time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)
+		runsURL := "https://api.github.com/repos/octo-org/payments/actions/runs?created=%3E%3D2026-10-29T09%3A00%3A00Z"
+		pushesURL := runsURL + "&event=push&per_page=100"
+		manualRunsURL := runsURL + "&event=workflow_dispatch&per_page=100"
+		noRuns := map[string]any{"total_count": 0, "workflow_runs": []any{}}
+		pageOfPushes := func(page int, branch string, createdAt time.Time) map[string]any {
+			runs := make([]map[string]any, 100)
+			for i := range runs {
+				runs[i] = map[string]any{"id": 30700000 + page*100 + i, "event": "push", "head_branch": branch, "created_at": createdAt.Format(time.RFC3339)}
+			}
+			return map[string]any{"total_count": 4210, "workflow_runs": runs}
+		}
+		nextPage := func(page int) http.Header {
+			return http.Header{"Link": {fmt.Sprintf(`<https://api.github.com/repositories/2020202/actions/runs?created=%%3E%%3D2026-10-29T09%%3A00%%3A00Z&event=push&page=%d&per_page=100>; rel="next"`, page)}}
+		}
+
+		t.Run("gives each branch that a run of a push or a manual run names once, with the newest time that GitHub created a run of it, newest first, and two of the same time in the order of their names", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer(pushesURL, http.StatusOK, "runs_of_pushes_on_more_than_one_branch.json", nil).
+				answer(manualRunsURL, http.StatusOK, "runs_of_manual_runs_on_more_than_one_branch.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branches, eventsAtBound, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Branch{
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 28, 7, 0, 0, 0, time.UTC)},
+				{Name: "main", NewestRunAt: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)},
+				{Name: "v1.4.0", NewestRunAt: time.Date(2026, 11, 24, 15, 0, 0, 0, time.UTC)},
+				{Name: "hotfix-a", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+				{Name: "hotfix-b", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+				{Name: "hotfix-c", NewestRunAt: time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)},
+			}, branches)
+			require.Empty(t, eventsAtBound)
+			require.Equal(t, []string{pushesURL, manualRunsURL}, gitHub.requests)
+		})
+
+		t.Run("a run of a pull request, of a schedule or of any other event, and a run with no head branch, name no branch", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answerJSON(pushesURL, map[string]any{"total_count": 3, "workflow_runs": []map[string]any{
+					{"id": 30600021, "event": "push", "head_branch": nil, "created_at": "2026-11-28T08:00:00Z"},
+					{"id": 30600022, "event": "pull_request", "head_branch": "retry-refunds", "created_at": "2026-11-27T11:00:00Z"},
+					{"id": 30600023, "event": "push", "head_branch": "main", "created_at": "2026-11-27T10:00:00Z"},
+				}}, nil).
+				answerJSON(manualRunsURL, map[string]any{"total_count": 2, "workflow_runs": []map[string]any{
+					{"id": 30600024, "event": "schedule", "head_branch": "main", "created_at": "2026-11-28T06:00:00Z"},
+					{"id": 30600025, "event": "merge_group", "head_branch": "gh-readonly-queue/main/pr-12", "created_at": "2026-11-28T05:00:00Z"},
+				}}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branches, _, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Branch{{Name: "main", NewestRunAt: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)}}, branches)
+		})
+
+		t.Run("reads at most the 10 pages of 1,000 runs that GitHub gives for a filtered list of each event, and names each event whose list gave that many", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(pushesURL, pageOfPushes(1, "main", time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)), nextPage(2))
+			for page := 2; page <= 9; page++ {
+				gitHub.answerJSON(fmt.Sprintf("%s&event=push&page=%d&per_page=100", runsURL, page), pageOfPushes(page, "main", time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)), nextPage(page+1))
+			}
+			gitHub.
+				answerJSON(runsURL+"&event=push&page=10&per_page=100", pageOfPushes(10, "release/1.2", time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)), nextPage(11)).
+				answerJSON(manualRunsURL, noRuns, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branches, eventsAtBound, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Branch{
+				{Name: "main", NewestRunAt: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)},
+				{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)},
+			}, branches)
+			require.Equal(t, []string{"push"}, eventsAtBound)
+			pagesOfPushes := []string{pushesURL}
+			for page := 2; page <= 10; page++ {
+				pagesOfPushes = append(pagesOfPushes, fmt.Sprintf("%s&event=push&page=%d&per_page=100", runsURL, page))
+			}
+			require.Equal(t, append(pagesOfPushes, manualRunsURL), gitHub.requests)
+		})
+
+		t.Run("a list that gives 1,000 runs with no next page after its tenth page is at the bound too", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(pushesURL, pageOfPushes(1, "main", time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)), nextPage(2))
+			for page := 2; page <= 9; page++ {
+				gitHub.answerJSON(fmt.Sprintf("%s&event=push&page=%d&per_page=100", runsURL, page), pageOfPushes(page, "main", time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)), nextPage(page+1))
+			}
+			gitHub.
+				answerJSON(runsURL+"&event=push&page=10&per_page=100", pageOfPushes(10, "main", time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)), nil).
+				answerJSON(manualRunsURL, noRuns, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branches, eventsAtBound, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Branch{{Name: "main", NewestRunAt: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)}}, branches)
+			require.Equal(t, []string{"push"}, eventsAtBound)
+		})
+
+		t.Run("a list that ends on its tenth page with fewer than 1,000 runs gave every run of its event, and is not at the bound", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(pushesURL, pageOfPushes(1, "main", time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)), nextPage(2))
+			for page := 2; page <= 9; page++ {
+				gitHub.answerJSON(fmt.Sprintf("%s&event=push&page=%d&per_page=100", runsURL, page), pageOfPushes(page, "main", time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)), nextPage(page+1))
+			}
+			gitHub.
+				answerJSON(runsURL+"&event=push&page=10&per_page=100", map[string]any{"total_count": 999, "workflow_runs": []map[string]any{
+					{"id": 30700999, "event": "push", "head_branch": "main", "created_at": "2026-11-01T10:00:00Z"},
+				}}, nil).
+				answerJSON(manualRunsURL, noRuns, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			_, eventsAtBound, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.NoError(t, err)
+			require.Empty(t, eventsAtBound)
+		})
+
+		t.Run("when the pushes and the manual runs both give 1,000 runs, each event is named, the pushes first", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(pushesURL, pageOfPushes(1, "main", time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)), nextPage(2))
+			for page := 2; page <= 10; page++ {
+				gitHub.answerJSON(fmt.Sprintf("%s&event=push&page=%d&per_page=100", runsURL, page), pageOfPushes(page, "main", time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)), nextPage(page+1))
+			}
+			for page := 1; page <= 10; page++ {
+				address := fmt.Sprintf("%s&event=workflow_dispatch&page=%d&per_page=100", runsURL, page)
+				if page == 1 {
+					address = manualRunsURL
+				}
+				runs := make([]map[string]any, 100)
+				for i := range runs {
+					runs[i] = map[string]any{"id": 30800000 + page*100 + i, "event": "workflow_dispatch", "head_branch": "release/1.2", "created_at": "2026-11-26T08:00:00Z"}
+				}
+				gitHub.answerJSON(address, map[string]any{"total_count": 1700, "workflow_runs": runs}, http.Header{"Link": {fmt.Sprintf(`<https://api.github.com/repositories/2020202/actions/runs?event=workflow_dispatch&page=%d&per_page=100>; rel="next"`, page+1)}})
+			}
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			_, eventsAtBound, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{"push", "workflow_dispatch"}, eventsAtBound)
+		})
+
+		t.Run("an answer of 404 to either list gives no branch and no error", func(t *testing.T) {
+			for name, answers := range map[string]map[string]string{
+				"the pushes":      {pushesURL: "not_found.json"},
+				"the manual runs": {pushesURL: "runs_of_pushes_on_more_than_one_branch.json", manualRunsURL: "not_found.json"},
+			} {
+				t.Run(name, func(t *testing.T) {
+					gitHub := newFakeGitHub(t)
+					for address, file := range answers {
+						status := http.StatusOK
+						if file == "not_found.json" {
+							status = http.StatusNotFound
+						}
+						gitHub.answer(address, status, file, nil)
+					}
+					client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+					require.NoError(t, err)
+
+					branches, eventsAtBound, err := client.BranchesOfRunsSince(context.Background(), since)
+
+					require.NoError(t, err)
+					require.Empty(t, branches)
+					require.Empty(t, eventsAtBound)
+				})
+			}
+		})
+
+		t.Run("a token that GitHub refuses gives ErrTokenRefused", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pushesURL, http.StatusUnauthorized, "bad_credentials.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branches, _, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.Empty(t, branches)
+			require.ErrorIs(t, err, github.ErrTokenRefused)
+		})
+
+		t.Run("a 403 that is not a rate limit, such as a token with no permission to read the runs, gives ErrForbidden", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers[pushesURL] = answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource not accessible by personal access token"}`)}
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branches, _, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.Empty(t, branches)
+			require.ErrorIs(t, err, github.ErrForbidden)
+			require.ErrorContains(t, err, "Resource not accessible by personal access token")
+		})
+
+		t.Run("a refusal for the rate limit gives a RateLimitRefusal until the time of the reset that GitHub gives", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pushesURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			branches, _, err := client.BranchesOfRunsSince(context.Background(), since)
+
+			require.Empty(t, branches)
+			refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+			require.True(t, limited)
+			require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+		})
+
+		t.Run("any other refusal of either list, also of a later page, gives the status code and the message of GitHub, and no branch", func(t *testing.T) {
+			for name, refusedURL := range map[string]string{
+				"the first page of the pushes": pushesURL,
+				"a later page of the pushes":   runsURL + "&event=push&page=2&per_page=100",
+				"the manual runs":              manualRunsURL,
+			} {
+				t.Run(name, func(t *testing.T) {
+					gitHub := newFakeGitHub(t).
+						answerJSON(pushesURL, pageOfPushes(1, "main", time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)), nextPage(2)).
+						answerJSON(runsURL+"&event=push&page=2&per_page=100", noRuns, nil).
+						answerJSON(manualRunsURL, noRuns, nil).
+						answer(refusedURL, http.StatusInternalServerError, "server_error.json", nil)
+					client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+					require.NoError(t, err)
+
+					branches, _, err := client.BranchesOfRunsSince(context.Background(), since)
+
+					require.Empty(t, branches)
+					require.ErrorContains(t, err, "github.com answered 500: Server Error")
+				})
+			}
+		})
+	})
+
 	t.Run("jobs", func(t *testing.T) {
 		t.Run("gives the jobs of the last attempt of one run, each with the ID and the creation time that GitHub gives it, over every page of the answer", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
