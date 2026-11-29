@@ -55,7 +55,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md that the board keeps the run name and draws the exact link solid",
       "language": "Markdown",
       "testable": false,

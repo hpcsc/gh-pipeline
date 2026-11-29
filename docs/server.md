@@ -483,7 +483,7 @@ these tables:
 | `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
 | `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request or as the commit of a deployment |
-| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
+| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `run_name`, the run name that GitHub gives as `display_title`; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `started_at` and `ended_at` |
 | `workflow_files` | `repository_id`, `path` and `blob_sha`, the SHA that GitHub gives the content of the file | `content`, the content of the workflow file as GitHub gives it |
 | `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
@@ -563,10 +563,11 @@ the version of the tables that the server makes:
   installations, repositories and deliveries, and the backfill reads each repository again, as
   [The Backfill](#the-backfill) tells. The server makes this change in one step, so an error during the change leaves the
   store as it was, and the start stops with a message that names the file. The tables of version 4 are the first with
-  `deployments`, the tables of version 5 are the first with the commits behind of a deployment, and the tables of
-  version 6 are the first with the deploy job of a deployment. So the first start of a server with version 6 on a store
-  of version 5 or older backfills each repository again, and the backfill reads the deploy job of each deployment and
-  the commit, the runs and the commits behind of each live deployment, at the cost that
+  `deployments`, the tables of version 5 are the first with the commits behind of a deployment, the tables of
+  version 6 are the first with the deploy job of a deployment, and the tables of version 7 are the first with the run
+  name of a run. So the first start of a server with version 7 on a store of version 6 or older backfills each
+  repository again, and the backfill reads the run name of each run, the deploy job of each deployment and the commit,
+  the runs and the commits behind of each live deployment, at the cost that
   [The Calls to GitHub](#the-calls-to-github) gives.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
@@ -991,8 +992,9 @@ The pipeline of a commit holds the runs of the commit and their downstream runs 
 `workflow_run` run the upstream workflows of the workflow file that the store keeps for it, and finds its upstream run
 with the rule of `gh pipeline`, as [The Upstream Run](cli.md#the-upstream-run) tells, with the same limits. A
 `workflow_run` run whose file the store does not hold, or whose file is not YAML, has no upstream workflows, so it has
-no upstream run. The other runs on the SHA, for example a `schedule` run, are not in the pipeline: they do not count
-for the header, and they show in a list under the graph, as [Other Runs on This SHA](#other-runs-on-this-sha) tells.
+no upstream run, unless its run name names a run of the commit that GitHub created before it. The other runs on the
+SHA, for example a `schedule` run, are not in the pipeline: they do not count for the header, and they show in a list
+under the graph, as [Other Runs on This SHA](#other-runs-on-this-sha) tells.
 
 The overall state of a pipeline comes from the state of each of its runs:
 
@@ -1020,9 +1022,10 @@ Under the header, the page draws the graph of the pipeline:
   upstream run on the commit starts from the start point of the commit too, with the label "upstream run not found"
   above its box.
 - A downstream run stands in the column to the right of its upstream run, level with it or lower, and never above it.
-  A dashed line goes from the upstream run to it, because the rule finds the link and GitHub does not record it. A
-  chain three runs deep takes three columns. The downstream runs of one run stand one under another, in the order in
-  which GitHub created them.
+  A dashed line goes from the upstream run to it when the rule finds the link, because GitHub does not record it. A
+  solid line goes from the upstream run to it when the run name of the downstream run names the upstream run, as
+  [The Upstream Run](cli.md#the-upstream-run) tells. A chain three runs deep takes three columns. The downstream runs
+  of one run stand one under another, in the order in which GitHub created them.
 - Each manual run, with the event `workflow_dispatch`, has a start point of its own. It reads "Manual run" and "by"
   with the login of the person who started the run, and the short SHA and the subject of the commit. A solid line goes
   from it to the box of the run. The start point, the manual run and the runs downstream of it make a band, which
@@ -1064,8 +1067,9 @@ board and connections to it (`script-src 'self'; connect-src 'self'`), and the p
 pages allow no script, except the setup page, which allows only its one inline script. Every answer of the server
 carries `X-Content-Type-Options: nosniff`.
 
-A line shows no rule: no mark "derived" or "earlier attempt", and no wait between two runs. `gh pipeline` shows those
-marks, as [The Upstream Run](cli.md#the-upstream-run) tells.
+A line shows only whether the run name of the downstream run names the upstream run: the line is then solid. A line
+shows no mark "derived" or "earlier attempt", and no wait between two runs. `gh pipeline` shows those marks, as
+[The Upstream Run](cli.md#the-upstream-run) tells.
 
 ### Other Runs on This SHA
 
@@ -1295,7 +1299,7 @@ These deliveries change the runs and the jobs of the commits that the store hold
 
 | Event | Change |
 | --- | --- |
-| `workflow_run` | Keeps the run at the newer state, with its ID, attempt, workflow name and path, event, actor, status, conclusion, address and times. A completed run ends at the time when GitHub last updated it. A run that the store did not hold gets its jobs and its workflow file from GitHub, as [A New Run](#a-new-run) tells. |
+| `workflow_run` | Keeps the run at the newer state, with its ID, attempt, run name, workflow name and path, event, actor, status, conclusion, address and times. A completed run ends at the time when GitHub last updated it. A run that the store did not hold gets its jobs and its workflow file from GitHub, as [A New Run](#a-new-run) tells. |
 | `workflow_job` | Keeps the job at the newer state in its run, with its ID, name, status, conclusion and times. A job that the store did not hold comes after the jobs of its run that the store holds. |
 
 A `push` delivery changes the commits of the default branch and the commits behind of the live deployments:
@@ -2105,8 +2109,9 @@ reads one compare for each commit and ref: for the rows `workers · emails` and 
 example many `workflow_dispatch` runs on one SHA, costs 1 call for
 each 100 runs and 1 call for the jobs of each run, because the backfill reads its runs with no bound by the days to keep
 runs. The store
-keeps the workflow files, and the page
-finds the upstream run of each `workflow_run` run from them, as the CLI does from the file that it reads.
+keeps the workflow files and the run name of each run, and the page
+finds the upstream run of each `workflow_run` run from them, as the CLI does from the file that it reads and the run
+name. The run name comes with the runs, so it costs no call.
 
 In the local mode, the first backfill of many repositories can reach the stop at one half of the rate limit of the
 token. For example, 5 busy repositories of about 957 calls each cost about 4,785 calls, and 2,500 calls are above one
@@ -2172,7 +2177,7 @@ runs from 4 workflow files, it costs 1 + 1 + 4 + 4 + 1 = 11 calls. A deploy of a
 newest commit of the default branch, costs 1 call for its commits behind, and its deploy job costs none when the store
 holds the run of the job with its jobs and its workflow file. The most that one delivery costs is 150 calls
 for 50 deploy jobs, each of a run of its own, and the calls of 50 live commits, as for the backfill: after the first
-start on tables of version 6, before the backfill read the deploy jobs.
+start on tables of a newer version, before the backfill read the deploy jobs.
 
 In the poll mode, each read of the installations of the App costs these calls, at start and then every minute:
 

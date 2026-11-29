@@ -145,8 +145,8 @@ a `workflow_dispatch` run of the workflow above gets the run name `Deploy` and s
 `run-name` gives a `workflow_run` run the workflow name as its run name, not the subject of the commit.
 
 The named run needs no status, so the link holds while a person re-runs the named run. It needs no upstream workflow
-either, so the link holds when the workflow file of the run is not at the commit. The store of the board keeps no run
-name, so the board links each run with the derived rule.
+either, so the link holds when the workflow file of the run is not at the commit. The store of the board keeps the
+run name of each run, so the board links a run to the run that its run name names, as `gh pipeline` does.
 
 A `workflow_run` run has the `head_sha` of its upstream run when the upstream run is on the default branch. When the
 upstream run is on another branch, for example the run of a pull request, GitHub gives the `workflow_run` run the SHA
@@ -415,7 +415,7 @@ decisions, so an event log is then a good record for them.
 | `pushes` | repository, `after` SHA | The `before` SHA, the ref, the SHAs of the commits |
 | `commits` | repository, SHA | The subject, the author, the time |
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
-| `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, `display_title`, actor |
+| `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, run name, actor |
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, times |
 | `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
@@ -459,7 +459,8 @@ repository. Open the file in a browser to try the views.
   run started has depth 1.
 - In a run, the jobs of one YAML key share one box, and the `needs` depth of the box gives its column. A matrix gives
   one box, with one status for each job.
-- A line from an upstream run to the run that it started is dashed, because the link is derived.
+- A line from an upstream run to the run that it started is dashed when the link is derived, and solid when the link
+  is exact: the run name of the run names the upstream run.
 
 The timeline puts every run and job of the commit on one time axis. Each bar has two parts: the wait for a runner,
 from `created_at` to `started_at`, and the run time, from `started_at` to `completed_at`.

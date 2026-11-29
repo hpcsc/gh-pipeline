@@ -174,17 +174,17 @@ run under the run that its run name names.
 link that the run name names. `docs/design.md` gives the run name in the table `runs` and the two kinds of line.
 
 **Acceptance Criteria:**
-- [ ] "The Store" of `docs/server.md` says that the tables of version 7 are the first with the run name of a run, and
+- [x] "The Store" of `docs/server.md` says that the tables of version 7 are the first with the run name of a run, and
   that the first start of a server with version 7 on a store of version 6 or older backfills each repository again.
-- [ ] The bullets of the graph in `docs/server.md` say that the line from an upstream run is dashed when the rule finds
+- [x] The bullets of the graph in `docs/server.md` say that the line from an upstream run is dashed when the rule finds
   the link, and solid when the run name of the downstream run names the upstream run, with a link to
   [the upstream run](cli.md#the-upstream-run).
-- [ ] The sentence that a line shows no rule says what the solid line shows, and that a line shows no mark "derived" or
+- [x] The sentence that a line shows no rule says what the solid line shows, and that a line shows no mark "derived" or
   "earlier attempt" and no wait.
-- [ ] Each sentence of `docs/server.md` that names the first start on tables of version 6 is still true with version 7.
-- [ ] `docs/design.md` lists the run name in the table `runs` in place of `display_title`, and says that the line
+- [x] Each sentence of `docs/server.md` that names the first start on tables of version 6 is still true with version 7.
+- [x] `docs/design.md` lists the run name in the table `runs` in place of `display_title`, and says that the line
   between two runs is dashed for a derived link and solid for an exact link.
-- [ ] "The Upstream Run" of `docs/design.md` no longer says that the store of the board keeps no run name and that the
+- [x] "The Upstream Run" of `docs/design.md` no longer says that the store of the board keeps no run name and that the
   board links each run with the derived rule: it says that the board links a run to the run that its run name names,
   as `gh pipeline` does (decision 3 of the story).
 
