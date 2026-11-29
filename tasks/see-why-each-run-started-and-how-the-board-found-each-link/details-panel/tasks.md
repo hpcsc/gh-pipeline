@@ -336,21 +336,21 @@ the new links of the boxes of the graph. `docs/design.md` says that a selection 
 script.
 
 **Acceptance Criteria:**
-- [ ] A section "The Details of a Run or a Job" under "The Page of a Commit", after the sections of the drawing of the
+- [x] A section "The Details of a Run or a Job" under "The Page of a Commit", after the sections of the drawing of the
   commit, tells the two addresses, the 404 of an ID that is not of the pipeline, the viewers who can open them, the
   marked box and the hint.
-- [ ] The section tells the details of a run: why it started, the upstream run with its end, the wait and the marks,
+- [x] The section tells the details of a run: why it started, the upstream run with its end, the wait and the marks,
   or the event and the login, and the mark `upstream run not found`.
-- [ ] The section tells the details of a job: the YAML key, the `needs` and their bound, and the row of each job with
+- [x] The section tells the details of a job: the YAML key, the `needs` and their bound, and the row of each job with
   its times and its link.
-- [ ] The section says that a selection is a link that loads the page, so the zoom, the switch and each other control
+- [x] The section says that a selection is a link that loads the page, so the zoom, the switch and each other control
   of the drawing go back to their defaults, and that the page does not show an earlier attempt.
-- [ ] "The Graph" says that the box of each run links to its details, with the link ↗ to the run on GitHub, that the
+- [x] "The Graph" says that the box of each run links to its details, with the link ↗ to the run on GitHub, that the
   box of one job and the name of a box of more than one job link to their details, and that each icon links to its job
   on GitHub. The sentence that each box links to GitHub (`docs/server.md:1049-1050`) goes.
-- [ ] "Updates With No Reload" names the details among the parts that an update changes, with the right number of
+- [x] "Updates With No Reload" names the details among the parts that an update changes, with the right number of
   parts, and says that an update keeps the selection. "The Page of a Commit" names the two addresses.
-- [ ] "The Board" of `docs/design.md` says that the details of a selected run or job come from the address of the page,
+- [x] "The Board" of `docs/design.md` says that the details of a selected run or job come from the address of the page,
   with no script.
 
 **Affected Files/Modules:**

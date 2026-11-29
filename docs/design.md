@@ -442,8 +442,10 @@ touches. So the page shows only what the rules of the page let its viewer see. P
 time zone of the viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The switch "Show
 how links are found" needs no script either: a checkbox and CSS rules of its id show the labels of the lines and the
 key lines of the boxes of jobs. The controls "Show" choose the graph or the timeline of a commit with no script:
-radio buttons and CSS rules of their ids hide one of the two. The board has no
-build step for the frontend: htmx, its SSE extension and the script of the board come from the binary.
+radio buttons and CSS rules of their ids hide one of the two. The details of a selected run or job come from the
+address of the page, with no script: each box of the graph links to the address of its details, and that link loads
+the page. The board has no build step for the frontend: htmx, its SSE extension and the script of the board come from
+the binary.
 
 [prototype/board.html](prototype/board.html) is a prototype of the board, with made-up data for an example
 repository. Open the file in a browser to try the views.

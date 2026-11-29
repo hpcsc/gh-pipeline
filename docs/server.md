@@ -895,7 +895,9 @@ The heading of the list names the shown branch, for example "Pushes to main". Th
 default branch shows no push, and says that the board holds no commit of this branch yet: the store keeps the commits
 of the default branch only. The page of the repository with such a branch selects no commit. The open pull requests show
 under the list for every branch, and each row links to the page of its head commit with the shown branch in the
-address. The list of repositories, the environments page and the links of the graph name no branch.
+address. Each link of the graph to the details of a run or a job keeps the shown branch too, as
+[The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. The list of repositories, the environments page
+and the links to GitHub name no branch.
 
 The selector needs no script. It stands outside the parts that an update swaps, so an open selector stays open, and it
 shows the branches of the time of the page. The keep of a branch sends no update, so a new branch shows at the next load
@@ -964,16 +966,20 @@ again the commits behind of the live deployments of a branch whose newest commit
 after the next pass of the poll that reads the repository: a pass of 20 repositories whose reads take a second each
 shows a change within 60 seconds while the poll waits 15 seconds between two passes, as
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
-carries no data. On each update, the page fetches the page of the commit that it shows, or the page of the repository
-when it shows no commit, with the rules of the page. The fetch keeps the `branch` of the address, so the page keeps its
-shown branch. Then it changes six parts: the message of a problem with the token
-of `gh`, which only the local mode shows, the list of pushes and open pull requests, the header of the selected commit,
-the graph, the timeline, and the other runs on the SHA. The list holds the Live chips. It also takes from the fetched page the address that it fetches on the next
+carries no data. On each update, the page fetches the address of the run or the job that it selects, the page of the
+commit that it shows when it selects no run and no job, or the page of the repository when it shows no commit, with the
+rules of the page. The fetch keeps the `branch` of the address, so the page keeps its shown branch. Then it changes
+seven parts: the message of a problem with the token of `gh`, which only the local mode shows, the list of pushes and
+open pull requests, the header of the selected commit, the graph, the timeline, the details of the selected run or job,
+and the other runs on the SHA. The list holds the Live chips. It also takes from the fetched page the address that it fetches on the next
 update. The environments page fetches its own address and changes its own parts, as
 [The Environments Page](#the-environments-page) tells.
 
 - The selected commit stays the commit that the page shows, and its row stays marked. A new push shows at the top of
   the list. A page that shows no commit shows the newest push, selected, when the first push comes.
+- The selected run or job stays selected, and its box stays marked, because the page fetches the address of the
+  selection. An answer of 404 to that fetch, for example for a job of an attempt that a re-run replaced, changes
+  nothing on the page.
 - The zoom, the switch "Show how links are found" and the scroll of the graph stay, because an update does not change
   the zoom controls, the switch or the frame. A selected commit that gets its first run shows its graph, fitted.
 - The choice of the controls "Show", the graph or the timeline, stays, because an update does not change the
@@ -1029,7 +1035,10 @@ that.
 The page `/repositories/{owner}/{name}/commits/{sha}`, for example
 `https://board.example.com/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b`, shows the
 page of the repository with that commit selected. The page of the repository selects the newest push. A repository with
-no commit of the default branch in the store selects no commit.
+no commit of the default branch in the store selects no commit. The page
+`/repositories/{owner}/{name}/commits/{sha}/runs/{run ID}` selects a run of that commit, and the page
+`/repositories/{owner}/{name}/commits/{sha}/jobs/{job ID}` selects a box of jobs, as
+[The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells.
 
 Each row of the pushes and of the open pull requests links to the page of its commit, and the row of the selected
 commit is marked. An older commit of a push has no row of its own, and neither has a commit older than the 50 newest
@@ -1061,7 +1070,7 @@ The selected commit shows:
   the time runs to the time of the page, as "Running for", and counts up each second.
 - The number of runs and the number of their jobs.
 
-A commit with no run shows that GitHub has no workflow run for it, no graph and no timeline.
+A commit with no run shows that GitHub has no workflow run for it, no graph, no timeline and no details.
 
 The pipeline of a commit holds the runs of the commit and their downstream runs at every depth. The page gives each
 `workflow_run` run the upstream workflows of the workflow file that the store keeps for it, and finds its upstream run
@@ -1069,7 +1078,7 @@ with the rule of `gh pipeline`, as [The Upstream Run](cli.md#the-upstream-run) t
 `workflow_run` run whose file the store does not hold, or whose file is not YAML, has no upstream workflows, so it has
 no upstream run, unless its run name names a run of the commit that GitHub created before it. The other runs on the
 SHA, for example a `schedule` run, are not in the pipeline: they do not count for the header, and they show in a list
-under the graph and the timeline, as [Other Runs on This SHA](#other-runs-on-this-sha) tells.
+under the graph, the timeline and the details, as [Other Runs on This SHA](#other-runs-on-this-sha) tells.
 
 The overall state of a pipeline comes from the state of each of its runs:
 
@@ -1122,10 +1131,14 @@ The graph shows:
   more than one job shows the name of its job in the YAML with each `${{ … }}` taken out, or its key when that leaves
   no name, the number of its jobs, and the icon of the state of each job, in rows in the order of the run. The title of each icon gives the name of the job and its matrix
   values.
-- Each box of a run links to the page of the run on GitHub, where the logs are. Each box of one job, and each icon in
-  a box of more than one job, links to the page of the job: the address of its run, `/job/`, and the ID of the job.
-- A name too long for its box is cut, with "…" at the end. The whole name shows as the title of the box, which the
-  browser shows when the pointer is on the box.
+- Each box of a run links to the details of its run, as
+  [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. The link ↗ at the top right of the box opens
+  the page of the run on GitHub, where the logs are. The box of one job, and the name and the count of a box of more
+  than one job, link to the details of the box. Each icon in a box of more than one job links to the page of its job
+  on GitHub: the address of its run, `/job/`, and the ID of the job.
+- A name too long for its box is cut, with "…" at the end. The name of a run is cut at 21 columns, so that it ends
+  before the link ↗. The whole name shows as the title of the box, which the browser shows when the pointer is on the
+  box.
 
 The server draws the graph as SVG. The graph opens fitted to the width of the page: a graph wider than the page
 shrinks to it, and a narrower graph keeps its size. The controls "Zoom" above the graph set the zoom to Fit, or to
@@ -1226,26 +1239,91 @@ The timeline puts each run and job of the pipeline on one time axis:
 - The column at the right shows the run time or the status of each row, as the boxes of the graph do. The run time of
   a run or a job in progress counts up each second.
 - A name too long for its column is cut, with "…" at the end. The whole name shows as the title of the row.
-- The rows link to nothing: the graph links each run and job to GitHub. The timeline shows no wait between two runs, no
-  label of a link and no line between two rows. The controls "Zoom" apply to the graph only.
+- The rows link to nothing: the graph and the details link each run and job to GitHub. The timeline shows no wait
+  between two runs, no label of a link and no line between two rows. The controls "Zoom" apply to the graph only.
 
 The timeline fits the width of the page. A page narrower than the least width of the timeline, 600 pixels, scrolls it
 sideways inside its frame, and the page around it does not get wider. Between two updates, the bars and the axis stay
 as the page drew them, and only the run times count up. Each update draws them again, to the time of that update.
+
+### The Details of a Run or a Job
+
+Under the graph and the timeline, the details show one run or one box of jobs that the viewer selects in the graph.
+The address of the page names the selection:
+
+- `/repositories/{owner}/{name}/commits/{sha}/runs/{run ID}`, for example
+  `https://board.example.com/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b/runs/30433702`,
+  selects the box of that run.
+- `/repositories/{owner}/{name}/commits/{sha}/jobs/{job ID}` selects the box of jobs that holds that job. The ID of any
+  job of a box of more than one job selects that box.
+
+The box of each run, the box of one job, and the name and the count of a box of more than one job link to these
+addresses, as [The Graph](#the-graph) tells. Each link keeps the `branch` of the address of the page. The page of a
+selection is the page of its commit, with the box of the selection marked. The same viewers can open it as the page of
+the commit, as [The Page of a Commit](#the-page-of-a-commit) tells. The ID must be the ID of a run of the pipeline at
+every depth, or of a job of such a run. Any other ID gets the answer 404 with no data of the commit, with the message
+"The board holds no run with this ID on this commit." or "The board holds no job with this ID on this commit.". So
+does an ID that is not a number, the ID of an other run on the SHA or of one of its jobs, and the ID of a run or a job
+of another commit. A page of a commit with a graph and no selection shows a hint in the place of the details: select
+the box of a run or a job in the graph to see its details. A commit with no run shows no details.
+
+The details of a run show the icon of its state, the name of its workflow, the word of its state, and a link "Open on
+GitHub" to the run. Then they tell why the run started:
+
+- For a run with an upstream run, the name of the workflow of the upstream run and "run" with its ID, as a link to the
+  details of that run. Then its attempt when it is above 1, its state, and, when it completed, the time of the board
+  when it ended. Under it, the wait after the upstream run: the time from the end of the upstream run to the time that
+  GitHub created the run, in the format of a run time. An upstream run that has not completed, or that ended after
+  GitHub created the run, gives no wait. Under the wait, the marks of the link that `gh pipeline` prints: `exact`,
+  `derived`, or `derived` and `earlier attempt`, as [The Upstream Run](cli.md#the-upstream-run) tells. A run of the
+  rule earlier attempt shows no wait.
+- For any other run, its event, for example `push` or `workflow_dispatch`, and the login of the person who started it.
+  A `workflow_run` run with no upstream run on the commit also shows the mark `upstream run not found`.
+
+The details of a box of jobs show the icon of the state of its job when the box holds one job, and the name of the box.
+Then they show:
+
+- The name of the workflow of its run, as a link to the details of the run.
+- Its YAML key, as `jobs.` and the key, or "no YAML key found".
+- The `needs` of its YAML job: each key that it needs, in the order of the YAML job, at most 10 of them and then `and N
+  more`, or "none" when it needs no job. This is the bound of the key line of the box, as [The Graph](#the-graph) tells.
+  A box with no YAML key shows no `needs`.
+- A row for each job of the box, in the order of the run, with the icon of its state, its name as a link to the job on
+  GitHub, its matrix values and its environment. A job with no matrix values, or no environment, shows "–" there. The
+  environment is the one that the board finds in the workflow file of the run. The board reads no reusable workflow
+  file, so a job whose environment comes from an input of its caller job shows no environment.
+- In each row, the start of the job as a time of the board, its wait for a runner and its run time. The wait is the
+  time from the time that GitHub created the job to its start, in the format of a run time, as the timeline shows it.
+  A job that has not started, a skipped job, and a job that GitHub gave with no start time show "–" for the start. A
+  skipped job, a job that GitHub gave with no creation time, and a job that started before its creation show "–" for
+  the wait. The run time is the run time or the status of the job, as its box shows it. The wait of a queued job and
+  the run time of a job in progress count up each second. A table wider than the page scrolls sideways inside its
+  frame.
+
+Each clock time of the details is a time of the board, in the time zone of the viewer, as [The Graph](#the-graph)
+tells. The details show no logs, no steps and no annotations of a job: their links to GitHub open them.
+
+A selection is a link that loads the page, and the page runs no script for it. So the zoom, the switch "Show how links
+are found" and the controls "Show" go back to their defaults, as at each selection of a commit. The details stand
+outside the wrapper of the graph and the timeline, so the details show with the graph and with the timeline. An update
+keeps the selection, as [Updates With No Reload](#updates-with-no-reload) tells. The page shows no earlier attempt of a
+run: the details of a run show the attempt of the upstream run that the store holds, which is its newest attempt. The
+store holds no job of an earlier attempt, so the address of such a job gets 404. After a re-run, the jobs of the new
+attempt have new IDs. The output of `gh pipeline` stays the same.
 
 ### Other Runs on This SHA
 
 GitHub runs some events on the newest commit of the default branch, not on the commit that the event is about: a
 comment on a pull request, a schedule, and some GitHub features. These runs have the SHA of the commit, but the commit
 did not start them, as [Other Runs on This SHA](cli.md#other-runs-on-this-sha) in the CLI tells. They get no box on the
-graph and no row on the timeline. Under the graph and the timeline, the list "Other runs on this SHA" shows each of
-them, and each run downstream of one, with:
+graph, no row on the timeline and no details. Under the graph, the timeline and the details, the list "Other runs on
+this SHA" shows each of them, and each run downstream of one, with:
 
 - The icon of its state, the name of its workflow and its event.
 - A link "Open on GitHub" to the page of the run.
 
 A commit with no other run shows no list. A commit with only other runs shows that GitHub has no workflow run for it,
-no graph, no timeline, and the list.
+no graph, no timeline, no details, and the list.
 
 ## The Environments Page
 
