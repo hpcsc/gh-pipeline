@@ -46,19 +46,19 @@ func environmentsOf(ofOneEnvironment []Deployment) []Environment {
 	var environments []Environment
 	for _, newestFirst := range groupsOf(read, func(d Deployment) string { return d.MatrixValues }) {
 		matrixValues := newestFirst[0].MatrixValues
-		otherMatrixValuesSucceeded := slices.ContainsFunc(ofOneEnvironment, func(d Deployment) bool {
+		succeededElsewhere := slices.ContainsFunc(ofOneEnvironment, func(d Deployment) bool {
 			return (d.JobToRead || d.MatrixValues != matrixValues) && d.succeeded()
 		})
-		environments = append(environments, environmentOf(newest.Environment, newestFirst, otherMatrixValuesSucceeded))
+		environments = append(environments, environmentOf(newest.Environment, newestFirst, succeededElsewhere))
 	}
 	return environments
 }
 
-func environmentOf(name string, newestFirst []Deployment, otherMatrixValuesSucceeded bool) Environment {
+func environmentOf(name string, newestFirst []Deployment, succeededElsewhere bool) Environment {
 	environment := Environment{Name: name, MatrixValues: newestFirst[0].MatrixValues}
 	live := slices.IndexFunc(newestFirst, func(d Deployment) bool {
 		// GitHub marks a successful deployment inactive when another deployment of its environment succeeds
-		return d.succeeded() || otherMatrixValuesSucceeded && d.inactive()
+		return d.succeeded() || succeededElsewhere && d.inactive()
 	})
 	if live >= 0 {
 		environment.Live = &newestFirst[live]
