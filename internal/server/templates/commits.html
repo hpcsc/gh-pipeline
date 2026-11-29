@@ -96,7 +96,9 @@
   .timeline .axis .bar { height: 22px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
   .timeline .tick { position: absolute; bottom: 4px; transform: translateX(-50%); font-size: 11px; line-height: 1; color: var(--muted); white-space: nowrap; }
   .timeline .tick::after { content: ""; position: absolute; left: 50%; bottom: -5px; height: 4px; border-left: 1px solid var(--line); }
-  .timeline .run-part { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; }
+  .timeline .run-part, .timeline .wait-part { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; }
+  .timeline .wait-part { background: repeating-linear-gradient(135deg, #8c959f 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px #afb8c1; }
+  .timeline .note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
   .timeline .success { color: #1a7f37; }
   .timeline .failure { color: var(--alert); }
   .timeline .in-progress, .timeline .queued { color: #9a6700; }
@@ -205,8 +207,9 @@
 <div class="timeline-frame"><div id="timeline">{{with .Selected}}{{if .RunCount}}{{with .Timeline}}<div class="timeline">
 <div class="row axis"><span class="name"><time datetime="{{.Start.Datetime}}">{{.Start.Text}}</time></span><span class="bar">{{range .Ticks}}<span class="tick" style="left: {{.Left}}%">{{.Text}}</span>{{end}}</span><span class="time"></span></div>
 {{range .RunBars}}<div class="row run-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
-{{range .JobBars}}<div class="row job-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
-{{end}}{{end}}</div>{{end}}{{end}}{{end}}</div></div>
+{{range .JobBars}}<div class="row job-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{with .WaitPart}}<span class="wait-part" style="left: {{.Left}}%; width: {{.Width}}%" title="{{.Title}}"></span>{{end}}{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
+{{end}}{{end}}<p class="note">The hatched part of the bar of a job is the wait for a runner, and the solid part is the run time.</p>
+</div>{{end}}{{end}}{{end}}</div></div>
 </div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>

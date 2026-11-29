@@ -110,7 +110,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Show the wait of each job for a runner as the first part of its bar",
       "language": "Go",
       "testable": true,

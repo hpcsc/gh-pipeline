@@ -2647,6 +2647,8 @@ jobs:
 
 				page := getAs(board, "/repositories/octo-org/payments", viewer)
 
+				body := page.Body.String()
+				rows := timelineRowsOf(t, body)
 				require.Equal(t, []string{
 					"CI: success 0.0–10.0",
 					"build: failure 0.0–7.5",
@@ -2654,7 +2656,12 @@ jobs:
 					"production: in-progress 79.2–100.0",
 					"smoke: no run part",
 					"docs: no run part",
-				}, runPartsOf(timelineRowsOf(t, page.Body.String())))
+				}, runPartsOf(rows))
+				for _, row := range rows {
+					if row.runPart != nil {
+						require.Regexp(t, `\.timeline \.run-part\.`+row.runPart.class+`[^{]*\{[^}]*background: [^;]+;`, body, row.title)
+					}
+				}
 			})
 		})
 
@@ -2718,11 +2725,14 @@ jobs:
 			page := getAs(board, "/repositories/octo-org/payments", viewer)
 
 			body := page.Body.String()
-			var titles []string
+			var namesAndTitles []string
 			for _, row := range timelineRowsOf(t, body) {
-				titles = append(titles, row.title)
+				namesAndTitles = append(namesAndTitles, row.name+" | "+row.title)
 			}
-			require.Equal(t, []string{"Deploy the payment service to production", "Migrate the database of the ledger"}, titles)
+			require.Equal(t, []string{
+				"Deploy the payment service to production | Deploy the payment service to production",
+				"Migrate the database of the ledger | Migrate the database of the ledger",
+			}, namesAndTitles)
 			require.Regexp(t, `\.timeline \.name \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;`, body)
 		})
 
@@ -2752,6 +2762,85 @@ jobs:
 			body := page.Body.String()
 			require.Contains(t, body, "GitHub has no workflow run for this commit")
 			require.Equal(t, `<div id="timeline"></div>`, partOf(t, body, "timeline"))
+		})
+
+		t.Run("the bar of a job that waited for a runner shows a wait part from its creation to its start, where its run part starts, with the title waited and the wait in the format of a run time", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started.Add(30*time.Second), started.Add(10*time.Minute)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(3 * time.Minute), EndedAt: started.Add(5 * time.Minute)},
+				{ID: 86201102, Name: "test", Status: "completed", Conclusion: "success", CreatedAt: started.Add(5 * time.Minute), StartedAt: started.Add(5*time.Minute + 45*time.Second), EndedAt: started.Add(9 * time.Minute)},
+			}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			rows := timelineRowsOf(t, page.Body.String())
+			require.Equal(t, []string{
+				"CI: no wait part",
+				"build: 10.0–30.0, waited 2m 00s for a runner",
+				"test: 50.0–57.5, waited 45s for a runner",
+			}, waitPartsOf(rows))
+			require.Equal(t, []string{"CI: success 5.0–100.0", "build: success 30.0–50.0", "test: success 57.5–90.0"}, runPartsOf(rows))
+		})
+
+		t.Run("a queued job shows only its wait part, which ends at the end of the axis", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board, viewer := boardWithPayments(t, dataFolder)
+				now := time.Now()
+				deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+				deploy.CreatedAt, deploy.StartedAt = now.Add(-10*time.Minute), now.Add(-10*time.Minute)
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201101, Name: "staging", Status: "in_progress", CreatedAt: now.Add(-10 * time.Minute), StartedAt: now.Add(-9 * time.Minute)},
+					{ID: 86201102, Name: "production", Status: "queued", CreatedAt: now.Add(-2 * time.Minute)},
+				}
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, nil))
+
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+				rows := timelineRowsOf(t, page.Body.String())
+				require.Equal(t, []string{"Deploy: no wait part", "staging: 0.0–10.0, waited 1m 00s for a runner", "production: 80.0–100.0, waited 2m 00s for a runner"}, waitPartsOf(rows))
+				require.Equal(t, []string{"Deploy: in-progress 0.0–100.0", "staging: in-progress 10.0–100.0", "production: no run part"}, runPartsOf(rows))
+			})
+		})
+
+		t.Run("a job that the store kept with no creation time and a skipped job show no wait part", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started, started.Add(10*time.Minute)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: started.Add(time.Minute), EndedAt: started.Add(4 * time.Minute)},
+				{ID: 86201102, Name: "docs", Status: "completed", Conclusion: "skipped", CreatedAt: started.Add(4 * time.Minute), StartedAt: started.Add(5 * time.Minute), EndedAt: started.Add(5 * time.Minute)},
+				{ID: 86201103, Name: "test", Status: "completed", Conclusion: "success", CreatedAt: started.Add(4 * time.Minute), StartedAt: started.Add(6 * time.Minute), EndedAt: started.Add(10 * time.Minute)},
+			}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			require.Equal(t, []string{"CI: no wait part", "build: no wait part", "docs: no wait part", "test: 40.0–60.0, waited 2m 00s for a runner"}, waitPartsOf(timelineRowsOf(t, page.Body.String())))
+		})
+
+		t.Run("the wait part has a hatched pattern that no class of a state has, and a note under the timeline says that the hatched part is the wait for a runner and the solid part is the run time", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			board, viewer := boardWithPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started, started.Add(10*time.Minute)
+			ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started.Add(time.Minute), EndedAt: started.Add(4 * time.Minute)}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci}, nil))
+
+			page := getAs(board, "/repositories/octo-org/payments", viewer)
+
+			body := page.Body.String()
+			require.Regexp(t, `\.timeline \.wait-part \{[^}]*background: repeating-linear-gradient\(`, body)
+			require.NotRegexp(t, `\.timeline \.run-part[^{]*\{[^}]*repeating-linear-gradient`, body)
+			require.NotRegexp(t, `\.wait-part\.`, body)
+			timeline := partOf(t, body, "timeline")
+			require.Contains(t, timeline, `<span class="wait-part" `)
+			require.True(t, strings.HasSuffix(textOf(timeline), "The hatched part of the bar of a job is the wait for a runner, and the solid part is the run time."), textOf(timeline))
 		})
 
 		t.Run("above the graph, the controls Show have Graph on and Timeline off, each a radio button with its label", func(t *testing.T) {
@@ -3551,10 +3640,12 @@ func drawingOf(t *testing.T, graph string) drawing {
 }
 
 type timelineRow struct {
-	kind    string
-	title   string
-	text    string
-	runPart *timelinePart
+	kind     string
+	title    string
+	name     string
+	text     string
+	waitPart *timelinePart
+	runPart  *timelinePart
 }
 
 type timelinePart struct {
@@ -3568,6 +3659,12 @@ func timelineRowsOf(t *testing.T, page string) []timelineRow {
 	var rows []timelineRow
 	for _, row := range regexp.MustCompile(`(?s)<div class="row (run|job)-row" title="([^"]*)">(.*?)</div>`).FindAllStringSubmatch(partOf(t, page, "timeline"), -1) {
 		shown := timelineRow{kind: row[1], title: html.UnescapeString(row[2]), text: textOf(row[3])}
+		if name := regexp.MustCompile(`<span class="name"><span class="[a-z-]+">[^<]*</span> ([^<]*)</span>`).FindStringSubmatch(row[3]); name != nil {
+			shown.name = html.UnescapeString(name[1])
+		}
+		if part := regexp.MustCompile(`<span class="wait-part" style="left: ([0-9.]+)%; width: ([0-9.]+)%" title="([^"]*)"></span>`).FindStringSubmatch(row[3]); part != nil {
+			shown.waitPart = &timelinePart{left: percentIn(t, part[1]), width: percentIn(t, part[2]), title: html.UnescapeString(part[3])}
+		}
 		if part := regexp.MustCompile(`<span class="run-part ([a-z-]+)" style="left: ([0-9.]+)%; width: ([0-9.]+)%" title="([^"]*)"></span>`).FindStringSubmatch(row[3]); part != nil {
 			shown.runPart = &timelinePart{class: part[1], left: percentIn(t, part[2]), width: percentIn(t, part[3]), title: html.UnescapeString(part[4])}
 		}
@@ -3592,6 +3689,18 @@ func runPartsOf(rows []timelineRow) []string {
 			continue
 		}
 		parts = append(parts, fmt.Sprintf("%s: %s %.1f–%.1f", row.title, row.runPart.class, row.runPart.left, row.runPart.left+row.runPart.width))
+	}
+	return parts
+}
+
+func waitPartsOf(rows []timelineRow) []string {
+	var parts []string
+	for _, row := range rows {
+		if row.waitPart == nil {
+			parts = append(parts, row.title+": no wait part")
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s: %.1f–%.1f, %s", row.title, row.waitPart.left, row.waitPart.left+row.waitPart.width, row.waitPart.title))
 	}
 	return parts
 }

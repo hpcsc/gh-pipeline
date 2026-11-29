@@ -62,19 +62,22 @@ func newShownRunBar(bar layout.RunBar, now time.Time) shownRunBar {
 }
 
 type shownJobBar struct {
-	Name    string
-	State   shownState
-	RunPart *shownBarPart
-	RunTime shownDuration
+	Name     string
+	State    shownState
+	WaitPart *shownBarPart
+	RunPart  *shownBarPart
+	RunTime  shownDuration
 }
 
 func newShownJobBar(bar layout.JobBar, now time.Time) shownJobBar {
+	wait, _ := bar.Job.WaitTime(now)
 	runTime, _ := bar.Job.RunTime(now)
 	return shownJobBar{
-		Name:    bar.Job.Name,
-		State:   shownStates[bar.Job.State()],
-		RunPart: newShownBarPart(bar.RunPart, "run time "+text.Duration(runTime)),
-		RunTime: newShownJobRunTime(bar.Job, now),
+		Name:     bar.Job.Name,
+		State:    shownStates[bar.Job.State()],
+		WaitPart: newShownBarPart(bar.WaitPart, "waited "+text.Duration(wait)+" for a runner"),
+		RunPart:  newShownBarPart(bar.RunPart, "run time "+text.Duration(runTime)),
+		RunTime:  newShownJobRunTime(bar.Job, now),
 	}
 }
 

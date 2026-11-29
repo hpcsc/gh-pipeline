@@ -311,12 +311,12 @@ to the end of the axis while it waits, in a pattern apart from the color of each
 tells what each part shows.
 
 **Acceptance Criteria:**
-- [ ] The bar of a job that waited for a runner shows a wait part that ends where its run part starts, with the title
+- [x] The bar of a job that waited for a runner shows a wait part that ends where its run part starts, with the title
   "waited <wait> for a runner", where the wait has the format of a run time.
-- [ ] A queued job shows only its wait part, which ends at the end of the axis.
-- [ ] A job that the store kept with no creation time, and a skipped job, show no wait part.
-- [ ] The wait part has a pattern that no class of a state has.
-- [ ] Under the timeline, a note says that the hatched part is the wait for a runner and the solid part is the run
+- [x] A queued job shows only its wait part, which ends at the end of the axis.
+- [x] A job that the store kept with no creation time, and a skipped job, show no wait part.
+- [x] The wait part has a pattern that no class of a state has.
+- [x] Under the timeline, a note says that the hatched part is the wait for a runner and the solid part is the run
   time.
 
 **Affected Files/Modules:**
