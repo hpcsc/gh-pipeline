@@ -73,8 +73,7 @@ func (d Deployment) fromBranch() bool {
 }
 
 func (d Deployment) EnvironmentKey() string {
-	// GitHub matches the names of environments with no regard to case
-	return strings.ToLower(d.Environment)
+	return Environment{Name: d.Environment}.nameKey()
 }
 
 func (d Deployment) succeeded() bool {

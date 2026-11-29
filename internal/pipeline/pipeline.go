@@ -3,7 +3,6 @@ package pipeline
 import (
 	"cmp"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -181,7 +180,7 @@ func (p Pipeline) ReachedEnvironments() []ReachedEnvironment {
 	var reached []ReachedEnvironment
 	for _, job := range endedLastFirst {
 		environment, _ := job.EnvironmentWithMatrixValues()
-		key := nameAndMatrixValues{strings.ToLower(environment.Name), environment.MatrixValues}
+		key := nameAndMatrixValues{environment.nameKey(), environment.MatrixValues}
 		if found[key] {
 			continue
 		}
@@ -192,7 +191,7 @@ func (p Pipeline) ReachedEnvironments() []ReachedEnvironment {
 	slices.SortFunc(reached, func(a, b ReachedEnvironment) int {
 		return cmp.Or(
 			cmp.Compare(a.TimeToReach, b.TimeToReach),
-			cmp.Compare(strings.ToLower(a.Environment.Name), strings.ToLower(b.Environment.Name)),
+			cmp.Compare(a.Environment.nameKey(), b.Environment.nameKey()),
 			cmp.Compare(a.Environment.MatrixValues, b.Environment.MatrixValues),
 		)
 	})

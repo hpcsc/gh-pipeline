@@ -37,6 +37,11 @@ func (e Environment) NameWithMatrixValues() string {
 	return e.Name + " · " + e.MatrixValues
 }
 
+func (e Environment) nameKey() string {
+	// GitHub matches the names of environments with no regard to case
+	return strings.ToLower(e.Name)
+}
+
 func environmentsOf(ofOneEnvironment []Deployment) []Environment {
 	read := slices.DeleteFunc(slices.Clone(ofOneEnvironment), func(d Deployment) bool { return d.JobToRead })
 	if len(read) == 0 {
