@@ -725,6 +725,42 @@ func TestWrite(t *testing.T) {
 	})
 }
 
+func TestUpstreamMarks(t *testing.T) {
+	t.Run("a run whose run name names its upstream run has the mark exact", func(t *testing.T) {
+		deploy := pipeline.Run{WorkflowName: "Deploy", RunName: "Deploy after run 30433642", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, Rule: pipeline.NamedInRunName}
+
+		require.Equal(t, []string{"exact"}, text.UpstreamMarks(deploy))
+	})
+
+	t.Run("a run of the rule ended last has the mark derived, also when its run name names a run that is not of the commit", func(t *testing.T) {
+		deploy := pipeline.Run{WorkflowName: "Deploy", RunName: "Deploy after run 99", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, Rule: pipeline.EndedLast}
+
+		require.Equal(t, []string{"derived"}, text.UpstreamMarks(deploy))
+	})
+
+	t.Run("a run of the rule earlier attempt has the mark derived, then the mark earlier attempt", func(t *testing.T) {
+		notify := pipeline.Run{WorkflowName: "Notify", RunName: "Notify", Event: "workflow_run", Status: "completed", Conclusion: "skipped", Attempt: 1, Rule: pipeline.EarlierAttempt}
+
+		require.Equal(t, []string{"derived", "earlier attempt"}, text.UpstreamMarks(notify))
+	})
+
+	t.Run("a workflow_run run with no upstream run has the mark upstream run not found", func(t *testing.T) {
+		deploy := pipeline.Run{WorkflowName: "Deploy", RunName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "failure", Attempt: 2}
+
+		require.Equal(t, []string{"upstream run not found"}, text.UpstreamMarks(deploy))
+	})
+
+	t.Run("a run with another event has no mark", func(t *testing.T) {
+		for _, event := range []string{"push", "pull_request", "workflow_dispatch", "schedule"} {
+			t.Run(event, func(t *testing.T) {
+				ci := pipeline.Run{WorkflowName: "CI", RunName: "CI after run 30433642", Event: event, Status: "completed", Conclusion: "success", Attempt: 1}
+
+				require.Empty(t, text.UpstreamMarks(ci))
+			})
+		}
+	})
+}
+
 func firstLine(out string) string {
 	line, _, _ := strings.Cut(out, "\n")
 	return line

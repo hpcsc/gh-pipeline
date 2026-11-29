@@ -64,17 +64,7 @@ func runLine(run pipeline.Run, depth int, now time.Time) string {
 	if run.Attempt > 1 {
 		fields = append(fields, fmt.Sprintf("attempt %d", run.Attempt))
 	}
-	switch run.Rule {
-	case pipeline.NamedInRunName:
-		fields = append(fields, "exact")
-	case pipeline.EndedLast:
-		fields = append(fields, "derived")
-	case pipeline.EarlierAttempt:
-		fields = append(fields, "derived", "earlier attempt")
-	}
-	if run.UpstreamNotFound() {
-		fields = append(fields, "upstream run not found")
-	}
+	fields = append(fields, UpstreamMarks(run)...)
 	if run.Manual() {
 		fields = append(fields, "manual run by "+run.Actor)
 	}
@@ -85,6 +75,21 @@ func runLine(run pipeline.Run, depth int, now time.Time) string {
 		indent = strings.Repeat(" ", 4*depth-2) + "└ "
 	}
 	return indent + strings.Join(fields, "  ") + "\n"
+}
+
+func UpstreamMarks(run pipeline.Run) []string {
+	switch {
+	case run.Rule == pipeline.NamedInRunName:
+		return []string{"exact"}
+	case run.Rule == pipeline.EndedLast:
+		return []string{"derived"}
+	case run.Rule == pipeline.EarlierAttempt:
+		return []string{"derived", "earlier attempt"}
+	case run.UpstreamNotFound():
+		return []string{"upstream run not found"}
+	default:
+		return nil
+	}
 }
 
 func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {

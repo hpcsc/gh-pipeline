@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Add the wait of a run after its upstream run, and share the marks of that link",
       "language": "Go",
       "testable": true,
@@ -67,7 +67,10 @@
         "internal/server/commits_view_test.go:2033-2060",
         "internal/server/commits_view_test.go:2338-2340"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/commits_view.go",
         "internal/server/templates/commits.html",
@@ -92,7 +95,9 @@
         "internal/layout/graph.go:47-55",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/server/commits_view.go",
         "internal/server/templates/commits.html",
@@ -113,7 +118,9 @@
         "docs/design.md:61-79",
         "docs/design.md:437-463"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

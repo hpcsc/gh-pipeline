@@ -146,6 +146,63 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("wait after the upstream run", func(t *testing.T) {
+		t.Run("a run that GitHub created after its upstream run ended has the wait from that end to its creation", func(t *testing.T) {
+			ci := pipeline.Run{ID: 30433642, Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
+			deploy := pipeline.Run{ID: 30433650, Event: "workflow_run", Status: "queued", CreatedAt: started.Add(6*time.Minute + 4*time.Second)}
+
+			wait, ok := deploy.UpstreamWaitTime(ci)
+
+			require.True(t, ok)
+			require.Equal(t, 4*time.Second, wait)
+		})
+
+		t.Run("a run that GitHub created at the end of its upstream run has a wait of 0", func(t *testing.T) {
+			ci := pipeline.Run{ID: 30433642, Status: "completed", Conclusion: "failure", CreatedAt: started, StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
+			deploy := pipeline.Run{ID: 30433650, Event: "workflow_run", Status: "queued", CreatedAt: started.Add(6 * time.Minute)}
+
+			wait, ok := deploy.UpstreamWaitTime(ci)
+
+			require.True(t, ok)
+			require.Equal(t, time.Duration(0), wait)
+		})
+
+		t.Run("a run has no wait after an upstream run that has not completed, also when GitHub gives the upstream run an end before the creation of the run", func(t *testing.T) {
+			for _, status := range []string{"in_progress", "queued", "waiting"} {
+				t.Run(status, func(t *testing.T) {
+					ci := pipeline.Run{ID: 30433642, Status: status, CreatedAt: started, StartedAt: started, EndedAt: started.Add(time.Minute)}
+					deploy := pipeline.Run{ID: 30433650, Event: "workflow_run", Status: "queued", CreatedAt: started.Add(6 * time.Minute)}
+
+					_, ok := deploy.UpstreamWaitTime(ci)
+
+					require.False(t, ok)
+				})
+			}
+		})
+
+		t.Run("a run has no wait after an upstream run that ended after GitHub created the run", func(t *testing.T) {
+			ci := pipeline.Run{ID: 30433642, Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(6*time.Minute + time.Second)}
+			deploy := pipeline.Run{ID: 30433650, Event: "workflow_run", Status: "queued", CreatedAt: started.Add(6 * time.Minute)}
+
+			_, ok := deploy.UpstreamWaitTime(ci)
+
+			require.False(t, ok)
+		})
+
+		t.Run("a run of the rule earlier attempt has no wait after the attempt of its upstream run that the pipeline holds, because that attempt ended after GitHub created the run", func(t *testing.T) {
+			ci := pipeline.Run{ID: 30433642, WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 2, CreatedAt: started, StartedAt: started.Add(20 * time.Minute), EndedAt: started.Add(26 * time.Minute)}
+			deploy := pipeline.Run{ID: 30433650, WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, UpstreamWorkflows: []string{"CI"}, CreatedAt: started.Add(6 * time.Minute)}
+
+			p := pipeline.New(pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}, []pipeline.Run{ci, deploy}, nil)
+			upstream := p.Runs[0]
+			downstream := upstream.Downstream[0]
+			_, ok := downstream.UpstreamWaitTime(upstream)
+
+			require.Equal(t, pipeline.EarlierAttempt, downstream.Rule)
+			require.False(t, ok)
+		})
+	})
+
 	t.Run("job address", func(t *testing.T) {
 		t.Run("a job of a run has the address of the run, /job/ and the ID of the job", func(t *testing.T) {
 			run := pipeline.Run{ID: 30433701, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433701"}

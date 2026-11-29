@@ -121,14 +121,14 @@ run. `text.UpstreamMarks` gives the marks of the link of a run to its upstream r
 board can show the same words.
 
 **Acceptance Criteria:**
-- [ ] A run that GitHub created after its upstream run ended has the wait from that end to its creation. A run created
+- [x] A run that GitHub created after its upstream run ended has the wait from that end to its creation. A run created
   at the end of its upstream run has a wait of 0.
-- [ ] A run has no wait after an upstream run that has not completed, or that ended after GitHub created the run. The
+- [x] A run has no wait after an upstream run that has not completed, or that ended after GitHub created the run. The
   attempt of an upstream run of the rule earlier attempt that the board holds is such a run.
-- [ ] `UpstreamMarks` gives `exact` for the rule named in run name, `derived` for the rule ended last, `derived` and
+- [x] `UpstreamMarks` gives `exact` for the rule named in run name, `derived` for the rule ended last, `derived` and
   `earlier attempt` for the rule earlier attempt, `upstream run not found` for a `workflow_run` run with no upstream
   run, and no mark for any other run.
-- [ ] `gh pipeline` prints each mark as before: the tests of `TestWrite` pass with no change of their expected output.
+- [x] `gh pipeline` prints each mark as before: the tests of `TestWrite` pass with no change of their expected output.
 
 **Affected Files/Modules:**
 - `internal/pipeline/run.go` — the wait after the upstream run

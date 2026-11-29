@@ -86,6 +86,13 @@ func (r Run) upstreamRunIDInRunName() (int64, bool) {
 	return id, err == nil
 }
 
+func (r Run) UpstreamWaitTime(upstream Run) (time.Duration, bool) {
+	if upstream.Status != "completed" || upstream.EndedAt.After(r.CreatedAt) {
+		return 0, false
+	}
+	return r.CreatedAt.Sub(upstream.EndedAt), true
+}
+
 func (r Run) UpstreamNotFound() bool {
 	return r.StartedByAnotherRun() && r.Rule == ""
 }
