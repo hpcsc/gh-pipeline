@@ -1095,3 +1095,17 @@
 - Observed: task 5 — see-the-waits-and-the-environments-of-a-commit-in-the-terminal-waits-and-times-to-environments
 - Learning: linesUnderCommitLine in text_test.go gives every line after the commit line, also the line Live after and the other runs on the SHA, so a test of the job lines that compares it fails at each change to those later lines; linesOfRuns stops at the first blank line after the runs. The audit raised four job tests that held the line Live after (round 2 of waits-and-times-to-environments).
 - Apply when: Writing or changing a TestWrite test of internal/cli/text about the run lines or the job lines, or adding a line that text.Write prints after the runs
+
+## clerk mutants makes no mutant inside a regexp literal
+- Type: constraint
+- Recorded: 2026-11-29
+- Observed: task 2 — us-012-exact-run-links
+- Learning: In exact-run-links, clerk mutants made no mutant on the line regexp.MustCompile(`after run (\d+)`) of internal/pipeline/run.go, and the audit found that every test passed with \w+ in place of \d+ (round 1, low). A character class or an anchor of a regexp is guarded only by a test row that puts the excluded character next to the match, such as 'after run 12x', checked with a proposed mutant: clerk mutants --proposals <file> --operators none.
+- Apply when: Adding or changing a regexp in gh-pipeline code, such as the text after run of a run name, a pattern of a job name or a wildcard of a workflow file, before clerk finish of the task
+
+## A deliverable that brings a rule to one screen states the gap of the other screen, and the later deliverable names that sentence
+- Type: pattern
+- Recorded: 2026-11-29
+- Observed: task 4 — us-012-exact-run-links
+- Learning: exact-run-links linked runs by the run name in gh pipeline only, so 'The Upstream Run' of docs/design.md got the sentence that the store of the board keeps no run name. The plan of board-exact-links named 'The Store' and 'The Board' of docs/design.md but not that section, so the orchestrator added decision 3 of the story to remove it. When a story brings one rule to the CLI and to the board in different deliverables, the docs criteria of the later deliverable name each docs sentence of the earlier one that states the gap.
+- Apply when: Decomposing a story of gh-pipeline into deliverables that bring one rule, link or mark to gh pipeline and to the board at different times, such as an exact link, a new state or a new mark, and writing the docs criteria of the later deliverable
