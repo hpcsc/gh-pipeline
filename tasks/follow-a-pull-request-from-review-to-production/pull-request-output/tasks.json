@@ -79,7 +79,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Document the pull request in the output",
       "language": "Markdown",
       "testable": false,

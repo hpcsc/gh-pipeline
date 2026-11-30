@@ -396,14 +396,35 @@ pull request:
 | Merged | The commit that the merge put on the base branch of the pull request: a merge commit, a squash commit or the last commit of a rebase. The deploys after the merge run on this commit. |
 | Closed with no merge | Its last head commit |
 
+The output starts with the pull request line, which names the pull request. The output of its commit comes under it,
+as for a ref of that commit. After the merge, the output names the head commit in the pull request line and the
+merge commit in the commit line:
+
 ```shell
 $ gh pipeline --pr 54
-3f2a1c9  Add a retry to the payment client
+#54  Add a retry to the payment client  merged into main  head 5e6f7a8  https://github.com/octo-org/payments/pull/54
+9b8c7d6  Add a retry to the payment client (#54)
 
-✓ CI  [pull_request]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642
-    1 ✓ build  2m 49s
-    2 ✓ test   1m 43s  after build
+✓ CI  [push]  5m 58s  https://github.com/octo-org/payments/actions/runs/30440311
+    1 ✓ build  2m 47s
+    2 ✓ test   1m 45s  after build
+  └ ✓ Deploy  [workflow_run]  6m 15s  derived  https://github.com/octo-org/payments/actions/runs/30440342
+        1 ✓ staging     2m 09s  → staging
+        2 ✓ production  3m 55s  → production  after staging
+
+Live after  staging 8m 20s  production 12m 16s
 ```
+
+- The pull request line is `#` and the number, the title, the mark and the address of the pull request, with two
+  spaces between them. The line leaves out each control character of the title, as the commit line does for a
+  subject.
+- The mark tells the state of the pull request:
+
+| The pull request | The mark | The commit line under it |
+| --- | --- | --- |
+| Open, also as a draft | `open` | Its newest head commit |
+| Merged | `merged into <base branch>  head <short SHA>`, with the short SHA of its newest head commit | The commit that the merge put on the base branch |
+| Closed with no merge | `closed` | Its last head commit |
 
 ```shell
 gh pipeline --pr 54                                           # pull request 54 of the repository of the local clone
@@ -415,8 +436,11 @@ gh pipeline https://ghe.example.com/octo-org/payments/pull/54 # a pull request o
 
 - The command reads the pull request with one call, `GET /repos/{owner}/{repo}/pulls/{number}`, before it reads the
   commit. Then it reads the pipeline of that commit as it does for a ref.
-- The output of a pull request is the output of its commit, with the same bytes as for a ref of that commit: the
-  text, the JSON document and the watch name no pull request.
+- Each output names the pull request: the text output and each refresh of `--watch` with the pull request line, and
+  the JSON document with [the `pullRequest` object](#the-fields). The rest of the output is that of a ref of the
+  commit.
+- A ref, `-R` with no ref and `HEAD` give no pull request line, and the JSON document has `"pullRequest": null`. The
+  command does not search for the pull request of a commit that a ref names.
 - `--pr` reads the pull request in the repository of the local clone, of `-R` or of `GH_REPO`. With `-R` or
   `GH_REPO`, `--pr` does not read the default branch of the repository.
 - The URL selects the repository and the host that it names, as `gh pr view <URL>` does. They win over the repository
@@ -435,8 +459,9 @@ gh pipeline https://ghe.example.com/octo-org/payments/pull/54 # a pull request o
 - A pull request from a fork has its head commit and its runs in the repository of the pull request. The command
   sends no request for the repository of the fork.
 - `--pr` and the URL work with `--json`, `--jq`, `--template` and `--watch`. The command reads the pull request and its
-  commit one time, at the start. The watch keeps that commit: a push to the pull request or its merge during the watch
-  does not move the watch to another commit.
+  commit one time, at the start. The watch keeps that commit and that read of the pull request: a push to the pull
+  request or its merge during the watch does not move the watch to another commit, and does not change the pull
+  request line or the `pullRequest` object.
 - A pull request costs one call more than a ref of its commit. With `--watch`, the command reads the pull request
   only at the start, and each refresh costs the calls of a ref.
 
@@ -486,6 +511,8 @@ Live after  staging 8m 02s  production 12m 05s
 
 - The pipeline of a refresh is the output of the command without `--watch` at the time of that read. A run that
   starts after the watch starts, for example a deploy after CI, shows at the next refresh.
+- A watch of a pull request, with `--pr` or its URL, shows the pull request line above the commit line in each
+  refresh, and in the pipeline that it writes at its end. The line keeps the mark of the read at the start.
 - In a terminal, the watch draws each refresh on the alternate screen of the terminal, in place of the refresh
   before. When the watch ends, for any reason, it leaves the alternate screen. Then it writes the pipeline of the last
   refresh one time on the normal screen, so the pipeline stays in the scrollback. The output is a terminal when the
@@ -589,13 +616,14 @@ limit. The command keeps these answers in memory for one run of the command, and
 
 ### The Pipeline as JSON
 
-`--json` prints the pipeline of the commit as one JSON document, for a script to read. The document holds the
-commit, its runs with their jobs, the link of each run to its upstream run, and the other runs on the SHA. The
-command prints the document and a newline, and nothing else, to the standard output:
+`--json` prints the pipeline of the commit as one JSON document, for a script to read. The document holds the pull
+request that selected the commit, the commit, its runs with their jobs, the link of each run to its upstream run, and
+the other runs on the SHA. The command prints the document and a newline, and nothing else, to the standard output:
 
 ```shell
 $ gh pipeline --json 3f2a1c9
 {
+  "pullRequest": null,
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Add a retry to the payment client"
@@ -680,8 +708,8 @@ A field keeps its name and its type for the life of a major version. A later rel
 add a field, and does not rename or remove one. So a script must not fail on a key that it does not know.
 
 A value that GitHub does not give, or that the command did not find, is `null`, never an empty string or a zero time.
-Each time is a string in the RFC 3339 form, in UTC, for example `2026-11-20T09:14:10Z`. A name or a subject keeps
-`<`, `>` and `&` as they are. The command reads GitHub through the HTTP client of `gh`, which shows each control
+Each time is a string in the RFC 3339 form, in UTC, for example `2026-11-20T09:14:10Z`. A name, a subject or a title
+keeps `<`, `>` and `&` as they are. The command reads GitHub through the HTTP client of `gh`, which shows each control
 character of an answer as caret text, for example `^[` for ESC, as other `gh` commands do. That client keeps tab,
 line feed, vertical tab, carriage return and DEL. Each control character that is left, also one from a workflow file
 in `yamlKey` or `environment`, is a JSON escape, for example `\t` or `\u007f`, so that the document cannot move the
@@ -691,7 +719,8 @@ The document:
 
 | Field | Type | Null when | Holds |
 | --- | --- | --- | --- |
-| `commit` | object | Never | The commit that the ref names, as a commit object |
+| `pullRequest` | object | A ref, `-R` with no ref or `HEAD` selected the commit | The pull request that selected the commit, with `--pr` or its URL, as a pull request object |
+| `commit` | object | Never | The commit of the pipeline, as a commit object: the commit that the ref names, or the commit that the pull request selects |
 | `pushedWith` | object | The commit has a run, or it did not come in one push with a newer commit | For a commit with no run that came in one push with a newer commit, that newer commit, as a commit object. The text output names the same commit. |
 | `runs` | list of run objects | Never | The runs of the commit |
 | `otherRuns` | list of run objects | Never | The other runs on the SHA |
@@ -702,6 +731,18 @@ A commit object:
 | --- | --- | --- | --- |
 | `sha` | string | Never | The full SHA of the commit, 40 characters |
 | `subject` | string | Never | The first line of the message of the commit |
+
+A pull request object:
+
+| Field | Type | Null when | Holds |
+| --- | --- | --- | --- |
+| `number` | number | Never | The number of the pull request |
+| `title` | string | Never | The title of the pull request |
+| `url` | string | Never | The address of the pull request on GitHub |
+| `state` | string | Never | `open`, `merged` or `closed`, the words of `gh pr view --json state` in lower case. `merged` is after the merge, `closed` is after a close with no merge, and `open` is for an open pull request, also a draft. |
+| `baseBranch` | string | Never | The branch that the pull request merges into, for example `main` |
+| `headSha` | string | Never | The full SHA of the newest head commit of the pull request, in each state. For an open pull request and for one closed with no merge, it is the `sha` of `commit`. |
+| `mergeCommitSha` | string | The pull request is open, or closed with no merge | The full SHA of the commit that the merge put on the base branch, which is the `sha` of `commit` |
 
 A run object:
 

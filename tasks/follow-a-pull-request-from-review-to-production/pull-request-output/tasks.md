@@ -236,17 +236,17 @@ pipeline that `readPipeline` (`root.go:201-220`) gives.
 `pullRequest` object in "The Pipeline as JSON".
 
 **Acceptance Criteria:**
-- [ ] "The Pipeline of a Pull Request" has an example of the output of a merged pull request with its pull request
+- [x] "The Pipeline of a Pull Request" has an example of the output of a merged pull request with its pull request
   line, and says what the line holds for an open, a merged and a closed pull request.
-- [ ] The sentence of "The Pipeline of a Pull Request" that says that the output of a pull request is the output of
+- [x] The sentence of "The Pipeline of a Pull Request" that says that the output of a pull request is the output of
   its commit, and names no pull request, is gone.
-- [ ] The example of "The Pipeline as JSON" has `"pullRequest": null` as its first key.
-- [ ] The table of the document in "The Fields" (`:598-603`) has the row `pullRequest`: an object, null when a ref or
+- [x] The example of "The Pipeline as JSON" has `"pullRequest": null` as its first key.
+- [x] The table of the document in "The Fields" (`:598-603`) has the row `pullRequest`: an object, null when a ref or
   `HEAD` selected the commit. A table of the pull request object lists `number`, `title`, `url`, `state` (`open`,
   `merged` or `closed`), `baseBranch`, `headSha` and `mergeCommitSha` (null before the merge and for a pull request
   closed with no merge), each with its type and when it is null. The row `commit` says that it is the commit of the
   pipeline: the commit that the ref names, or the commit that the pull request selects.
-- [ ] "Watch a Commit" says that a watch of a pull request shows its pull request line in each refresh.
+- [x] "Watch a Commit" says that a watch of a pull request shows its pull request line in each refresh.
 
 **Affected Files/Modules:**
 - `docs/cli.md` — "The Pipeline of a Pull Request", "Watch a Commit", "The Pipeline as JSON" and "The Fields".
