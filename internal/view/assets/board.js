@@ -67,6 +67,16 @@
     frame.classList.toggle("movable", frame.scrollWidth > frame.clientWidth || frame.scrollHeight > frame.clientHeight);
   }
 
+  function showZoom(frame) {
+    var level = document.getElementById("zoom-level");
+    var graph = frame.querySelector(".graph");
+    if (!level || !graph || !frame.clientWidth) {
+      return;
+    }
+    level.textContent = Math.round(zoomOf(graph) * 100) + " %";
+    level.hidden = false;
+  }
+
   function onScrollBar(frame, event) {
     var box = frame.getBoundingClientRect();
     return event.clientX - box.left - frame.clientLeft >= frame.clientWidth ||
@@ -87,11 +97,7 @@
     var after = graph.getBoundingClientRect();
     frame.scrollLeft += after.left + x * shown - clientX;
     frame.scrollTop += after.top + y * shown - clientY;
-    var level = document.getElementById("zoom-level");
-    if (level) {
-      level.textContent = Math.round(shown * 100) + " %";
-      level.hidden = false;
-    }
+    showZoom(frame);
     markMovable(frame);
   }
 
@@ -186,12 +192,16 @@
         return;
       }
       frame.style.removeProperty("--zoom");
-      var level = document.getElementById("zoom-level");
-      if (level) {
-        level.hidden = true;
-      }
+      showZoom(frame);
       markMovable(frame);
     });
+    document.addEventListener("htmx:oobAfterSwap", function () {
+      showZoom(frame);
+    });
+    new ResizeObserver(function () {
+      showZoom(frame);
+      markMovable(frame);
+    }).observe(frame);
   }
 
   var graphFrame = document.querySelector(".frame");

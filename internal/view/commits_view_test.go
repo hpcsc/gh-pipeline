@@ -2512,7 +2512,7 @@ jobs:
 			require.NotContains(t, graph, "<i>")
 		})
 
-		t.Run("controls above the graph set the zoom to fit or to 50 %, 75 %, 100 %, 150 % or 200 % of its natural size, and the graph opens fitted", func(t *testing.T) {
+		t.Run("controls above the graph set the zoom to fit or to 100 % of its natural size, and the graph opens fitted", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
@@ -2528,7 +2528,7 @@ jobs:
 				}
 				shown = append(shown, text)
 			}
-			require.Equal(t, []string{"Fit (on)", "50 %", "75 %", "100 %", "150 %", "200 %"}, shown)
+			require.Equal(t, []string{"Fit (on)", "100 %"}, shown)
 			require.Less(t, strings.Index(body, `name="zoom"`), strings.Index(body, `<svg class="graph"`))
 		})
 
@@ -2547,7 +2547,7 @@ jobs:
 			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, styles)
 			require.Regexp(t, `(?s)<div class="graph-controls">.*?<fieldset class="seg zoom">.*?</fieldset>.*?</div>\s*</div>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>`, body)
 			controls := radioControlsOf(body, "zoom")
-			require.Len(t, controls, 6)
+			require.Len(t, controls, 2)
 			for _, control := range controls[1:] {
 				percent, err := strconv.Atoi(strings.TrimSuffix(control.label, " %"))
 				require.NoError(t, err)
@@ -2566,7 +2566,7 @@ jobs:
 			require.Regexp(t, `\.graph-or-timeline:not\(:has\(input\[name="zoom"\]:checked\)\) \.graph \{ max-width: none; width: calc\(var\(--width\) \* var\(--zoom, 1\)\); \}`, stylesheetOf(t, pages, page.Body.String()))
 		})
 
-		t.Run("the controls Zoom end with a hidden place for the value of a free zoom, outside the parts that an update swaps", func(t *testing.T) {
+		t.Run("the controls Zoom end with a hidden place for the value of the zoom, which the script of the board fills, outside the parts that an update swaps", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
@@ -2574,7 +2574,7 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			zoom := elementOf(t, page.Body.String(), `class="seg zoom"`)
-			require.True(t, strings.HasSuffix(zoom, `<label for="zoom-200">200 %</label><output class="zoom-level" id="zoom-level" hidden></output></fieldset>`), zoom)
+			require.True(t, strings.HasSuffix(zoom, `<label for="zoom-100">100 %</label><output class="zoom-level" id="zoom-level" hidden></output></fieldset>`), zoom)
 			require.NotContains(t, elementOf(t, page.Body.String(), `id="graph"`), "zoom-level")
 		})
 
