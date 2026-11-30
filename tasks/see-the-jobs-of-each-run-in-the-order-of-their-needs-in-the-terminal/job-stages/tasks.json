@@ -1,0 +1,116 @@
+{
+  "story": "gh pipeline shows the jobs of each run in the order of their needs",
+  "story_id": "gh-pipeline/US-020",
+  "tasks_file": "tasks/see-the-jobs-of-each-run-in-the-order-of-their-needs-in-the-terminal/job-stages/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each run its job groups and the stage of each group",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/layout/graph.go:116-173",
+        "internal/layout/graph.go:74-79",
+        "internal/layout/graph_test.go:245-292",
+        "internal/layout/graph_test.go:411-432",
+        "internal/pipeline/run.go:56-66",
+        "internal/pipeline/run_test.go:16-65"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/job_group.go",
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Place the job boxes of the graph by the stages of their job groups",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/layout/graph.go:47-79",
+        "internal/layout/graph.go:116-158",
+        "internal/view/commits_view.go:703-760",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/layout/graph.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Write the job lines of a run in the order of their stages, with the stage number at the first job of each stage",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:48-56",
+        "internal/cli/text/text.go:95-128",
+        "internal/cli/text/text_test.go:432-458",
+        "internal/cli/text/text_test.go:639-658",
+        "internal/cli/text/text_test.go:774-777",
+        "internal/cli/root_test.go:101-126",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show after and the needs on the line of each job that needs other jobs",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:95-128",
+        "internal/cli/text/text.go:194-201",
+        "internal/cli/text/text_test.go:572-588",
+        "internal/cli/text/text_test.go:620-638",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the order of needs in the terminal",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:24-112",
+        "docs/design.md:477-480",
+        "docs/server.md:1220-1229"
+      ],
+      "depends_on": [2, 4],
+      "affected_files": [
+        "docs/cli.md",
+        "docs/design.md",
+        "README.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-jobs-of-each-run-in-the-order-of-their-needs-in-the-terminal/job-stages/design.yaml"
+}

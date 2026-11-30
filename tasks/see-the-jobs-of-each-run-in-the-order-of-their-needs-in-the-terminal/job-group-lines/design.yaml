@@ -1,0 +1,41 @@
+design: planned
+# Time: this change adds no wait, no timer and no read of the time. JobGroup.RunTime and JobGroup.WaitTime take the
+# time of the read from their caller, as Job.RunTime and Job.WaitTime do, and text.Write passes the time that it gets.
+# The tests give fixed times.
+#
+# JobGroup, its jobs, its YAML job, its stage and its needs come from the change that orders the jobs of a run by their
+# stages (Run.JobGroups in internal/pipeline/run.go, JobGroup in internal/pipeline/job_group.go). This change gives the
+# group the facts that its line shows; the text package keeps the marks, the icons and the columns.
+#
+# The state of a completed group follows the rule of Pipeline.Result over the states of its jobs: failure, then
+# cancelled, then skipped when every state is skipped, else success. The rule is one function of state.go that both
+# call, so internal/pipeline holds it once; Pipeline.Result keeps its results. Before every job completed, a group is
+# queued while every job is queued and in progress otherwise, as a pipeline is.
+#
+# The environment names of a group follow the rule of GitHub that matches the names of environments with no regard to
+# case (Environment.nameKey), so the rule stays in internal/pipeline.
+types:
+  - name: JobGroup
+    package: internal/pipeline
+    change: changed
+    does: the jobs of one run that share one YAML key, or one job with no YAML key, with the stage of its needs
+    owns:
+      - a group is queued while every job is queued, in progress while a job has not completed and another started, and once every job completed it is failure when a job failed, else cancelled when a job was cancelled, else skipped when every job was skipped or neutral, else success
+      - a group is skipped when every job of it was skipped
+      - the run time of a group is from the earliest start to the latest end of its jobs that started and were not skipped, or to the time that the caller gives while a job has not completed; a group with no such job has none
+      - the wait time of a group is the longest wait time of its jobs
+      - the environment names of a group are the environments of its deploy jobs, each once with no regard to case in the spelling of its first job, in the order of the run
+    fields: []
+    methods: [State, Skipped, RunTime, WaitTime, EnvironmentNames]
+functions: []
+words:
+  - concept: the line of the text output for a job group of more than one job, with an icon for each job
+    word: group line
+    not: [matrix line, summary line, row, box]
+  - concept: the line of a failed job of a group line, under it
+    word: failed job line
+    not: [error line, sub-line, child line]
+  - concept: the longest wait time of the jobs of a job group
+    word: wait time
+    not: [wait, delay, queue time]
+dependencies: []

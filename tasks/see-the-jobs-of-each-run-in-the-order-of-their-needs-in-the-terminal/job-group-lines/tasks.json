@@ -1,0 +1,94 @@
+{
+  "story": "gh pipeline shows the jobs of one matrix on one line",
+  "story_id": "gh-pipeline/US-020",
+  "tasks_file": "tasks/see-the-jobs-of-each-run-in-the-order-of-their-needs-in-the-terminal/job-group-lines/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give a job group its state, its run time, its longest wait and the names of its environments",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pipeline.go:86-140",
+        "internal/pipeline/pipeline.go:154-185",
+        "internal/pipeline/job.go:18-60",
+        "internal/pipeline/environment.go:40-43",
+        "internal/pipeline/job_test.go:16-112",
+        "internal/pipeline/pipeline_test.go:616-675"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/job_group.go",
+        "internal/pipeline/job_group_test.go",
+        "internal/pipeline/state.go",
+        "internal/pipeline/pipeline.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Write the jobs of one job group as one group line",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:95-128",
+        "internal/cli/text/text.go:144-180",
+        "internal/cli/text/text_test.go:541-588",
+        "internal/cli/root_test.go:253-310",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Write each failed job of a group line on its own line under it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:95-128",
+        "internal/cli/text/text_test.go:507-523",
+        "internal/cli/text/text_test.go:620-638",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Document the group line in the terminal",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:24-112",
+        "docs/design.md:99-104",
+        "docs/server.md:1230-1233"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/cli.md",
+        "docs/design.md",
+        "README.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-the-jobs-of-each-run-in-the-order-of-their-needs-in-the-terminal/job-group-lines/design.yaml"
+}
