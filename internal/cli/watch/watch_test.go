@@ -323,6 +323,7 @@ func TestWatch(t *testing.T) {
 		ciWithPath.WorkflowPath = ".github/workflows/ci.yml"
 		succeededWithPath := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ciWithPath}}
 		const succeededDocument = `{
+  "pullRequest": null,
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Add a retry to the payment client"
@@ -372,6 +373,7 @@ func TestWatch(t *testing.T) {
 
 				require.Equal(t, ending{pipeline: noRun, at: 5 * time.Minute}, watching.waitForEnd(t))
 				require.Equal(t, `{
+  "pullRequest": null,
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Add a retry to the payment client"
@@ -394,6 +396,7 @@ func TestWatch(t *testing.T) {
 
 				require.Equal(t, ending{pipeline: pushedWith, at: 15 * time.Second}, watching.waitForEnd(t))
 				require.Equal(t, `{
+  "pullRequest": null,
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Add a retry to the payment client"

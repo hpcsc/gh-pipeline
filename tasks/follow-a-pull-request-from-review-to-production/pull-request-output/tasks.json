@@ -27,7 +27,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Give the JSON document the pull request that selected its commit",
       "language": "Go",
       "testable": true,

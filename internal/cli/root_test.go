@@ -1716,6 +1716,7 @@ jobs:
 			}
 		]`
 		chainDocument := `{
+			"pullRequest": null,
 			"commit": ` + commitObject + `,
 			"pushedWith": null,
 			"runs": [
@@ -1746,6 +1747,7 @@ jobs:
 				answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, readBody(t, "runs_of_a_chain.json"), nil)
 		}
 		pushedWithDocument := `{
+			"pullRequest": null,
 			"commit": {"sha": "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", "subject": "Log the retry of the payment client"},
 			"pushedWith": ` + commitObject + `,
 			"runs": [],
@@ -1780,6 +1782,7 @@ jobs:
 			require.Equal(t, 0, code, stderr)
 			require.Empty(t, stderr)
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": `+commitObject+`,
 				"pushedWith": null,
 				"runs": [
@@ -1848,6 +1851,7 @@ jobs:
 
 			require.Equal(t, 0, code, stderr)
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": `+commitObject+`,
 				"pushedWith": null,
 				"runs": [`+ciObject+`],
@@ -1934,6 +1938,7 @@ jobs:
 			require.Equal(t, 0, code, stderr)
 			require.Empty(t, stderr)
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": `+commitObject+`,
 				"pushedWith": null,
 				"runs": [

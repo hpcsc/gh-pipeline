@@ -23,6 +23,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit})
 
 			require.Equal(t, `{
+  "pullRequest": null,
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Add a retry to the payment client"
@@ -40,6 +41,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, PushedWith: &newer})
 
 			require.Equal(t, `{
+  "pullRequest": null,
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Add a retry to the payment client"
@@ -55,6 +57,74 @@ func TestWrite(t *testing.T) {
 		})
 	})
 
+	t.Run("pull request", func(t *testing.T) {
+		const address = "https://github.com/octo-org/payments/pull/54"
+		const headSHA = "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"
+
+		t.Run("an open pull request is the first key, with its number, title, address, the state open, its base branch, the full SHA of its head commit and no merge commit", func(t *testing.T) {
+			headCommit := pipeline.Commit{SHA: headSHA, Subject: "Retry once on a 503"}
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "main", HeadSHA: headSHA}
+
+			written := writtenDocument(t, pipeline.Pipeline{Commit: headCommit, SelectedPullRequest: &pullRequest})
+
+			require.Equal(t, `{
+  "pullRequest": {
+    "number": 54,
+    "title": "Retry the payment client on a 503",
+    "url": "https://github.com/octo-org/payments/pull/54",
+    "state": "open",
+    "baseBranch": "main",
+    "headSha": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f",
+    "mergeCommitSha": null
+  },
+  "commit": {
+    "sha": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f",
+    "subject": "Retry once on a 503"
+  },
+  "pushedWith": null,
+  "runs": [],
+  "otherRuns": []
+}
+`, written)
+		})
+
+		t.Run("a merged pull request has the state merged, the full SHA of its head commit and the full SHA of its merge commit, which is the commit of the document", func(t *testing.T) {
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "main", HeadSHA: headSHA, MergeCommitSHA: commit.SHA, Closed: true}
+
+			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest})
+
+			require.JSONEq(t, `{
+				"pullRequest": {
+					"number": 54, "title": "Retry the payment client on a 503", "url": "https://github.com/octo-org/payments/pull/54",
+					"state": "merged", "baseBranch": "main",
+					"headSha": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", "mergeCommitSha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+				},
+				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
+				"pushedWith": null,
+				"runs": [],
+				"otherRuns": []
+			}`, written)
+		})
+
+		t.Run("a pull request closed with no merge has the state closed and no merge commit", func(t *testing.T) {
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "release/1.2", HeadSHA: commit.SHA, Closed: true}
+
+			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest})
+
+			require.JSONEq(t, `{
+				"pullRequest": {
+					"number": 54, "title": "Retry the payment client on a 503", "url": "https://github.com/octo-org/payments/pull/54",
+					"state": "closed", "baseBranch": "release/1.2",
+					"headSha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "mergeCommitSha": null
+				},
+				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
+				"pushedWith": null,
+				"runs": [],
+				"otherRuns": []
+			}`, written)
+		})
+	})
+
 	t.Run("runs", func(t *testing.T) {
 		t.Run("each run has its ID, workflow name, file path, event, status, conclusion, attempt, address and times as GitHub gives them, and no upstream run", func(t *testing.T) {
 			ci := pipeline.Run{ID: 30433701, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433701", CreatedAt: created, StartedAt: created.Add(5 * time.Second), EndedAt: created.Add(6 * time.Minute)}
@@ -63,6 +133,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -94,6 +165,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -140,6 +212,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -169,6 +242,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -198,6 +272,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -228,6 +303,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -263,6 +339,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -289,6 +366,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}, OtherRuns: []pipeline.Run{comment, nightly}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -337,6 +415,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -376,6 +455,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -412,6 +492,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -443,6 +524,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}})
 
 			require.JSONEq(t, `{
+				"pullRequest": null,
 				"commit": {"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "subject": "Add a retry to the payment client"},
 				"pushedWith": null,
 				"runs": [
@@ -472,6 +554,7 @@ func TestWrite(t *testing.T) {
 			written := writtenDocument(t, pipeline.Pipeline{Commit: pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Retry <payments> & refunds"}})
 
 			require.Equal(t, `{
+  "pullRequest": null,
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Retry <payments> & refunds"
@@ -483,17 +566,28 @@ func TestWrite(t *testing.T) {
 `, written)
 		})
 
-		t.Run("each control character of a subject or a name, also DEL and C1, is an escape, so that the document cannot write to a terminal and a script decodes the text of the pipeline", func(t *testing.T) {
+		t.Run("each control character of a subject, a title or a name, also DEL and C1, is an escape, so that the document cannot write to a terminal and a script decodes the text of the pipeline", func(t *testing.T) {
 			subject := "Add a retry\r\x1b[2K\u009b2Jdeadbee\x7f"
+			title := "Retry\x1b[2K the payment client\x07"
 			workflowName := "CI\x1b]0;owned\x07"
 			jobName := "build\u0085\x00"
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: title, URL: "https://github.com/octo-org/payments/pull/54", BaseBranch: "main", HeadSHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}
 			ci := pipeline.Run{ID: 30433701, WorkflowName: workflowName, WorkflowPath: ".github/workflows/ci.yml", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433701", CreatedAt: created, StartedAt: created, EndedAt: created.Add(time.Minute), Jobs: []pipeline.Job{
 				{ID: 86201101, Name: jobName, Status: "completed", Conclusion: "success", CreatedAt: created, StartedAt: created, EndedAt: created.Add(time.Minute)},
 			}}
 
-			written := writtenDocument(t, pipeline.Pipeline{Commit: pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: subject}, Runs: []pipeline.Run{ci}})
+			written := writtenDocument(t, pipeline.Pipeline{Commit: pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: subject}, Runs: []pipeline.Run{ci}, SelectedPullRequest: &pullRequest})
 
 			require.Equal(t, `{
+  "pullRequest": {
+    "number": 54,
+    "title": "Retry\u001b[2K the payment client\u0007",
+    "url": "https://github.com/octo-org/payments/pull/54",
+    "state": "open",
+    "baseBranch": "main",
+    "headSha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+    "mergeCommitSha": null
+  },
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Add a retry\r\u001b[2K\u009b2Jdeadbee\u007f"
@@ -534,6 +628,9 @@ func TestWrite(t *testing.T) {
 }
 `, written)
 			var decoded struct {
+				PullRequest struct {
+					Title string `json:"title"`
+				} `json:"pullRequest"`
 				Commit struct {
 					Subject string `json:"subject"`
 				} `json:"commit"`
@@ -545,7 +642,7 @@ func TestWrite(t *testing.T) {
 				} `json:"runs"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(written), &decoded))
-			require.Equal(t, []string{subject, workflowName, jobName}, []string{decoded.Commit.Subject, decoded.Runs[0].WorkflowName, decoded.Runs[0].Jobs[0].Name})
+			require.Equal(t, []string{subject, title, workflowName, jobName}, []string{decoded.Commit.Subject, decoded.PullRequest.Title, decoded.Runs[0].WorkflowName, decoded.Runs[0].Jobs[0].Name})
 		})
 	})
 
@@ -561,6 +658,7 @@ func TestWrite(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, `{
+  "pullRequest": null,
   "commit": {
     "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
     "subject": "Add a retry to the payment client"

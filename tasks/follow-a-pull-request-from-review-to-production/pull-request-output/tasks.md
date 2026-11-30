@@ -143,15 +143,15 @@ pipeline that a pull request selected, it is an object with `number`, `title`, `
 and `mergeCommitSha`. The `commit` object stays the commit of the pipeline.
 
 **Acceptance Criteria:**
-- [ ] A pipeline with no pull request gives `"pullRequest": null` as the first key of the document, and the rest of the
+- [x] A pipeline with no pull request gives `"pullRequest": null` as the first key of the document, and the rest of the
   document as before.
-- [ ] An open pull request gives `state` `open`, the full SHA of its head commit in `headSha`, `mergeCommitSha` null,
+- [x] An open pull request gives `state` `open`, the full SHA of its head commit in `headSha`, `mergeCommitSha` null,
   and its base branch in `baseBranch`.
-- [ ] A merged pull request gives `state` `merged`, the full SHA of its head commit in `headSha` and the full SHA of
+- [x] A merged pull request gives `state` `merged`, the full SHA of its head commit in `headSha` and the full SHA of
   its merge commit in `mergeCommitSha`; the `commit` object is the merge commit.
-- [ ] A pull request closed with no merge gives `state` `closed` and `mergeCommitSha` null.
-- [ ] A control character of the title is a JSON escape, as in a workflow name.
-- [ ] Each test that compares a whole document, in `document_test.go`, in the group `json` of `TestRun` and in the
+- [x] A pull request closed with no merge gives `state` `closed` and `mergeCommitSha` null.
+- [x] A control character of the title is a JSON escape, as in a workflow name.
+- [x] Each test that compares a whole document, in `document_test.go`, in the group `json` of `TestRun` and in the
   group `output as JSON` of `TestWatch`, expects `"pullRequest": null` as the first key, and no other change.
 
 **Affected Files/Modules:**

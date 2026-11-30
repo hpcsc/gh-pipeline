@@ -18,6 +18,12 @@ var ruleWords = map[pipeline.Rule]string{
 	pipeline.EarlierAttempt: "earlier attempt",
 }
 
+var stateWords = map[pipeline.PullRequestPhase]string{
+	pipeline.PullRequestOpen:              "open",
+	pipeline.PullRequestMerged:            "merged",
+	pipeline.PullRequestClosedWithNoMerge: "closed",
+}
+
 func Write(w io.Writer, p pipeline.Pipeline) error {
 	var encoded bytes.Buffer
 	encoder := json.NewEncoder(&encoded)
@@ -32,10 +38,11 @@ func Write(w io.Writer, p pipeline.Pipeline) error {
 }
 
 type document struct {
-	Commit     commitObject  `json:"commit"`
-	PushedWith *commitObject `json:"pushedWith"`
-	Runs       []runObject   `json:"runs"`
-	OtherRuns  []runObject   `json:"otherRuns"`
+	PullRequest *pullRequestObject `json:"pullRequest"`
+	Commit      commitObject       `json:"commit"`
+	PushedWith  *commitObject      `json:"pushedWith"`
+	Runs        []runObject        `json:"runs"`
+	OtherRuns   []runObject        `json:"otherRuns"`
 }
 
 func newDocument(p pipeline.Pipeline) document {
@@ -44,11 +51,37 @@ func newDocument(p pipeline.Pipeline) document {
 		Runs:      newRunObjects(p.RunsAtEveryDepth()),
 		OtherRuns: newRunObjects(p.OtherRunsAtEveryDepth()),
 	}
+	if p.SelectedPullRequest != nil {
+		pullRequest := newPullRequestObject(*p.SelectedPullRequest)
+		object.PullRequest = &pullRequest
+	}
 	if p.PushedWith != nil {
 		pushedWith := newCommitObject(*p.PushedWith)
 		object.PushedWith = &pushedWith
 	}
 	return object
+}
+
+type pullRequestObject struct {
+	Number         int     `json:"number"`
+	Title          string  `json:"title"`
+	URL            string  `json:"url"`
+	State          string  `json:"state"`
+	BaseBranch     string  `json:"baseBranch"`
+	HeadSHA        string  `json:"headSha"`
+	MergeCommitSHA *string `json:"mergeCommitSha"`
+}
+
+func newPullRequestObject(pullRequest pipeline.SelectedPullRequest) pullRequestObject {
+	return pullRequestObject{
+		Number:         pullRequest.Number,
+		Title:          pullRequest.Title,
+		URL:            pullRequest.URL,
+		State:          stateWords[pullRequest.Phase()],
+		BaseBranch:     pullRequest.BaseBranch,
+		HeadSHA:        pullRequest.HeadSHA,
+		MergeCommitSHA: textOrNull(pullRequest.MergeCommitSHA),
+	}
 }
 
 type commitObject struct {
