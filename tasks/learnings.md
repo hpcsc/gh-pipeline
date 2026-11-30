@@ -1344,3 +1344,24 @@
 - Observed: task 5 — us-020-job-stages
 - Learning: A job line of docs/cli.md and README.md lines up as many as six columns of its run (stage number, name, run time, wait, environment, after) by display width. In us-020-job-stages a temporary test in internal/cli/text that called text.Write with the run times, waits, environments and needs of each example gave every job line of eight examples, while a count by hand in a TestWrite scenario of the same columns was one space short. Delete the temporary test with /bin/rm -f before clerk finish, because rm asks for a confirmation in this shell.
 - Apply when: Changing what text.Write writes on a job line or a run line, together with the examples of the text output in docs/cli.md and README.md
+
+## A decision over the fields of one pipeline value is a method of that value, and each writer keeps only its words
+- Type: recurring-finding
+- Recorded: 2026-11-30
+- Observed: task 1,2 — us-015-pull-request-output
+- Learning: The planned design of pull-request-output let internal/pipeline keep only the facts of GitHub (Closed, Merged) and let text and document each decide open, merged or closed; the design check of the first task and the audit both raised the copied rule, and the fix was SelectedPullRequest.Phase() with the enum pipeline.PullRequestPhase, which text maps to its marks and document maps with stateWords, as ruleWords maps pipeline.Rule. A plan that names words per writer must still put the decision on the type that holds its inputs.
+- Apply when: Planning or building a value of internal/pipeline that both internal/cli/text and internal/cli/document show, or the board too, where each output branches on a combination of its fields, such as the state of a pull request, a deployment or a run
+
+## In gh-pipeline, PullRequest is the pull request of the board, and the pull request of --pr or a URL is SelectedPullRequest
+- Type: convention
+- Recorded: 2026-11-30
+- Observed: task 1,3 — us-015-pull-request-output
+- Learning: pipeline.PullRequest and github.Client.PullRequest are the pull request of the board (no head commit after a close), and pipeline.SelectedPullRequest and Client.SelectedPullRequest are the one that --pr or a URL selects; the planned field Pipeline.PullRequest and the function readPullRequest were both renamed (Pipeline.SelectedPullRequest, readSelectedPullRequest) after a design check and an audit raised the clash. The JSON key pullRequest stays, because the document has no other pull request. In internal/pipeline, State is the state of a run, a job, a deployment or a pipeline, so the open, merged or closed decision of a pull request is PullRequestPhase, not a State() method.
+- Apply when: Naming a field, a function, a type or a method of gh-pipeline for a pull request, or for the state of one, in a planned design or in code, above all in internal/pipeline and internal/cli
+
+## GitHub gives a null merge_commit_sha for an old merge, so SelectedPullRequest shows it as closed with no merge
+- Type: constraint
+- Recorded: 2026-11-30
+- Observed: task 1 — us-015-pull-request-output
+- Learning: Client.SelectedPullRequest sets MergeCommitSHA only from merge_commit_sha, which GitHub gives as null for some old merges (the client test of the board uses a merge of 2012), and Merged() reads MergeCommitSHA, so such a pull request has the phase closed with no merge, the mark closed and the pipeline of its last head commit. Its commit has no run of GitHub Actions, so the run of pull-request-output left it, and the audit named it its largest open question.
+- Apply when: Planning or auditing a view of gh-pipeline that labels a pull request merged or closed, or that reads Merged() of pipeline.PullRequest or pipeline.SelectedPullRequest as the merged flag of GitHub
