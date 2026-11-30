@@ -281,30 +281,30 @@ scripts outside the repository read.
 `--watch`, and what the command prints when a filter is not valid or fails.
 
 **Acceptance Criteria:**
-- [ ] The synopses of "The Pipeline of a Commit" and "Watch a Commit" show `[--jq <expression> | --template
+- [x] The synopses of "The Pipeline of a Commit" and "Watch a Commit" show `[--jq <expression> | --template
   <template>]` after `[--json]`.
-- [ ] A section "Filter the Document", after "Watch a Commit as JSON" and before "Build", says that `--jq` (`-q`) and
+- [x] A section "Filter the Document", after "Watch a Commit as JSON" and before "Build", says that `--jq` (`-q`) and
   `--template` (`-t`) need `--json` and do not go together, with the message of each refusal, and shows an example of
   each flag with the text that it prints, from the tests of `gh pipeline --json --jq` and `--template`.
-- [ ] The section says that the command uses the jq and template packages of go-gh, as `gh` does, so an expression or
+- [x] The section says that the command uses the jq and template packages of go-gh, as `gh` does, so an expression or
   a template works as with `gh run list --json`. It lists the template functions, and links to the formatting help of
   `gh` (`gh help formatting`).
-- [ ] The section says how the output looks: a string, a number, a boolean or null of a jq output is raw text; outside
+- [x] The section says how the output looks: a string, a number, a boolean or null of a jq output is raw text; outside
   a terminal each JSON value is on one line with no color; in a terminal it is indented with two spaces and colored,
   unless `NO_COLOR` is set or `CLICOLOR` is 0; a template gets the width of the terminal, and 80 outside a terminal.
-- [ ] The section says that the command checks the expression or the template before it reads GitHub, also with
+- [x] The section says that the command checks the expression or the template before it reads GitHub, also with
   `--watch`, so a mistake costs no call and no wait; and that a filter that fails on the document prints its message to
   the standard error and nothing to the standard output, with the exit status 1.
-- [ ] The section says that a filter reads each control character of a value as caret text, as the HTTP client of
+- [x] The section says that a filter reads each control character of a value as caret text, as the HTTP client of
   `gh` gives the text of the API, while `--json` with no filter keeps the `\u` escapes.
-- [ ] The section says that a template reads each number of the document as a float, as in `gh`, so `{{.id}}` of a
+- [x] The section says that a template reads each number of the document as a float, as in `gh`, so `{{.id}}` of a
   run prints in exponent form, and shows a form that prints the full ID.
-- [ ] The section says that with `--watch --json`, the filter applies to the document of the last refresh, nothing
+- [x] The section says that with `--watch --json`, the filter applies to the document of the last refresh, nothing
   is printed before it, a watch that stops prints nothing, and the exit status is that of `--watch`, or 1 when the
   filter fails.
-- [ ] The two examples that pipe the document to `jq` ("The Pipeline as JSON" and "Watch a Commit as JSON") use `--jq`
+- [x] The two examples that pipe the document to `jq` ("The Pipeline as JSON" and "Watch a Commit as JSON") use `--jq`
   in its place.
-- [ ] `docs/design.md:208` and `:226-227` agree with the section.
+- [x] `docs/design.md:208` and `:226-227` agree with the section.
 
 **Affected Files/Modules:**
 - `docs/cli.md` — the synopses, the two examples, and the new section.

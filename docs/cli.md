@@ -16,7 +16,7 @@ prerelease or an older release, add `--pin <tag>` to `gh extension install`.
 ## The Pipeline of a Commit
 
 ```shell
-gh pipeline [ref] [-R [HOST/]OWNER/REPO] [--json]
+gh pipeline [ref] [-R [HOST/]OWNER/REPO] [--json] [--jq <expression> | --template <template>]
 ```
 
 The command prints the pipeline of the commit that the ref names:
@@ -365,7 +365,7 @@ GitHub runs these events on the newest commit of the default branch, not on the 
 ### Watch a Commit
 
 ```shell
-gh pipeline --watch [ref] [-R [HOST/]OWNER/REPO] [--json]
+gh pipeline --watch [ref] [-R [HOST/]OWNER/REPO] [--json] [--jq <expression> | --template <template>]
 ```
 
 `--watch` shows the pipeline of the commit again every 15 seconds, until the pipeline ends. Then it prints the result
@@ -574,10 +574,11 @@ $ gh pipeline --json 3f2a1c9
   time from the first queued run, no `Live after` and no waits or run times. A `workflow_run` run whose upstream run
   the command did not find has the event `workflow_run` and an `upstream` of null.
 
-For example, this command prints the conclusion of each Deploy run of the commit:
+For example, this command prints the conclusion of each Deploy run of the commit, with the jq expression of
+[`--jq`](#filter-the-document):
 
 ```shell
-gh pipeline --json 3f2a1c9 | jq -r '.runs[] | select(.workflowName == "Deploy") | .conclusion'
+gh pipeline --json --jq '.runs[] | select(.workflowName == "Deploy") | .conclusion' 3f2a1c9
 ```
 
 #### The Fields
@@ -667,7 +668,7 @@ two rules that the mark `derived` shows.
 #### Watch a Commit as JSON
 
 ```shell
-gh pipeline --watch --json main | jq -r '.runs[] | select(.workflowName == "Deploy") | .conclusion'
+gh pipeline --watch --json --jq '.runs[] | select(.workflowName == "Deploy") | .conclusion' main
 ```
 
 `--watch --json` prints one document when the pipeline ends, and nothing before it. The watch ends by the rules of
@@ -682,6 +683,81 @@ gh pipeline --watch --json main | jq -r '.runs[] | select(.workflowName == "Depl
   reads a document as the end of the pipeline. Its message goes to the standard error.
 - The exit status is that of `--watch`, as [The Result](#the-result) lists it: 1 for the result failure or cancelled,
   and for a watch that stops.
+
+#### Filter the Document
+
+```shell
+gh pipeline --json --jq <expression> [ref]
+gh pipeline --json --template <template> [ref]
+```
+
+`--jq` (`-q`) applies a jq expression to the document and prints what the expression gives. `--template` (`-t`)
+formats the document with a Go template. So a script needs no other tool. The command uses the jq and template
+packages of [go-gh](https://github.com/cli/go-gh), which are the code of `--jq` and `--template` in `gh`. So an
+expression or a template works as with `gh run list --json`, and
+[`gh help formatting`](https://cli.github.com/manual/gh_help_formatting) applies. An expression or a template reads
+the keys that [The Fields](#the-fields) lists.
+
+```shell
+$ gh pipeline --json --jq '.runs[] | select(.workflowName == "Deploy") | .upstream.rule' main
+derived
+```
+
+```shell
+$ gh pipeline --json --template '{{range .runs}}{{tablerow .workflowName (or .conclusion .status) .id}}{{end}}' main
+CI       success    30433642
+CodeQL   cancelled  30433644
+Deploy   failure    30433650
+Notify   skipped    30433677
+Release  queued     30433681
+```
+
+- `--jq` and `--template` need `--json`. With no `--json`, the command prints
+  `--jq filters the JSON document, so it needs --json` or `--template formats the JSON document, so it needs --json`
+  to the standard error, and exits with 1. With both flags and no `--json`, it prints the message of `--jq`.
+- `--jq` and `--template` do not go together. With both, the command prints `give --jq or --template, not both`, and
+  exits with 1.
+- The command checks the expression or the template before it reads GitHub, also with `--watch`. So a mistake costs
+  no call and no wait. An expression that is not valid prints `the jq expression of --jq is not valid: ` and the
+  error of jq, and a template that is not valid prints `the template of --template is not valid: ` and the error of
+  the parse. The exit status is 1.
+- A filter that fails on the document, for example `.runs.id`, prints
+  `the jq expression of --jq failed on the document: ` or `the template of --template failed on the document: `
+  and the error to the standard error. It prints nothing to the standard output, also not the text that the filter
+  made before the error, and the exit status is 1.
+
+A jq expression prints each value that it gives on its own line:
+
+- A string, a number, a boolean or null is raw text, as `jq -r` prints it. Null is an empty line. A whole number prints
+  in full, so `.runs[0].id` prints `30433642`.
+- An object or a list is JSON. Outside a terminal, each JSON value is on one line with no color. In a terminal, it is
+  indented with two spaces and colored, unless `NO_COLOR` is set or `CLICOLOR` is 0. The output is a terminal when
+  the standard output is a terminal, or when `GH_FORCE_TTY` is set, as for [`--watch`](#watch-a-commit).
+
+A template prints its text as it is, with the functions that `gh` gives a template: `tablerow`, `tablerender`,
+`timeago`, `timefmt`, `truncate`, `hyperlink`, `color`, `autocolor`, `join` and `pluck`, and `contains`, `hasPrefix`,
+`hasSuffix`, `regexMatch` and `replace` from sprig.
+
+- `tablerow` fits its table to the width of the terminal, and to 80 columns outside a terminal. A whole number in
+  `GH_FORCE_TTY` is the width, for example `GH_FORCE_TTY=120`. A table that the template does not end with
+  `tablerender` prints at the end.
+- `autocolor` colors only in a terminal that shows color. `color` and `hyperlink` always write their control
+  sequences, as in `gh`.
+- `timeago` counts from the time when the command prints the text.
+- A template reads each number of the document as a float, as in `gh`. So `{{.id}}` of a run prints
+  `3.0433642e+07`. `{{printf "%.0f" .id}}`, `tablerow` and `join` print the full ID, `30433642`.
+
+A filter reads the document with each control character of a value as caret text, for example `^[` for ESC, as the
+HTTP client of `gh` gives the text of an answer. Tab, line feed, vertical tab, carriage return and DEL stay. So a raw
+string of `--jq`, or the text of a template, cannot write an ESC from a workflow file to a terminal. `--json` with no
+filter keeps the JSON escapes that [The Fields](#the-fields) tells of.
+
+With `--watch --json`, the filter applies to the document of the last refresh:
+
+- The command prints the filtered text once, when the pipeline ends, and nothing before it.
+- A watch that stops, at an interrupt or at an answer of GitHub that ends it, prints nothing to the standard output.
+- The exit status is that of `--watch`, as [The Result](#the-result) lists it, or 1 when the filter fails on the
+  document.
 
 ## Build
 

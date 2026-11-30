@@ -81,7 +81,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Document --jq and --template",
       "language": "Markdown",
       "testable": false,
