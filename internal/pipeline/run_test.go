@@ -272,4 +272,77 @@ func TestRun(t *testing.T) {
 			}
 		})
 	})
+
+	t.Run("job groups", func(t *testing.T) {
+		t.Run("the jobs of one YAML key are one group in the order of the run, and each job with no YAML key is a group of its own, also two with one name", func(t *testing.T) {
+			test := &pipeline.YAMLJob{Key: "test", Name: "test"}
+			testGo := pipeline.Job{ID: 101, Name: "test (go)", YAMLJob: test, MatrixValues: "go"}
+			publishDocs := pipeline.Job{ID: 102, Name: "Publish docs"}
+			testJS := pipeline.Job{ID: 103, Name: "test (js)", YAMLJob: test, MatrixValues: "js"}
+			publishDocsAgain := pipeline.Job{ID: 104, Name: "Publish docs"}
+			testPy := pipeline.Job{ID: 105, Name: "test (py)", YAMLJob: test, MatrixValues: "py"}
+			run := pipeline.Run{Jobs: []pipeline.Job{testGo, publishDocs, testJS, publishDocsAgain, testPy}}
+
+			require.Equal(t, []pipeline.JobGroup{
+				{YAMLJob: test, Jobs: []pipeline.Job{testGo, testJS, testPy}, Stage: 1},
+				{Jobs: []pipeline.Job{publishDocs}, Stage: 1},
+				{Jobs: []pipeline.Job{publishDocsAgain}, Stage: 1},
+			}, run.JobGroups())
+		})
+
+		t.Run("the groups come in the order of their first jobs in the run, also when that is not the order of their keys", func(t *testing.T) {
+			lint, build, test := keyedJob(101, "lint"), keyedJob(102, "build"), keyedJob(103, "test")
+			run := pipeline.Run{Jobs: []pipeline.Job{lint, build, test}}
+
+			require.Equal(t, []pipeline.JobGroup{
+				{YAMLJob: lint.YAMLJob, Jobs: []pipeline.Job{lint}, Stage: 1},
+				{YAMLJob: build.YAMLJob, Jobs: []pipeline.Job{build}, Stage: 1},
+				{YAMLJob: test.YAMLJob, Jobs: []pipeline.Job{test}, Stage: 1},
+			}, run.JobGroups())
+		})
+
+		t.Run("a group that needs no group of the run has stage 1, and any other group a stage one above the highest stage that it needs", func(t *testing.T) {
+			pack, test := keyedJob(101, "package", "lint", "test"), keyedJob(102, "test", "build")
+			lint, build := keyedJob(103, "lint"), keyedJob(104, "build")
+			run := pipeline.Run{Jobs: []pipeline.Job{pack, test, lint, build}}
+
+			require.Equal(t, []pipeline.JobGroup{
+				{YAMLJob: pack.YAMLJob, Jobs: []pipeline.Job{pack}, Stage: 3},
+				{YAMLJob: test.YAMLJob, Jobs: []pipeline.Job{test}, Stage: 2},
+				{YAMLJob: lint.YAMLJob, Jobs: []pipeline.Job{lint}, Stage: 1},
+				{YAMLJob: build.YAMLJob, Jobs: []pipeline.Job{build}, Stage: 1},
+			}, run.JobGroups())
+		})
+
+		t.Run("a need of a key with no job in the run counts for nothing", func(t *testing.T) {
+			build, notify, pack := keyedJob(101, "build"), keyedJob(102, "notify", "docs"), keyedJob(103, "package", "docs", "build")
+			run := pipeline.Run{Jobs: []pipeline.Job{build, notify, pack}}
+
+			require.Equal(t, []pipeline.JobGroup{
+				{YAMLJob: build.YAMLJob, Jobs: []pipeline.Job{build}, Stage: 1},
+				{YAMLJob: notify.YAMLJob, Jobs: []pipeline.Job{notify}, Stage: 1},
+				{YAMLJob: pack.YAMLJob, Jobs: []pipeline.Job{pack}, Stage: 2},
+			}, run.JobGroups())
+		})
+
+		t.Run("needs that name each other in a loop give each group of the loop a stage, with the need that closes the loop at stage 1", func(t *testing.T) {
+			a, b, c, d := keyedJob(101, "a", "b"), keyedJob(102, "b", "a"), keyedJob(103, "c", "c"), keyedJob(104, "d", "a")
+			run := pipeline.Run{Jobs: []pipeline.Job{a, b, c, d}}
+
+			require.Equal(t, []pipeline.JobGroup{
+				{YAMLJob: a.YAMLJob, Jobs: []pipeline.Job{a}, Stage: 3},
+				{YAMLJob: b.YAMLJob, Jobs: []pipeline.Job{b}, Stage: 2},
+				{YAMLJob: c.YAMLJob, Jobs: []pipeline.Job{c}, Stage: 2},
+				{YAMLJob: d.YAMLJob, Jobs: []pipeline.Job{d}, Stage: 4},
+			}, run.JobGroups())
+		})
+
+		t.Run("a run with no jobs has no job groups", func(t *testing.T) {
+			require.Empty(t, pipeline.Run{}.JobGroups())
+		})
+	})
+}
+
+func keyedJob(id int64, yamlKey string, needs ...string) pipeline.Job {
+	return pipeline.Job{ID: id, Name: yamlKey, YAMLJob: &pipeline.YAMLJob{Key: yamlKey, Name: yamlKey, Needs: needs}}
 }

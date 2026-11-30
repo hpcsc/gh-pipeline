@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each run its job groups and the stage of each group",
       "language": "Go",
       "testable": true,
@@ -40,7 +40,9 @@
         "internal/view/commits_view.go:703-760",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/layout/graph.go"
       ]
@@ -62,7 +64,9 @@
         "internal/cli/root_test.go:101-126",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/cli/text/text.go",
         "internal/cli/text/text_test.go",
@@ -84,7 +88,9 @@
         "internal/cli/text/text_test.go:620-638",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/cli/text/text.go",
         "internal/cli/text/text_test.go",
@@ -104,7 +110,10 @@
         "docs/design.md:477-480",
         "docs/server.md:1220-1229"
       ],
-      "depends_on": [2, 4],
+      "depends_on": [
+        2,
+        4
+      ],
       "affected_files": [
         "docs/cli.md",
         "docs/design.md",

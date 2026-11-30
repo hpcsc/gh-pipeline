@@ -108,17 +108,17 @@ key is a group of its own. Each group has the stage of its `needs` in the run, a
 graph of the board places its boxes by, now in `internal/pipeline`.
 
 **Acceptance Criteria:**
-- [ ] The jobs of a run with one YAML key are one job group, in the order of the run; each job with no YAML key is a
+- [x] The jobs of a run with one YAML key are one job group, in the order of the run; each job with no YAML key is a
   job group of its own, also two jobs with the same name and no YAML key.
-- [ ] The job groups come in the order of their first jobs in the run, also when that order is not the order of their
+- [x] The job groups come in the order of their first jobs in the run, also when that order is not the order of their
   keys, for example the keys lint, build, test.
-- [ ] A group that needs no group of the run has stage 1; any other group has a stage one above the highest stage of
+- [x] A group that needs no group of the run has stage 1; any other group has a stage one above the highest stage of
   the groups that it needs: build 1, test (needs build) 2, package (needs lint and test) 3.
-- [ ] A need of a key with no job in the run counts for nothing, so a group whose only need has no job in the run has
+- [x] A need of a key with no job in the run counts for nothing, so a group whose only need has no job in the run has
   stage 1.
-- [ ] Needs that name each other in a loop give each group of the loop a stage, and the rule ends.
-- [ ] The needs of a group are the needs of its YAML job, in the order of the file; a group with no YAML job has none.
-- [ ] A run with no jobs has no job groups.
+- [x] Needs that name each other in a loop give each group of the loop a stage, and the rule ends.
+- [x] The needs of a group are the needs of its YAML job, in the order of the file; a group with no YAML job has none.
+- [x] A run with no jobs has no job groups.
 
 **Affected Files/Modules:**
 - `internal/pipeline/job_group.go` — new: the type of a job group, with its needs.

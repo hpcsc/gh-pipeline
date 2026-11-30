@@ -65,6 +65,42 @@ func (r Run) hasStartedJob() bool {
 	return slices.ContainsFunc(r.Jobs, Job.started)
 }
 
+func (r Run) JobGroups() []JobGroup {
+	var groups []JobGroup
+	groupOfKey := map[string]int{}
+	for _, job := range r.Jobs {
+		if job.YAMLJob != nil {
+			if i, found := groupOfKey[job.YAMLJob.Key]; found {
+				groups[i].Jobs = append(groups[i].Jobs, job)
+				continue
+			}
+			groupOfKey[job.YAMLJob.Key] = len(groups)
+		}
+		groups = append(groups, JobGroup{YAMLJob: job.YAMLJob, Jobs: []Job{job}})
+	}
+
+	stageOfGroup := map[int]int{}
+	for i := range groups {
+		groups[i].Stage = r.stageOf(i, groups, groupOfKey, stageOfGroup)
+	}
+	return groups
+}
+
+func (r Run) stageOf(i int, groups []JobGroup, groupOfKey map[string]int, stageOfGroup map[int]int) int {
+	if stage, known := stageOfGroup[i]; known {
+		return stage
+	}
+	stageOfGroup[i] = 1
+	stage := 1
+	for _, need := range groups[i].Needs() {
+		if needed, found := groupOfKey[need]; found {
+			stage = max(stage, r.stageOf(needed, groups, groupOfKey, stageOfGroup)+1)
+		}
+	}
+	stageOfGroup[i] = stage
+	return stage
+}
+
 func (r Run) Skipped() bool {
 	return r.Conclusion == "skipped"
 }
