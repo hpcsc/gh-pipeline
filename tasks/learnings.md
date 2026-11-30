@@ -1111,10 +1111,10 @@
 
 ## The HTTP client of gh turns control characters of an API answer into caret text
 - Type: constraint
-- Recorded: 2026-11-29
-- Observed: task 5 — us-004-json-document
-- Learning: api.NewHTTPClient of go-gh, which sessionHTTPClient uses, wraps each answer in asciisanitizer with JSON on: each C0 character other than tab, line feed, vertical tab and carriage return, and each C1 character, reaches the CLI as caret text such as ^[, and DEL stays. The content of a workflow file comes as base64 and is not sanitized, so a YAML key or an environment name can still hold a raw control character. In json-document, a test of internal/cli that expected the JSON escape \u001b of a subject got ^[, and docs/cli.md had claimed that a decoder gets the text that GitHub gives.
-- Apply when: Writing a test of internal/cli, a criterion or a docs sentence about control characters in a name, a subject or other text that gh pipeline reads from the GitHub API, or a guard of gh-pipeline against control sequences in a terminal
+- Recorded: 2026-11-30
+- Observed: task 1 — us-016-jq-template-filters
+- Learning: api.NewHTTPClient of go-gh, which sessionHTTPClient uses, wraps each answer in asciisanitizer with JSON on: each C0 character other than tab, line feed, vertical tab and carriage return, and each C1 character, that the answer writes as a six-byte \u00XX escape reaches the CLI as caret text such as ^[, and DEL stays. The sanitizer reads no other form: the short JSON escapes \b and \f pass as raw backspace and form feed, and encoding/json writes those two characters in that short form, so document.Filter changes \b and \f to \u0008 and \u000c before the sanitizer (unicodeEscapes in internal/cli/document/filter.go). The content of a workflow file comes as base64 and is not sanitized, so a YAML key or an environment name can still hold a raw control character.
+- Apply when: Writing a test of internal/cli, a criterion or a docs sentence about control characters in a name, a subject or other text that gh pipeline reads from the GitHub API, sanitizing JSON text with go-gh asciisanitizer, or a guard of gh-pipeline against control sequences in a terminal
 
 ## A view that lists the runs of a pipeline at every depth reads them from pipeline.Pipeline
 - Type: convention
@@ -1288,3 +1288,17 @@
 - Observed: task 4 — us-018-branch-pushes
 - Learning: The read of the newest commit of a branch serves both the commits behind of live deployments and the keep of a branch push, with one SHA before in answersBefore.branchSHAs. A branch that the poll read as the branch of a live deployment while it waited for its backfill got a 304 at the first pass after the backfill, so the push that came during the backfill stayed out (audit round 1, medium runtime, reproduced with the real board). answersBefore.readForPushes now records each branch that a pass read for pushes; a branch that is not in it asks with no SHA before, and forgetReadsForPushesExcept drops a branch that leaves the set, after a new mark or past the bound of 50.
 - Apply when: Adding a keep to a conditional read of the poll of gh-pipeline that another keep already uses, or changing which items a pass reads for a keep, such as the branches of live deployments and the backfilled branches, or the ETag of a list that two keeps share
+
+## A JSON output of gh pipeline writes through document.Filter, so --jq and --template apply
+- Type: convention
+- Recorded: 2026-11-30
+- Observed: task 3 — us-016-jq-template-filters
+- Learning: printPipeline makes one document.Filter from --jq or --template before it reads GitHub, and both JSON outputs write through it: Filter.Write for --json and watch.AsJSON for --watch --json; document.Filter{} writes the whole document. A new JSON output that calls document.Write prints the whole document and ignores the filter of the person, with no error.
+- Apply when: Adding or changing an output of internal/cli that prints the JSON document, such as a document for a pull request, a new mode of --watch --json, or a new command with --json
+
+## A layer that passes a value through needs one test of the pass, not one for each kind of the value
+- Type: recurring-finding
+- Recorded: 2026-11-30
+- Observed: task 2 — us-016-jq-template-filters
+- Learning: The breakdown of jq-template-filters gave the watch a criterion for a jq filter, one for a template filter, and one for a filter at each kind of stop; jsonOutput only passes the filter to Filter.Write at its end, and the tests lens raised the template test and the two stop tests as repeats of tests that already ran the same path, so they were deleted. The kinds of the value are tested in the package that branches on them (TestFilter), and an end-to-end case in TestRun covers the two together.
+- Apply when: Decomposing or testing a task of gh-pipeline that passes a new value, such as a filter, an option or a writer, through internal/cli/watch or another layer that does not branch on it
