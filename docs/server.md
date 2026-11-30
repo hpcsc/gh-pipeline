@@ -1437,13 +1437,20 @@ Then they show:
 Each clock time of the details is a time of the board, in the time zone of the viewer, as [The Graph](#the-graph)
 tells. The details show no logs, no steps and no annotations of a job: their links to GitHub open them.
 
-A selection is a link that loads the page, and the page runs no script for it. So the zoom, the switch "Show how links
-are found" and the controls "Show" go back to their defaults, as at each selection of a commit. The details stand
-outside the wrapper of the graph and the timeline, so the details show with the graph and with the timeline. An update
-keeps the selection, as [Updates With No Reload](#updates-with-no-reload) tells. The page shows no earlier attempt of a
-run: the details of a run show the attempt of the upstream run that the store holds, which is its newest attempt. The
-store holds no job of an earlier attempt, so the address of such a job gets 404. After a re-run, the jobs of the new
-attempt have new IDs. The output of `gh pipeline` stays the same.
+A selection is a link to the address of the selection. With the script of the board, a click on a link to a page of the
+shown commit, in the graph, in the details or in the list, loads no page. The script fetches the page of the link,
+changes the parts of the page that an update changes, and puts the address of the selection in the address bar of the
+browser. So the zoom, the scroll of the graph, the switch "Show how links are found" and the controls "Show" stay, and
+the box of the selection gets the focus. The Back and Forward buttons of the browser show each earlier selection in the
+same way. A click with Ctrl, Cmd, Shift or Alt, or with another button than the main button, does what the browser does
+with a link. When the fetch fails, for example with an answer of 404, the browser loads the page of the link. A link to
+another commit loads its page, so the zoom and the controls go back to their defaults. With no script, each selection
+loads its page in the same way. The details stand outside the wrapper of the graph and the timeline, so the details show
+with the graph and with the timeline. An update keeps the selection, as [Updates With No
+Reload](#updates-with-no-reload) tells. The page shows no earlier attempt of a run: the details of a run show the
+attempt of the upstream run that the store holds, which is its newest attempt. The store holds no job of an earlier
+attempt, so the address of such a job gets 404. After a re-run, the jobs of the new attempt have new IDs. The output of
+`gh pipeline` stays the same.
 
 ### Other Runs on This SHA
 

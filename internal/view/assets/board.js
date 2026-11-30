@@ -6,6 +6,7 @@
   var leastZoom = 0.1;
   var mostZoom = 4;
   var pixelsBeforeMove = 4;
+  var selections = 0;
 
   function twoDigits(value) {
     return value < 10 ? "0" + value : String(value);
@@ -204,10 +205,71 @@
     }).observe(frame);
   }
 
+  function selectionAddress(link) {
+    var shown = document.querySelector("#commit-header .sha");
+    var address = new URL(link.getAttribute("href"), location.href);
+    var page = /^\/repositories\/[^/]+\/[^/]+\/commits\/([0-9a-f]+)(\/(runs|jobs)\/[0-9]+)?$/.exec(address.pathname);
+    if (!shown || address.origin !== location.origin || !page || page[1] !== shown.textContent) {
+      return "";
+    }
+    return address.pathname + address.search;
+  }
+
+  function showSelection(follow, address, push) {
+    var selection = ++selections;
+    follow.setAttribute("hx-get", address);
+    htmx.process(follow);
+    fetch(address).then(function (response) {
+      if (response.status !== 200) {
+        throw new Error("the board answered " + response.status);
+      }
+      return response.text();
+    }).then(function (page) {
+      if (selection !== selections) {
+        return;
+      }
+      var focused = document.activeElement;
+      htmx.swap(follow, page, { swapStyle: "none" }, { selectOOB: follow.getAttribute("hx-select-oob") });
+      if (push) {
+        history.pushState({ selection: address }, "", address);
+      }
+      var selected = document.querySelector('#graph a[aria-current="true"]');
+      if (focused && !document.contains(focused) && selected) {
+        selected.focus({ preventScroll: true });
+      }
+    }).catch(function () {
+      if (selection === selections) {
+        location.assign(address);
+      }
+    });
+  }
+
+  function selectWithNoLoad(event) {
+    var link = event.target.closest("a[href]");
+    var follow = document.getElementById("follow");
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+      !link || !follow || !window.htmx) {
+      return;
+    }
+    var address = selectionAddress(link);
+    if (!address) {
+      return;
+    }
+    event.preventDefault();
+    showSelection(follow, address, address !== location.pathname + location.search);
+  }
+
   var graphFrame = document.querySelector(".frame");
   if (graphFrame) {
     moveAndZoomTheGraph(graphFrame);
   }
+  document.addEventListener("click", selectWithNoLoad);
+  window.addEventListener("popstate", function () {
+    var follow = document.getElementById("follow");
+    if (follow && window.htmx) {
+      showSelection(follow, location.pathname + location.search, false);
+    }
+  });
   countDurations();
   setInterval(countDurations, 1000);
   document.addEventListener("htmx:oobAfterSwap", countDurations);

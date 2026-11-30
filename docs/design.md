@@ -448,18 +448,18 @@ The server makes the pages as HTML with `html/template`, and sends the updates a
 one stylesheet, with the design of [the prototype](prototype/board.html) in a light and a dark scheme. The prototype
 uses IBM Plex, and the board uses the fonts Inter and JetBrains Mono, which the binary holds under the SIL Open Font
 License 1.1. The licenses of Inter and JetBrains Mono reserve no font name, so a changed copy of a font, for example a
-copy with fewer characters, can keep its name. An update
-carries no data. On each update, the page fetches the page that it shows, and htmx changes the parts that the update
-touches. So the page shows only what the rules of the page let its viewer see. Plain JavaScript shows times in the
-time zone of the viewer. The zoom controls of the graph need no script: radio buttons and CSS rules set the zoom. The
-script of the board adds a free zoom with Ctrl + wheel or a pinch, and a drag with the mouse that moves the graph. With
-no script, the frame of the graph scrolls, and the zoom controls work. The switch "Show
-how links are found" needs no script either: a checkbox and CSS rules of its id show the labels of the lines and the
-key lines of the boxes of jobs. The controls "Show" choose the graph or the timeline of a commit with no script:
-radio buttons and CSS rules of their ids hide one of the two. The details of a selected run or job come from the
-address of the page, with no script: each box of the graph links to the address of its details, and that link loads
-the page. The board has no build step for the frontend: htmx, its SSE extension and the script of the board come from
-the binary.
+copy with fewer characters, can keep its name. An update carries no data. On each update, the page fetches the page that
+it shows, and htmx changes the parts that the update touches. So the page shows only what the rules of the page let its
+viewer see. Plain JavaScript shows times in the time zone of the viewer. The zoom controls of the graph need no script:
+radio buttons and CSS rules set the zoom. The script of the board adds a free zoom with Ctrl + wheel or a pinch, and a
+drag with the mouse that moves the graph. With no script, the frame of the graph scrolls, and the zoom controls work.
+The switch "Show how links are found" needs no script either: a checkbox and CSS rules of its id show the labels of the
+lines and the key lines of the boxes of jobs. The controls "Show" choose the graph or the timeline of a commit with no
+script: radio buttons and CSS rules of their ids hide one of the two. The details of a selected run or job come from the
+address of the page: each box of the graph links to the address of its details. With no script, that link loads the
+page. With the script of the board, a link to a page of the shown commit fetches that page, changes only the parts that
+an update changes, and puts the address in the history of the browser, so the zoom and the scroll of the graph stay. The
+board has no build step for the frontend: htmx, its SSE extension and the script of the board come from the binary.
 
 [prototype/board.html](prototype/board.html) is a prototype of the board, with made-up data for an example
 repository. Open the file in a browser to try the views.
