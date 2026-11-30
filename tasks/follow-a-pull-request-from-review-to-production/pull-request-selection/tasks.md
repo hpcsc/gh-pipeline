@@ -114,10 +114,10 @@ the commit whose pipeline follows it: after the merge, the commit that the merge
 merge and after a close with no merge, the newest head commit.
 
 **Acceptance Criteria:**
-- [ ] An open pull request gives its newest head commit, and is not merged.
-- [ ] A merged pull request gives its merge commit, not its head commit, and is merged.
-- [ ] A pull request closed with no merge gives its last head commit, and is not merged.
-- [ ] The type is a type of its own: `pipeline.PullRequest` and `pipeline.PullRequestOf` do not change, and their tests
+- [x] An open pull request gives its newest head commit, and is not merged.
+- [x] A merged pull request gives its merge commit, not its head commit, and is merged.
+- [x] A pull request closed with no merge gives its last head commit, and is not merged.
+- [x] The type is a type of its own: `pipeline.PullRequest` and `pipeline.PullRequestOf` do not change, and their tests
   pass with no change.
 
 **Affected Files/Modules:**

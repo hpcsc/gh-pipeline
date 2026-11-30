@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give a selected pull request the commit whose pipeline follows it",
       "language": "Go",
       "testable": true,
@@ -36,7 +36,9 @@
         "internal/github/client_test.go:2292-2373",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/github/client.go",
         "internal/github/client_test.go"
@@ -60,7 +62,9 @@
         "internal/cli/root_test.go:2646-2657",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/cli/root.go",
         "internal/cli/pull_request.go",
@@ -82,7 +86,9 @@
         "internal/cli/root_test.go:894-961",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/cli/pull_request.go",
         "internal/cli/root.go",
@@ -102,7 +108,9 @@
         "docs/cli.md:365-406",
         "docs/design.md:205-227"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/cli.md",
         "docs/design.md"
