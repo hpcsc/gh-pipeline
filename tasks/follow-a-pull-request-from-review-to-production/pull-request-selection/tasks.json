@@ -1,0 +1,113 @@
+{
+  "story": "gh pipeline prints the pipeline of the commit that a pull request selects",
+  "story_id": "gh-pipeline/US-015",
+  "tasks_file": "tasks/follow-a-pull-request-from-review-to-production/pull-request-selection/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give a selected pull request the commit whose pipeline follows it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pull_request.go:1-22",
+        "internal/pipeline/pull_request_test.go:12-66"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/selected_pull_request.go",
+        "internal/pipeline/selected_pull_request_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Read a pull request by its number, with its head commit in every state",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:232-240",
+        "internal/github/client.go:67-79",
+        "internal/github/client.go:807-818",
+        "internal/github/client_test.go:2292-2373",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/client.go",
+        "internal/github/client_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Select a pull request with --pr",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:134-187",
+        "internal/cli/root.go:376-397",
+        "internal/cli/root_test.go:482-492",
+        "internal/cli/root_test.go:851-865",
+        "internal/cli/root_test.go:963-1022",
+        "internal/cli/root_test.go:1056-1062",
+        "internal/cli/root_test.go:2646-2657",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/pull_request.go",
+        "internal/cli/root_test.go",
+        "internal/cli/testdata"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Select a pull request with its URL",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:297-307",
+        "internal/cli/root_test.go:714-794",
+        "internal/cli/root_test.go:894-961",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/cli/pull_request.go",
+        "internal/cli/root.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Document the pipeline of a pull request",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:311-331",
+        "docs/cli.md:365-406",
+        "docs/design.md:205-227"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/cli.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/follow-a-pull-request-from-review-to-production/pull-request-selection/design.yaml"
+}

@@ -1,0 +1,46 @@
+design: planned
+# Time: this change adds no wait, no timer and no read of the time. The command reads the pull request once, before the
+# commit; with --watch, the watch reads the pipeline of that commit as it does for a ref, and its tests stay as they are.
+#
+# The board keeps its own value of a pull request. pipeline.PullRequest, Client.PullRequest and pipelinePullRequest
+# keep a head commit only for an open pull request, because pipeline.PullRequestOf (internal/view/commits_view.go:339)
+# matches an open pull request by its head SHA, the store keeps and deletes head commits by pull_requests.head_sha, and
+# the poller (internal/poll/repository_poller.go:340) compares the read of a pull request with the one that the store
+# holds. So the CLI reads the pull request into a type of its own, and none of those change.
+types:
+  - name: SelectedPullRequest
+    package: internal/pipeline
+    change: new
+    does: the pull request that the person selected with --pr or with its URL, with its head commit in every state
+    owns:
+      - the commit whose pipeline follows a pull request is its merge commit after the merge, and its newest head commit before the merge and after a close with no merge
+      - a pull request is merged only when it has a merge commit; the SHA that GitHub gives an open pull request or a pull request closed with no merge for its test merge is not a merge commit
+    fields: [Number, Title, URL, BaseBranch, HeadSHA, MergeCommitSHA, Closed]
+    methods: [Merged, PipelineSHA]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads the REST API of GitHub for one repository
+    owns:
+      - SelectedPullRequest keeps the head commit of a pull request in every state, and its merge commit only when GitHub says that it is merged
+      - an answer 404 to the read of a pull request names the pull request and the repository, and is ErrNotFound
+    fields: []
+    methods: [SelectedPullRequest]
+functions: []
+words:
+  - concept: the pull request that the person names with --pr or with its URL
+    word: selected pull request
+    not: [target pull request, given pull request, followed pull request, input]
+  - concept: the newest commit of the branch of a pull request, also after the merge or a close
+    word: head commit
+    not: [tip, last commit, source commit]
+  - concept: the commit that the merge of a pull request put on its base branch (a merge commit, a squash commit or the last commit of a rebase)
+    word: merge commit
+    not: [merged commit, landed commit, result commit]
+  - concept: the branch that a pull request merges into
+    word: base branch
+    not: [target branch, destination branch]
+  - concept: the state that GitHub gives a pull request that is merged or closed with no merge
+    word: closed
+    not: [done, finished, rejected]
+dependencies: []

@@ -1,0 +1,95 @@
+{
+  "story": "The output of gh pipeline names the pull request that selected its commit",
+  "story_id": "gh-pipeline/US-015",
+  "tasks_file": "tasks/follow-a-pull-request-from-review-to-production/pull-request-output/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Name the selected pull request above the commit line",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/text/text.go:17-46",
+        "internal/cli/text/text.go:194-201",
+        "internal/cli/text/text_test.go:22-47",
+        "internal/cli/text/text_test.go:249-284",
+        "internal/pipeline/pipeline.go:11-16"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/pipeline.go",
+        "internal/cli/text/text.go",
+        "internal/cli/text/text_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Give the JSON document the pull request that selected its commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/cli/document/document.go:15-19",
+        "internal/cli/document/document.go:34-61",
+        "internal/cli/document/document.go:154-159",
+        "internal/cli/document/document_test.go:21-56",
+        "internal/cli/document/document_test.go:470-551",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/cli/document/document.go",
+        "internal/cli/document/document_test.go",
+        "internal/cli/root_test.go",
+        "internal/cli/watch/watch_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Show the selected pull request in each output of gh pipeline",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/root.go:165-167",
+        "internal/cli/root.go:201-220",
+        "internal/cli/root_test.go:1036-1055",
+        "internal/cli/root_test.go:1120-1167",
+        "internal/cli/root_test.go:1388-1453",
+        "task:1",
+        "task:2"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/pull_request.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Document the pull request in the output",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "docs/cli.md:497-579",
+        "docs/cli.md:583-653"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/cli.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/follow-a-pull-request-from-review-to-production/pull-request-output/design.yaml"
+}

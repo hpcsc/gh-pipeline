@@ -1,0 +1,55 @@
+design: planned
+# Time: this change adds no wait, no timer and no read of the time. The pull request reaches each refresh of --watch in
+# the pipeline that the read gives, so internal/cli/watch does not change, and its tests run in testing/synctest as
+# they do. The --watch tests of internal/cli serve runs that all ended, so each watch ends at its first refresh.
+#
+# The selected pull request (pipeline.SelectedPullRequest, with Closed, Merged and the head commit in every state) is
+# already in internal/pipeline; this change gives it to the pipeline and to the two writers. The text package owns the
+# marks of the pull request line, and the document package owns the words of state, as ruleWords does for the rule of
+# a link; internal/pipeline keeps the facts of GitHub.
+#
+# The JSON keys of the pull request object are camelCase, as the other keys of the document: Number number, Title
+# title, URL url, State state, BaseBranch baseBranch, HeadSHA headSha, MergeCommitSHA mergeCommitSha. The key of the
+# object in the document is pullRequest, first, before commit. state takes the three words of gh pr view --json state,
+# in lower case.
+types:
+  - name: Pipeline
+    package: internal/pipeline
+    change: changed
+    does: the runs of one commit, each workflow_run run under its upstream run, with the other runs on its SHA
+    owns:
+      - a pipeline whose commit a pull request selected holds that pull request; a pipeline of a ref, of HEAD or of the board holds none
+    fields: [PullRequest]
+    methods: []
+  - name: document
+    package: internal/cli/document
+    change: changed
+    does: the pipeline of one commit as the JSON document that gh pipeline --json prints
+    owns:
+      - the pull request that selected the commit is the first key, and is null for a commit that a ref or HEAD selected
+    fields: [PullRequest]
+    methods: []
+  - name: pullRequestObject
+    package: internal/cli/document
+    change: new
+    does: the pull request of the document, which selected its commit
+    owns:
+      - the state is open before the merge, merged after the merge, and closed after a close with no merge
+      - the head commit is the full SHA of the newest head commit in every state; the merge commit is null before the merge and after a close with no merge
+    fields: [Number, Title, URL, State, BaseBranch, HeadSHA, MergeCommitSHA]
+    methods: []
+functions: []
+words:
+  - concept: the line of the text output above the commit line that names the selected pull request
+    word: pull request line
+    not: [header, banner, title line]
+  - concept: the word of the pull request line after the title (open, merged into the base branch, closed)
+    word: mark
+    not: [state, label, badge, chip]
+  - concept: the key of the document for whether the pull request is open, merged or closed with no merge, as gh pr view --json state names it
+    word: state
+    not: [status, mark, stage]
+  - concept: the JSON value of the pull request inside the document
+    word: object
+    not: [entry, record, item]
+dependencies: []
