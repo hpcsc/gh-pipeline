@@ -480,11 +480,13 @@ func TestServer(t *testing.T) {
 				}
 				return err == nil
 			}, 5*time.Second, 20*time.Millisecond)
+			// a shared client can dial a spare connection, and Shutdown waits 5 seconds for a connection with no request
+			oneConnection := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: noRedirects.Timeout, CheckRedirect: noRedirects.CheckRedirect}
 			answered := make(chan int, 1)
 			go func() {
 				request, _ := http.NewRequest(http.MethodGet, "http://"+listen+"/setup/done?code=a1b2c3&state="+state.Value, nil)
 				request.AddCookie(state)
-				response, err := noRedirects.Do(request)
+				response, err := oneConnection.Do(request)
 				if err != nil {
 					answered <- 0
 					return
