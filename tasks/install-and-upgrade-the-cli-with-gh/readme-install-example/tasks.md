@@ -103,18 +103,18 @@ version, says which platforms a release serves, and shows an example of what `gh
 to the section of `docs/cli.md` that tells what each line means.
 
 **Acceptance Criteria:**
-- [ ] `README.md` shows the install command `gh extension install hpcsc/gh-pipeline` in a shell block, with
+- [x] `README.md` shows the install command `gh extension install hpcsc/gh-pipeline` in a shell block, with
   `gh extension upgrade pipeline` and `gh pipeline version`: the same three commands as the Install section of
   `docs/cli.md`.
-- [ ] `README.md` says that the install works on macOS, Linux and Windows, on amd64 and arm64, that the upgrade
+- [x] `README.md` says that the install works on macOS, Linux and Windows, on amd64 and arm64, that the upgrade
   installs the newest release, and that `gh pipeline version` prints the tag of the installed release.
-- [ ] `README.md` shows an example of the output of `gh pipeline <ref>`: the command, the commit line, run lines with
+- [x] `README.md` shows an example of the output of `gh pipeline <ref>`: the command, the commit line, run lines with
   their job lines, and at least one run under its upstream run. Each line of the example is a line of the example of
   "The Pipeline of a Commit" in `docs/cli.md`, with the same commit and the same made-up data, so the two documents
   show the same output.
-- [ ] `README.md` links to "The Pipeline of a Commit" in `docs/cli.md` for the meaning of each line, and keeps its link
+- [x] `README.md` links to "The Pipeline of a Commit" in `docs/cli.md` for the meaning of each line, and keeps its link
   to `docs/cli.md` for the install, the use, the build and the release.
-- [ ] The statements of the README about the install hold for the release config of the working tree:
+- [x] The statements of the README about the install hold for the release config of the working tree:
   `goreleaser check` passes, and a snapshot build with no image writes a `checksums.txt` that lists the six bare assets
   `gh-pipeline-<os>-<arch>` for darwin, linux and windows on amd64 and arm64, with `.exe` for windows. `file` shows
   each binary for its system and architecture, and the binary for this machine prints the tag of the snapshot with

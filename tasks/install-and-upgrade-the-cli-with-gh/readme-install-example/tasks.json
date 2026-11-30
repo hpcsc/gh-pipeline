@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Show the gh install and an example of the output in the README",
       "language": "Markdown",
       "testable": false,

@@ -3,9 +3,6 @@
 A [GitHub CLI](https://cli.github.com/) extension that shows the pipeline of a commit: every GitHub Actions run
 that the commit started, in every workflow, and which run started which.
 
-Install it with `gh extension install hpcsc/gh-pipeline`. [docs/cli.md](docs/cli.md) tells how to install, use,
-build and release the CLI.
-
 `gh-pipeline serve` runs the board: a server that shows the pipelines of the repositories of a team. Start it from
 the same binary as the CLI, or from the container image `ghcr.io/hpcsc/gh-pipeline`. [docs/server.md](docs/server.md)
 tells how to start the board in each way and set up its GitHub App. With no address, `gh-pipeline serve` runs the
@@ -15,6 +12,48 @@ repository of the clone, with the `gh` login of the developer and no GitHub App.
 [docs/proposal.md](docs/proposal.md) tells why the tool exists and what it shows. [docs/design.md](docs/design.md)
 tells how it finds the links between runs, and how the CLI and the board work.
 [docs/prototype/board.html](docs/prototype/board.html) is a prototype of the board, with made-up data.
+
+## Install
+
+```sh
+gh extension install hpcsc/gh-pipeline
+gh extension upgrade pipeline
+gh pipeline version
+```
+
+`gh extension install` installs the CLI on macOS, Linux and Windows, on amd64 and arm64.
+`gh extension upgrade pipeline` installs the newest release, and `gh pipeline version` prints the tag of the
+installed release. [docs/cli.md](docs/cli.md) tells how to install, use, build and release the CLI.
+
+## Example
+
+`gh pipeline <ref>` prints the pipeline of the commit that the ref names. This example has made-up data:
+
+```sh
+$ gh pipeline 3f2a1c9
+3f2a1c9  Add a retry to the payment client
+
+✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642
+    ✓ build  2m 49s  wait 3s
+    ✓ test   1m 43s
+  └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/octo-org/payments/actions/runs/30433650
+        ✓ gate                       5s
+        ✓ staging                5m 22s               → staging
+        ✓ Deploy api             1m 12s  wait 14s     → workers · api
+        ✓ Deploy invoices        1m 08s  wait 1m 05s  → workers · invoices
+        ✓ production / roll-out  1m 50s  wait 12s     → production
+      └ ● Notify  [workflow_run]  12s  derived  https://github.com/octo-org/payments/actions/runs/30433677
+            – slack  skipped
+            ● email      12s
+⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644
+    ⊘ analyze (go)  40s
+○ Release  [workflow_dispatch]  queued  manual run by octocat  https://github.com/octo-org/payments/actions/runs/30433681
+    ○ release  queued  wait 25s
+
+Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  production 13m 38s
+```
+
+[The Pipeline of a Commit](docs/cli.md#the-pipeline-of-a-commit) in docs/cli.md tells what each line means.
 
 ## Requirements
 
