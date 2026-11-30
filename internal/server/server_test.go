@@ -20,6 +20,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"bufio"
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
@@ -758,6 +759,81 @@ func TestServer(t *testing.T) {
 				requireLogged(t, log, `level=WARN msg="GitHub refused a read of the poll because an installation used up a rate limit, and the poll reads no repository of the installation until the time that GitHub gives" installation=52817394 repository=octo-org/payments until=`+loggedTime(reset)+"\n")
 			})
 		})
+		t.Run("a stop of the server ends each open stream of each repository at once, and Serve returns no error well within the grace of a stop", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments", "octo-org/ledger"}})
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				listener := newMemoryListener()
+				ctx, stop := context.WithCancel(context.Background())
+				stopped := make(chan error, 1)
+				go func() { stopped <- board.Serve(ctx, listener) }()
+				page := listener.client(t)
+				streams := []*bufio.Reader{
+					openStreamAt(t, page, "/repositories/octo-org/payments/updates", viewer),
+					openStreamAt(t, page, "/repositories/octo-org/payments/updates", viewer),
+					openStreamAt(t, page, "/repositories/octo-org/ledger/updates", viewer),
+				}
+				ended := make(chan error, len(streams))
+				for _, stream := range streams {
+					go func() {
+						_, err := io.ReadAll(stream)
+						ended <- err
+					}()
+				}
+				stopAt := time.Now()
+
+				stop()
+
+				require.NoError(t, within(t, stopped))
+				require.Less(t, time.Since(stopAt), 5*time.Second)
+				for range streams {
+					require.NoError(t, within(t, ended))
+				}
+			})
+		})
+
+		t.Run("a stream that opens while the server stops ends at once, and Serve returns no error well within the grace of a stop", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				gitHub.arrived, gitHub.release = make(chan struct{}), make(chan struct{})
+				listener := newMemoryListener()
+				ctx, stop := context.WithCancel(context.Background())
+				stopped := make(chan error, 1)
+				go func() { stopped <- board.Serve(ctx, listener) }()
+				request, err := http.NewRequest(http.MethodGet, "http://board.example.com/repositories/octo-org/payments/updates", nil)
+				require.NoError(t, err)
+				request.AddCookie(viewer)
+				answered := make(chan error, 1)
+				page := listener.client(t)
+				go func() {
+					response, err := page.Do(request)
+					if err == nil {
+						_, err = io.ReadAll(response.Body)
+						_ = response.Body.Close()
+					}
+					answered <- err
+				}()
+				select {
+				case <-gitHub.arrived:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the stream did not ask GitHub for the list of the viewer")
+				}
+				stopAt := time.Now()
+
+				stop()
+				synctest.Wait()
+				close(gitHub.release)
+				takeLaterRequests(t, gitHub)
+
+				require.NoError(t, within(t, stopped))
+				require.Less(t, time.Since(stopAt), 5*time.Second)
+				require.NoError(t, within(t, answered))
+			})
+		})
+
 	})
 
 	t.Run("close", func(t *testing.T) {
@@ -847,6 +923,16 @@ func TestServer(t *testing.T) {
 				require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
 			})
 		}
+
+		t.Run("before the setup ends, a script of the pages needs no sign-in", func(t *testing.T) {
+			board, err := newBoard(t, config(t.TempDir(), "https://board.example.com"))
+			require.NoError(t, err)
+
+			script := get(board, scriptPathOfTheBoard(t, "board.js"))
+
+			require.Equal(t, http.StatusOK, script.Code)
+			require.Equal(t, "text/javascript; charset=utf-8", script.Header().Get("Content-Type"))
+		})
 	})
 
 	t.Run("headers", func(t *testing.T) {
@@ -950,6 +1036,103 @@ func TestServer(t *testing.T) {
 			require.Empty(t, gitHub.requests())
 			require.Empty(t, gitHub.webhookRequests())
 		})
+	})
+
+	t.Run("pages", func(t *testing.T) {
+		t.Run("the page / of a viewer with no repository links to the install address of the App of the setup", func(t *testing.T) {
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat")
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+
+			page := getAs(board, "/", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, page.Body.String(), `href="https://github.com/apps/gh-pipeline-board-example-com/installations/new"`)
+		})
+
+		t.Run("a page shows the login of the signed-in viewer and a button that signs out", func(t *testing.T) {
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat")
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+
+			page := getAs(board, "/", signIn(t, board, "a1b2c3"))
+
+			require.Contains(t, page.Body.String(), "octocat")
+			require.Equal(t, []string{"https://board.example.com/signout"}, formAddresses(page.Body.String()))
+		})
+
+		t.Run("in the local mode, a page links into the board by paths from the root, and links a commit that the store does not hold to the host of the local mode", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			releaseFix := "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+			addRetry := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client", CommittedAt: time.Date(2026, 11, 20, 9, 14, 3, 0, time.UTC)}
+			morning := time.Date(2026, 11, 20, 9, 36, 12, 0, time.UTC)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
+			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetry, nil, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Deployment{
+				{ID: 1804, Environment: "production", SHA: addRetry.SHA, Ref: "main", CreatedAt: morning.Add(55 * time.Minute), Status: "in_progress", StatusID: 52005804, StatusAt: morning.Add(time.Hour)},
+				{ID: 1803, Environment: "production", SHA: releaseFix, Ref: "main", CreatedAt: morning.Add(-5 * time.Minute), Status: "success", StatusID: 52005803, StatusAt: morning},
+			}))
+			config := localConfig(dataFolder, "127.0.0.1:8080")
+			config.Repositories = []github.Repository{paymentsOfOctoOrg}
+			config.Host = "ghe.example.com"
+			board, err := newBoard(t, config)
+			require.NoError(t, err)
+
+			page := get(board, atLoopback+"/repositories/octo-org/payments/environments")
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, []string{"https://ghe.example.com/octo-org/payments/commit/" + releaseFix, "/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, page.Body.String(), "environments")))
+		})
+		t.Run("the first page of a branch starts its backfill at once, and when the backfill ends the open page gets an update whose fetch shows the pushes with no reload", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				payments := github.Repository{ID: 5123456700, InstallationID: 51234567, Owner: "octo-org", Name: "payments"}
+				release := pipeline.Branch{Name: "release/1.2", NewestRunAt: time.Now().Add(-time.Hour)}
+				fix := pipeline.Commit{SHA: "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c", Subject: "Fix the refund of release 1.2", Author: "Mona Lisa", CommittedAt: time.Now().UTC().Add(-time.Hour)}
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := newFakeGitHub().
+					answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+					answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}}).
+					answerInstallationToken(51234567, tokenOfOctoOrg).
+					answerNewestCommitOfBranch(payments, tokenOfOctoOrg, release.Name, fix.SHA).
+					answerCommits(payments, tokenOfOctoOrg, fix.SHA, fix).
+					answerRuns(payments, tokenOfOctoOrg, fix.SHA, ciRunAt(30600003, time.Now().Add(-time.Hour)))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, payments)
+				require.NoError(t, opened.MarkBackfilled(context.Background(), payments.ID, nil))
+				require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+				require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{release}))
+				run(t, board)
+				viewer := signIn(t, board, "a1b2c3")
+				stream := openStream(board, "/repositories/octo-org/payments/updates", viewer)
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				openedAt := time.Now()
+
+				page := getAs(board, "/repositories/octo-org/payments?branch=release%2F1.2", viewer).Body.String()
+
+				require.Equal(t, "Pushes to release/1.2 The board reads the last 50 commits of this branch from GitHub, and shows them when the read ends.", textOf(partOf(t, page, "commits")))
+				requireLogged(t, log, `msg="the backfill of a branch finished" repository=octo-org/payments branch=release/1.2 commits=1 runs=1`)
+				requireUpdateWithin(t, stream, openedAt, time.Second)
+				fetched := getAs(board, followOf(t, page).fetch, viewer).Body.String()
+				requireInOrder(t, textOf(partOf(t, fetched, "commits")), "Pushes to release/1.2", "8b9c0d1", "Fix the refund of release 1.2")
+				require.Equal(t, []string{"8b9c0d1"}, markedRows(fetched))
+			})
+		})
+
+		t.Run("a page writes its errors to the log of the board", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			log := &runningLog{}
+			gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+			board := boardAfterSetupWith(t, dataFolder, gitHub, log)
+			execute(t, asOperator(t, dataFolder), `ALTER TABLE commits RENAME TO commits_aside`)
+
+			page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			requireLogged(t, log, `level=ERROR msg="the board cannot read the commits of a repository" repository=octo-org/payments`)
+		})
+
 	})
 
 	t.Run("addresses", func(t *testing.T) {

@@ -1,4 +1,4 @@
-package server
+package view
 
 import (
 	"io"
@@ -15,20 +15,20 @@ const (
 	commentLine      = ": open\n\n"
 )
 
-type updates struct {
-	viewers viewers
+type Updates struct {
+	viewers Viewers
 
 	mu      sync.Mutex
 	streams map[int64]map[chan struct{}]bool
 	ended   bool
 }
 
-func newUpdates(viewers viewers) *updates {
-	return &updates{viewers: viewers, streams: map[int64]map[chan struct{}]bool{}}
+func NewUpdates(viewers Viewers) *Updates {
+	return &Updates{viewers: viewers, streams: map[int64]map[chan struct{}]bool{}}
 }
 
-func (u *updates) serve(w http.ResponseWriter, r *http.Request) {
-	repositories, message, answered := u.viewers.listOrRefuse(w, r)
+func (u *Updates) serve(w http.ResponseWriter, r *http.Request) {
+	repositories, message, answered := u.viewers.ListOrRefuse(w, r)
 	if answered {
 		return
 	}
@@ -36,7 +36,7 @@ func (u *updates) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, message, http.StatusBadGateway)
 		return
 	}
-	repository, found := repositories.namedBy(r)
+	repository, found := repositories.NamedBy(r)
 	if !found {
 		http.Error(w, noSuchRepository, http.StatusNotFound)
 		return
@@ -48,7 +48,7 @@ func (u *updates) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	writeLine := func(line string) bool {
-		if !u.viewers.canRead(r) {
+		if !u.viewers.CanRead(r) {
 			return false
 		}
 		_ = stream.SetWriteDeadline(time.Now().Add(lineWriteTimeout))
@@ -89,13 +89,13 @@ func (u *updates) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (u *updates) send(repositoryID int64) {
+func (u *Updates) Send(repositoryID int64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.sendTo(u.streams[repositoryID])
 }
 
-func (u *updates) sendToAll() {
+func (u *Updates) SendToAll() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	for _, streams := range u.streams {
@@ -104,7 +104,7 @@ func (u *updates) sendToAll() {
 }
 
 // caller must hold mu
-func (u *updates) sendTo(streams map[chan struct{}]bool) {
+func (u *Updates) sendTo(streams map[chan struct{}]bool) {
 	for updated := range streams {
 		select {
 		case updated <- struct{}{}:
@@ -113,7 +113,7 @@ func (u *updates) sendTo(streams map[chan struct{}]bool) {
 	}
 }
 
-func (u *updates) follow(repositoryID int64) (<-chan struct{}, func()) {
+func (u *Updates) follow(repositoryID int64) (<-chan struct{}, func()) {
 	updated := make(chan struct{}, 1)
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -128,13 +128,13 @@ func (u *updates) follow(repositoryID int64) (<-chan struct{}, func()) {
 	return updated, func() { u.stopFollowing(repositoryID, updated) }
 }
 
-func (u *updates) stopFollowing(repositoryID int64, updated chan struct{}) {
+func (u *Updates) stopFollowing(repositoryID int64, updated chan struct{}) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	delete(u.streams[repositoryID], updated)
 }
 
-func (u *updates) endStreams() {
+func (u *Updates) EndStreams() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.ended = true

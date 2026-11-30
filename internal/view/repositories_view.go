@@ -1,4 +1,4 @@
-package server
+package view
 
 import (
 	_ "embed"
@@ -10,36 +10,35 @@ import (
 var repositoriesHTML string
 
 type repositoriesView struct {
-	setup       *setup
-	viewers     viewers
-	commitsView *commitsView
-	pages       *template.Template
+	installAddress func() string
+	viewers        Viewers
+	commitsView    *commitsView
+	pages          *template.Template
 }
 
-func newRepositoriesView(setup *setup, viewers viewers, commitsView *commitsView) *repositoriesView {
+func newRepositoriesView(config Config, commitsView *commitsView) *repositoriesView {
 	return &repositoriesView{
-		setup:       setup,
-		viewers:     viewers,
-		commitsView: commitsView,
-		pages:       template.Must(template.New("repositories").Parse(repositoriesHTML)),
+		installAddress: config.InstallAddress,
+		viewers:        config.Viewers,
+		commitsView:    commitsView,
+		pages:          template.Must(template.New("repositories").Parse(repositoriesHTML)),
 	}
 }
 
 func (v *repositoriesView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
-		Viewer         viewerHeader
+		Viewer         ViewerHeader
 		InstallAddress string
 		Repositories   []listedRepository
 		Message        string
 	}{
-		Viewer: v.viewers.headerOf(r),
+		Viewer: v.viewers.HeaderOf(r),
 	}
-	if v.setup != nil {
-		app, _ := v.setup.gitHubApp()
-		data.InstallAddress = app.InstallAddress()
+	if v.installAddress != nil {
+		data.InstallAddress = v.installAddress()
 	}
 
-	repositories, message, answered := v.viewers.listOrAskToSignIn(w, r)
+	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)
 	if answered {
 		return
 	}

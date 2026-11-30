@@ -8,6 +8,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/poll"
 	"github.com/hpcsc/gh-pipeline/internal/store"
+	"github.com/hpcsc/gh-pipeline/internal/view"
 )
 
 const deployJobsOfAKeep = 50
@@ -19,12 +20,12 @@ type keeper struct {
 	store       *store.Store
 	clients     repositoryClients
 	backfiller  *backfiller
-	updates     *updates
+	updates     *view.Updates
 	deployJobs  *deployJobs
 	liveCommits *liveCommits
 }
 
-func newKeeper(config Config, clients repositoryClients, store *store.Store, backfiller *backfiller, updates *updates) *keeper {
+func newKeeper(config Config, clients repositoryClients, store *store.Store, backfiller *backfiller, updates *view.Updates) *keeper {
 	return &keeper{
 		config:      config,
 		store:       store,
@@ -80,7 +81,7 @@ func (k *keeper) KeepRun(ctx context.Context, change github.RunChange) (readErr,
 	if err := k.store.KeepRun(ctx, change.Repository.ID, change.HeadSHA, run, files); err != nil {
 		return readErr, err
 	}
-	k.updates.send(change.Repository.ID)
+	k.updates.Send(change.Repository.ID)
 	return readErr, nil
 }
 
@@ -129,7 +130,7 @@ func (k *keeper) KeepJob(ctx context.Context, change github.JobChange) error {
 		return err
 	}
 	if runHeld {
-		k.updates.send(repositoryID)
+		k.updates.Send(repositoryID)
 	}
 	return nil
 }
@@ -156,7 +157,7 @@ func (k *keeper) KeepPush(ctx context.Context, change github.PushChange) (readEr
 		return nil, err
 	}
 	if len(commits) > 0 {
-		k.updates.send(change.Repository.ID)
+		k.updates.Send(change.Repository.ID)
 	}
 	return nil, nil
 }
@@ -190,7 +191,7 @@ func (k *keeper) KeepBranchPush(ctx context.Context, change github.BranchChange)
 		return nil, err
 	}
 	if kept {
-		k.updates.send(change.Repository.ID)
+		k.updates.Send(change.Repository.ID)
 	}
 	return nil, nil
 }
@@ -265,7 +266,7 @@ func (k *keeper) keepOpenPullRequest(ctx context.Context, change github.PullRequ
 	if err != nil {
 		return nil, err
 	}
-	k.updates.send(change.Repository.ID)
+	k.updates.Send(change.Repository.ID)
 	return nil, nil
 }
 
@@ -279,7 +280,7 @@ func (k *keeper) closePullRequest(ctx context.Context, change github.PullRequest
 	if err != nil {
 		return err
 	}
-	k.updates.send(change.Repository.ID)
+	k.updates.Send(change.Repository.ID)
 	return nil
 }
 
@@ -310,14 +311,14 @@ func (k *keeper) KeepDeployment(ctx context.Context, change github.DeploymentCha
 	if err := k.store.KeepDeployments(ctx, change.Repository.ID, []pipeline.Deployment{change.Deployment}); err != nil {
 		return nil, err
 	}
-	k.updates.send(change.Repository.ID)
+	k.updates.Send(change.Repository.ID)
 
 	read, readErr, err := k.readForKeptDeployment(ctx, change.Repository)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if read {
-		k.updates.send(change.Repository.ID)
+		k.updates.Send(change.Repository.ID)
 	}
 	if err != nil {
 		return nil, err
@@ -372,7 +373,7 @@ func (k *keeper) KeepCommitsBehind(ctx context.Context, change github.BranchChan
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	k.updates.send(change.Repository.ID)
+	k.updates.Send(change.Repository.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -5,12 +5,13 @@ import (
 	"slices"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/view"
 )
 
-var _ viewers = (*localViewer)(nil)
+var _ view.Viewers = (*localViewer)(nil)
 
 type localViewer struct {
-	repositories repositoryList
+	repositories view.RepositoryList
 	session      *github.Session
 }
 
@@ -20,20 +21,20 @@ func newLocalViewer(repositories []github.Repository, session *github.Session) *
 	return &localViewer{repositories: sorted, session: session}
 }
 
-func (v *localViewer) headerOf(*http.Request) viewerHeader {
+func (v *localViewer) HeaderOf(*http.Request) view.ViewerHeader {
 	reason, _ := v.session.TokenProblem()
-	return viewerHeader{TokenProblem: reason}
+	return view.ViewerHeader{TokenProblem: reason}
 }
 
-func (v *localViewer) listOrAskToSignIn(http.ResponseWriter, *http.Request) (repositories repositoryList, message string, answered bool) {
+func (v *localViewer) ListOrAskToSignIn(http.ResponseWriter, *http.Request) (repositories view.RepositoryList, message string, answered bool) {
 	return v.repositories, "", false
 }
 
-func (v *localViewer) listOrRefuse(http.ResponseWriter, *http.Request) (repositories repositoryList, message string, answered bool) {
+func (v *localViewer) ListOrRefuse(http.ResponseWriter, *http.Request) (repositories view.RepositoryList, message string, answered bool) {
 	return v.repositories, "", false
 }
 
-func (v *localViewer) canRead(r *http.Request) bool {
-	_, found := v.repositories.namedBy(r)
+func (v *localViewer) CanRead(r *http.Request) bool {
+	_, found := v.repositories.NamedBy(r)
 	return found
 }

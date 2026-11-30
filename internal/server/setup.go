@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/view"
 )
 
 const (
@@ -86,6 +87,11 @@ func (s *setup) gitHubApp() (github.App, bool) {
 		return github.App{}, false
 	}
 	return *s.app, true
+}
+
+func (s *setup) installAddress() string {
+	app, _ := s.gitHubApp()
+	return app.InstallAddress()
 }
 
 func (s *setup) ended() bool {
@@ -234,7 +240,7 @@ func (s *setup) showApp(w http.ResponseWriter, r *http.Request, status int, mess
 		Owner          string
 		InstallAddress string
 		Message        string
-		Viewer         viewerHeader
+		Viewer         view.ViewerHeader
 	}{s.app.Name, s.app.Owner, s.app.InstallAddress(), message, signInOf(r).header()})
 }
 

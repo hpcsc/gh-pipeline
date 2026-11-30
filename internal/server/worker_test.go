@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"maps"
 	"math"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,6 +27,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"bufio"
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/server"
@@ -3416,6 +3419,165 @@ func TestWorker(t *testing.T) {
 			})
 		})
 	})
+
+	t.Run("updates", func(t *testing.T) {
+		const paymentsUpdates = "/repositories/octo-org/payments/updates"
+		createdAt := fakeClockStart.Add(-time.Hour)
+
+		t.Run("after the worker keeps a workflow_run delivery of a commit that the store holds, each stream of the repository gets an update within a second", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				board := runningBoardWithCommit(t, t.TempDir(), gitHubOfPayments(), io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				streams := []*streamRecorder{openStream(board, paymentsUpdates, viewer), openStream(board, paymentsUpdates, viewer)}
+				defer closeStreams(t, streams)
+				waitOneSecondAfterTheFirstUpdate(t, streams...)
+				postedAt := time.Now()
+
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+				for _, stream := range streams {
+					requireUpdateWithin(t, stream, postedAt, time.Second)
+				}
+			})
+		})
+
+		t.Run("after the worker keeps a workflow_job delivery of a run that the store holds, each stream of the repository gets an update within a second", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				viewer := signIn(t, board, "a1b2c3")
+				streams := []*streamRecorder{openStream(board, paymentsUpdates, viewer), openStream(board, paymentsUpdates, viewer)}
+				defer closeStreams(t, streams)
+				waitOneSecondAfterTheFirstUpdate(t, streams...)
+				postedAt := time.Now()
+
+				postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
+
+				for _, stream := range streams {
+					requireUpdateWithin(t, stream, postedAt, time.Second)
+				}
+			})
+		})
+
+		t.Run("after the worker keeps the commit of a push of one commit to the default branch, each stream of the repository gets an update within a second", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				retryDeclined := pipeline.Commit{SHA: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c", Subject: "Retry a declined card once", Author: "Grace Hopper", CommittedAt: time.Now().UTC().Truncate(time.Second).Add(-time.Minute), Parents: []string{addRetryToPayments.SHA}}
+				gitHub := gitHubOfPayments().
+					answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, retryDeclined.SHA, retryDeclined).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, retryDeclined.SHA)
+				board := runningBoardWithCommit(t, t.TempDir(), gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				streams := []*streamRecorder{openStream(board, paymentsUpdates, viewer), openStream(board, paymentsUpdates, viewer)}
+				defer closeStreams(t, streams)
+				waitOneSecondAfterTheFirstUpdate(t, streams...)
+				postedAt := time.Now()
+
+				postRecorded(t, board, "delivery-1", "push", "push_to_the_default_branch.json")
+
+				for _, stream := range streams {
+					requireUpdateWithin(t, stream, postedAt, time.Second)
+				}
+			})
+		})
+
+		t.Run("after the worker keeps an open pull request, and after it closes one, each stream of the repository gets an update within a second", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				openedHead := pipeline.Commit{SHA: "4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a", Subject: "Send the refund receipt by email"}
+				gitHub := gitHubOfPayments().
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, openedHead).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, openedHead.SHA)
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				stream := openStream(board, paymentsUpdates, viewer)
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				openedAt := time.Now()
+
+				postRecorded(t, board, "delivery-1", "pull_request", "pull_request_opened.json")
+
+				requireUpdateWithin(t, stream, openedAt, time.Second)
+				require.Len(t, pullRequestsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg), 1)
+				time.Sleep(1100 * time.Millisecond)
+				closedAt := time.Now()
+
+				postRecorded(t, board, "delivery-2", "pull_request", "pull_request_closed_with_no_merge.json")
+
+				requireUpdateWithin(t, stream, closedAt, time.Second)
+			})
+		})
+
+		t.Run("a delivery that changes nothing sends no update: a run of a commit that the store does not hold, a job of a run that the store does not hold, and a push whose compare lists no commit", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := gitHubOfPayments().answerCompare(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c")
+				board := runningBoardWithCommit(t, t.TempDir(), gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				stream := openStream(board, paymentsUpdates, viewer)
+				defer stream.close(t)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				postedAt := time.Now()
+
+				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"created_at": createdAt.Format(time.RFC3339), "head_sha": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"})
+				postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
+				postRecorded(t, board, "delivery-3", "push", "push_to_the_default_branch.json")
+				postRun(t, board, "delivery-4", "workflow_run_requested.json", createdAt)
+
+				requireUpdateWithin(t, stream, postedAt, time.Second)
+				time.Sleep(1500 * time.Millisecond)
+				require.Len(t, updatesAfter(stream, postedAt), 1)
+			})
+		})
+
+		t.Run("a stream gets the update of a change only after the store keeps the change", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments()
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+				opened := storeIn(t, dataFolder)
+				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				require.Eventually(t, func() bool { return len(stream.events()) == 1 }, 5*time.Second, 10*time.Millisecond)
+				gitHub.arrived, gitHub.release = make(chan struct{}), make(chan struct{})
+				run(t, board)
+				time.Sleep(1100 * time.Millisecond)
+				postedAt := time.Now()
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				select {
+				case <-gitHub.arrived:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the worker did not read the jobs of the new run from GitHub")
+				}
+				holdWriteLock(t, dataFolder, 500*time.Millisecond)
+
+				close(gitHub.release)
+				takeLaterRequests(t, gitHub)
+
+				require.Eventually(t, func() bool { return len(updatesAfter(stream, postedAt)) > 0 }, 5*time.Second, time.Millisecond)
+				runs, err := opened.Runs(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA)
+				require.NoError(t, err)
+				require.Len(t, runs, 1)
+			})
+		})
+
+		t.Run("a stream whose page stops reading holds back no other delivery of the worker", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				stream := openStreamThatStopsReading(board, paymentsUpdates, viewer)
+				defer stream.close(t)
+				<-stream.waiting
+
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
+				postRecorded(t, board, "delivery-3", "workflow_job", "workflow_job_in_progress.json")
+
+				requireNoDeliveryToWork(t, dataFolder)
+			})
+		})
+	})
 }
 
 type runningLog struct {
@@ -3509,24 +3671,6 @@ func (l *memoryListener) Close() error {
 
 func (l *memoryListener) Addr() net.Addr {
 	return memoryAddress{}
-}
-
-func (l *memoryListener) client(t *testing.T) *http.Client {
-	transport := &http.Transport{DialContext: l.dial}
-	t.Cleanup(transport.CloseIdleConnections)
-	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-}
-
-func (l *memoryListener) dial(ctx context.Context, _, _ string) (net.Conn, error) {
-	board, page := net.Pipe()
-	select {
-	case l.connections <- board:
-		return page, nil
-	case <-l.closed:
-		return nil, errors.New("the board does not listen")
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 }
 
 type memoryAddress struct{}
@@ -3767,4 +3911,419 @@ func storeIn(t *testing.T, dataFolder string) *store.Store {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = opened.Close() })
 	return opened
+}
+
+func partOf(t *testing.T, page, id string) string {
+	start := regexp.MustCompile(`<([a-z]+) [^>]*id="` + regexp.QuoteMeta(id) + `"[^>]*>`).FindStringSubmatchIndex(page)
+	require.NotNil(t, start, "the page has no part "+id)
+	tag := page[start[2]:start[3]]
+	depth := 0
+	for _, found := range regexp.MustCompile(`</?`+tag+`[ >]`).FindAllStringIndex(page[start[0]:], -1) {
+		if page[start[0]+found[0]+1] == '/' {
+			depth--
+		} else {
+			depth++
+		}
+		if depth == 0 {
+			return page[start[0] : start[0]+found[1]]
+		}
+	}
+	require.Fail(t, "the part "+id+" does not end")
+	return ""
+}
+
+func scriptPathOf(t *testing.T, page, file string) string {
+	for _, found := range regexp.MustCompile(`<script src="([^"]*)" defer></script>`).FindAllStringSubmatch(page, -1) {
+		if strings.HasSuffix(found[1], "/"+file) {
+			return found[1]
+		}
+	}
+	require.Fail(t, "the page loads no script "+file, page)
+	return ""
+}
+
+func boardWithPayments(t *testing.T, dataFolder string) (*server.Server, *http.Cookie) {
+	gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+	board := boardAfterSetupWith(t, dataFolder, gitHub, io.Discard)
+	installRepositories(t, storeIn(t, dataFolder), github.Repository{ID: 5123456700, InstallationID: 51234567, Owner: "octo-org", Name: "payments"})
+	return board, signIn(t, board, "a1b2c3")
+}
+
+func iconsByText(page string) map[string]string {
+	icons := map[string]string{}
+	for _, shown := range regexp.MustCompile(`aria-label="([^"]*)"[^>]*>([^<]*)<`).FindAllStringSubmatch(page, -1) {
+		icons[shown[1]] = shown[2]
+	}
+	return icons
+}
+
+type selectorEntry struct {
+	name    string
+	address string
+	shown   bool
+}
+
+type branchSelector struct {
+	shown   string
+	entries []selectorEntry
+}
+
+func branchSelectorOf(t *testing.T, page string) branchSelector {
+	part := partOf(t, page, "branch-selector")
+	summary := regexp.MustCompile(`(?s)<summary>(.*?)</summary>`).FindStringSubmatch(part)
+	require.Len(t, summary, 2)
+	selector := branchSelector{shown: textOf(summary[1])}
+	for _, found := range regexp.MustCompile(`<a href="([^"]*)"( aria-current="true")?>([^<]*)</a>`).FindAllStringSubmatch(part, -1) {
+		selector.entries = append(selector.entries, selectorEntry{name: html.UnescapeString(found[3]), address: html.UnescapeString(found[1]), shown: found[2] != ""})
+	}
+	return selector
+}
+
+func linkAddresses(page string) []string {
+	var addresses []string
+	for _, link := range regexp.MustCompile(`href="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+		addresses = append(addresses, html.UnescapeString(link[1]))
+	}
+	return addresses
+}
+
+func markedRows(page string) []string {
+	var shortSHAs []string
+	for _, row := range regexp.MustCompile(`<li[^>]*aria-current="true"[^>]*>\s*<div class="top"><span class="sha">([^<]*)<`).FindAllStringSubmatch(page, -1) {
+		shortSHAs = append(shortSHAs, row[1])
+	}
+	return shortSHAs
+}
+
+func textOf(page string) string {
+	withoutStyle := regexp.MustCompile(`(?s)<style>.*?</style>`).ReplaceAllString(page, " ")
+	withoutTags := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(withoutStyle, " ")
+	return strings.Join(strings.Fields(html.UnescapeString(withoutTags)), " ")
+}
+
+func rowsOf(page string) string {
+	return regexp.MustCompile(`(?s)<section class="commits"[^>]*>.*?</section>`).FindString(page)
+}
+
+func graphOf(page string) string {
+	return regexp.MustCompile(`(?s)<svg class="graph".*?</svg>`).FindString(page)
+}
+
+func titlesOf(part string) []string {
+	var titles []string
+	for _, title := range regexp.MustCompile(`<title>([^<]*)</title>`).FindAllStringSubmatch(part, -1) {
+		titles = append(titles, strings.Split(html.UnescapeString(title[1]), "\n")...)
+	}
+	return titles
+}
+
+func requestCount(gitHub *fakeGitHub, request string) int {
+	count := 0
+	for _, sent := range gitHub.requests() {
+		if sent == request {
+			count++
+		}
+	}
+	return count
+}
+
+func requireInOrder(t *testing.T, page string, texts ...string) {
+	t.Helper()
+	rest := page
+	for _, text := range texts {
+		found := strings.Index(rest, text)
+		require.GreaterOrEqual(t, found, 0, "%q is not after the text before it in the page", text)
+		rest = rest[found+len(text):]
+	}
+}
+
+func updatesAfter(stream *streamRecorder, after time.Time) []time.Time {
+	var times []time.Time
+	for _, line := range stream.lines() {
+		if strings.HasPrefix(line.text, "event: update") && !line.at.Before(after) {
+			times = append(times, line.at)
+		}
+	}
+	return times
+}
+
+func waitOneSecondAfterTheFirstUpdate(t *testing.T, streams ...*streamRecorder) {
+	for _, stream := range streams {
+		require.Eventually(t, func() bool { return len(stream.events()) > 0 }, 5*time.Second, 10*time.Millisecond)
+	}
+	time.Sleep(1100 * time.Millisecond)
+}
+
+func requireUpdateWithin(t *testing.T, stream *streamRecorder, after time.Time, longest time.Duration) {
+	require.Eventually(t, func() bool { return len(updatesAfter(stream, after)) > 0 }, 5*time.Second, 10*time.Millisecond)
+	require.LessOrEqual(t, updatesAfter(stream, after)[0].Sub(after), longest)
+}
+
+const serverWriteTimeout = 60 * time.Second
+
+type streamLine struct {
+	at   time.Time
+	text string
+}
+
+type streamRecorder struct {
+	header http.Header
+	cancel context.CancelFunc
+	done   chan struct{}
+
+	reading chan struct{}
+	waiting chan struct{}
+
+	mu            sync.Mutex
+	code          int
+	written       []streamLine
+	closed        bool
+	readsAgain    bool
+	writeDeadline time.Time
+}
+
+func openStream(board *server.Server, path string, signIn *http.Cookie) *streamRecorder {
+	return openStreamWith(board, path, signIn, nil)
+}
+
+func openStreamWith(board *server.Server, path string, signIn *http.Cookie, reading chan struct{}) *streamRecorder {
+	ctx, cancel := context.WithCancel(context.Background())
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	request.Header.Set("Accept", "text/event-stream")
+	if signIn != nil {
+		request.AddCookie(signIn)
+	}
+	stream := &streamRecorder{header: http.Header{}, cancel: cancel, done: make(chan struct{}), reading: reading, waiting: make(chan struct{}, 1), writeDeadline: time.Now().Add(serverWriteTimeout)}
+	go func() {
+		defer close(stream.done)
+		board.ServeHTTP(stream, request)
+	}()
+	return stream
+}
+
+func (s *streamRecorder) Header() http.Header {
+	return s.header
+}
+
+func (s *streamRecorder) WriteHeader(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.code == 0 {
+		s.code = code
+	}
+}
+
+func (s *streamRecorder) Write(text []byte) (int, error) {
+	if s.reading != nil {
+		select {
+		case s.waiting <- struct{}{}:
+		default:
+		}
+		<-s.reading
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0, errors.New("the page closed the stream")
+	}
+	if !time.Now().Before(s.writeDeadline) {
+		return 0, os.ErrDeadlineExceeded
+	}
+	if s.code == 0 {
+		s.code = http.StatusOK
+	}
+	s.written = append(s.written, streamLine{at: time.Now(), text: string(text)})
+	return len(text), nil
+}
+
+func (s *streamRecorder) SetWriteDeadline(deadline time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writeDeadline = deadline
+	return nil
+}
+
+func (s *streamRecorder) FlushError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("the page closed the stream")
+	}
+	return nil
+}
+
+func (s *streamRecorder) stop() {
+	s.readAgain()
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.cancel()
+}
+
+func (s *streamRecorder) readAgain() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reading != nil && !s.readsAgain {
+		close(s.reading)
+		s.readsAgain = true
+	}
+}
+
+func (s *streamRecorder) text() string {
+	var text strings.Builder
+	for _, line := range s.lines() {
+		text.WriteString(line.text)
+	}
+	return text.String()
+}
+
+func (s *streamRecorder) status() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.code
+}
+
+func (s *streamRecorder) lines() []streamLine {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]streamLine(nil), s.written...)
+}
+
+func (s *streamRecorder) events() []string {
+	var events []string
+	for _, line := range s.lines() {
+		if strings.HasPrefix(line.text, "event:") {
+			events = append(events, line.text)
+		}
+	}
+	return events
+}
+
+func (s *streamRecorder) ended() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *streamRecorder) close(t *testing.T) {
+	s.stop()
+	select {
+	case <-s.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream did not end after its request ended")
+	}
+}
+
+func holdWriteLock(t *testing.T, dataFolder string, hold time.Duration) {
+	operator, err := asOperator(t, dataFolder).Conn(context.Background())
+	require.NoError(t, err)
+	_, err = operator.ExecContext(context.Background(), "BEGIN IMMEDIATE")
+	require.NoError(t, err)
+	released := make(chan struct{})
+	t.Cleanup(func() { <-released })
+	go func() {
+		defer close(released)
+		time.Sleep(hold)
+		_, _ = operator.ExecContext(context.Background(), "COMMIT")
+		_ = operator.Close()
+	}()
+}
+
+func scriptPathOfTheBoard(t *testing.T, file string) string {
+	board, viewer := boardWithPayments(t, t.TempDir())
+	return scriptPathOf(t, getAs(board, "/repositories/octo-org/payments", viewer).Body.String(), file)
+}
+
+func (l *memoryListener) client(t *testing.T) *http.Client {
+	transport := &http.Transport{DialContext: l.dial}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func openStreamAt(t *testing.T, page *http.Client, path string, signIn *http.Cookie) *bufio.Reader {
+	request, err := http.NewRequest(http.MethodGet, "http://board.example.com"+path, nil)
+	require.NoError(t, err)
+	request.Header.Set("Accept", "text/event-stream")
+	request.AddCookie(signIn)
+	response, err := page.Do(request)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = response.Body.Close() })
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	stream := bufio.NewReader(response.Body)
+	first, err := stream.ReadString('\n')
+	require.NoError(t, err)
+	require.Equal(t, "event: update\n", first)
+	return stream
+}
+
+func takeLaterRequests(t *testing.T, gitHub *fakeGitHub) {
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go func() {
+		for {
+			select {
+			case <-gitHub.arrived:
+			case <-done:
+				return
+			}
+		}
+	}()
+}
+
+func closeStreams(t *testing.T, streams []*streamRecorder) {
+	for _, stream := range streams {
+		stream.close(t)
+	}
+}
+
+func openStreamThatStopsReading(board *server.Server, path string, signIn *http.Cookie) *streamRecorder {
+	return openStreamWith(board, path, signIn, make(chan struct{}))
+}
+
+func (l *memoryListener) dial(ctx context.Context, _, _ string) (net.Conn, error) {
+	board, page := net.Pipe()
+	select {
+	case l.connections <- board:
+		return page, nil
+	case <-l.closed:
+		return nil, errors.New("the board does not listen")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func followOf(t *testing.T, page string) follow {
+	attributes := func(tag string) map[string]string {
+		found := map[string]string{}
+		for _, attribute := range regexp.MustCompile(`([a-z-]+)="([^"]*)"`).FindAllStringSubmatch(tag, -1) {
+			found[attribute[1]] = html.UnescapeString(attribute[2])
+		}
+		return found
+	}
+	stream := regexp.MustCompile(`<[a-z]+ [^>]*sse-connect="[^"]*"[^>]*>`).FindString(page)
+	fetch := regexp.MustCompile(`<[a-z]+ [^>]*hx-get="[^"]*"[^>]*>`).FindString(page)
+	require.NotEmpty(t, stream, "the page follows no stream")
+	require.NotEmpty(t, fetch, "the page fetches nothing")
+	return follow{
+		extension: attributes(stream)["hx-ext"],
+		stream:    attributes(stream)["sse-connect"],
+		fetch:     attributes(fetch)["hx-get"],
+		trigger:   attributes(fetch)["hx-trigger"],
+		sync:      attributes(fetch)["hx-sync"],
+		swap:      attributes(fetch)["hx-swap"],
+		parts:     attributes(fetch)["hx-select-oob"],
+	}
+}
+
+type follow struct {
+	extension string
+	stream    string
+	fetch     string
+	trigger   string
+	sync      string
+	swap      string
+	parts     string
 }

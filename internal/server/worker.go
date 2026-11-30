@@ -6,6 +6,7 @@ import (
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/store"
+	"github.com/hpcsc/gh-pipeline/internal/view"
 )
 
 const (
@@ -21,7 +22,7 @@ type worker struct {
 	backfiller *backfiller
 }
 
-func newWorker(config Config, setup *setup, store *store.Store, backfiller *backfiller, updates *updates) *worker {
+func newWorker(config Config, setup *setup, store *store.Store, backfiller *backfiller, updates *view.Updates) *worker {
 	return &worker{
 		config:     config,
 		store:      store,

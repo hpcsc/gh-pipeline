@@ -1,4 +1,4 @@
-package server
+package view
 
 import (
 	"context"
@@ -18,18 +18,18 @@ var environmentsHTML string
 
 type environmentsView struct {
 	config      Config
-	viewers     viewers
+	viewers     Viewers
 	store       *store.Store
 	scripts     *scripts
 	commitsView *commitsView
 	pages       *template.Template
 }
 
-func newEnvironmentsView(config Config, viewers viewers, store *store.Store, scripts *scripts, commitsView *commitsView) *environmentsView {
+func newEnvironmentsView(config Config, scripts *scripts, commitsView *commitsView) *environmentsView {
 	return &environmentsView{
 		config:      config,
-		viewers:     viewers,
-		store:       store,
+		viewers:     config.Viewers,
+		store:       config.Store,
 		scripts:     scripts,
 		commitsView: commitsView,
 		pages:       template.Must(template.New("environments").Parse(environmentsHTML)),
@@ -38,7 +38,7 @@ func newEnvironmentsView(config Config, viewers viewers, store *store.Store, scr
 
 func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
-		Viewer             viewerHeader
+		Viewer             ViewerHeader
 		Scripts            []string
 		FullName           string
 		CommitsViewAddress string
@@ -47,11 +47,11 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		Message            string
 		Environments       []environmentRow
 	}{
-		Viewer:  v.viewers.headerOf(r),
+		Viewer:  v.viewers.HeaderOf(r),
 		Scripts: []string{v.scripts.pathOf("htmx.min.js"), v.scripts.pathOf("htmx-ext-sse.min.js"), v.scripts.pathOf("board.js")},
 	}
 
-	repositories, message, answered := v.viewers.listOrAskToSignIn(w, r)
+	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)
 	if answered {
 		return
 	}
@@ -61,7 +61,7 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repository, found := repositories.namedBy(r)
+	repository, found := repositories.NamedBy(r)
 	if !found {
 		data.Message = noSuchRepository
 		v.render(w, http.StatusNotFound, data)
@@ -125,11 +125,7 @@ func (v *environmentsView) addressOfDeployedCommit(ctx context.Context, reposito
 		return v.commitsView.commitAddressOf(repository, sha), nil
 	}
 
-	host := "github.com"
-	if v.config.InLocalMode() {
-		host = v.config.Host
-	}
-	return (&url.URL{Scheme: "https", Host: host}).JoinPath(repository.Owner, repository.Name, "commit", sha).String(), nil
+	return (&url.URL{Scheme: "https", Host: v.config.GitHubHost}).JoinPath(repository.Owner, repository.Name, "commit", sha).String(), nil
 }
 
 func (v *environmentsView) wordsOf(behind pipeline.CommitsBehind) string {
@@ -146,7 +142,7 @@ func (v *environmentsView) wordsOf(behind pipeline.CommitsBehind) string {
 }
 
 func (v *environmentsView) render(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Security-Policy", boardScriptsPolicy)
+	w.Header().Set("Content-Security-Policy", v.config.policyWithScripts())
 	w.WriteHeader(status)
 	_ = v.pages.ExecuteTemplate(w, "environments", data)
 }

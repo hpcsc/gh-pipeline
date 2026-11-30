@@ -316,6 +316,197 @@ func TestSignIn(t *testing.T) {
 		})
 	})
 
+	t.Run("list", func(t *testing.T) {
+		t.Run("a refusal of GitHub other than a refusal of the user token shows a message, and no repository", func(t *testing.T) {
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+
+			page := getAs(board, "/", signIn(t, board, "a1b2c3"))
+
+			require.Equal(t, http.StatusBadGateway, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read your repositories from GitHub: github.com answered 500: Server Error")
+		})
+
+		t.Run("when GitHub refuses the user token of a sign-in, the sign-in ends, and the browser goes to /signin, with no page in the answer", func(t *testing.T) {
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusUnauthorized, `{"message":"Bad credentials","status":"401"}`)
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+
+			page := getAs(board, "/", viewer)
+
+			require.Equal(t, http.StatusSeeOther, page.Code)
+			require.Equal(t, "https://board.example.com/signin?page=%2F", page.Header().Get("Location"))
+			require.NotContains(t, page.Body.String(), "The board has no repository that you can read")
+			require.Equal(t, -1, cookieNamed(t, page, "gh_pipeline_signin").MaxAge)
+			require.Equal(t, http.StatusSeeOther, getAs(board, "/setup", viewer).Code)
+		})
+
+		t.Run("when GitHub refuses the user token of the viewer of a stream of updates, the sign-in ends, and the stream gets 401 and does not go to /signin", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().
+					answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+					answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusUnauthorized, `{"message":"Bad credentials","status":"401"}`)
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+
+				answer := getAs(board, "/repositories/octo-org/payments/updates", viewer)
+
+				require.Equal(t, http.StatusUnauthorized, answer.Code)
+				require.Contains(t, answer.Body.String(), "Sign in to the board with GitHub first.")
+				require.NotContains(t, answer.Body.String(), "The board has no repository")
+				require.Empty(t, answer.Header().Get("Location"))
+				require.Equal(t, []string{"gh_pipeline_signin"}, cookieNames(answer))
+				require.Equal(t, -1, cookieNamed(t, answer, "gh_pipeline_signin").MaxAge)
+				gitHub.answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+				page := getAs(board, "/repositories/octo-org/payments", viewer)
+				require.Equal(t, http.StatusSeeOther, page.Code)
+				require.Equal(t, "https://board.example.com/signin?page=%2Frepositories%2Focto-org%2Fpayments", page.Header().Get("Location"))
+			})
+		})
+
+		t.Run("two viewers who can read different repositories of one installation each see only their own", func(t *testing.T) {
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answerSignIn("d4e5f6", "ghu_hubot", "hubot").
+				answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}}).
+				answerInstallations("ghu_hubot", installation{id: 51234567, repositories: []string{"octo-org/api"}})
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			octocat := signIn(t, board, "a1b2c3")
+			hubot := signIn(t, board, "d4e5f6")
+
+			octocatPage := getAs(board, "/", octocat).Body.String()
+			hubotPage := getAs(board, "/", hubot).Body.String()
+
+			require.Contains(t, octocatPage, "octo-org/payments")
+			require.NotContains(t, octocatPage, "octo-org/api")
+			require.Contains(t, hubotPage, "octo-org/api")
+			require.NotContains(t, hubotPage, "octo-org/payments")
+		})
+
+		t.Run("a GitHub that does not answer the list shows a message after 10 seconds, half of the grace of a stop", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat")
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				gitHub.hang = true
+				started := time.Now()
+
+				page := getAs(board, "/", viewer)
+
+				require.Equal(t, 10*time.Second, time.Since(started))
+				require.Equal(t, http.StatusBadGateway, page.Code)
+				require.Contains(t, page.Body.String(), "The board cannot read your repositories from GitHub")
+			})
+		})
+
+		t.Run("a page in the 10 minutes after the list was read shows the same list with no call to GitHub, and a page after that reads the list again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234590, repositories: []string{"octocat/dotfiles"}})
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				getAs(board, "/", viewer)
+				gitHub.answerInstallations("ghu_octocat", installation{id: 51234590, repositories: []string{"octocat/dotfiles", "octocat/hello-world"}})
+				time.Sleep(10*time.Minute - time.Second)
+
+				kept := getAs(board, "/", viewer)
+				time.Sleep(time.Second)
+				readAgain := getAs(board, "/", viewer)
+
+				require.Contains(t, kept.Body.String(), "octocat/dotfiles")
+				require.NotContains(t, kept.Body.String(), "octocat/hello-world")
+				require.Contains(t, readAgain.Body.String(), "octocat/hello-world")
+				require.Equal(t, 2, requestCount(gitHub, "GET https://api.github.com/user/installations?per_page=100"))
+			})
+		})
+
+		t.Run("a list that GitHub refused is read again on the next page", func(t *testing.T) {
+			gitHub := newFakeGitHub().
+				answerSignIn("a1b2c3", "ghu_octocat", "octocat").
+				answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+			board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+			getAs(board, "/", viewer)
+			gitHub.answerInstallations("ghu_octocat", installation{id: 51234590, repositories: []string{"octocat/dotfiles"}})
+
+			page := getAs(board, "/", viewer)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, page.Body.String(), "octocat/dotfiles")
+		})
+		t.Run("a stream ends at its next line after the list of its viewer, which the board reads again after 10 minutes, no longer holds the repository", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+				board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+				stream := openStream(board, "/repositories/octo-org/payments/updates", signIn(t, board, "a1b2c3"))
+				defer stream.close(t)
+				synctest.Wait()
+				gitHub.answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/ledger"}})
+				listReadAgainAt := time.Now().Add(10 * time.Minute)
+
+				time.Sleep(10*time.Minute + 15*time.Second)
+				synctest.Wait()
+
+				require.True(t, stream.ended())
+				for _, line := range stream.lines() {
+					require.True(t, line.at.Before(listReadAgainAt), line.text)
+				}
+			})
+		})
+
+		lateAnswers := map[string]struct {
+			status int
+			body   string
+		}{
+			"refuses the user token of the viewer":        {status: http.StatusUnauthorized, body: `{"message":"Bad credentials","status":"401"}`},
+			"cannot list the installations of the viewer": {status: http.StatusForbidden, body: `{"message":"Resource not accessible by integration","status":"403"}`},
+		}
+		for name, answer := range lateAnswers {
+			t.Run("a stream ends at its next line after GitHub, when the board reads the list of the viewer again after 10 minutes, "+name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					gitHub := newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat").answerInstallations("ghu_octocat", installation{id: 51234567, repositories: []string{"octo-org/payments"}})
+					board := boardAfterSetupWith(t, t.TempDir(), gitHub, io.Discard)
+					stream := openStream(board, "/repositories/octo-org/payments/updates", signIn(t, board, "a1b2c3"))
+					defer stream.close(t)
+					synctest.Wait()
+					gitHub.answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", answer.status, answer.body)
+					listReadAgainAt := time.Now().Add(10 * time.Minute)
+
+					time.Sleep(10*time.Minute + 15*time.Second)
+					synctest.Wait()
+
+					require.True(t, stream.ended())
+					for _, line := range stream.lines() {
+						require.True(t, line.at.Before(listReadAgainAt), line.text)
+					}
+				})
+			})
+		}
+
+	})
+
+	t.Run("ask to sign in", func(t *testing.T) {
+		t.Run("a request for a stream of updates with no sign-in gets 401, sets no cookie and does not go to /signin, also with a sign-in cookie whose value is not the value of a sign-in", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				board, _ := boardWithPayments(t, t.TempDir())
+				answers := map[string]*httptest.ResponseRecorder{
+					"no cookie":            get(board, "/repositories/octo-org/payments/updates"),
+					"a cookie of no value": getAs(board, "/repositories/octo-org/payments/updates", &http.Cookie{Name: "gh_pipeline_signin", Value: "bm90LXRoZS12YWx1ZS1vZi1hLXNpZ24taW4tb2YtdGhpcy1ib2FyZA"}),
+				}
+
+				for name, answer := range answers {
+					require.Equal(t, http.StatusUnauthorized, answer.Code, name)
+					require.Empty(t, answer.Header().Get("Location"), name)
+					require.Empty(t, answer.Result().Cookies(), name)
+					require.NotContains(t, answer.Body.String(), "event:", name)
+				}
+			})
+		})
+	})
+
 	t.Run("sign out", func(t *testing.T) {
 		t.Run("ends the sign-in: the value of its cookie opens no page after that", func(t *testing.T) {
 			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
@@ -349,6 +540,25 @@ func TestSignIn(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, getAs(board, "/setup", hubot).Code)
 		})
+		t.Run("a stream ends at its next line after its viewer signs out, and sends nothing after the sign-out", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				board, viewer := boardWithPayments(t, t.TempDir())
+				stream := openStream(board, "/repositories/octo-org/payments/updates", viewer)
+				defer stream.close(t)
+				synctest.Wait()
+				signedOutAt := time.Now()
+
+				require.Equal(t, http.StatusOK, signOut(board, viewer).Code)
+				time.Sleep(30 * time.Second)
+				synctest.Wait()
+
+				require.True(t, stream.ended())
+				for _, line := range stream.lines() {
+					require.True(t, line.at.Before(signedOutAt) || line.at.Equal(signedOutAt), line.text)
+				}
+			})
+		})
+
 	})
 
 	t.Run("expiry", func(t *testing.T) {
@@ -395,6 +605,26 @@ func TestSignIn(t *testing.T) {
 				page := getAs(board, "/setup", viewer)
 
 				require.Equal(t, http.StatusOK, page.Code)
+			})
+		})
+
+		t.Run("a stream of updates ends at its next line after the user token of its viewer expires, and sends nothing after the expiry", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				board, viewer := boardWithPayments(t, t.TempDir())
+				expiresAt := time.Now().Add(28800 * time.Second)
+				stream := openStream(board, "/repositories/octo-org/payments/updates", viewer)
+				defer stream.close(t)
+
+				time.Sleep(time.Until(expiresAt) - time.Second)
+				synctest.Wait()
+				require.False(t, stream.ended())
+				time.Sleep(31 * time.Second)
+				synctest.Wait()
+
+				require.True(t, stream.ended())
+				for _, line := range stream.lines() {
+					require.True(t, line.at.Before(expiresAt), line.text)
+				}
 			})
 		})
 	})

@@ -12,6 +12,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
+	"github.com/hpcsc/gh-pipeline/internal/view"
 )
 
 const (
@@ -42,7 +43,7 @@ type backfiller struct {
 	ready       func() bool
 	clients     repositoryClients
 	store       *store.Store
-	updates     *updates
+	updates     *view.Updates
 	deployJobs  *deployJobs
 	liveCommits *liveCommits
 	loop        *schedule.Loop
@@ -52,7 +53,7 @@ type backfiller struct {
 	deliveredSinceRead  map[int64]map[int]bool
 }
 
-func newBackfiller(config Config, ready func() bool, clients repositoryClients, store *store.Store, updates *updates) *backfiller {
+func newBackfiller(config Config, ready func() bool, clients repositoryClients, store *store.Store, updates *view.Updates) *backfiller {
 	b := &backfiller{config: config, ready: ready, clients: clients, store: store, updates: updates, deployJobs: newDeployJobs(config, store, deployJobsToBackfill), liveCommits: newLiveCommits(config, store), mu: make(channelMutex, 1), markedSinceBackfill: map[int64]bool{}, deliveredSinceRead: map[int64]map[int]bool{}}
 	b.loop = schedule.New(time.Hour, b.backfillEach)
 	return b
@@ -160,7 +161,7 @@ func (b *backfiller) backfillBranch(ctx context.Context, branch store.BranchToBa
 	} else {
 		b.config.Log.Info("the backfill of a branch found no branch with its name on GitHub, and keeps no commit", "repository", branch.Repository.FullName(), "branch", branch.Branch)
 	}
-	b.updates.send(branch.Repository.ID)
+	b.updates.Send(branch.Repository.ID)
 }
 
 func (b *backfiller) keepBranchCommits(ctx context.Context, branch store.BranchToBackfill, startedAt time.Time) (kept keptCounts, foundOnGitHub bool, err error) {

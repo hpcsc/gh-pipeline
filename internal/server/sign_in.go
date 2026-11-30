@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/view"
 )
 
 const (
@@ -55,22 +56,16 @@ func (in *signIn) repositories(ctx context.Context) ([]github.Repository, error)
 	return list, nil
 }
 
-func (in *signIn) header() viewerHeader {
+func (in *signIn) header() view.ViewerHeader {
 	if in == nil {
-		return viewerHeader{}
+		return view.ViewerHeader{}
 	}
-	return viewerHeader{Login: in.viewer.Login, SignOutAddress: in.signOutAddress}
-}
-
-type viewerHeader struct {
-	Login          string
-	SignOutAddress string
-	TokenProblem   string
+	return view.ViewerHeader{Login: in.viewer.Login, SignOutAddress: in.signOutAddress}
 }
 
 type signInKey struct{}
 
-var _ viewers = (*signIns)(nil)
+var _ view.Viewers = (*signIns)(nil)
 
 type signIns struct {
 	publicAddress *url.URL
@@ -202,11 +197,11 @@ func (s *signIns) end(w http.ResponseWriter, in *signIn) {
 	http.SetCookie(w, &http.Cookie{Name: signInCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 }
 
-func (s *signIns) headerOf(r *http.Request) viewerHeader {
+func (s *signIns) HeaderOf(r *http.Request) view.ViewerHeader {
 	return signInOf(r).header()
 }
 
-func (s *signIns) listOrAskToSignIn(w http.ResponseWriter, r *http.Request) (repositories repositoryList, message string, answered bool) {
+func (s *signIns) ListOrAskToSignIn(w http.ResponseWriter, r *http.Request) (repositories view.RepositoryList, message string, answered bool) {
 	repositories, message, refused := s.listOf(r)
 	if refused {
 		s.end(w, signInOf(r))
@@ -216,7 +211,7 @@ func (s *signIns) listOrAskToSignIn(w http.ResponseWriter, r *http.Request) (rep
 	return repositories, message, false
 }
 
-func (s *signIns) listOrRefuse(w http.ResponseWriter, r *http.Request) (repositories repositoryList, message string, answered bool) {
+func (s *signIns) ListOrRefuse(w http.ResponseWriter, r *http.Request) (repositories view.RepositoryList, message string, answered bool) {
 	repositories, message, refused := s.listOf(r)
 	if refused {
 		s.end(w, signInOf(r))
@@ -226,7 +221,7 @@ func (s *signIns) listOrRefuse(w http.ResponseWriter, r *http.Request) (reposito
 	return repositories, message, false
 }
 
-func (s *signIns) listOf(r *http.Request) (repositories repositoryList, message string, refused bool) {
+func (s *signIns) listOf(r *http.Request) (repositories view.RepositoryList, message string, refused bool) {
 	call, cancel := context.WithTimeout(r.Context(), gitHubCallTimeout)
 	defer cancel()
 	list, err := signInOf(r).repositories(call)
@@ -239,12 +234,12 @@ func (s *signIns) listOf(r *http.Request) (repositories repositoryList, message 
 	return list, "", false
 }
 
-func (s *signIns) canRead(r *http.Request) bool {
+func (s *signIns) CanRead(r *http.Request) bool {
 	if s.ended(signInOf(r)) {
 		return false
 	}
 	repositories, _, _ := s.listOf(r)
-	_, found := repositories.namedBy(r)
+	_, found := repositories.NamedBy(r)
 	return found
 }
 

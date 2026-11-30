@@ -1,4 +1,4 @@
-package server
+package view
 
 import (
 	"github.com/hpcsc/gh-pipeline/internal/cli/text"

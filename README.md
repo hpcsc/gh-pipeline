@@ -55,6 +55,7 @@ with the main branch. Set `SKIP_PREPUSH_HOOK=true` to skip the hook for one push
 | `internal/cli/version` | The version of a build, and its unit tests. |
 | `internal/github` | The client of the REST API of one repository, on github.com or on a GitHub Enterprise Server. It reads a commit and the default branch, and turns each refusal of GitHub into a clear error. It also holds the manifest of the GitHub App of the board, and gets the credentials of the App from GitHub. |
 | `internal/server` | The server of the board: the setup page, and the credentials file of the GitHub App in the data folder. |
+| `internal/view` | The pages of the board, and the live updates of each page. |
 | `internal/pipeline` | The values of a pipeline, such as a commit with its SHA and its subject. It has no I/O. |
 | `hooks/pre-push`, `scripts/libs/git-hook-prepush.sh` | The pre-push hook. |
 | `.github/workflows/ci.yml` | The CI workflow. On each push, it checks the shell scripts, builds the module, and runs the unit tests and the check for vulnerabilities. On a tag, it publishes a release and the container image. |

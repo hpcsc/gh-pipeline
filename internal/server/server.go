@@ -18,6 +18,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/poll"
 	"github.com/hpcsc/gh-pipeline/internal/schedule"
 	"github.com/hpcsc/gh-pipeline/internal/store"
+	"github.com/hpcsc/gh-pipeline/internal/view"
 )
 
 const (
@@ -27,7 +28,6 @@ const (
 	shutdownGrace               = 20 * time.Second
 	gitHubCallTimeout           = shutdownGrace / 2
 	contentPolicy               = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
-	updatesRoute                = "GET /repositories/{owner}/{name}/updates"
 )
 
 var (
@@ -99,7 +99,7 @@ type Server struct {
 	setup         *setup
 	signIns       *signIns
 	store         *store.Store
-	updates       *updates
+	updates       *view.Updates
 	jobs          []func(context.Context)
 }
 
@@ -138,9 +138,9 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /signin", s.signIns.sendToGitHub)
 	s.routes.HandleFunc("GET /signin/done", s.signIns.complete)
 	s.routes.HandleFunc("POST /signout", s.signIns.signOut)
-	s.updates = newUpdates(s.signIns)
+	s.updates = view.NewUpdates(s.signIns)
 	backfiller := newBackfiller(config, setup.ended, newClients(config, setup, backfillCallTimeout), s.store, s.updates)
-	s.handleViews(s.signIns, publicAddress, setup, backfiller)
+	s.handleViews(s.signIns, publicAddress, "github.com", setup.installAddress, backfiller)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
@@ -188,15 +188,15 @@ func newInLocalMode(config Config) (*Server, error) {
 
 	var backfiller *backfiller
 	session := github.NewSession(config.Host, config.ReadToken, func() {
-		s.updates.sendToAll()
+		s.updates.SendToAll()
 		backfiller.signal()
 	})
 	viewer := newLocalViewer(config.Repositories, session)
-	s.updates = newUpdates(viewer)
+	s.updates = view.NewUpdates(viewer)
 	alwaysReady := func() bool { return true }
 	rateLimitStop := github.NewRateLimitStop(unusedShareOfTheLocalMode)
 	backfiller = newBackfiller(config, alwaysReady, newSessionClients(config, session, rateLimitStop, backfillCallTimeout), s.store, s.updates)
-	s.handleViews(viewer, &url.URL{Path: "/"}, nil, backfiller)
+	s.handleViews(viewer, &url.URL{Path: "/"}, config.Host, nil, backfiller)
 	clients := newSessionClients(config, session, rateLimitStop, gitHubCallTimeout)
 	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfTheLocalMode)
 	s.jobs = []func(context.Context){
@@ -233,7 +233,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 	}
-	server.RegisterOnShutdown(s.updates.endStreams)
+	server.RegisterOnShutdown(s.updates.EndStreams)
 	stopped := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
@@ -294,21 +294,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.routes.ServeHTTP(w, r)
 }
 
-func (s *Server) handleViews(viewers viewers, linksFrom *url.URL, setup *setup, backfiller *backfiller) {
-	scripts := newScripts()
-	s.routes.HandleFunc("GET /scripts/", scripts.serve)
-	commitsView := newCommitsView(s.config, linksFrom, viewers, s.store, scripts, backfiller)
-	s.routes.HandleFunc("GET /{$}", newRepositoriesView(setup, viewers, commitsView).show)
-	s.routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
-	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
-	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}/runs/{run}", commitsView.show)
-	s.routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}/jobs/{job}", commitsView.show)
-	s.routes.HandleFunc("GET /repositories/{owner}/{name}/environments", newEnvironmentsView(s.config, viewers, s.store, scripts, commitsView).show)
-	s.routes.HandleFunc(updatesRoute, s.updates.serve)
+func (s *Server) handleViews(viewers view.Viewers, linksFrom *url.URL, gitHubHost string, installAddress func() string, backfiller *backfiller) {
+	view.Handle(s.routes, view.Config{
+		Log:                  s.config.Log,
+		Store:                s.store,
+		Viewers:              viewers,
+		Updates:              s.updates,
+		LinksFrom:            linksFrom,
+		GitHubHost:           gitHubHost,
+		ContentPolicy:        contentPolicy,
+		CommitsShown:         commitsToBackfill,
+		BranchSelectorPeriod: branchSelectorPeriod,
+		OldestRunToKeep:      s.config.oldestRunToKeep,
+		MarkBranchToBackfill: backfiller.markBranchToBackfill,
+		InstallAddress:       installAddress,
+	})
 }
 
 func (s *Server) askToSignIn(w http.ResponseWriter, r *http.Request) {
-	if _, pattern := s.routes.Handler(r); pattern == updatesRoute {
+	if _, pattern := s.routes.Handler(r); pattern == view.UpdatesRoute {
 		s.signIns.refuse(w)
 		return
 	}
@@ -317,7 +321,7 @@ func (s *Server) askToSignIn(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) needsSignIn(r *http.Request) bool {
 	switch {
-	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done" || r.URL.Path == "/webhooks" || strings.HasPrefix(r.URL.Path, "/scripts/"):
+	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done" || r.URL.Path == "/webhooks" || strings.HasPrefix(r.URL.Path, view.ScriptsPath):
 		return false
 	case r.URL.Path == "/setup" || strings.HasPrefix(r.URL.Path, "/setup/"):
 		_, ended := s.setup.gitHubApp()

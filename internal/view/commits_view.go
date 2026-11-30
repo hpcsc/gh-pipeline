@@ -1,4 +1,4 @@
-package server
+package view
 
 import (
 	"context"
@@ -29,37 +29,34 @@ const (
 	manyJobsKeyLineColumns = 17
 	mostNeedsShown         = 10
 	branchesInSelector     = 100
-	boardScriptsPolicy     = contentPolicy + "; script-src 'self'; connect-src 'self'"
 )
 
 //go:embed templates/commits.html
 var commitsHTML string
 
 type commitsView struct {
-	config     Config
-	linksFrom  *url.URL
-	viewers    viewers
-	store      *store.Store
-	scripts    *scripts
-	backfiller *backfiller
-	pages      *template.Template
+	config    Config
+	linksFrom *url.URL
+	viewers   Viewers
+	store     *store.Store
+	scripts   *scripts
+	pages     *template.Template
 }
 
-func newCommitsView(config Config, linksFrom *url.URL, viewers viewers, store *store.Store, scripts *scripts, backfiller *backfiller) *commitsView {
+func newCommitsView(config Config, scripts *scripts) *commitsView {
 	return &commitsView{
-		config:     config,
-		linksFrom:  linksFrom,
-		viewers:    viewers,
-		store:      store,
-		scripts:    scripts,
-		backfiller: backfiller,
-		pages:      template.Must(template.New("commits").Parse(commitsHTML)),
+		config:    config,
+		linksFrom: config.LinksFrom,
+		viewers:   config.Viewers,
+		store:     config.Store,
+		scripts:   scripts,
+		pages:     template.Must(template.New("commits").Parse(commitsHTML)),
 	}
 }
 
 func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
-		Viewer              viewerHeader
+		Viewer              ViewerHeader
 		Scripts             []string
 		FullName            string
 		EnvironmentsAddress string
@@ -74,11 +71,11 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		OpenPullRequests    []pullRequestRow
 		Selected            *selectedCommit
 	}{
-		Viewer:  v.viewers.headerOf(r),
+		Viewer:  v.viewers.HeaderOf(r),
 		Scripts: []string{v.scripts.pathOf("htmx.min.js"), v.scripts.pathOf("htmx-ext-sse.min.js"), v.scripts.pathOf("board.js")},
 	}
 
-	repositories, message, answered := v.viewers.listOrAskToSignIn(w, r)
+	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)
 	if answered {
 		return
 	}
@@ -88,7 +85,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repository, found := repositories.namedBy(r)
+	repository, found := repositories.NamedBy(r)
 	if !found {
 		data.Message = noSuchRepository
 		v.render(w, http.StatusNotFound, data)
@@ -130,7 +127,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data.Branches = v.branchSelectorOf(repository, branches, shown)
 
 	if data.ShowsOtherBranch && !held.Backfilled && !held.ToBackfill {
-		if err := v.backfiller.markBranchToBackfill(r.Context(), repository.ID, shown); err != nil {
+		if err := v.config.MarkBranchToBackfill(r.Context(), repository.ID, shown); err != nil {
 			v.config.Log.Error("the board cannot mark a branch to backfill", "repository", repository.FullName(), "branch", shown, "error", err)
 			data.Message = "The board cannot ask for the commits of this branch in its store."
 			v.render(w, http.StatusInternalServerError, data)
@@ -142,9 +139,9 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	var commits []pipeline.Commit
 	switch {
 	case !data.ShowsOtherBranch:
-		commits, err = v.store.Commits(r.Context(), repository.ID, commitsToBackfill)
+		commits, err = v.store.Commits(r.Context(), repository.ID, v.config.CommitsShown)
 	case held.Backfilled:
-		commits, err = v.store.BranchCommits(r.Context(), repository.ID, shown, commitsToBackfill)
+		commits, err = v.store.BranchCommits(r.Context(), repository.ID, shown, v.config.CommitsShown)
 	}
 	var pushes []pipeline.Push
 	var runs map[string][]pipeline.Run
@@ -228,7 +225,7 @@ func (v *commitsView) branchesOf(ctx context.Context, repository github.Reposito
 	if !found {
 		return selectorBranches{}, nil
 	}
-	otherBranches, err := v.store.OtherBranchesWithRunsSince(ctx, repository.ID, now.Add(-branchSelectorPeriod), branchesInSelector)
+	otherBranches, err := v.store.OtherBranchesWithRunsSince(ctx, repository.ID, now.Add(-v.config.BranchSelectorPeriod), branchesInSelector)
 	if err != nil {
 		return selectorBranches{}, err
 	}
@@ -252,7 +249,7 @@ func (v *commitsView) pushesOf(ctx context.Context, repository github.Repository
 			return nil, nil, err
 		}
 	}
-	return pipeline.Pushes(commits, runs, v.config.oldestRunToKeep(now)), runs, nil
+	return pipeline.Pushes(commits, runs, v.config.OldestRunToKeep(now)), runs, nil
 }
 
 func (v *commitsView) runsOf(ctx context.Context, repository github.Repository, sha string) ([]pipeline.Run, github.WorkflowFiles, error) {
@@ -379,7 +376,7 @@ func (v *commitsView) addressOf(repository github.Repository, below ...string) s
 }
 
 func (v *commitsView) render(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Security-Policy", boardScriptsPolicy)
+	w.Header().Set("Content-Security-Policy", v.config.policyWithScripts())
 	w.WriteHeader(status)
 	_ = v.pages.ExecuteTemplate(w, "commits", data)
 }

@@ -27,7 +27,8 @@ flowchart LR
 | `internal/pipeline` | Builds the pipeline of a commit from runs, jobs and workflow definitions. It has no I/O. |
 | `internal/layout` | Gives each run and job of a pipeline a place on the graph and on the timeline. It has no I/O. |
 | `internal/store` | Reads and writes the SQLite database of the server. |
-| `internal/server` | The webhook receiver, the pages of the board, and the live updates. |
+| `internal/server` | Starts the parts of the board for its mode: the webhook receiver, the worker, the backfill, the setup and the sign-in. |
+| `internal/view` | The pages of the board, and the live updates of each page. It reads the store, and gets the viewers, the updates and the mark of a branch to backfill from `internal/server`. |
 | `internal/poll` | In the poll mode, reads the installations and the repositories of the GitHub App from GitHub, and keeps each change through the keeper of the server. |
 | `internal/schedule` | Runs a job of the board at start, on a signal, and again after a fixed wait or after the wait that the job gives. |
 | `internal/cli` | The commands. |
