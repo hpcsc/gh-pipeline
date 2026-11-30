@@ -193,17 +193,17 @@ of the icon of the group line, the name that GitHub gives the job, its run time,
 columns of the run.
 
 **Acceptance Criteria:**
-- [ ] A group of four jobs with one failed job writes `    2 ✗ test  ✓ ✓ ✗ ✓  4 jobs  1m 43s  after build` and under
+- [x] A group of four jobs with one failed job writes `    2 ✗ test  ✓ ✓ ✗ ✓  4 jobs  1m 43s  after build` and under
   it `        ✗ test (1.27, macos)   1m 21s`, whose run time stands in the column of the run time of the group line,
   when no other line of its run is wider.
-- [ ] Each job of the group whose icon is `✗` gets a failed job line, also a job that timed out, in the order of the
+- [x] Each job of the group whose icon is `✗` gets a failed job line, also a job that timed out, in the order of the
   run. A job that was cancelled or skipped, or that is queued or in progress, gets none.
-- [ ] A failed job line shows the wait of its job when it is 2 seconds or more, and its environment with its matrix
+- [x] A failed job line shows the wait of its job when it is 2 seconds or more, and its environment with its matrix
   values after ` · `, as a job line does; it shows no stage number and no `after`.
-- [ ] The run time, the wait and the environment of a failed job line stand in the columns of its run; its name with
+- [x] The run time, the wait and the environment of a failed job line stand in the columns of its run; its name with
   its indent counts for the width of the name column of the run.
-- [ ] The job line of a job group of one job that failed gets no second line.
-- [ ] A failed job line leaves out the control characters of the job name.
+- [x] The job line of a job group of one job that failed gets no second line.
+- [x] A failed job line leaves out the control characters of the job name.
 
 **Affected Files/Modules:**
 - `internal/cli/text/text.go` — the failed job lines under a group line.

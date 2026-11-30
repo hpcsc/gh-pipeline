@@ -146,11 +146,7 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 		}
 		if len(group.Jobs) == 1 {
 			job := group.Jobs[0]
-			environment := ""
-			if jobEnvironment, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
-				environment = "  → " + withoutControlCharacters(jobEnvironment.NameWithMatrixValues())
-			}
-			add(stageNumber, Icon(job.State())+" "+withoutControlCharacters(job.Name), JobRunTimeOrStatus(job, now), waitText(job.WaitTime(now)), environment, after)
+			add(stageNumber, jobNameCell(job), JobRunTimeOrStatus(job, now), waitText(job.WaitTime(now)), jobEnvironmentText(job), after)
 			continue
 		}
 		environment := ""
@@ -158,6 +154,11 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 			environment = "  → " + withoutControlCharacters(strings.Join(names, ", "))
 		}
 		add(stageNumber, groupNameCell(group), groupRunTimeOrStatus(group, now), waitText(group.WaitTime(now)), environment, after)
+		for _, job := range group.Jobs {
+			if job.State() == pipeline.Failure {
+				add("", "  "+jobNameCell(job), JobRunTimeOrStatus(job, now), waitText(job.WaitTime(now)), jobEnvironmentText(job), "")
+			}
+		}
 	}
 
 	indent := strings.Repeat(" ", 4*(depth+1))
@@ -178,6 +179,17 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 		fmt.Fprintf(&lines, "%s%s%s%s  %*s%s%s%s\n", indent, stageNumber, nameCells[i], padding, runTimeWidth, runTimes[i], wait, environment, afters[i])
 	}
 	return lines.String()
+}
+
+func jobNameCell(job pipeline.Job) string {
+	return Icon(job.State()) + " " + withoutControlCharacters(job.Name)
+}
+
+func jobEnvironmentText(job pipeline.Job) string {
+	if environment, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
+		return "  → " + withoutControlCharacters(environment.NameWithMatrixValues())
+	}
+	return ""
 }
 
 func groupNameCell(group pipeline.JobGroup) string {
