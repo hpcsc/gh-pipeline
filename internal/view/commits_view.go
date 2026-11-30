@@ -34,6 +34,9 @@ const (
 //go:embed templates/commits.html
 var commitsHTML string
 
+//go:embed templates/icons.html
+var iconsHTML string
+
 type commitsView struct {
 	config    Config
 	linksFrom *url.URL
@@ -50,7 +53,7 @@ func newCommitsView(config Config, assets *assets) *commitsView {
 		viewers:   config.Viewers,
 		store:     config.Store,
 		assets:    assets,
-		pages:     pagesOf("commits", commitsHTML),
+		pages:     template.Must(pagesOf("commits", commitsHTML).Parse(iconsHTML)),
 	}
 }
 
@@ -480,17 +483,16 @@ func newShownPipeline(p pipeline.Pipeline, address string, selected bool, liveIn
 
 type shownState struct {
 	Class string
-	Icon  string
 	Text  string
 }
 
 var shownStates = map[pipeline.State]shownState{
-	pipeline.InProgress: {Class: "in-progress", Icon: text.Icon(pipeline.InProgress), Text: "in progress"},
-	pipeline.Queued:     {Class: "queued", Icon: text.Icon(pipeline.Queued), Text: "queued"},
-	pipeline.Success:    {Class: "success", Icon: text.Icon(pipeline.Success), Text: "success"},
-	pipeline.Skipped:    {Class: "skipped", Icon: text.Icon(pipeline.Skipped), Text: "skipped"},
-	pipeline.Cancelled:  {Class: "cancelled", Icon: text.Icon(pipeline.Cancelled), Text: "cancelled"},
-	pipeline.Failure:    {Class: "failure", Icon: text.Icon(pipeline.Failure), Text: "failure"},
+	pipeline.InProgress: {Class: "in-progress", Text: "in progress"},
+	pipeline.Queued:     {Class: "queued", Text: "queued"},
+	pipeline.Success:    {Class: "success", Text: "success"},
+	pipeline.Skipped:    {Class: "skipped", Text: "skipped"},
+	pipeline.Cancelled:  {Class: "cancelled", Text: "cancelled"},
+	pipeline.Failure:    {Class: "failure", Text: "failure"},
 }
 
 type shownRun struct {

@@ -9,6 +9,7 @@
 {{range .Scripts}}<script src="{{.}}" defer></script>
 {{end}}</head>
 <body>
+{{template "icons"}}
 {{template "bar" .}}
 <main class="page">
 <p id="token-problem" class="message" role="alert"{{if not .Viewer.TokenProblem}} hidden{{end}}>{{.Viewer.TokenProblem}}</p>
@@ -49,7 +50,7 @@
 <section class="c-head card" id="commit-header">{{with .Selected}}<div class="c-title"><span class="sha">{{.SHA}}</span><h2>{{.Subject}}</h2></div>
 <div class="meta"><span>{{.Author}}</span>{{with .PullRequest}}<a href="{{.URL}}">PR #{{.Number}} {{.Title}}</a>{{end}}</div>
 {{if .RunCount}}<div class="stats">
-  <span class="pill {{.State.Class}}">{{.State.Icon}} {{.State.Text}}</span>
+  <span class="pill {{.State.Class}}">{{template "icon" .State}}{{.State.Text}}</span>
   <span class="stat"><b{{if .Duration.CountsUp}} data-seconds="{{.Duration.Seconds}}"{{end}}>{{.Duration.Text}}</b><span>{{if .Completed}}First queued run to last job{{else}}Running for{{end}}</span></span>
   <span class="stat"><b>{{.RunCount}}</b><span>{{if eq .RunCount 1}}Run{{else}}Runs{{end}}</span></span>
   <span class="stat"><b>{{.JobCount}}</b><span>{{if eq .JobCount 1}}Job{{else}}Jobs{{end}}</span></span>
@@ -66,32 +67,32 @@
 <title>The runs and jobs of this commit</title>
 {{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>{{template "link-label" .}}
 {{end}}{{range .StartPoints}}<g class="start" transform="translate({{.X}},{{.Y}})"><title>{{.Label}}{{if .PullRequestTitle}} {{.PullRequestTitle}}{{end}}{{if .Actor}} by {{.Actor}}{{end}}: {{.ShortSHA}} {{.Subject}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="label" x="12" y="24">{{.Label}}</text>{{if .PullRequestTitle}}<text x="12" y="44">{{.CutPullRequestTitle}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else if .Actor}}<text x="12" y="44">by {{.CutActor}}</text><text class="sha" x="12" y="66">{{.ShortSHA}}</text><text x="12" y="86">{{.CutSubject}}</text>{{else}}<text class="sha" x="12" y="50">{{.ShortSHA}}</text><text x="12" y="72">{{.CutSubject}}</text>{{end}}</g>
-{{end}}{{range .RunBoxes}}<a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><text class="icon" x="12" y="27">{{.State.Icon}}</text><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a><a class="github-link" href="{{.Address}}"><title>Open {{.Name}} on GitHub</title><g transform="translate({{.X}},{{.Y}}) translate({{.Width}},0)"><rect class="hit" x="-34" y="10" width="24" height="24" rx="4"/><path class="arrow" d="M-27 27 L-17 17 M-24 17 H-17 V24"/></g></a>
+{{end}}{{range .RunBoxes}}<a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><g class="run {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}{{if .UpstreamNotFound}}, upstream run not found{{end}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="8"/><use class="icon" href="#ic-{{.State.Class}}" x="10" y="15" width="16" height="16"/><text class="name" x="30" y="27">{{.CutName}}</text><text class="time" x="30" y="46"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text>{{if .UpstreamNotFound}}<text class="note" x="0" y="-6">upstream run not found</text>{{end}}</g></a><a class="github-link" href="{{.Address}}"><title>Open {{.Name}} on GitHub</title><g transform="translate({{.X}},{{.Y}}) translate({{.Width}},0)"><rect class="hit" x="-34" y="10" width="24" height="24" rx="4"/><path class="arrow" d="M-27 27 L-17 17 M-24 17 H-17 V24"/></g></a>
 {{range .Lines}}<line class="line" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>{{template "link-label" .}}
 {{end}}{{range .JobBoxes}}{{if .Icons}}<g class="job" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{len .Icons}} jobs&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><rect class="hit" width="{{.Width}}" height="26" rx="6"/><text class="name switch-off" x="10" y="20">{{.CutName}}</text><text class="key-line" x="10" y="20">{{.CutKeyLine}}</text><text class="time" x="{{.Width}}" dx="-10" y="20" text-anchor="end">{{len .Icons}} jobs</text></a></g>
-{{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><text class="icon" x="1" y="12">{{.State.Icon}}</text></g></a>
-{{end}}{{else}}<a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time switch-off" x="28" y="38"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text><text class="key-line" x="28" y="38">{{.CutKeyLine}}</text></g></a>
+{{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><use class="icon" href="#ic-{{.State.Class}}" x="1" y="1" width="12" height="12"/></g></a>
+{{end}}{{else}}<a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><use class="icon" href="#ic-{{.State.Class}}" x="8" y="16" width="16" height="16"/><text class="name" x="28" y="20">{{.CutName}}</text><text class="time switch-off" x="28" y="38"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text><text class="key-line" x="28" y="38">{{.CutKeyLine}}</text></g></a>
 {{end}}{{end}}{{end}}</svg>{{end}}{{end}}{{end}}</div></div>
 <div class="timeline-frame"><div id="timeline">{{with .Selected}}{{if .RunCount}}{{with .Timeline}}<div class="timeline">
 <div class="row axis"><span class="name"><time datetime="{{.Start.Datetime}}">{{.Start.Text}}</time></span><span class="bar">{{range .Ticks}}<span class="tick" style="left: {{.Left}}%">{{.Text}}</span>{{end}}</span><span class="time"></span></div>
-{{range .RunBars}}<div class="row run-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
-{{range .JobBars}}<div class="row job-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{with .WaitPart}}<span class="wait-part" style="left: {{.Left}}%; width: {{.Width}}%" title="{{.Title}}"></span>{{end}}{{template "run-part" .}}{{with .ReachedChip}}<span class="chip live{{if .BeforeEnd}} before-end{{end}}" style="left: {{.Left}}%; max-width: calc({{.MaxWidth}}% - 6px)" title="{{.Text}}">{{.Text}}</span>{{end}}</span>{{template "run-time" .RunTime}}</div>
+{{range .RunBars}}<div class="row run-row" title="{{.Name}}"><span class="name"><span class="run {{.State.Class}}" role="img" aria-label="{{.State.Text}}">{{template "icon" .State}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
+{{range .JobBars}}<div class="row job-row" title="{{.Name}}"><span class="name"><span class="run {{.State.Class}}" role="img" aria-label="{{.State.Text}}">{{template "icon" .State}}</span> {{.Name}}</span><span class="bar">{{with .WaitPart}}<span class="wait-part" style="left: {{.Left}}%; width: {{.Width}}%" title="{{.Title}}"></span>{{end}}{{template "run-part" .}}{{with .ReachedChip}}<span class="chip live{{if .BeforeEnd}} before-end{{end}}" style="left: {{.Left}}%; max-width: calc({{.MaxWidth}}% - 6px)" title="{{.Text}}">{{.Text}}</span>{{end}}</span>{{template "run-time" .RunTime}}</div>
 {{end}}{{end}}<p class="note">The hatched part of the bar of a job is the wait for a runner, and the solid part is the run time.</p>
 </div>{{end}}{{end}}{{end}}</div></div>
 </div>
 <div id="details">{{with .Selected}}{{if .RunCount}}{{with .Run}}<section class="details">
-<h4><span class="run {{.State.Class}}" aria-hidden="true">{{.State.Icon}}</span> {{.Name}}</h4>
+<h4>{{template "icon" .State}}{{.Name}}</h4>
 <div class="meta"><span class="pill {{.State.Class}}">{{.State.Text}}</span><a href="{{.Address}}">Open on GitHub</a></div>
 <dl class="why">
 <dt>Why this run started</dt>
-<dd>{{with .Upstream}}The upstream run <a href="{{.DetailsAddress}}">{{.Name}} run {{.ID}}</a>{{if gt .Attempt 1}} attempt {{.Attempt}}{{end}} <span class="run {{.State.Class}}" aria-hidden="true">{{.State.Icon}}</span> {{.State.Text}}{{with .EndedAt}}, ended <time datetime="{{.Datetime}}">{{.Text}}</time>{{end}}{{else}}The event <span class="chip">{{.Event}}</span> by {{.Actor}}{{end}}</dd>
+<dd>{{with .Upstream}}The upstream run <a href="{{.DetailsAddress}}">{{.Name}} run {{.ID}}</a>{{if gt .Attempt 1}} attempt {{.Attempt}}{{end}} {{template "icon" .State}} {{.State.Text}}{{with .EndedAt}}, ended <time datetime="{{.Datetime}}">{{.Text}}</time>{{end}}{{else}}The event <span class="chip">{{.Event}}</span> by {{.Actor}}{{end}}</dd>
 {{with .UpstreamWaitTime}}<dt>Wait after the upstream run</dt>
 <dd>{{.}}</dd>
 {{end}}{{with .Marks}}<dt>Link to the upstream run</dt>
 <dd>{{range .}}<span class="chip">{{.}}</span> {{end}}</dd>
 {{end}}</dl>
 </section>{{else with .JobBox}}<section class="details">
-<h4>{{if .State.Icon}}<span class="run {{.State.Class}}" aria-hidden="true">{{.State.Icon}}</span> {{end}}{{.Name}}</h4>
+<h4>{{if .State.Class}}{{template "icon" .State}}{{end}}{{.Name}}</h4>
 <dl class="yaml">
 <dt>Run</dt>
 <dd><a href="{{.RunDetailsAddress}}">{{.WorkflowName}}</a></dd>
@@ -103,14 +104,14 @@
 <div class="table-frame"><table>
 <thead><tr><th>Job</th><th>Matrix values</th><th>Environment</th><th>Started</th><th>Wait</th><th>Run time</th></tr></thead>
 <tbody>
-{{range .Rows}}<tr><td><span class="run {{.State.Class}}" role="img" aria-label="{{.State.Text}}" title="{{.State.Text}}">{{.State.Icon}}</span> <a href="{{.Address}}" title="Open {{.Name}} on GitHub">{{.Name}} ↗</a></td><td>{{with .MatrixValues}}{{.}}{{else}}–{{end}}</td><td>{{with .Environment}}{{.}}{{else}}–{{end}}</td><td>{{with .StartedAt}}<time datetime="{{.Datetime}}">{{.Text}}</time>{{else}}–{{end}}</td><td>{{with .WaitTime}}{{template "run-time" .}}{{else}}–{{end}}</td><td>{{template "run-time" .RunTime}}</td></tr>
+{{range .Rows}}<tr><td><span class="run {{.State.Class}}" role="img" aria-label="{{.State.Text}}" title="{{.State.Text}}">{{template "icon" .State}}</span> <a href="{{.Address}}" title="Open {{.Name}} on GitHub">{{.Name}} ↗</a></td><td>{{with .MatrixValues}}{{.}}{{else}}–{{end}}</td><td>{{with .Environment}}{{.}}{{else}}–{{end}}</td><td>{{with .StartedAt}}<time datetime="{{.Datetime}}">{{.Text}}</time>{{else}}–{{end}}</td><td>{{with .WaitTime}}{{template "run-time" .}}{{else}}–{{end}}</td><td>{{template "run-time" .RunTime}}</td></tr>
 {{end}}</tbody>
 </table></div>
 </section>{{else}}<p class="hint">Select the box of a run or a job in the graph to see its details.</p>{{end}}{{end}}{{end}}</div>
 <div id="other-runs">{{with .Selected}}{{with .OtherRuns}}<h4>Other runs on this SHA</h4>
 <p class="hint">GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.</p>
 <ul class="other-runs">
-{{range .}}  <li><span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{.State.Icon}}</span><span>{{.Name}}</span><span class="chip">{{.Event}}</span><a href="{{.Address}}">Open on GitHub</a></li>
+{{range .}}  <li><span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{template "icon" .State}}</span><span>{{.Name}}</span><span class="chip">{{.Event}}</span><a href="{{.Address}}">Open on GitHub</a></li>
 {{end}}</ul>
 {{end}}{{end}}</div>
 </div>
@@ -124,4 +125,5 @@
 {{define "run-part"}}{{$state := .State}}{{with .RunPart}}<span class="run-part {{$state.Class}}" style="left: {{.Left}}%; width: {{.Width}}%" title="{{.Title}}"></span>{{end}}{{end}}
 {{define "run-time"}}<span class="time"{{if .CountsUp}} data-seconds="{{.Seconds}}"{{end}}>{{.Text}}</span>{{end}}
 {{define "live"}}{{with .LiveChip}}<span class="chip live" title="Live in {{$.LiveEnvironments}}">{{.}}</span>{{end}}{{end}}
-{{define "runs"}}{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{.State.Icon}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{end}}
+{{define "icon"}}<svg class="ic {{.Class}}" viewBox="0 0 16 16" aria-hidden="true"><use href="#ic-{{.Class}}"/></svg>{{end}}
+{{define "runs"}}{{if .Runs}}<span class="runs">{{range .Runs}}<span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{template "icon" .State}}</span>{{end}}</span>{{else if .HasOtherRuns}}<span>Only other runs on this SHA</span>{{else}}<span>No runs</span>{{end}}{{end}}

@@ -80,6 +80,14 @@ code, .sha, .mono { font-family: var(--font-mono); font-variant-numeric: tabular
 .in-progress, .queued { color: var(--run); }
 .skipped { color: var(--skip); }
 .cancelled { color: var(--cancel); }
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+/* An icon draws a copy of its symbol, and the browser matches a rule against that copy, which has no ancestor in the page */
+.ic-mark { stroke: var(--panel); }
+.ic-spin { transform-origin: 8px 8px; animation: spin 1.2s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ic-spin { animation: none; } }
+.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
+span.run { display: inline-flex; vertical-align: middle; }
 
 /* The list of repositories */
 .repositories { list-style: none; margin: 0; padding: 0; }
@@ -104,6 +112,7 @@ code, .sha, .mono { font-family: var(--font-mono); font-variant-numeric: tabular
 .commits .subject a::after { content: ""; position: absolute; inset: 0; }
 .commits .bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.72rem; color: var(--muted); }
 .runs { display: inline-flex; gap: 3px; }
+.runs .ic { width: 13px; height: 13px; }
 .branch-selector { margin: 12px 14px 4px; border: 1px solid var(--line); border-radius: 7px; font-size: 0.82rem; background: var(--panel); }
 .branch-selector summary { padding: 5px 10px; cursor: pointer; overflow-wrap: anywhere; color: var(--muted); }
 .branch-selector summary b { color: var(--fg); font-weight: 500; }
@@ -187,11 +196,6 @@ code, .sha, .mono { font-family: var(--font-mono); font-variant-numeric: tabular
 .graph .time { font-family: var(--font-mono); font-size: 12px; fill: var(--muted); }
 .graph .run > .name { font-weight: 600; }
 .graph .job > .name, .graph .job .name { font-size: 13px; font-weight: 500; }
-.graph .success > .icon { fill: var(--ok); }
-.graph .failure > .icon { fill: var(--fail); }
-.graph .in-progress > .icon, .graph .queued > .icon { fill: var(--run); }
-.graph .skipped > .icon { fill: var(--skip); }
-.graph .cancelled > .icon { fill: var(--cancel); }
 
 .timeline-frame { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
 .timeline { min-width: 760px; font-size: 0.82rem; }

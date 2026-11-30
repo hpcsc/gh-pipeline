@@ -835,8 +835,10 @@ than the default branch. An older commit stays in the store, and its page opens 
 
 - The short SHA, the time and the subject of the newest commit of the push. The time shows in the time zone of the
   viewer, and in UTC in a browser that runs no script, as [The Graph](#the-graph) tells.
-- One icon for each run of the pipeline of that commit, with the name of the workflow and the state as its text:
-  ✓ success, ✗ failure, ⊘ cancelled, – skipped, ● in progress and ○ queued, the icons of `gh pipeline`. A run that
+- One icon for each run of the pipeline of that commit, with the name of the workflow and the state as its text. Each
+  state has its own icon: success is a green disk with a check mark, failure a red disk with a cross, cancelled a gray
+  disk with a bar, skipped a gray ring with a slash, in progress an amber ring that turns, and queued an amber dashed
+  ring. The ring of a run in progress does not turn when the browser asks for less motion. A run that
   has not completed is in progress when it or one of its jobs started, and queued when neither started. A run
   downstream of a run of the pipeline gets an icon too. The other runs on the SHA, for example a `schedule` run, get
   no icon, and neither do the runs downstream of them. A commit with only other runs shows "Only other runs on this
@@ -1264,7 +1266,8 @@ each of its characters. An asset needs no sign-in, and the
 browser keeps it for one year, because a new content gets a new address. Every page of the board, the setup and the
 sign-in too, takes its styles and its fonts only from the address of the board (`style-src 'self' 'unsafe-inline';
 font-src 'self'`). The inline styles that the policy allows hold the width of the graph and the place of each bar of
-the timeline. Each page follows the light or the dark scheme of the browser. The content security policy of these
+the timeline. The page of a commit holds the icons of the states as SVG symbols, and each icon draws one of them, so an
+icon needs no image and no request. Each page follows the light or the dark scheme of the browser. The content security policy of these
 three pages allows only the scripts of the address of the board and connections to it (`script-src 'self';
 connect-src 'self'`), and these pages have no inline script. Of the other
 pages, only the setup page allows a script: its one inline script. Every answer of the server carries

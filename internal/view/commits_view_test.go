@@ -319,7 +319,7 @@ func TestCommitsView(t *testing.T) {
 			require.Equal(t, []string{"CI: success", "Deploy: success"}, iconTexts(rowsOf(page.Body.String())))
 		})
 
-		t.Run("the icons tell success, failure, cancelled, skipped, in progress and queued apart with the icons of gh pipeline, and a run that has not completed is in progress when it or one of its jobs started", func(t *testing.T) {
+		t.Run("the icons tell success, failure, cancelled, skipped, in progress and queued apart, and a run that has not completed is in progress when it or one of its jobs started", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			approval := runOf(30433707, "Approve", "push", "waiting", "")
@@ -341,16 +341,40 @@ func TestCommitsView(t *testing.T) {
 			page := get(pages, "/repositories/octo-org/payments")
 
 			require.Equal(t, map[string]string{
-				"Build: success":       "✓",
-				"Lint: failure":        "✗",
-				"Scan: failure":        "✗",
-				"Docs: cancelled":      "⊘",
-				"Release: skipped":     "–",
-				"Audit: skipped":       "–",
-				"Deploy: in progress":  "●",
-				"Approve: in progress": "●",
-				"Notify: queued":       "○",
-			}, iconsByText(page.Body.String()))
+				"Build: success":       "success",
+				"Lint: failure":        "failure",
+				"Scan: failure":        "failure",
+				"Docs: cancelled":      "cancelled",
+				"Release: skipped":     "skipped",
+				"Audit: skipped":       "skipped",
+				"Deploy: in progress":  "in-progress",
+				"Approve: in progress": "in-progress",
+				"Notify: queued":       "queued",
+			}, iconsByText(rowsOf(page.Body.String())))
+		})
+
+		t.Run("each icon on the page draws a symbol that the page holds", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{
+				runOf(30433701, "Build", "push", "completed", "success"),
+				runOf(30433702, "Lint", "push", "completed", "failure"),
+				runOf(30433704, "Docs", "push", "completed", "cancelled"),
+				runOf(30433705, "Release", "push", "completed", "skipped"),
+				runOf(30433709, "Deploy", "push", "in_progress", ""),
+				runOf(30433708, "Notify", "push", "queued", ""),
+			}, nil))
+
+			page := get(pages, "/repositories/octo-org/payments")
+
+			require.Equal(t, map[string]string{
+				"ic-success":     "held",
+				"ic-failure":     "held",
+				"ic-cancelled":   "held",
+				"ic-skipped":     "held",
+				"ic-in-progress": "held",
+				"ic-queued":      "held",
+			}, symbolsOfIcons(page.Body.String()))
 		})
 
 		t.Run("a row with no run shows that the commit has no runs", func(t *testing.T) {
@@ -591,7 +615,7 @@ func TestCommitsView(t *testing.T) {
 			page := get(pages, "/repositories/octo-org/payments")
 
 			requireInOrder(t, page.Body.String(), "PR #58", "Retry the refund client on a timeout")
-			require.Equal(t, map[string]string{"CI: failure": "✗", "Lint: in progress": "●"}, iconsByText(page.Body.String()))
+			require.Equal(t, map[string]string{"CI: failure": "failure", "Lint: in progress": "in-progress"}, iconsByText(rowsOf(page.Body.String())))
 		})
 
 		t.Run("a row whose head commit has no run shows that it has no runs, and a row whose head commit has only other runs shows that", func(t *testing.T) {
@@ -1367,7 +1391,7 @@ func TestCommitsView(t *testing.T) {
 			require.Contains(t, text, release.SHA+" Release 1.2 Grace Hopper")
 			require.Contains(t, text, "1 Run 1 Job")
 			require.Empty(t, markedRows(page.Body.String()))
-			require.Equal(t, "Push 9e8d7c6 Release 1.2 ✓ Deploy 3m 55s ✓ production 3m 55s", visibleTextOf(graphOf(page.Body.String())))
+			require.Equal(t, "Push 9e8d7c6 Release 1.2 [success] Deploy 3m 55s [success] production 3m 55s", visibleTextOf(graphOf(page.Body.String())))
 		})
 
 		t.Run("the header shows the overall state, the number of runs and of jobs, and the time from the first queued run to the last end of a run or a job", func(t *testing.T) {
@@ -1387,7 +1411,7 @@ func TestCommitsView(t *testing.T) {
 			page := get(pages, "/repositories/octo-org/payments")
 
 			text := textOf(page.Body.String())
-			require.Contains(t, text, "✓ success")
+			require.Contains(t, text, "[success] success")
 			require.Contains(t, text, "6m 30s First queued run to last job")
 			require.Contains(t, text, "2 Runs")
 			require.Contains(t, text, "3 Jobs")
@@ -1395,9 +1419,9 @@ func TestCommitsView(t *testing.T) {
 
 		t.Run("the header shows a queued, cancelled or skipped pipeline with the icon and the word of its overall state", func(t *testing.T) {
 			states := map[string]pipeline.Run{
-				"○ queued":    runOf(30433701, "CI", "push", "queued", ""),
-				"⊘ cancelled": runOf(30433701, "CI", "push", "completed", "cancelled"),
-				"– skipped":   runOf(30433701, "CI", "push", "completed", "skipped"),
+				"[queued] queued":       runOf(30433701, "CI", "push", "queued", ""),
+				"[cancelled] cancelled": runOf(30433701, "CI", "push", "completed", "cancelled"),
+				"[skipped] skipped":     runOf(30433701, "CI", "push", "completed", "skipped"),
 			}
 			for shown, run := range states {
 				t.Run(shown, func(t *testing.T) {
@@ -1423,7 +1447,7 @@ func TestCommitsView(t *testing.T) {
 			page := get(pages, "/repositories/octo-org/payments")
 
 			text := textOf(page.Body.String())
-			require.Contains(t, text, "● in progress")
+			require.Contains(t, text, "[in-progress] in progress")
 			require.Regexp(t, `5m 0\ds Running for`, text)
 			require.Contains(t, text, "1 Run 1 Job")
 		})
@@ -1505,7 +1529,7 @@ func TestCommitsView(t *testing.T) {
 			page := get(pages, "/repositories/octo-org/payments")
 
 			header := textOf(partOf(t, page.Body.String(), "commit-header"))
-			require.Contains(t, header, "✗ failure")
+			require.Contains(t, header, "[failure] failure")
 			require.NotContains(t, header, "Live after")
 		})
 
@@ -1849,7 +1873,7 @@ func TestCommitsView(t *testing.T) {
 
 			graph := graphOf(page.Body.String())
 			drawn := drawingOf(t, graph)
-			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 6m 00s ✓ Deploy 0s", visibleTextOf(graph))
+			require.Equal(t, "Push 3f2a1c9 Retry payments [success] CI 6m 00s [success] Deploy 0s", visibleTextOf(graph))
 			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "run 0 to run 1, dashed"}, drawn.lineEnds())
 			require.Greater(t, drawn.runs[1].box.x, drawn.runs[0].box.x+drawn.runs[0].box.width)
 			require.Regexp(t, `\.graph \.dashed \{[^}]*stroke-dasharray`, stylesheetOf(t, pages, page.Body.String()))
@@ -1872,7 +1896,7 @@ func TestCommitsView(t *testing.T) {
 
 			graph := graphOf(page.Body.String())
 			drawn := drawingOf(t, graph)
-			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 5m 00s ✓ Lint 5m 59s ✓ Deploy 0s", visibleTextOf(graph))
+			require.Equal(t, "Push 3f2a1c9 Retry payments [success] CI 5m 00s [success] Lint 5m 59s [success] Deploy 0s", visibleTextOf(graph))
 			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "start 0 to run 1, solid", "run 0 to run 2, solid"}, drawn.lineEnds())
 			require.Greater(t, drawn.runs[2].box.x, drawn.runs[0].box.x+drawn.runs[0].box.width)
 			require.Equal(t, drawn.runs[0].box.y, drawn.runs[2].box.y)
@@ -1890,7 +1914,7 @@ func TestCommitsView(t *testing.T) {
 			page := get(pages, "/repositories/octo-org/payments")
 
 			graph := graphOf(page.Body.String())
-			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 6m 00s ✓ Deploy 0s", visibleTextOf(graph))
+			require.Equal(t, "Push 3f2a1c9 Retry payments [success] CI 6m 00s [success] Deploy 0s", visibleTextOf(graph))
 			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "run 0 to run 1, solid"}, drawingOf(t, graph).lineEnds())
 		})
 
@@ -1914,7 +1938,7 @@ func TestCommitsView(t *testing.T) {
 
 					require.Equal(t, http.StatusOK, page.Code)
 					graph := graphOf(page.Body.String())
-					require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 6m 00s ✓ Deploy 0s upstream run not found", visibleTextOf(graph))
+					require.Equal(t, "Push 3f2a1c9 Retry payments [success] CI 6m 00s [success] Deploy 0s upstream run not found", visibleTextOf(graph))
 					require.Contains(t, titlesOf(graph), "Deploy: success, upstream run not found")
 					require.ElementsMatch(t, []string{"start 0 to run 0, solid", "start 0 to run 1, solid"}, drawingOf(t, graph).lineEnds())
 				})
@@ -1934,7 +1958,7 @@ func TestCommitsView(t *testing.T) {
 
 			graph := graphOf(page.Body.String())
 			drawn := drawingOf(t, graph)
-			require.Equal(t, "Push 3f2a1c9 Retry payments Manual run by hubot 3f2a1c9 Retry payments ✓ CI 0s ✓ Release 0s", visibleTextOf(graph))
+			require.Equal(t, "Push 3f2a1c9 Retry payments Manual run by hubot 3f2a1c9 Retry payments [success] CI 0s [success] Release 0s", visibleTextOf(graph))
 			require.Contains(t, titlesOf(graph), "Manual run by hubot: 3f2a1c9 Retry payments")
 			require.Len(t, drawn.starts, 2)
 			require.Greater(t, drawn.starts[1].y, drawn.starts[0].y+drawn.starts[0].height)
@@ -1954,7 +1978,7 @@ func TestCommitsView(t *testing.T) {
 
 			page := get(pages, "/repositories/octo-org/payments/commits/"+head.SHA)
 
-			require.Equal(t, "Pull request #58 Retry refunds 4a5b6c7 Retry on a timeout Manual run by hubot 4a5b6c7 Retry on a timeout ✓ CI 0s ✓ Smoke test 0s", visibleTextOf(graphOf(page.Body.String())))
+			require.Equal(t, "Pull request #58 Retry refunds 4a5b6c7 Retry on a timeout Manual run by hubot 4a5b6c7 Retry on a timeout [success] CI 0s [success] Smoke test 0s", visibleTextOf(graphOf(page.Body.String())))
 		})
 
 		t.Run("a login too long for the start point of a manual run is cut to fit, and the whole login shows in the title of the start point", func(t *testing.T) {
@@ -1995,9 +2019,9 @@ func TestCommitsView(t *testing.T) {
 			requireInOrder(t, body, `id="timeline"`, `id="details"`, `id="other-runs"`)
 			require.True(t, strings.HasPrefix(textOf(body[strings.Index(body, details)+len(details):]), "Other runs on this SHA"))
 			require.Equal(t, []string{"Nightly: failure", "Nightly report: in progress", "Triage: success"}, iconTexts(others))
-			require.Contains(t, textOf(others), "✗ Nightly schedule")
-			require.Contains(t, textOf(others), "● Nightly report workflow_run")
-			require.Contains(t, textOf(others), "✓ Triage issue_comment")
+			require.Contains(t, textOf(others), "[failure] Nightly schedule")
+			require.Contains(t, textOf(others), "[in-progress] Nightly report workflow_run")
+			require.Contains(t, textOf(others), "[success] Triage issue_comment")
 			require.Equal(t, []string{
 				"https://github.com/octo-org/payments/actions/runs/30433703",
 				"https://github.com/octo-org/payments/actions/runs/30433704",
@@ -2061,7 +2085,7 @@ func TestCommitsView(t *testing.T) {
 
 			page := get(pages, "/repositories/octo-org/payments")
 
-			require.Equal(t, "Push 3f2a1c9 Retry payments ✗ CI 6m 30s ✓ build 2m 05s ✗ test 4m 00s – docs skipped ○ Deploy waiting ○ production waiting", visibleTextOf(graphOf(page.Body.String())))
+			require.Equal(t, "Push 3f2a1c9 Retry payments [failure] CI 6m 30s [success] build 2m 05s [failure] test 4m 00s [skipped] docs skipped [queued] Deploy waiting [queued] production waiting", visibleTextOf(graphOf(page.Body.String())))
 		})
 
 		t.Run("each box of a run links to its details and its link ↗ to the address of its run on GitHub, each box of one job links to its details, and the other runs on the SHA get no box", func(t *testing.T) {
@@ -2117,7 +2141,7 @@ func TestCommitsView(t *testing.T) {
 			page := get(pages, "/repositories/octo-org/payments")
 
 			graph := graphOf(page.Body.String())
-			require.Equal(t, "Push 3f2a1c9 Add a retry to the pa… ✓ Deploy the payment s… 0s ✓ Migrate the database… 0s", visibleTextOf(graph))
+			require.Equal(t, "Push 3f2a1c9 Add a retry to the pa… [success] Deploy the payment s… 0s [success] Migrate the database… 0s", visibleTextOf(graph))
 			require.Subset(t, titlesOf(graph), []string{
 				"Push: 3f2a1c9 Add a retry to the payment client and log each retry",
 				"Deploy the payment service to production: success",
@@ -2146,7 +2170,7 @@ func TestCommitsView(t *testing.T) {
 
 			page := get(pages, "/repositories/octo-org/payments")
 
-			require.Contains(t, visibleTextOf(graphOf(page.Body.String())), "✓ Deploy the production 0s")
+			require.Contains(t, visibleTextOf(graphOf(page.Body.String())), "[success] Deploy the production 0s")
 		})
 
 		t.Run("a commit with no run draws no graph", func(t *testing.T) {
@@ -2271,7 +2295,7 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			graph := graphOf(page.Body.String())
-			require.Contains(t, visibleTextOf(graph), "✓ build 1m 00s Test 2 jobs ✓ ✗ analyze 2 jobs ✓ ●")
+			require.Contains(t, visibleTextOf(graph), "[success] build 1m 00s Test 2 jobs [success] [failure] analyze 2 jobs [success] [in-progress]")
 			require.Subset(t, titlesOf(graph), []string{
 				"Test: 2 jobs",
 				"Test 1.26 · 1.26: success",
@@ -2340,7 +2364,7 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			graph := graphOf(page.Body.String())
-			require.Contains(t, visibleTextOf(graph), "✓ Lint vet 0s ✓ release / Publish 0s")
+			require.Contains(t, visibleTextOf(graph), "[success] Lint vet 0s [success] release / Publish 0s")
 			require.Subset(t, titlesOf(graph), []string{"Lint vet: success", "release / Publish: success"})
 		})
 
@@ -2360,7 +2384,7 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			graph := graphOf(page.Body.String())
-			require.Contains(t, visibleTextOf(graph), "Deploy to prod… 2 jobs ✓ ✓")
+			require.Contains(t, visibleTextOf(graph), "Deploy to prod… 2 jobs [success] [success]")
 			require.Contains(t, titlesOf(graph), "Deploy to production: 2 jobs")
 		})
 
@@ -2386,7 +2410,7 @@ jobs:
 
 					graph := graphOf(page.Body.String())
 					drawn := drawingOf(t, graph)
-					require.Contains(t, visibleTextOf(graph), "✓ build 0s ✓ Test 1.26 0s ✓ Test 1.27 0s")
+					require.Contains(t, visibleTextOf(graph), "[success] build 0s [success] Test 1.26 0s [success] Test 1.27 0s")
 					require.Equal(t, []int{0, 0, 0}, drawn.runs[0].jobColumns())
 					require.Equal(t, []string{"start 0 to run 0, solid"}, drawn.lineEnds())
 				})
@@ -2434,7 +2458,7 @@ jobs:
 
 			graph := graphOf(page.Body.String())
 			drawn := drawingOf(t, graph)
-			require.Contains(t, visibleTextOf(graph), "✓ Deploy 0s Deploy 2 jobs ✓ ✓ ✓ Smoke test 0s")
+			require.Contains(t, visibleTextOf(graph), "[success] Deploy 0s Deploy 2 jobs [success] [success] [success] Smoke test 0s")
 			require.Equal(t, []int{0, 1}, drawn.runs[1].jobColumns())
 			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "run 0 to run 1, dashed", "run 1 job 0 to run 1 job 1, solid"}, drawn.lineEnds())
 		})
@@ -2455,7 +2479,7 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			graph := graphOf(page.Body.String())
-			require.Contains(t, visibleTextOf(graph), "<b>Test</b> 2 jobs ✓ ✓")
+			require.Contains(t, visibleTextOf(graph), "<b>Test</b> 2 jobs [success] [success]")
 			require.Contains(t, titlesOf(graph), "<b>Test</b> <i>1.26</i> · <i>1.26</i>: success")
 			require.NotContains(t, graph, "<b>")
 			require.NotContains(t, graph, "<i>")
@@ -2562,7 +2586,7 @@ jobs:
 			body := page.Body.String()
 			id := switchesOf(body)[0].id
 			require.Equal(t, []string{"start 0 to run 0, solid: recorded"}, drawingOf(t, graphOf(body)).labeledLineEnds())
-			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 0s", visibleTextOf(graphOf(body)))
+			require.Equal(t, "Push 3f2a1c9 Retry payments [success] CI 0s", visibleTextOf(graphOf(body)))
 			styles := stylesheetOf(t, pages, body)
 			require.Regexp(t, `\.graph \.link-label \{[^}]*display: none;`, styles)
 			require.Regexp(t, `\.graph-or-timeline:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.link-label \{ display: inline; \}`, styles)
@@ -2776,13 +2800,13 @@ jobs:
 			body := page.Body.String()
 			graph := graphOf(body)
 			id := switchesOf(body)[0].id
-			require.Equal(t, []string{"✓ build 1m 00s", "✓ lint 20s", "Test 2 jobs", "✓ Package the app 2m 00s"}, jobBoxTextsWithSwitchOff(graph))
-			require.Equal(t, []string{"✓ build jobs.build", "✓ lint jobs.lint", "jobs.test · need… 2 jobs", "✓ Package the app jobs.package · needs tes…"}, jobBoxTextsWithSwitchOn(graph))
+			require.Equal(t, []string{"[success] build 1m 00s", "[success] lint 20s", "Test 2 jobs", "[success] Package the app 2m 00s"}, jobBoxTextsWithSwitchOff(graph))
+			require.Equal(t, []string{"[success] build jobs.build", "[success] lint jobs.lint", "jobs.test · need… 2 jobs", "[success] Package the app jobs.package · needs tes…"}, jobBoxTextsWithSwitchOn(graph))
 			styles := stylesheetOf(t, pages, body)
 			require.Regexp(t, `\.graph \.key-line \{[^}]*display: none;`, styles)
 			require.Regexp(t, `\.graph-or-timeline:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.key-line \{ display: inline; \}`, styles)
 			require.Regexp(t, `\.graph-or-timeline:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.switch-off \{ display: none; \}`, styles)
-			require.Contains(t, visibleTextOf(graph), "✓ build 1m 00s ✓ lint 20s Test 2 jobs")
+			require.Contains(t, visibleTextOf(graph), "[success] build 1m 00s [success] lint 20s Test 2 jobs")
 			require.Subset(t, titlesOf(graph), []string{"Test: 2 jobs", "jobs.test · needs build", "Package the app: success", "jobs.package · needs test, lint, build"})
 		})
 
@@ -2816,7 +2840,7 @@ jobs:
 					page := get(pages, "/repositories/octo-org/payments")
 
 					graph := graphOf(page.Body.String())
-					require.Equal(t, []string{"✓ lint jobs.lint", "✓ report jobs.report · needs lint…"}, jobBoxTextsWithSwitchOn(graph))
+					require.Equal(t, []string{"[success] lint jobs.lint", "[success] report jobs.report · needs lint…"}, jobBoxTextsWithSwitchOn(graph))
 					require.Subset(t, titlesOf(graph), []string{"jobs.lint", keyLine})
 				})
 			}
@@ -2830,17 +2854,17 @@ jobs:
 			}{
 				"a stored file that names no job Publish docs": {
 					stored:   github.WorkflowFiles{".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"}},
-					keyLines: []string{"✓ build jobs.build", "✓ Publish docs no YAML key found", "✓ test jobs.test · needs build"},
+					keyLines: []string{"[success] build jobs.build", "[success] Publish docs no YAML key found", "[success] test jobs.test · needs build"},
 					lines:    []string{"start 0 to run 0, solid", "run 0 job 0 to run 0 job 2, solid"},
 				},
 				"no stored file": {
 					stored:   github.WorkflowFiles{},
-					keyLines: []string{"✓ build no YAML key found", "✓ Publish docs no YAML key found", "✓ test no YAML key found"},
+					keyLines: []string{"[success] build no YAML key found", "[success] Publish docs no YAML key found", "[success] test no YAML key found"},
 					lines:    []string{"start 0 to run 0, solid"},
 				},
 				"a stored file that is not YAML": {
 					stored:   github.WorkflowFiles{".github/workflows/ci.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: [push\njobs: {"}},
-					keyLines: []string{"✓ build no YAML key found", "✓ Publish docs no YAML key found", "✓ test no YAML key found"},
+					keyLines: []string{"[success] build no YAML key found", "[success] Publish docs no YAML key found", "[success] test no YAML key found"},
 					lines:    []string{"start 0 to run 0, solid"},
 				},
 			}
@@ -2880,7 +2904,7 @@ jobs:
 
 			graph := graphOf(page.Body.String())
 			require.Contains(t, titlesOf(graph), "jobs.deploy · needs <b>")
-			require.Equal(t, []string{"✓ deploy jobs.deploy · needs <b>"}, jobBoxTextsWithSwitchOn(graph))
+			require.Equal(t, []string{"[success] deploy jobs.deploy · needs <b>"}, jobBoxTextsWithSwitchOn(graph))
 			require.NotContains(t, graph, "<b>")
 		})
 	})
@@ -2913,14 +2937,14 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			require.Equal(t, []string{
-				"run: ✗ CI 6m 30s",
-				"job: ✓ build 2m 05s",
-				"job: ✗ test 4m 00s",
-				"job: – docs skipped",
-				"run: ✓ CodeQL 2m 00s",
-				"job: ✓ analyze 2m 00s",
-				"run: ✓ Deploy 3m 00s",
-				"job: ✓ production 3m 30s",
+				"run: [failure] CI 6m 30s",
+				"job: [success] build 2m 05s",
+				"job: [failure] test 4m 00s",
+				"job: [skipped] docs skipped",
+				"run: [success] CodeQL 2m 00s",
+				"job: [success] analyze 2m 00s",
+				"run: [success] Deploy 3m 00s",
+				"job: [success] production 3m 30s",
 			}, rowTextsOf(timelineRowsOf(t, page.Body.String())))
 		})
 
@@ -3006,12 +3030,12 @@ jobs:
 
 				body := page.Body.String()
 				require.Equal(t, []string{
-					"run: ✓ CI 1m 00s",
-					"job: ✓ build 45s",
-					"run: ● Deploy 3m 07s",
-					"job: ● production 2m 05s",
-					"job: ○ smoke queued",
-					"job: – docs skipped",
+					"run: [success] CI 1m 00s",
+					"job: [success] build 45s",
+					"run: [in-progress] Deploy 3m 07s",
+					"job: [in-progress] production 2m 05s",
+					"job: [queued] smoke queued",
+					"job: [skipped] docs skipped",
 				}, rowTextsOf(timelineRowsOf(t, body)))
 				require.Equal(t, []countedDuration{{seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedDurationsOf(t, partOf(t, body, "timeline")))
 			})
@@ -3067,7 +3091,7 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			timeline := partOf(t, page.Body.String(), "timeline")
-			require.Equal(t, []string{"run: ✓ <b>CI</b> 1m 00s", "job: ✓ <i>build</i> 1m 00s"}, rowTextsOf(timelineRowsOf(t, page.Body.String())))
+			require.Equal(t, []string{"run: [success] <b>CI</b> 1m 00s", "job: [success] <i>build</i> 1m 00s"}, rowTextsOf(timelineRowsOf(t, page.Body.String())))
 			require.NotContains(t, timeline, "<b>")
 			require.NotContains(t, timeline, "<i>")
 		})
@@ -3392,7 +3416,7 @@ jobs:
 				body := page.Body.String()
 				require.Equal(t, []countedDuration{{seconds: 600, text: "10m 00s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedDurationsOf(t, body))
 				require.Contains(t, textOf(body), "10m 00s Running for")
-				require.Contains(t, visibleTextOf(graphOf(body)), "✓ CI 1m 00s ✓ build 45s ● Deploy 3m 07s ● production 2m 05s ○ smoke queued – docs skipped")
+				require.Contains(t, visibleTextOf(graphOf(body)), "[success] CI 1m 00s [success] build 45s [in-progress] Deploy 3m 07s [in-progress] production 2m 05s [queued] smoke queued [skipped] docs skipped")
 			})
 		})
 
@@ -3409,7 +3433,7 @@ jobs:
 
 				body := page.Body.String()
 				require.Equal(t, []countedDuration{{seconds: 50, text: "50s"}}, countedDurationsOf(t, body))
-				require.Contains(t, visibleTextOf(graphOf(body)), "○ Deploy queued ○ production queued")
+				require.Contains(t, visibleTextOf(graphOf(body)), "[queued] Deploy queued [queued] production queued")
 			})
 		})
 
@@ -3610,7 +3634,7 @@ jobs:
 			body := page.Body.String()
 			details := partOf(t, body, "details")
 			requireInOrder(t, body, `id="graph"`, `id="timeline"`, `id="details"`, `id="other-runs"`)
-			requireInOrder(t, textOf(details), "✗ Deploy", "failure", "Open on GitHub")
+			requireInOrder(t, textOf(details), "[failure] Deploy", "failure", "Open on GitHub")
 			require.Contains(t, linksOf(details), "Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702")
 		})
 
@@ -3687,7 +3711,7 @@ jobs:
 			page := get(pages, commitPath+"/runs/30433702")
 
 			details := partOf(t, page.Body.String(), "details")
-			require.Equal(t, "Why this run started The upstream run CI run 30433701 ✓ success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run derived", textOf(elementOf(t, details, `class="why"`)))
+			require.Equal(t, "Why this run started The upstream run CI run 30433701 [success] success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run derived", textOf(elementOf(t, details, `class="why"`)))
 			require.Equal(t, []string{
 				"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702",
 				"CI run 30433701 → https://board.example.com" + commitPath + "/runs/30433701",
@@ -3703,10 +3727,10 @@ jobs:
 				ciRunTime time.Duration
 				why       string
 			}{
-				{name: "exact", runName: "Deploy after run 30433701", ciAttempt: 1, ciRunTime: 6 * time.Minute, why: "Why this run started The upstream run CI run 30433701 ✓ success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run exact"},
-				{name: "derived, with a run name that names no run", runName: "Deploy", ciAttempt: 1, ciRunTime: 6 * time.Minute, why: "Why this run started The upstream run CI run 30433701 ✓ success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run derived"},
-				{name: "derived, with a run name that names no run of the commit", runName: "Deploy after run 30433799", ciAttempt: 1, ciRunTime: 5 * time.Minute, why: "Why this run started The upstream run CI run 30433701 ✓ success, ended 2026-11-20 09:19 UTC Wait after the upstream run 2m 00s Link to the upstream run derived"},
-				{name: "earlier attempt", runName: "Deploy", ciAttempt: 2, ciRunTime: 20 * time.Minute, why: "Why this run started The upstream run CI run 30433701 attempt 2 ✓ success, ended 2026-11-20 09:34 UTC Link to the upstream run derived earlier attempt"},
+				{name: "exact", runName: "Deploy after run 30433701", ciAttempt: 1, ciRunTime: 6 * time.Minute, why: "Why this run started The upstream run CI run 30433701 [success] success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run exact"},
+				{name: "derived, with a run name that names no run", runName: "Deploy", ciAttempt: 1, ciRunTime: 6 * time.Minute, why: "Why this run started The upstream run CI run 30433701 [success] success, ended 2026-11-20 09:20 UTC Wait after the upstream run 1m 00s Link to the upstream run derived"},
+				{name: "derived, with a run name that names no run of the commit", runName: "Deploy after run 30433799", ciAttempt: 1, ciRunTime: 5 * time.Minute, why: "Why this run started The upstream run CI run 30433701 [success] success, ended 2026-11-20 09:19 UTC Wait after the upstream run 2m 00s Link to the upstream run derived"},
+				{name: "earlier attempt", runName: "Deploy", ciAttempt: 2, ciRunTime: 20 * time.Minute, why: "Why this run started The upstream run CI run 30433701 attempt 2 [success] success, ended 2026-11-20 09:34 UTC Link to the upstream run derived earlier attempt"},
 			}
 			for _, link := range links {
 				t.Run(link.name, func(t *testing.T) {
@@ -3737,7 +3761,7 @@ jobs:
 			page := get(pages, commitPath+"/runs/30433702")
 
 			details := partOf(t, page.Body.String(), "details")
-			require.Equal(t, "Why this run started The upstream run CI run 30433701 attempt 2 ● in progress Link to the upstream run exact", textOf(elementOf(t, details, `class="why"`)))
+			require.Equal(t, "Why this run started The upstream run CI run 30433701 attempt 2 [in-progress] in progress Link to the upstream run exact", textOf(elementOf(t, details, `class="why"`)))
 			require.Empty(t, shownTimesOf(details))
 		})
 
@@ -3895,9 +3919,9 @@ jobs:
 
 		t.Run("the details of a box of jobs show the icon and the name of the box, the name of the workflow of its run as a link to the details of the run, the YAML key as jobs and the key, and the needs of the YAML job, or none", func(t *testing.T) {
 			details := map[string]string{
-				"86201101": "✓ build Run CI YAML key jobs.build Needs none",
+				"86201101": "[success] build Run CI YAML key jobs.build Needs none",
 				"86201104": "Test Run CI YAML key jobs.test Needs build",
-				"86201102": "✗ deploy Run Deploy YAML key jobs.deploy Needs none",
+				"86201102": "[failure] deploy Run Deploy YAML key jobs.deploy Needs none",
 			}
 			runs := map[string]string{"86201101": "CI → https://board.example.com" + commitPath + "/runs/30433701", "86201104": "CI → https://board.example.com" + commitPath + "/runs/30433701", "86201102": "Deploy → https://board.example.com" + commitPath + "/runs/30433702"}
 			for id, expected := range details {
@@ -4018,8 +4042,8 @@ jobs:
 
 			details := partOf(t, page.Body.String(), "details")
 			require.Equal(t, []string{
-				"✗ deploy (us) ↗ us production 2026-11-20 09:16 UTC 1m 40s 3m 00s",
-				"✓ deploy (eu) ↗ eu production 2026-11-20 09:15 UTC 20s 2m 00s",
+				"[failure] deploy (us) ↗ us production 2026-11-20 09:16 UTC 1m 40s 3m 00s",
+				"[success] deploy (eu) ↗ eu production 2026-11-20 09:15 UTC 20s 2m 00s",
 			}, jobRowsOf(details))
 			require.Equal(t, []shownTime{
 				{datetime: "2026-11-20T09:16:43Z", text: "2026-11-20 09:16 UTC"},
@@ -4052,14 +4076,14 @@ jobs:
 				ofBuild := partOf(t, get(pages, commitPath+"/jobs/86201101").Body.String(), "details")
 				ofDeploy := partOf(t, get(pages, commitPath+"/jobs/86201102").Body.String(), "details")
 
-				require.Equal(t, []string{"✓ build ↗ – – 1999-12-31 23:51 UTC 1m 00s 1m 00s"}, jobRowsOf(ofBuild))
+				require.Equal(t, []string{"[success] build ↗ – – 1999-12-31 23:51 UTC 1m 00s 1m 00s"}, jobRowsOf(ofBuild))
 				require.Equal(t, []string{
-					"○ deploy (a) ↗ a production – 40s queued",
-					"– deploy (b) ↗ b production – – skipped",
-					"✓ deploy (c) ↗ c production 1999-12-31 23:54 UTC – 1m 00s",
-					"✓ deploy (d) ↗ d production 1999-12-31 23:55 UTC – 2m 00s",
-					"● deploy (e) ↗ e production 1999-12-31 23:59 UTC 20s 30s",
-					"⊘ deploy (f) ↗ f production – – 0s",
+					"[queued] deploy (a) ↗ a production – 40s queued",
+					"[skipped] deploy (b) ↗ b production – – skipped",
+					"[success] deploy (c) ↗ c production 1999-12-31 23:54 UTC – 1m 00s",
+					"[success] deploy (d) ↗ d production 1999-12-31 23:55 UTC – 2m 00s",
+					"[in-progress] deploy (e) ↗ e production 1999-12-31 23:59 UTC 20s 30s",
+					"[cancelled] deploy (f) ↗ f production – – 0s",
 				}, jobRowsOf(ofDeploy))
 				require.Equal(t, []countedDuration{{seconds: 40, text: "40s"}, {seconds: 30, text: "30s"}}, countedDurationsOf(t, ofDeploy))
 				require.Empty(t, countedDurationsOf(t, ofBuild))
@@ -4079,7 +4103,7 @@ jobs:
 			page := get(pages, commitPath+"/jobs/86201101")
 
 			details := partOf(t, page.Body.String(), "details")
-			require.Equal(t, []string{"✓ <i>deploy</i> <b>eu</b> ↗ <b>eu</b> <u>prod</u> – – 0s"}, jobRowsOf(details))
+			require.Equal(t, []string{"[success] <i>deploy</i> <b>eu</b> ↗ <b>eu</b> <u>prod</u> – – 0s"}, jobRowsOf(details))
 			for _, markup := range []string{"<i>deploy</i>", "<b>eu</b>", "<u>prod</u>"} {
 				require.NotContains(t, details, markup)
 			}
@@ -4101,7 +4125,7 @@ jobs:
 
 			page := get(pages, commitPath+"/jobs/86201101")
 
-			require.Equal(t, []string{"✓ call-deploy / netlify-deploy ↗ – production – – 0s"}, jobRowsOf(partOf(t, page.Body.String(), "details")))
+			require.Equal(t, []string{"[success] call-deploy / netlify-deploy ↗ – production – – 0s"}, jobRowsOf(partOf(t, page.Body.String(), "details")))
 		})
 	})
 
@@ -4474,9 +4498,20 @@ func iconTexts(page string) []string {
 	return texts
 }
 
+func symbolsOfIcons(page string) map[string]string {
+	symbols := map[string]string{}
+	for _, icon := range regexp.MustCompile(`<use [^>]*href="#([^"]+)"`).FindAllStringSubmatch(page, -1) {
+		symbols[icon[1]] = "missing"
+		if strings.Contains(page, `<symbol id="`+icon[1]+`"`) {
+			symbols[icon[1]] = "held"
+		}
+	}
+	return symbols
+}
+
 func iconsByText(page string) map[string]string {
 	icons := map[string]string{}
-	for _, shown := range regexp.MustCompile(`aria-label="([^"]*)"[^>]*>([^<]*)<`).FindAllStringSubmatch(page, -1) {
+	for _, shown := range regexp.MustCompile(`aria-label="([^"]*)"[^>]*><svg [^>]*><use href="#ic-([a-z-]+)"/>`).FindAllStringSubmatch(page, -1) {
 		icons[shown[1]] = shown[2]
 	}
 	return icons
@@ -4546,7 +4581,7 @@ func branchSelectorOf(t *testing.T, page string) branchSelector {
 
 func linkAddresses(page string) []string {
 	var addresses []string
-	for _, link := range regexp.MustCompile(`href="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+	for _, link := range regexp.MustCompile(`<a [^>]*href="([^"]*)"`).FindAllStringSubmatch(page, -1) {
 		addresses = append(addresses, html.UnescapeString(link[1]))
 	}
 	return addresses
@@ -4632,7 +4667,8 @@ func liveChipsOf(rows string) []string {
 
 func textOf(page string) string {
 	withoutStyle := regexp.MustCompile(`(?s)<style>.*?</style>`).ReplaceAllString(page, " ")
-	withoutTags := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(withoutStyle, " ")
+	withIconNames := regexp.MustCompile(`<use [^>]*href="#ic-([a-z-]+)"[^>]*/>`).ReplaceAllString(withoutStyle, " [$1] ")
+	withoutTags := regexp.MustCompile(`<[^>]*>`).ReplaceAllString(withIconNames, " ")
 	return strings.Join(strings.Fields(html.UnescapeString(withoutTags)), " ")
 }
 
@@ -4669,12 +4705,11 @@ func jobBoxTextsWithout(graph, hiddenClass string) []string {
 	var boxes []string
 	for _, box := range regexp.MustCompile(`(?s)<g class="job[ "].*?</g>`).FindAllString(graph, -1) {
 		var texts []string
-		for _, text := range regexp.MustCompile(`(?s)<text class="([^"]*)"[^>]*>(.*?)</text>`).FindAllStringSubmatch(box, -1) {
-			classes := strings.Fields(text[1])
-			if slices.Contains(classes, hiddenClass) {
+		for _, part := range regexp.MustCompile(`(?s)<text class="([^"]*)"[^>]*>.*?</text>|<use class="icon" [^>]*/>`).FindAllStringSubmatch(box, -1) {
+			if slices.Contains(strings.Fields(part[1]), hiddenClass) {
 				continue
 			}
-			texts = append(texts, textOf(text[2]))
+			texts = append(texts, textOf(part[0]))
 		}
 		boxes = append(boxes, strings.Join(texts, " "))
 	}
@@ -4872,7 +4907,7 @@ func timelineRowsOf(t *testing.T, page string) []timelineRow {
 	var rows []timelineRow
 	for _, row := range regexp.MustCompile(`(?s)<div class="row (run|job)-row" title="([^"]*)">(.*?)</div>`).FindAllStringSubmatch(partOf(t, page, "timeline"), -1) {
 		shown := timelineRow{kind: row[1], title: html.UnescapeString(row[2]), text: textOf(row[3])}
-		if name := regexp.MustCompile(`<span class="name"><span class="[a-z-]+">[^<]*</span> ([^<]*)</span>`).FindStringSubmatch(row[3]); name != nil {
+		if name := regexp.MustCompile(`<span class="name"><span [^>]*><svg [^>]*><use [^>]*/></svg></span> ([^<]*)</span>`).FindStringSubmatch(row[3]); name != nil {
 			shown.name = html.UnescapeString(name[1])
 		}
 		if part := regexp.MustCompile(`<span class="wait-part" style="left: ([0-9.]+)%; width: ([0-9.]+)%" title="([^"]*)"></span>`).FindStringSubmatch(row[3]); part != nil {

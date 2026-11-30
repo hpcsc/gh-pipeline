@@ -2046,7 +2046,7 @@ func TestWorker(t *testing.T) {
 				requirePullRequests(t, dataFolder, []pipeline.PullRequest{receiptByEmail})
 				page := getAs(board, "/repositories/octo-org/payments", signIn(t, board, "a1b2c3")).Body.String()
 				requireInOrder(t, page, "Open pull requests", "4b3a2f1", "PR #61", "Send the refund receipt by email")
-				require.Equal(t, map[string]string{"CI: queued": "○"}, iconsByText(page))
+				require.Equal(t, map[string]string{"CI: queued": "queued"}, iconsByText(rowsOf(page)))
 			})
 		})
 
@@ -3951,7 +3951,7 @@ func boardWithPayments(t *testing.T, dataFolder string) (*server.Server, *http.C
 
 func iconsByText(page string) map[string]string {
 	icons := map[string]string{}
-	for _, shown := range regexp.MustCompile(`aria-label="([^"]*)"[^>]*>([^<]*)<`).FindAllStringSubmatch(page, -1) {
+	for _, shown := range regexp.MustCompile(`aria-label="([^"]*)"[^>]*><svg [^>]*><use href="#ic-([a-z-]+)"/>`).FindAllStringSubmatch(page, -1) {
 		icons[shown[1]] = shown[2]
 	}
 	return icons
@@ -3981,7 +3981,7 @@ func branchSelectorOf(t *testing.T, page string) branchSelector {
 
 func linkAddresses(page string) []string {
 	var addresses []string
-	for _, link := range regexp.MustCompile(`href="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+	for _, link := range regexp.MustCompile(`<a [^>]*href="([^"]*)"`).FindAllStringSubmatch(page, -1) {
 		addresses = append(addresses, html.UnescapeString(link[1]))
 	}
 	return addresses
