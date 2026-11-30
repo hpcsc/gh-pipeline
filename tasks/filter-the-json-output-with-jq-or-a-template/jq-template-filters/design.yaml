@@ -1,0 +1,85 @@
+design: planned
+# Time: this change adds no wait and no timer. It adds one read of the time: the timeago function of the template
+# package of go-gh reads time.Now when a template is parsed, and the filter parses its template again at each write, so
+# timeago counts from the write. The filter waits on no network I/O, so its tests run in testing/synctest, which moves
+# the fake clock two hours between the making of a filter and its write, and the design names no clock. The watch with
+# a filter goes through the waits of Watch as they are: its tests run in testing/synctest with the fake read of
+# internal/cli/watch/watch_test.go. The --watch tests of internal/cli serve runs that ended in 2026-11, so each watch
+# ends at its first refresh and no test waits.
+#
+# Modules: the filter imports the jq, template and asciisanitizer packages of github.com/cli/go-gh/v2 (already a
+# direct require) and github.com/itchyny/gojq (a new direct require, the module that the jq package of go-gh calls).
+# internal/cli reads GH_FORCE_TTY, NO_COLOR and CLICOLOR and gives the filter its decision as a Terminal, as it gives
+# the watch its decision of a terminal now.
+types:
+  - name: Filter
+    package: internal/cli/document
+    change: new
+    does: turns the document of a pipeline into the text that gh pipeline --json prints, the whole document or the text that a jq expression or a Go template makes from it
+    owns:
+      - a Filter with no expression and no template writes the same bytes as Write
+      - an expression that gojq cannot parse or compile, or a template that the template package of go-gh cannot parse, is refused when the filter is made, before any write, with an error that names its flag
+      - the check does not evaluate the expression, so a valid expression that fails only on some documents is not refused when the filter is made
+      - the expression and the template read the document with each control character of a value as caret text, as the HTTP client of gh gives the text of an API answer
+      - the template is parsed again at each write, so timeago counts from the write
+      - an expression or a template that fails on the document writes nothing to the writer, and gives an error that names its flag
+      - a string, a number, a boolean or null at the top level of a jq output is raw text on its own line, and any other value is JSON on its own line
+      - with a terminal, each JSON value of a jq output is indented with two spaces and colored when the terminal shows color; with no terminal, it is on one line with no color
+      - a template gets the width of the terminal, or 80 with no terminal, and autocolor colors only when the terminal shows color
+    fields: []
+    methods: [Write]
+  - name: Terminal
+    package: internal/cli/document
+    change: new
+    does: the terminal that shows the standard output, as internal/cli finds it; a filter made with no terminal writes for a pipe or a file
+    owns:
+      - Width is the number of columns of the terminal
+      - Color is false when NO_COLOR is set or CLICOLOR is 0
+    fields: [Width, Color]
+    methods: []
+  - name: Watch
+    package: internal/cli/watch
+    change: changed
+    does: shows the pipeline of one commit again every 15 seconds until the pipeline ends
+    owns:
+      - with the JSON output, it writes the pipeline of the last refresh through the filter of its caller once, when the pipeline ends, and nothing before
+      - with the JSON output, a filter that fails at the end gives its error to the caller of the watch
+    fields: []
+    methods: []
+  - name: jsonOutput
+    package: internal/cli/watch
+    change: changed
+    does: the output of a watch whose caller asked for the JSON document
+    owns:
+      - at the end, it writes the pipeline of the last refresh through the filter that the watch was made with
+      - a watch that stops writes nothing through the filter
+    fields: []
+    methods: []
+functions:
+  - "document.JQFilter(expression string, terminal *Terminal) (Filter, error)"
+  - "document.TemplateFilter(text string, terminal *Terminal) (Filter, error)"
+  - "(document.Filter) Write(w io.Writer, p pipeline.Pipeline) error"
+  - "watch.AsJSON(read func(context.Context) (pipeline.Pipeline, error), filter document.Filter, out io.Writer, errOut io.Writer) *Watch"
+words:
+  - concept: the jq expression or the Go template that gh pipeline applies to the document before it prints it
+    word: filter
+    not: [query, format, formatter, exporter, transform]
+  - concept: the jq program that --jq gives
+    word: expression
+    not: [query, program, jq filter]
+  - concept: the Go template text that --template gives
+    word: template
+    not: [format, layout, pattern]
+  - concept: the text that a filter writes from the document
+    word: filtered text
+    not: [result, output, filtered document]
+  - concept: the parse of an expression or a template when the filter is made, before any read of GitHub
+    word: check
+    not: [validate, verify, compile step]
+  - concept: the terminal that shows the standard output, with its width and whether it shows color
+    word: terminal
+    not: [tty, display, console]
+dependencies:
+  - internal/cli/document -> internal/pipeline
+  - internal/cli/watch -> internal/cli/document
+  - internal/cli -> internal/cli/document

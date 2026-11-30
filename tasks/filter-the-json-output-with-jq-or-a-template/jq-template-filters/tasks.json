@@ -1,0 +1,103 @@
+{
+  "story": "gh pipeline filters the JSON document with --jq or --template",
+  "story_id": "gh-pipeline/US-016",
+  "tasks_file": "tasks/filter-the-json-output-with-jq-or-a-template/jq-template-filters/tasks.md",
+  "design_file": "tasks/filter-the-json-output-with-jq-or-a-template/jq-template-filters/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Filter the JSON document with a jq expression or a Go template",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/cli/document/document.go:21-32",
+        "internal/cli/document/document_test.go:17-60",
+        "internal/cli/document/document_test.go:631-643",
+        "internal/cli/session.go:19-33",
+        "internal/cli/text/text_test.go:32-47",
+        "internal/cli/watch/watch_test.go:351-363"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/cli/document/filter.go",
+        "internal/cli/document/filter_test.go",
+        "go.mod",
+        "go.sum"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "End a watch with the filtered text of its last refresh",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/cli/watch/json_output.go:26-28",
+        "internal/cli/watch/watch.go:76-78",
+        "internal/cli/watch/watch_test.go:320-470",
+        "internal/cli/watch/watch_test.go:864-868",
+        "task:1"
+      ],
+      "depends_on": [
+        1
+      ],
+      "affected_files": [
+        "internal/cli/watch/watch.go",
+        "internal/cli/watch/json_output.go",
+        "internal/cli/watch/watch_test.go",
+        "internal/cli/root.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Print the filtered document with --jq or --template",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/cli/root.go:59-66",
+        "internal/cli/root.go:134-199",
+        "internal/cli/root_test.go:963-1022",
+        "internal/cli/root_test.go:1358-1378",
+        "internal/cli/root_test.go:1380-1386",
+        "internal/cli/root_test.go:1530-1580",
+        "internal/cli/root_test.go:2545-2553",
+        "task:2"
+      ],
+      "depends_on": [
+        2
+      ],
+      "affected_files": [
+        "internal/cli/root.go",
+        "internal/cli/root_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Document --jq and --template",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "docs/cli.md:497-582",
+        "docs/cli.md:653-685",
+        "docs/cli.md:430-461"
+      ],
+      "depends_on": [
+        3
+      ],
+      "affected_files": [
+        "docs/cli.md"
+      ]
+    }
+  ]
+}
