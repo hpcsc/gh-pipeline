@@ -4476,19 +4476,17 @@ func TestStore(t *testing.T) {
 		})
 
 		t.Run("a deployment that another connection trims while the keep waits for the write lock keeps nothing and gives no error", func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				path := filepath.Join(t.TempDir(), "board.db")
-				opened := openStore(t, path)
-				installRepositories(t, opened, payments)
-				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
-				holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1810`)
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{workersDeployment(1810, 86210001)}))
+			holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1810`)
 
-				err := opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile)
+			err := opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile)
 
-				require.NoError(t, err)
-				require.Equal(t, 0, rowsIn(t, path, "workflow_files"))
-				require.Equal(t, 0, rowsIn(t, path, "deployments"))
-			})
+			require.NoError(t, err)
+			require.Equal(t, 0, rowsIn(t, path, "workflow_files"))
+			require.Equal(t, 0, rowsIn(t, path, "deployments"))
 		})
 
 		refusals := map[string]string{
@@ -4688,19 +4686,17 @@ func TestStore(t *testing.T) {
 		})
 
 		t.Run("a deployment that another connection trims while the keep waits for the write lock keeps nothing and gives no error", func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				path := filepath.Join(t.TempDir(), "board.db")
-				opened := openStore(t, path)
-				installRepositories(t, opened, payments)
-				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
-				holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1801`)
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+			holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1801`)
 
-				kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
+			kept, err := opened.KeepDeployedCommit(context.Background(), payments.ID, releaseDeployment.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil)
 
-				require.NoError(t, err)
-				require.False(t, kept)
-				require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
-			})
+			require.NoError(t, err)
+			require.False(t, kept)
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 		})
 
 		refusals := []struct {
@@ -4781,18 +4777,16 @@ func TestStore(t *testing.T) {
 		})
 
 		t.Run("a deployment that another connection trims while the keep waits for the write lock keeps nothing and gives no error", func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				path := filepath.Join(t.TempDir(), "board.db")
-				opened := openStore(t, path)
-				installRepositories(t, opened, payments)
-				require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
-				holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1801`)
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{releaseDeployment}))
+			holdWriteLockWith(t, path, 300*time.Millisecond, `DELETE FROM deployments WHERE id = 1801`)
 
-				err := opened.KeepCommitsBehind(context.Background(), payments.ID, releaseDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true})
+			err := opened.KeepCommitsBehind(context.Background(), payments.ID, releaseDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true})
 
-				require.NoError(t, err)
-				require.Equal(t, 0, rowsIn(t, path, "deployments"))
-			})
+			require.NoError(t, err)
+			require.Equal(t, 0, rowsIn(t, path, "deployments"))
 		})
 
 		t.Run("a keep that the store refuses gives an error that names the deployment and the repository, and the deployment keeps no commits behind", func(t *testing.T) {
@@ -5440,19 +5434,17 @@ func TestStore(t *testing.T) {
 		})
 
 		t.Run("a branch that another connection marks to backfill while the keep waits for the write lock keeps no commit of the push, and says that it kept nothing", func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				path := filepath.Join(t.TempDir(), "board.db")
-				opened := openStore(t, path)
-				installRepositories(t, opened, payments)
-				keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
-				holdWriteLockWith(t, path, 300*time.Millisecond, `UPDATE branches SET backfill_asked_at = '2026-11-30T10:00:00.000000000Z' WHERE name = 'release/1.2'`)
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			keepBackfilledBranch(t, opened, payments.ID, releaseBranch, releaseCommit, nil)
+			holdWriteLockWith(t, path, 300*time.Millisecond, `UPDATE branches SET backfill_asked_at = '2026-11-30T10:00:00.000000000Z' WHERE name = 'release/1.2'`)
 
-				kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, []pipeline.Commit{logRetry, retryCommit}, []pipeline.Run{ciRun()}, nil)
+			kept, err := opened.KeepBranchPush(context.Background(), payments.ID, releaseBranch.Name, []pipeline.Commit{logRetry, retryCommit}, []pipeline.Run{ciRun()}, nil)
 
-				require.NoError(t, err)
-				require.False(t, kept)
-				require.Equal(t, []pipeline.Commit{releaseCommit}, branchCommitsIn(t, opened, payments.ID, releaseBranch.Name))
-			})
+			require.NoError(t, err)
+			require.False(t, kept)
+			require.Equal(t, []pipeline.Commit{releaseCommit}, branchCommitsIn(t, opened, payments.ID, releaseBranch.Name))
 		})
 
 		for _, refused := range []struct {
