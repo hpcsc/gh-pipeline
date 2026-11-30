@@ -321,7 +321,7 @@ func (s *Server) askToSignIn(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) needsSignIn(r *http.Request) bool {
 	switch {
-	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done" || r.URL.Path == "/webhooks" || strings.HasPrefix(r.URL.Path, view.ScriptsPath):
+	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done" || r.URL.Path == "/webhooks" || strings.HasPrefix(r.URL.Path, view.AssetsPath):
 		return false
 	case r.URL.Path == "/setup" || strings.HasPrefix(r.URL.Path, "/setup/"):
 		_, ended := s.setup.gitHubApp()

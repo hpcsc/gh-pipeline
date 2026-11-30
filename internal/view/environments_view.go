@@ -20,17 +20,17 @@ type environmentsView struct {
 	config      Config
 	viewers     Viewers
 	store       *store.Store
-	scripts     *scripts
+	assets      *assets
 	commitsView *commitsView
 	pages       *template.Template
 }
 
-func newEnvironmentsView(config Config, scripts *scripts, commitsView *commitsView) *environmentsView {
+func newEnvironmentsView(config Config, assets *assets, commitsView *commitsView) *environmentsView {
 	return &environmentsView{
 		config:      config,
 		viewers:     config.Viewers,
 		store:       config.Store,
-		scripts:     scripts,
+		assets:      assets,
 		commitsView: commitsView,
 		pages:       template.Must(template.New("environments").Parse(environmentsHTML)),
 	}
@@ -48,7 +48,7 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		Environments       []environmentRow
 	}{
 		Viewer:  v.viewers.HeaderOf(r),
-		Scripts: []string{v.scripts.pathOf("htmx.min.js"), v.scripts.pathOf("htmx-ext-sse.min.js"), v.scripts.pathOf("board.js")},
+		Scripts: []string{v.assets.pathOf("htmx.min.js"), v.assets.pathOf("htmx-ext-sse.min.js"), v.assets.pathOf("board.js")},
 	}
 
 	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)

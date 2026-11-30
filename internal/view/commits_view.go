@@ -39,17 +39,17 @@ type commitsView struct {
 	linksFrom *url.URL
 	viewers   Viewers
 	store     *store.Store
-	scripts   *scripts
+	assets    *assets
 	pages     *template.Template
 }
 
-func newCommitsView(config Config, scripts *scripts) *commitsView {
+func newCommitsView(config Config, assets *assets) *commitsView {
 	return &commitsView{
 		config:    config,
 		linksFrom: config.LinksFrom,
 		viewers:   config.Viewers,
 		store:     config.Store,
-		scripts:   scripts,
+		assets:    assets,
 		pages:     template.Must(template.New("commits").Parse(commitsHTML)),
 	}
 }
@@ -72,7 +72,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		Selected            *selectedCommit
 	}{
 		Viewer:  v.viewers.HeaderOf(r),
-		Scripts: []string{v.scripts.pathOf("htmx.min.js"), v.scripts.pathOf("htmx-ext-sse.min.js"), v.scripts.pathOf("board.js")},
+		Scripts: []string{v.assets.pathOf("htmx.min.js"), v.assets.pathOf("htmx-ext-sse.min.js"), v.assets.pathOf("board.js")},
 	}
 
 	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)

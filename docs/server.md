@@ -732,7 +732,7 @@ viewer. With a public address, these pages need no sign-in:
 
 - `/signin` and `/signin/done`, which sign a viewer in.
 - Before the setup ends, the setup pages. After the setup, the setup page needs a sign-in too.
-- The scripts of the board, under `/scripts/`, which hold no data, as [The Graph](#the-graph) tells.
+- The assets of the board, under `/assets/`, which hold no data, as [The Graph](#the-graph) tells.
 
 A viewer signs in in these steps:
 
@@ -1249,8 +1249,8 @@ language with no short name for the zone gives the offset from UTC, for example 
 of a viewer, and a viewer cannot choose another zone. A run time and "Running for" are durations, which have no time
 zone.
 
-The server sends each script from the binary at `/scripts/{hash}/{name}`, where the hash comes from the content of
-the script. A script needs no sign-in, and the browser keeps it for one year, because a new content gets a new
+The server sends each script from the binary at `/assets/{hash}/{name}`, where the hash comes from the content of
+the script. An asset needs no sign-in, and the browser keeps it for one year, because a new content gets a new
 address. The content security policy of these three pages allows only the scripts of the address of the board and
 connections to it (`script-src 'self'; connect-src 'self'`), and these pages have no inline script. Of the other
 pages, only the setup page allows a script: its one inline script. Every answer of the server carries

@@ -12,7 +12,7 @@ import (
 
 const (
 	UpdatesRoute = "GET /repositories/{owner}/{name}/updates"
-	ScriptsPath  = "/scripts/"
+	AssetsPath   = "/assets/"
 )
 
 type Config struct {
@@ -35,14 +35,14 @@ func (c Config) policyWithScripts() string {
 }
 
 func Handle(routes *http.ServeMux, config Config) {
-	scripts := newScripts()
-	routes.HandleFunc("GET "+ScriptsPath, scripts.serve)
-	commitsView := newCommitsView(config, scripts)
+	assets := newAssets()
+	routes.HandleFunc("GET "+AssetsPath, assets.serve)
+	commitsView := newCommitsView(config, assets)
 	routes.HandleFunc("GET /{$}", newRepositoriesView(config, commitsView).show)
 	routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
 	routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
 	routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}/runs/{run}", commitsView.show)
 	routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}/jobs/{job}", commitsView.show)
-	routes.HandleFunc("GET /repositories/{owner}/{name}/environments", newEnvironmentsView(config, scripts, commitsView).show)
+	routes.HandleFunc("GET /repositories/{owner}/{name}/environments", newEnvironmentsView(config, assets, commitsView).show)
 	routes.HandleFunc(UpdatesRoute, config.Updates.serve)
 }

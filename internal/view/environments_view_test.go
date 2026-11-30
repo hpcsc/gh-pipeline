@@ -521,7 +521,7 @@ func TestEnvironmentsView(t *testing.T) {
 
 			body := page.Body.String()
 			var names []string
-			for _, found := range regexp.MustCompile(`<script src="/scripts/[0-9a-f]+/([^"]+)" defer></script>`).FindAllStringSubmatch(body, -1) {
+			for _, found := range regexp.MustCompile(`<script src="/assets/[0-9a-f]+/([^"]+)" defer></script>`).FindAllStringSubmatch(body, -1) {
 				names = append(names, found[1])
 			}
 			require.Equal(t, []string{"htmx.min.js", "htmx-ext-sse.min.js", "board.js"}, names)

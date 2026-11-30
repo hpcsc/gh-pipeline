@@ -944,7 +944,7 @@ func TestServer(t *testing.T) {
 				"a message of the sign-in":     returnToSignIn(board, url.Values{"code": {"a1b2c3"}}),
 				"a redirect to the sign-in":    get(board, "/"),
 				"a script":                     get(board, script),
-				"a path of no script":          get(board, "/scripts/missing.js"),
+				"a path of no asset":           get(board, "/assets/missing.js"),
 			}
 
 			for name, answer := range answers {

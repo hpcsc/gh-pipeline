@@ -4260,7 +4260,7 @@ jobs:
 			page := get(pages, paymentsPath).Body.String()
 
 			var names []string
-			for _, found := range regexp.MustCompile(`<script src="/scripts/[0-9a-f]+/([^"]+)" defer></script>`).FindAllStringSubmatch(page, -1) {
+			for _, found := range regexp.MustCompile(`<script src="/assets/[0-9a-f]+/([^"]+)" defer></script>`).FindAllStringSubmatch(page, -1) {
 				names = append(names, found[1])
 			}
 			require.Equal(t, []string{"htmx.min.js", "htmx-ext-sse.min.js", "board.js"}, names)
@@ -4315,7 +4315,7 @@ jobs:
 
 				body := page.Body.String()
 				require.Equal(t, http.StatusOK, page.Code)
-				require.Regexp(t, `^/scripts/[0-9a-f]+/board\.js$`, scriptPathOf(t, body, "board.js"))
+				require.Regexp(t, `^/assets/[0-9a-f]+/board\.js$`, scriptPathOf(t, body, "board.js"))
 				require.Equal(t, scriptElementCount(body), boardScriptCount(body))
 				require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
 			})
@@ -4418,7 +4418,7 @@ func scriptElementCount(page string) int {
 }
 
 func boardScriptCount(page string) int {
-	return len(regexp.MustCompile(`<script src="/scripts/[^"]+" defer></script>`).FindAllString(page, -1))
+	return len(regexp.MustCompile(`<script src="/assets/[^"]+" defer></script>`).FindAllString(page, -1))
 }
 
 func directivesOf(policy string) []string {

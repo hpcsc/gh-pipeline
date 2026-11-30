@@ -16,11 +16,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestScripts(t *testing.T) {
+func TestAssets(t *testing.T) {
 	t.Run("serve", func(t *testing.T) {
 		t.Run("the pages send the script of the board from the binary, at a path that holds the hash of its content, as JavaScript that the browser keeps for a year", func(t *testing.T) {
 			pages := pagesOfPayments(t, t.TempDir())
-			published, err := os.ReadFile(filepath.Join("scripts", "board.js"))
+			published, err := os.ReadFile(filepath.Join("assets", "board.js"))
 			require.NoError(t, err)
 			hash := sha256.Sum256(published)
 			path := scriptPathOfAPage(t, pages, "board.js")
@@ -42,7 +42,7 @@ func TestScripts(t *testing.T) {
 			}
 
 			for file, hash := range published {
-				content, err := os.ReadFile(filepath.Join("scripts", file))
+				content, err := os.ReadFile(filepath.Join("assets", file))
 				require.NoError(t, err)
 				sum := sha512.Sum384(content)
 				script := get(pages, scriptPathOfAPage(t, pages, file))
@@ -54,21 +54,21 @@ func TestScripts(t *testing.T) {
 			}
 		})
 
-		t.Run("a path of no script answers 404, also with the hash of another content or the name of no script", func(t *testing.T) {
+		t.Run("a path of no asset answers 404, also with the hash of another content or the name of no asset", func(t *testing.T) {
 			pages := pagesOfPayments(t, t.TempDir())
 			hash := strings.Split(scriptPathOfAPage(t, pages, "board.js"), "/")[2]
 			otherHash := sha256.Sum256([]byte("another content of the script"))
 			answers := map[string]int{}
 
-			for _, path := range []string{"/scripts/" + hex.EncodeToString(otherHash[:]) + "/board.js", "/scripts/" + hash + "/missing.js", "/scripts/board.js", "/scripts/"} {
+			for _, path := range []string{"/assets/" + hex.EncodeToString(otherHash[:]) + "/board.js", "/assets/" + hash + "/missing.js", "/assets/board.js", "/assets/"} {
 				answers[path] = get(pages, path).Code
 			}
 
 			require.Equal(t, map[string]int{
-				"/scripts/" + hex.EncodeToString(otherHash[:]) + "/board.js": http.StatusNotFound,
-				"/scripts/" + hash + "/missing.js":                           http.StatusNotFound,
-				"/scripts/board.js":                                          http.StatusNotFound,
-				"/scripts/":                                                  http.StatusNotFound,
+				"/assets/" + hex.EncodeToString(otherHash[:]) + "/board.js": http.StatusNotFound,
+				"/assets/" + hash + "/missing.js":                           http.StatusNotFound,
+				"/assets/board.js":                                          http.StatusNotFound,
+				"/assets/":                                                  http.StatusNotFound,
 			}, answers)
 		})
 	})
