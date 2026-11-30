@@ -194,27 +194,27 @@ text, with `--json` or with `--watch`. A use of `--pr` that the command cannot f
 request, give a message on the standard error and the exit status 1.
 
 **Acceptance Criteria:**
-- [ ] `gh pipeline --pr 54` reads `GET /repos/OWNER/REPO/pulls/54` once. For an open pull request, it reads the
+- [x] `gh pipeline --pr 54` reads `GET /repos/OWNER/REPO/pulls/54` once. For an open pull request, it reads the
   commit and the runs of its newest head commit (the `head_sha` of the read of the runs is that full SHA), prints the
   pipeline of that commit, and exits with 0.
-- [ ] For a merged pull request, it reads the commit and the runs of the merge commit.
-- [ ] For a pull request closed with no merge, it reads the commit and the runs of its last head commit, and not of
+- [x] For a merged pull request, it reads the commit and the runs of the merge commit.
+- [x] For a pull request closed with no merge, it reads the commit and the runs of its last head commit, and not of
   the commit of the test merge that GitHub names.
-- [ ] For a pull request from a fork, it reads the head commit and its runs from the repository of the pull request,
+- [x] For a pull request from a fork, it reads the head commit and its runs from the repository of the pull request,
   and sends no request for the repository of the fork.
-- [ ] With `-R` or `GH_REPO` and no ref, `--pr` reads the pull request of that repository, and does not read the
+- [x] With `-R` or `GH_REPO` and no ref, `--pr` reads the pull request of that repository, and does not read the
   default branch.
-- [ ] `--pr 54 --json` prints the document of the commit of the pull request. `--pr 54 --watch` reads the pull request
+- [x] `--pr 54 --json` prints the document of the commit of the pull request. `--pr 54 --watch` reads the pull request
   and the commit once, then watches that commit.
-- [ ] A number that GitHub answers with 404 prints the message that names the pull request and the repository to the
+- [x] A number that GitHub answers with 404 prints the message that names the pull request and the repository to the
   standard error, nothing to the standard output, and exits with 1. A rate limit on the read of the pull request
   prints the message of the rate limit, and exits with 1.
-- [ ] `--pr` together with a ref prints a message that the command takes a ref or `--pr`, not both, reads nothing from
+- [x] `--pr` together with a ref prints a message that the command takes a ref or `--pr`, not both, reads nothing from
   GitHub, and exits with 1.
-- [ ] `--pr 0` or a negative number prints a message that the number of a pull request is 1 or more, reads nothing
+- [x] `--pr 0` or a negative number prints a message that the number of a pull request is 1 or more, reads nothing
   from GitHub, and exits with 1. A value that is not a number, such as `#54`, gives the usage error of the flag and
   exits with 1.
-- [ ] `--help` lists `--pr`, and says which commit it selects before and after the merge.
+- [x] `--help` lists `--pr`, and says which commit it selects before and after the merge.
 
 **Affected Files/Modules:**
 - `internal/cli/root.go` — the flag `--pr`, after `--repo` and apart from `--json`; `printPipeline` takes the

@@ -1,0 +1,23 @@
+{
+  "url": "https://api.github.com/repos/octo-org/payments/pulls/54",
+  "number": 54,
+  "state": "closed",
+  "title": "Add a retry to the payment client",
+  "html_url": "https://github.com/octo-org/payments/pull/54",
+  "draft": false,
+  "merged": true,
+  "merged_at": "2026-11-20T09:14:03Z",
+  "merge_commit_sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+  "head": {
+    "label": "octo-org:retry-payment-client",
+    "ref": "retry-payment-client",
+    "sha": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f",
+    "repo": {"full_name": "octo-org/payments"}
+  },
+  "base": {
+    "label": "octo-org:trunk",
+    "ref": "trunk",
+    "sha": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c",
+    "repo": {"full_name": "octo-org/payments"}
+  }
+}

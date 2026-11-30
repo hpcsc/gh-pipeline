@@ -892,6 +892,208 @@ jobs:
 		})
 	})
 
+	t.Run("pull request", func(t *testing.T) {
+		const (
+			pullRequestPath = "/repos/octo-org/payments/pulls/54"
+			runsPath        = "/repos/octo-org/payments/actions/runs"
+			pipelineSHA     = "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+		)
+		commitPath := "/repos/octo-org/payments/commits/" + pipelineSHA
+		answerPullRequest := func(t *testing.T, pullRequestBody string) *fakeGitHub {
+			return newFakeGitHub(t).
+				answer("api.github.com", pullRequestPath, http.StatusOK, pullRequestBody, nil).
+				answer("api.github.com", commitPath, http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments")
+		}
+
+		t.Run("--help lists --pr, which selects a pull request and prints the pipeline of its merge commit after the merge, else of its newest head commit", func(t *testing.T) {
+			code, stdout, stderr := run(t, "--help")
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, "--pr ")
+			require.Contains(t, stdout, "select the pull request with this number, and print the pipeline of its merge commit after the merge, else of its newest head commit")
+		})
+
+		t.Run("for an open pull request of the local clone, reads the pull request once, then the commit and the runs of its newest head commit, prints the same output as for a ref of that commit, and exits with 0", func(t *testing.T) {
+			gitHub := answerPullRequest(t, readBody(t, "pull_request_open.json"))
+			useSession(t, map[string]string{"GH_TOKEN": "gho_github_token"})
+			useLocalClone(t, "https://github.com/octo-org/payments.git")
+
+			code, stdout, stderr := run(t, "--pr", "54")
+			requestsOfPullRequest := gitHub.requests()
+			_, stdoutOfRef, _ := run(t, pipelineSHA)
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client", firstLine(stdout))
+			require.Equal(t, stdoutOfRef, stdout)
+			require.Equal(t, 1, readsOf(requestsOfPullRequest, pullRequestPath))
+			require.Equal(t, []string{pipelineSHA}, headSHAsOfRunsRequests(t, requestsOfPullRequest, runsPath))
+		})
+
+		t.Run("--pr 1, the lowest number of a pull request, reads pull request 1", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answer("api.github.com", "/repos/octo-org/payments/pulls/1", http.StatusOK, `{"number":1,"state":"open","title":"Start the payment client","head":{"sha":"`+pipelineSHA+`"},"base":{"ref":"trunk"}}`, nil).
+				answer("api.github.com", commitPath, http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/octo-org/payments")
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--pr", "1")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client", firstLine(stdout))
+			require.Equal(t, 1, readsOf(gitHub.requests(), "/repos/octo-org/payments/pulls/1"))
+		})
+
+		t.Run("for a merged pull request, reads the commit and the runs of its merge commit, and not of its head commit", func(t *testing.T) {
+			gitHub := answerPullRequest(t, readBody(t, "pull_request_merged.json"))
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--pr", "54")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client", firstLine(stdout))
+			require.Equal(t, []string{pipelineSHA}, headSHAsOfRunsRequests(t, gitHub.requests(), runsPath))
+			require.NotContains(t, paths(gitHub.requests()), "/repos/octo-org/payments/commits/5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f")
+		})
+
+		t.Run("for a pull request closed with no merge, reads the commit and the runs of its last head commit, and not of the commit of the test merge that GitHub names", func(t *testing.T) {
+			gitHub := answerPullRequest(t, readBody(t, "pull_request_closed.json"))
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--pr", "54")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client", firstLine(stdout))
+			require.Equal(t, []string{pipelineSHA}, headSHAsOfRunsRequests(t, gitHub.requests(), runsPath))
+			require.NotContains(t, paths(gitHub.requests()), "/repos/octo-org/payments/commits/9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e2d1c0b")
+		})
+
+		t.Run("for a pull request from a fork, reads the head commit and its runs from the repository of the pull request, and sends no request for the repository of the fork", func(t *testing.T) {
+			gitHub := answerPullRequest(t, readBody(t, "pull_request_from_a_fork.json"))
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--pr", "54")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, "3f2a1c9  Add a retry to the payment client", firstLine(stdout))
+			require.Equal(t, []string{pipelineSHA}, headSHAsOfRunsRequests(t, gitHub.requests(), runsPath))
+			for _, path := range paths(gitHub.requests()) {
+				require.False(t, strings.HasPrefix(path, "/repos/mona/"), path)
+			}
+		})
+
+		selections := []struct {
+			name string
+			args []string
+			env  map[string]string
+		}{
+			{name: "-R", args: []string{"-R", "octo-org/payments", "--pr", "54"}, env: map[string]string{"GH_TOKEN": "gho_github_token"}},
+			{name: "GH_REPO", args: []string{"--pr", "54"}, env: map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"}},
+		}
+		for _, selection := range selections {
+			t.Run("with "+selection.name+" and no ref, reads the pull request of that repository, and does not read its default branch", func(t *testing.T) {
+				gitHub := answerPullRequest(t, readBody(t, "pull_request_open.json")).
+					answer("api.github.com", "/repos/octo-org/payments", http.StatusOK, readBody(t, "repository.json"), nil).
+					answer("api.github.com", "/repos/octo-org/payments/commits/trunk", http.StatusOK, commitBody, nil)
+				useSession(t, selection.env)
+				useLocalClone(t, "https://github.com/hpcsc/gh-pipeline.git")
+
+				code, stdout, stderr := run(t, selection.args...)
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, "3f2a1c9  Add a retry to the payment client", firstLine(stdout))
+				require.Equal(t, 1, readsOf(gitHub.requests(), pullRequestPath))
+				require.NotContains(t, paths(gitHub.requests()), "/repos/octo-org/payments")
+				require.NotContains(t, paths(gitHub.requests()), "/repos/octo-org/payments/commits/trunk")
+			})
+		}
+
+		t.Run("--json prints the document of the commit of the pull request, the same as for a ref of that commit", func(t *testing.T) {
+			answerPullRequest(t, readBody(t, "pull_request_open.json"))
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--pr", "54", "--json")
+			_, stdoutOfRef, _ := run(t, "--json", pipelineSHA)
+
+			require.Equal(t, 0, code, stderr)
+			require.Contains(t, stdout, `"sha": "`+pipelineSHA+`"`)
+			require.Equal(t, stdoutOfRef, stdout)
+		})
+
+		t.Run("--watch reads the pull request and its commit once, and its first refresh shows the pipeline of that commit as for a ref of that commit", func(t *testing.T) {
+			gitHub := answerPullRequest(t, readBody(t, "pull_request_open.json")).
+				answer("api.github.com", runsPath, http.StatusOK, readBody(t, "runs_of_a_chain.json"), nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--watch", "--pr", "54")
+			requestsOfPullRequest := gitHub.requests()
+			_, stdoutOfRef, _ := run(t, "--watch", pipelineSHA)
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stderr)
+			require.Contains(t, stdout, "✗ failure  First queued run to last job: 1h 24m")
+			require.Equal(t, stdoutOfRef, stdout)
+			require.Equal(t, 1, readsOf(requestsOfPullRequest, pullRequestPath))
+			require.Equal(t, 1, readsOf(requestsOfPullRequest, commitPath))
+		})
+
+		t.Run("a number that GitHub answers with 404 prints the message that names the pull request and the repository, nothing to the standard output, and exits with 1", func(t *testing.T) {
+			newFakeGitHub(t).answer("api.github.com", pullRequestPath, http.StatusNotFound, `{"message":"Not Found","status":"404"}`, nil)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--pr", "54")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the pull request #54 does not exist in the repository octo-org/payments on github.com, or the token cannot read the repository")
+		})
+
+		t.Run("a rate limit on the read of the pull request prints when the limit resets, nothing to the standard output, and exits with 1", func(t *testing.T) {
+			newFakeGitHub(t).answer("api.github.com", pullRequestPath, http.StatusForbidden, `{"message":"API rate limit exceeded for user ID 1234567.","status":"403"}`, http.Header{"X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"}})
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, stdout, stderr := run(t, "--pr", "54")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stdout)
+			require.Contains(t, stderr, "the token used up a rate limit of GitHub, which resets at")
+		})
+
+		refusals := []struct {
+			name    string
+			args    []string
+			message string
+		}{
+			{name: "--pr together with a ref", args: []string{"--pr", "54", "main"}, message: "the command takes a ref or --pr, not both"},
+			{name: "--pr 0", args: []string{"--pr", "0"}, message: "the number of a pull request is 1 or more"},
+			{name: "a negative --pr", args: []string{"--pr", "-3"}, message: "the number of a pull request is 1 or more"},
+		}
+		for _, refusal := range refusals {
+			t.Run(refusal.name+" prints its message to the standard error, nothing to the standard output, reads nothing from GitHub, and exits with 1", func(t *testing.T) {
+				gitHub := newFakeGitHub(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, refusal.args...)
+
+				require.Equal(t, 1, code)
+				require.Empty(t, stdout)
+				require.Contains(t, stderr, refusal.message)
+				require.Empty(t, gitHub.requests())
+			})
+		}
+
+		t.Run("--pr with a value that is not a number, such as #54, gives the usage error of the flag, reads nothing from GitHub, and exits with 1", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+			code, _, stderr := run(t, "--pr", "#54")
+
+			require.Equal(t, 1, code)
+			require.Contains(t, stderr, `invalid value "#54" for flag -pr`)
+			require.Empty(t, gitHub.requests())
+		})
+	})
+
 	t.Run("session", func(t *testing.T) {
 		t.Run("each request to github.com carries the token that gh holds for github.com", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
@@ -2870,6 +3072,16 @@ func hasEveryValue(query, wanted url.Values) bool {
 		}
 	}
 	return true
+}
+
+func readsOf(requests []request, path string) int {
+	var reads int
+	for _, r := range requests {
+		if r.path == path {
+			reads++
+		}
+	}
+	return reads
 }
 
 func paths(requests []request) []string {

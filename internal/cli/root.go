@@ -56,6 +56,10 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 				Usage:   "select another repository using the [HOST/]OWNER/REPO format",
 				Sources: cli.EnvVars("GH_REPO"),
 			},
+			&cli.IntFlag{
+				Name:  "pr",
+				Usage: "select the pull request with this number, and print the pipeline of its merge commit after the merge, else of its newest head commit",
+			},
 			&cli.BoolFlag{
 				Name:  "watch",
 				Usage: "show the pipeline again every 15 seconds until it ends, then print its result; exit with 1 when a run failed or was cancelled",
@@ -148,6 +152,11 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
+	pullRequest, err := pullRequestNumber(cmd)
+	if err != nil {
+		return err
+	}
+
 	selected := cmd.String("repo")
 	repo, err := findRepository(selected)
 	if err != nil {
@@ -167,6 +176,8 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 
 	var commit pipeline.Commit
 	switch ref := cmd.StringArg("ref"); {
+	case pullRequest != 0:
+		commit, err = commitOfPullRequest(ctx, client, pullRequest)
 	case ref != "":
 		commit, err = client.Commit(ctx, ref)
 	case selected != "":

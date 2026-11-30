@@ -46,7 +46,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Select a pull request with --pr",
       "language": "Go",
       "testable": true,
