@@ -1216,7 +1216,8 @@ The graph shows:
   stands below the band of the commit, and the next manual run makes the next band. No two bands stand over each
   other, so a band of a manual run does not move the runs of the commit.
 - The box of a run shows the icon of its state, the name of its workflow and its run time. A run that has not started
-  shows its status, for example "queued" or "waiting", in place of a run time.
+  shows its status, for example "queued" or "waiting", in place of a run time. In the box of a run with jobs, a rule
+  divides this head from the boxes of the jobs.
 - In the box of each run, the page puts the jobs in boxes by their YAML key and their `needs`. It finds the YAML key,
   the `needs` and the matrix values of each job in the workflow file that the store keeps for its run, with the rule
   of [The YAML Key of a Job](design.md#the-yaml-key-of-a-job). The jobs of one YAML key, for example the jobs of one
@@ -1239,7 +1240,8 @@ The graph shows:
   before the link ↗. The whole name shows as the title of the box, which the browser shows when the pointer is on the
   box.
 
-The server draws the graph as SVG. The graph opens fitted to the width of the page: a graph wider than the page
+The server draws the graph as SVG. Each line is a curve: it leaves its box level, bends halfway, and enters the
+next box level, with an arrowhead that points at that box. The graph opens fitted to the width of the page: a graph wider than the page
 shrinks to it, and a narrower graph keeps its size. The controls "Zoom" above the graph set the zoom to Fit, or to
 50 %, 75 %, 100 %, 150 % or 200 % of the natural size of the graph, and mark the control that is on. The graph stands
 in a frame: a graph larger than the frame scrolls in both directions inside it, and the page around it does not get

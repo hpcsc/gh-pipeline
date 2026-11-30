@@ -611,18 +611,19 @@ func newShownGraph(graph layout.Graph, commit pipeline.Commit, startedBy *pipeli
 }
 
 type shownLine struct {
-	FromX  int
-	FromY  int
-	ToX    int
-	ToY    int
-	Dashed bool
-	LabelX int
-	LabelY int
-	Label  []string
+	FromX   int
+	FromY   int
+	ToX     int
+	ToY     int
+	MiddleX int
+	Dashed  bool
+	LabelX  int
+	LabelY  int
+	Label   []string
 }
 
 func newShownLine(line layout.Line, label ...string) shownLine {
-	return shownLine{FromX: line.FromX, FromY: line.FromY, ToX: line.ToX, ToY: line.ToY, Dashed: line.Dashed, LabelX: line.LabelX, LabelY: line.LabelY, Label: label}
+	return shownLine{FromX: line.FromX, FromY: line.FromY, ToX: line.ToX, ToY: line.ToY, MiddleX: (line.FromX + line.ToX) / 2, Dashed: line.Dashed, LabelX: line.LabelX, LabelY: line.LabelY, Label: label}
 }
 
 type shownStartPoint struct {

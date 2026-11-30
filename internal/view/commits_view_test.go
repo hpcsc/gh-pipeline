@@ -1879,6 +1879,33 @@ func TestCommitsView(t *testing.T) {
 			require.Regexp(t, `\.graph \.dashed \{[^}]*stroke-dasharray`, stylesheetOf(t, pages, page.Body.String()))
 		})
 
+		t.Run("each line curves from the box that it leaves to the box that it enters, level at both ends, and ends in an arrowhead", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "completed", "success")
+			ci.WorkflowPath = ".github/workflows/ci.yml"
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201001, Name: "build", Status: "completed", Conclusion: "success"},
+				{ID: 86201002, Name: "test", Status: "completed", Conclusion: "success"},
+			}
+			deploy := runOf(30433702, "Deploy", "workflow_run", "completed", "success")
+			deploy.WorkflowPath = ".github/workflows/deploy.yml"
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy}, github.WorkflowFiles{
+				".github/workflows/ci.yml":     {BlobSHA: "7e2b1a0f9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"},
+				".github/workflows/deploy.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := get(pages, "/repositories/octo-org/payments")
+
+			graph := graphOf(page.Body.String())
+			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "run 0 to run 1, dashed", "run 0 job 0 to run 0 job 1, solid"}, drawingOf(t, graph).lineEnds())
+			require.Equal(t, []string{
+				"level at both ends, bends halfway, ends in an arrowhead",
+				"level at both ends, bends halfway, ends in an arrowhead",
+				"level at both ends, bends halfway, ends in an arrowhead",
+			}, lineShapesOf(t, graph))
+		})
+
 		t.Run("the page links a workflow_run run under the run that its run name names, in the next column level with that run, with a solid line from it, where the derived rule picks the run that ended last", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
@@ -4839,6 +4866,33 @@ func (d drawing) lineEnds() []string {
 	return ends
 }
 
+func lineShapesOf(t *testing.T, graph string) []string {
+	t.Helper()
+	arrowhead := regexp.MustCompile(`<marker id="arrow" [^>]*orient="auto"><path class="arrowhead" d="[^"]+"/></marker>`).MatchString(graph)
+	var shapes []string
+	for _, line := range regexp.MustCompile(`<path class="line[^"]*" d="M(\d+) (\d+) C(\d+) (\d+) (\d+) (\d+) (\d+) (\d+)" marker-end="([^"]*)"/>`).FindAllStringSubmatch(graph, -1) {
+		var n [8]int
+		for i := range n {
+			value, err := strconv.Atoi(line[i+1])
+			require.NoError(t, err)
+			n[i] = value
+		}
+		fromX, fromY, bendX1, bendY1, bendX2, bendY2, toX, toY := n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7]
+		var shape []string
+		if bendY1 == fromY && bendY2 == toY {
+			shape = append(shape, "level at both ends")
+		}
+		if bendX1 == (fromX+toX)/2 && bendX2 == bendX1 {
+			shape = append(shape, "bends halfway")
+		}
+		if arrowhead && line[9] == "url(#arrow)" {
+			shape = append(shape, "ends in an arrowhead")
+		}
+		shapes = append(shapes, strings.Join(shape, ", "))
+	}
+	return shapes
+}
+
 func drawingOf(t *testing.T, graph string) drawing {
 	t.Helper()
 	number := func(text string) int {
@@ -4866,7 +4920,7 @@ func drawingOf(t *testing.T, graph string) drawing {
 			run.icons[len(run.icons)-1] = append(run.icons[len(run.icons)-1], place)
 		}
 	}
-	for _, line := range regexp.MustCompile(`<line class="line( dashed)?" x1="(\d+)" y1="(\d+)" x2="(\d+)" y2="(\d+)"/>(?:<text class="link-label" x="(\d+)" y="(\d+)"[^>]*>(.*?)</text>)?`).FindAllStringSubmatch(graph, -1) {
+	for _, line := range regexp.MustCompile(`<path class="line( dashed)?" d="M(\d+) (\d+) C\d+ \d+ \d+ \d+ (\d+) (\d+)"[^>]*/>(?:<text class="link-label" x="(\d+)" y="(\d+)"[^>]*>(.*?)</text>)?`).FindAllStringSubmatch(graph, -1) {
 		drawnLine := drawnLine{fromX: number(line[2]), fromY: number(line[3]), toX: number(line[4]), toY: number(line[5]), dashed: line[1] != ""}
 		if line[6] != "" {
 			drawnLine.label, drawnLine.labelX, drawnLine.labelY = textOf(line[8]), number(line[6]), number(line[7])

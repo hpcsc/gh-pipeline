@@ -172,6 +172,8 @@ span.run { display: inline-flex; vertical-align: middle; }
 .graph text { font-family: var(--font-body); font-size: 13px; fill: var(--fg); }
 .graph .line { fill: none; stroke: var(--edge); stroke-width: 1.5; }
 .graph .dashed { stroke-dasharray: 6 4; stroke-width: 1.8; }
+.graph .arrowhead { fill: var(--edge); }
+.graph .rule { stroke: var(--line); }
 /* internal/layout keeps each gap of the graph wide enough for a label of 11px */
 .graph .link-label { display: none; font-size: 11px; fill: var(--muted); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
 .graph-or-timeline:has(#show-links:checked) .graph .link-label { display: inline; }
