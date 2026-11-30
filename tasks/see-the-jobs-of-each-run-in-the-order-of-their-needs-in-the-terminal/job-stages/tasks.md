@@ -287,22 +287,22 @@ lists, and what a run shows when the command cannot read its workflow file; each
 job lines in that form. `docs/design.md` says that the graph and the CLI share the rule of the stages.
 
 **Acceptance Criteria:**
-- [ ] "The Pipeline of a Commit" in `docs/cli.md` says: the stage of a job is its `needs` depth in the workflow file,
+- [x] "The Pipeline of a Commit" in `docs/cli.md` says: the stage of a job is its `needs` depth in the workflow file,
   from 1; the jobs of a run show in the order of their stages, and in one stage in the order of the first job of each
   YAML key in the run, with the jobs of one YAML key one after another; the stage number stands at the left of the
   first job of each stage; a job with no YAML key in a run whose file the command read is stage 1; the graph of the
   board puts the boxes of jobs in columns by the same rule.
-- [ ] It says that a job with `needs` shows `after` and the YAML keys that it needs, in the order of the file, after
+- [x] It says that a job with `needs` shows `after` and the YAML keys that it needs, in the order of the file, after
   its run time, its wait and its environment, in one column for the jobs of a run.
-- [ ] It says that a run whose workflow file the command cannot read (no file at the commit, a file that is not
+- [x] It says that a run whose workflow file the command cannot read (no file at the commit, a file that is not
   YAML), or whose jobs match no job of the file, shows its jobs in the order that GitHub gives, with no stage numbers
   and no `after`.
-- [ ] Each example of the text output in `docs/cli.md` shows its job lines as the command writes them for workflow
+- [x] Each example of the text output in `docs/cli.md` shows its job lines as the command writes them for workflow
   files whose `needs` follow the example (test after build, staging after gate, production after staging), with the
   stage numbers and `after`. The sentence that the command reads a path once when more than one run has it stays.
-- [ ] When `README.md` holds an example of the text output, it shows the job lines as the example of "The Pipeline of
+- [x] When `README.md` holds an example of the text output, it shows the job lines as the example of "The Pipeline of
   a Commit" does.
-- [ ] The bullet of `layout` in `docs/design.md` (`:479-480`) says that `pipeline` gives the job groups of a run and
+- [x] The bullet of `layout` in `docs/design.md` (`:479-480`) says that `pipeline` gives the job groups of a run and
   the stage of each, and that the CLI writes the jobs of a run in the order of the same stages.
 
 **Affected Files/Modules:**

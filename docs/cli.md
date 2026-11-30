@@ -26,21 +26,21 @@ $ gh pipeline 3f2a1c9
 3f2a1c9  Add a retry to the payment client
 
 ✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642
-    ✓ build  2m 49s  wait 3s
-    ✓ test   1m 43s
+    1 ✓ build  2m 49s  wait 3s
+    2 ✓ test   1m 43s           after build
   └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/octo-org/payments/actions/runs/30433650
-        ✓ gate                       5s
-        ✓ staging                5m 22s               → staging
-        ✓ Deploy api             1m 12s  wait 14s     → workers · api
-        ✓ Deploy invoices        1m 08s  wait 1m 05s  → workers · invoices
-        ✓ production / roll-out  1m 50s  wait 12s     → production
+        1 ✓ gate                       5s
+        2 ✓ staging                5m 22s               → staging             after gate
+          ✓ Deploy api             1m 12s  wait 14s     → workers · api       after gate
+          ✓ Deploy invoices        1m 08s  wait 1m 05s  → workers · invoices  after gate
+        3 ✓ production / roll-out  1m 50s  wait 12s     → production          after staging, deploy
       └ ● Notify  [workflow_run]  12s  derived  https://github.com/octo-org/payments/actions/runs/30433677
-            – slack  skipped
-            ● email      12s
+            1 – slack  skipped
+              ● email      12s
 ⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644
-    ⊘ analyze (go)  40s
+    1 ⊘ analyze (go)  40s
 ○ Release  [workflow_dispatch]  queued  manual run by octocat  https://github.com/octo-org/payments/actions/runs/30433681
-    ○ release  queued  wait 25s
+    1 ○ release  queued  wait 25s
 
 Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  production 13m 38s
 ```
@@ -49,8 +49,24 @@ Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  
 - After a blank line, each run of the commit has a line, in the order in which GitHub created the runs. A run line
   shows the status icon, the workflow name, the event in brackets, the run time and the URL of the run. A run with an
   attempt above 1 also shows its attempt number. The run shows only its last attempt.
-- The jobs of the last attempt of a run are under the run. A job line shows the status icon, the name of the job and
-  its run time. The run times of the jobs of one run are in one column.
+- The jobs of the last attempt of a run are under the run. A job line shows the stage number, the status icon, the
+  name of the job and its run time. The run times of the jobs of one run are in one column.
+- The stage of a job is its `needs` depth in the workflow file of its run, from 1. A job that needs no job of the run
+  is stage 1, and a job that needs a stage 1 job is stage 2. The rule of
+  [the YAML key of a job](design.md#the-yaml-key-of-a-job) finds the job of the file, and a need of a key with no job
+  in the run counts for nothing.
+- The jobs of a run show in the order of their stages. In one stage, the YAML keys follow the order of their first
+  jobs in the run, and the jobs of one YAML key, for example the jobs of a matrix, follow each other in the order of
+  the run. The stage number stands at the left of the first job of each stage, in a column as wide as the largest
+  stage number of the run. The graph of the board puts the boxes of jobs in columns by the same rule.
+- A job with no YAML key, in a run whose workflow file the command read, is stage 1. For example, a job whose name
+  matches no job of the file has no YAML key.
+- A run whose workflow file the command cannot read, because the file is not at the commit or is not YAML, shows its
+  jobs in the order that GitHub gives, with no stage numbers and no `after`. So does a run in which no job matches a
+  job of the file.
+- A job whose YAML job has `needs` shows `after` and the YAML keys that it needs, in the order of the file, for
+  example `after staging, deploy`. `after` stands after the run time, the wait and the environment, and the `after`
+  parts of the jobs of one run are in one column. Each job of a matrix shows the `after` of its YAML job.
 - A job line shows `wait` and the wait of the job after its run time, for example `wait 1m 05s`, when the wait is 2
   seconds or more. The wait is the time from the creation of the job to its start, in which the job waits for a
   runner. A job that has not started shows its wait so far, at the time when the command reads it. A skipped job shows
@@ -142,12 +158,12 @@ $ gh pipeline 8e9f0a1
 8e9f0a1  Read the retry limit from the config
 
 ✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433688
-    ✓ build  2m 49s  wait 3s
-    ✓ test   1m 43s
+    1 ✓ build  2m 49s  wait 3s
+    2 ✓ test   1m 43s           after build
   └ ✗ Deploy  [workflow_run]  3m 05s  derived  https://github.com/octo-org/payments/actions/runs/30433690
-        ✓ gate             5s
-        ✗ staging      2m 56s  → staging
-        – production  skipped  → production
+        1 ✓ gate             5s
+        2 ✗ staging      2m 56s  → staging     after gate
+        3 – production  skipped  → production  after staging
 
 This commit reached no environment, because each deploy job failed, was cancelled or was skipped.
 ```
@@ -202,12 +218,12 @@ $ gh pipeline 9a0b1c2
 9a0b1c2  Retry the refund client on a timeout
 
 ✓ CI  [push]  5m 52s  https://github.com/octo-org/payments/actions/runs/30460311
-    ✓ build  2m 41s
-    ✓ test   1m 47s
+    1 ✓ build  2m 41s
+    2 ✓ test   1m 47s  after build
   └ ✓ Deploy  [workflow_run]  6m 12s  exact  https://github.com/octo-org/payments/actions/runs/30460342
-        ✓ gate            4s
-        ✓ staging     2m 08s  → staging
-        ✓ production  3m 51s  → production
+        1 ✓ gate            4s
+        2 ✓ staging     2m 08s  → staging     after gate
+        3 ✓ production  3m 51s  → production  after staging
 
 Live after  staging 8m 14s  production 12m 09s
 ```
@@ -227,16 +243,16 @@ $ gh pipeline 7b8c9d0
 7b8c9d0  Raise the timeout of the payment client
 
 ✓ CI  [push]  5m 48s  https://github.com/octo-org/payments/actions/runs/30440101
-    ✓ build  2m 37s
-    ✓ test   1m 51s
+    1 ✓ build  2m 37s
+    2 ✓ test   1m 51s  after build
   └ ✓ Deploy  [workflow_run]  6m 20s  attempt 2  derived  https://github.com/octo-org/payments/actions/runs/30440120
-        ✓ gate            4s
-        ✓ staging     2m 10s  → staging
-        ✓ production  3m 58s  → production
+        1 ✓ gate            4s
+        2 ✓ staging     2m 10s  → staging     after gate
+        3 ✓ production  3m 58s  → production  after staging
       └ – Notify  [workflow_run]  skipped  derived  earlier attempt  https://github.com/octo-org/payments/actions/runs/30440187
-            – notify  skipped
+            1 – notify  skipped
       └ ✓ Notify  [workflow_run]  9s  derived  https://github.com/octo-org/payments/actions/runs/30440263
-            ✓ notify  7s
+            1 ✓ notify  7s
 
 Live after  staging 22m 17s  production 26m 18s
 ```
@@ -250,11 +266,11 @@ $ gh pipeline 5d6e7f8
 5d6e7f8  Bump the version of the payment client
 
 ⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30450210
-    ⊘ analyze (go)  40s
+    1 ⊘ analyze (go)  40s
 ✗ Deploy  [workflow_run]  1h 07m  upstream run not found  https://github.com/octo-org/payments/actions/runs/30450236
-    ✓ gate            5s
-    ✓ staging     5m 22s  → staging
-    ✗ production  1h 01m  → production
+    1 ✓ gate            5s
+    2 ✓ staging     5m 22s  → staging     after gate
+    3 ✗ production  1h 01m  → production  after staging
 
 Live after  staging 5m 35s
 ```
@@ -345,15 +361,15 @@ $ gh pipeline 8e9f0a1
 8e9f0a1  Log the refund of the payment client
 
 ✓ CI  [push]  5m 52s  https://github.com/octo-org/payments/actions/runs/30461305
-    ✓ build  2m 41s
-    ✓ test   1m 39s
+    1 ✓ build  2m 41s
+    2 ✓ test   1m 39s  after build
 
 Other runs on this SHA
 GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.
 ✓ Triage  [issue_comment]  12s  https://github.com/octo-org/payments/actions/runs/30461377
-    ✓ label  10s
+    1 ✓ label  10s
 ✗ Nightly  [schedule]  9m 00s  https://github.com/octo-org/payments/actions/runs/30461402
-    ✗ e2e  8m 51s
+    1 ✗ e2e  8m 51s
 ```
 
 - The list holds the runs of the events `issue_comment`, `pull_request_review`, `pull_request_review_comment`,
@@ -385,8 +401,8 @@ $ gh pipeline --pr 54
 3f2a1c9  Add a retry to the payment client
 
 ✓ CI  [pull_request]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642
-    ✓ build  2m 49s
-    ✓ test   1m 43s
+    1 ✓ build  2m 49s
+    2 ✓ test   1m 43s  after build
 ```
 
 ```shell
@@ -456,12 +472,12 @@ $ gh pipeline --watch 9e0f1a2
 9e0f1a2  Retry the refund of the payment client
 
 ✓ CI  [push]  5m 40s  https://github.com/octo-org/payments/actions/runs/30470102
-    ✓ build  2m 38s
-    ✓ test   1m 51s
+    1 ✓ build  2m 38s
+    2 ✓ test   1m 51s  after build
   └ ✓ Deploy  [workflow_run]  6m 20s  derived  https://github.com/octo-org/payments/actions/runs/30470120
-        ✓ gate            4s
-        ✓ staging     2m 10s  → staging
-        ✓ production  3m 58s  → production
+        1 ✓ gate            4s
+        2 ✓ staging     2m 10s  → staging     after gate
+        3 ✓ production  3m 58s  → production  after staging
 
 Live after  staging 8m 02s  production 12m 05s
 

@@ -481,8 +481,10 @@ repository. Open the file in a browser to try the views.
   not push the runs of the commit to the right.
 - In a band, the depth of a run gives its column. A run that the commit started has depth 0. A run that a depth 0
   run started has depth 1.
-- In a run, the jobs of one YAML key share one box, and the `needs` depth of the box gives its column. A matrix gives
-  one box, with one status for each job.
+- In a run, each job group gets one box: the jobs of one YAML key, or one job with no YAML key. `pipeline` gives the
+  job groups of a run and the stage of each, its `needs` depth in the run from 1, and a box of stage N stands in
+  column N. A matrix gives one box, with one status for each job. The CLI writes the jobs of a run in the order of
+  the same stages.
 - A line from an upstream run to the run that it started is dashed when the link is derived, and solid when the link
   is exact: the run name of the run names the upstream run. With the switch on, each line shows the label of the kind
   of its link in [How gh-pipeline Finds Each Link](#how-gh-pipeline-finds-each-link): `recorded` from a start point,
