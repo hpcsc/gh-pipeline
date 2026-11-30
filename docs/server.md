@@ -1048,8 +1048,8 @@ update. The environments page fetches its own address and changes its own parts,
 - The selected run or job stays selected, and its box stays marked, because the page fetches the address of the
   selection. An answer of 404 to that fetch, for example for a job of an attempt that a re-run replaced, changes
   nothing on the page.
-- The zoom, the switch "Show how links are found" and the scroll of the graph stay, because an update does not change
-  the zoom controls, the switch or the frame. A selected commit that gets its first run shows its graph, fitted.
+- The zoom, also a free zoom, the switch "Show how links are found" and the scroll of the graph stay, because an update
+  does not change the zoom controls, the switch or the frame. A selected commit that gets its first run shows its graph, fitted.
 - The choice of the controls "Show", the graph or the timeline, stays, because an update does not change the
   controls. The scroll of the timeline stays too, because an update does not change its frame. Each update draws the
   bars and the axis of the timeline again, as [The Timeline](#the-timeline) tells.
@@ -1245,9 +1245,20 @@ next box level, with an arrowhead that points at that box. The graph opens fitte
 shrinks to it, and a narrower graph keeps its size. The controls "Zoom" above the graph set the zoom to Fit, or to
 50 %, 75 %, 100 %, 150 % or 200 % of the natural size of the graph, and mark the control that is on. The graph stands
 in a frame: a graph larger than the frame scrolls in both directions inside it, and the page around it does not get
-wider. Each link of the graph works at every zoom. Radio buttons and CSS rules set the zoom, so the zoom needs no
-script. The page does not keep the zoom: the next page opens fitted again. An update keeps the zoom, as
+wider. Each link of the graph works at every zoom. Radio buttons and CSS rules set the zoom, so the controls "Zoom"
+need no script. The page does not keep the zoom: the next page opens fitted again. An update keeps the zoom, as
 [Updates With No Reload](#updates-with-no-reload) tells.
+
+The script of the board adds two more ways to move in the graph:
+
+- Ctrl + wheel, Cmd + wheel, or a pinch on a trackpad zooms the graph to any value from 10 % to 400 %, around the point
+  under the pointer. The wheel alone scrolls, as on the rest of the page, so a scroll of the page does not stop on the
+  graph. While the zoom has a free value, no control "Zoom" is on, and the value, for example "137 %", shows at the end
+  of the controls. A control "Zoom" sets its zoom again and hides the value.
+- While the graph is larger than its frame, the pointer over the frame is a hand, and a drag with the mouse moves the
+  graph. A drag that starts on a box does not open the details of the box, and a click with no drag opens them. While
+  the graph is larger than its frame, the text of the graph cannot be selected. A drag on a scroll bar of the frame
+  scrolls the graph as before. On a touch screen, a finger scrolls the frame, with no script.
 
 The page of a repository, the page of a commit and the environments page run only the scripts of the board: htmx, its
 SSE extension, and the script of the board. That script counts the run times, shows the time of the newest commit of

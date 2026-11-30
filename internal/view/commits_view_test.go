@@ -2556,6 +2556,28 @@ jobs:
 			}
 		})
 
+		t.Run("with no zoom control on, the graph takes the share of its natural width that the script of the board sets as the free zoom", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := get(pages, "/repositories/octo-org/payments")
+
+			require.Regexp(t, `\.graph-or-timeline:not\(:has\(input\[name="zoom"\]:checked\)\) \.graph \{ max-width: none; width: calc\(var\(--width\) \* var\(--zoom, 1\)\); \}`, stylesheetOf(t, pages, page.Body.String()))
+		})
+
+		t.Run("the controls Zoom end with a hidden place for the value of a free zoom, outside the parts that an update swaps", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := get(pages, "/repositories/octo-org/payments")
+
+			zoom := elementOf(t, page.Body.String(), `class="seg zoom"`)
+			require.True(t, strings.HasSuffix(zoom, `<label for="zoom-200">200 %</label><output class="zoom-level" id="zoom-level" hidden></output></fieldset>`), zoom)
+			require.NotContains(t, elementOf(t, page.Body.String(), `id="graph"`), "zoom-level")
+		})
+
 		t.Run("the graph stands in a frame that scrolls in both directions, so a graph larger than the frame does not move the page around it", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)

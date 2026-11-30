@@ -451,7 +451,9 @@ License 1.1. The licenses of Inter and JetBrains Mono reserve no font name, so a
 copy with fewer characters, can keep its name. An update
 carries no data. On each update, the page fetches the page that it shows, and htmx changes the parts that the update
 touches. So the page shows only what the rules of the page let its viewer see. Plain JavaScript shows times in the
-time zone of the viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The switch "Show
+time zone of the viewer. The zoom controls of the graph need no script: radio buttons and CSS rules set the zoom. The
+script of the board adds a free zoom with Ctrl + wheel or a pinch, and a drag with the mouse that moves the graph. With
+no script, the frame of the graph scrolls, and the zoom controls work. The switch "Show
 how links are found" needs no script either: a checkbox and CSS rules of its id show the labels of the lines and the
 key lines of the boxes of jobs. The controls "Show" choose the graph or the timeline of a commit with no script:
 radio buttons and CSS rules of their ids hide one of the two. The details of a selected run or job come from the

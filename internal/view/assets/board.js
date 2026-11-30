@@ -3,6 +3,9 @@
 
   var firstSeenAt = new WeakMap();
   var zoneNames = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" });
+  var leastZoom = 0.1;
+  var mostZoom = 4;
+  var pixelsBeforeMove = 4;
 
   function twoDigits(value) {
     return value < 10 ? "0" + value : String(value);
@@ -56,6 +59,145 @@
     }
   }
 
+  function zoomOf(graph) {
+    return graph.getBoundingClientRect().width / graph.viewBox.baseVal.width;
+  }
+
+  function markMovable(frame) {
+    frame.classList.toggle("movable", frame.scrollWidth > frame.clientWidth || frame.scrollHeight > frame.clientHeight);
+  }
+
+  function onScrollBar(frame, event) {
+    var box = frame.getBoundingClientRect();
+    return event.clientX - box.left - frame.clientLeft >= frame.clientWidth ||
+      event.clientY - box.top - frame.clientTop >= frame.clientHeight;
+  }
+
+  function zoomGraph(frame, graph, zoom, clientX, clientY) {
+    var before = graph.getBoundingClientRect();
+    var zoomBefore = before.width / graph.viewBox.baseVal.width;
+    var shown = Math.min(mostZoom, Math.max(leastZoom, zoom));
+    var x = (clientX - before.left) / zoomBefore;
+    var y = (clientY - before.top) / zoomBefore;
+    var control = document.querySelector('input[name="zoom"]:checked');
+    if (control) {
+      control.checked = false;
+    }
+    frame.style.setProperty("--zoom", String(shown));
+    var after = graph.getBoundingClientRect();
+    frame.scrollLeft += after.left + x * shown - clientX;
+    frame.scrollTop += after.top + y * shown - clientY;
+    var level = document.getElementById("zoom-level");
+    if (level) {
+      level.textContent = Math.round(shown * 100) + " %";
+      level.hidden = false;
+    }
+    markMovable(frame);
+  }
+
+  function moveAndZoomTheGraph(frame) {
+    var start = null;
+    var moved = false;
+    var zoomAtGestureStart = 0;
+
+    frame.addEventListener("pointerenter", function () {
+      markMovable(frame);
+    });
+    frame.addEventListener("pointerdown", function (event) {
+      moved = false;
+      if (event.pointerType !== "mouse" || event.button !== 0 || !frame.classList.contains("movable") || onScrollBar(frame, event)) {
+        return;
+      }
+      start = { x: event.clientX, y: event.clientY, left: frame.scrollLeft, top: frame.scrollTop, pointer: event.pointerId };
+    });
+    frame.addEventListener("pointermove", function (event) {
+      if (!start || event.pointerId !== start.pointer) {
+        return;
+      }
+      var dx = event.clientX - start.x;
+      var dy = event.clientY - start.y;
+      if (!moved && Math.abs(dx) < pixelsBeforeMove && Math.abs(dy) < pixelsBeforeMove) {
+        return;
+      }
+      if (!moved) {
+        moved = true;
+        frame.setPointerCapture(event.pointerId);
+        frame.classList.add("moving");
+      }
+      frame.scrollLeft = start.left - dx;
+      frame.scrollTop = start.top - dy;
+    });
+    function stop() {
+      start = null;
+      frame.classList.remove("moving");
+      if (moved) {
+        setTimeout(function () {
+          moved = false;
+        }, 0);
+      }
+    }
+    frame.addEventListener("pointerup", stop);
+    frame.addEventListener("pointercancel", stop);
+    frame.addEventListener("click", function (event) {
+      if (moved) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
+    frame.addEventListener("dragstart", function (event) {
+      if (frame.classList.contains("movable")) {
+        event.preventDefault();
+      }
+    });
+
+    frame.addEventListener("wheel", function (event) {
+      var graph = frame.querySelector(".graph");
+      if (!graph || !(event.ctrlKey || event.metaKey)) {
+        return;
+      }
+      event.preventDefault();
+      var pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.clientHeight : 1);
+      // A pinch sends a few pixels in each event, and a mouse wheel sends about 100 for each notch
+      var step = Math.max(-0.15, Math.min(0.15, pixels / 100));
+      zoomGraph(frame, graph, zoomOf(graph) * Math.exp(-step), event.clientX, event.clientY);
+    }, { passive: false });
+
+    // Safari sends a pinch as gesture events, not as wheel events with ctrlKey
+    frame.addEventListener("gesturestart", function (event) {
+      var graph = frame.querySelector(".graph");
+      if (graph) {
+        event.preventDefault();
+        zoomAtGestureStart = zoomOf(graph);
+      }
+    });
+    frame.addEventListener("gesturechange", function (event) {
+      var graph = frame.querySelector(".graph");
+      if (graph && zoomAtGestureStart) {
+        event.preventDefault();
+        zoomGraph(frame, graph, zoomAtGestureStart * event.scale, event.clientX, event.clientY);
+      }
+    });
+    frame.addEventListener("gestureend", function () {
+      zoomAtGestureStart = 0;
+    });
+
+    document.addEventListener("change", function (event) {
+      if (event.target.name !== "zoom") {
+        return;
+      }
+      frame.style.removeProperty("--zoom");
+      var level = document.getElementById("zoom-level");
+      if (level) {
+        level.hidden = true;
+      }
+      markMovable(frame);
+    });
+  }
+
+  var graphFrame = document.querySelector(".frame");
+  if (graphFrame) {
+    moveAndZoomTheGraph(graphFrame);
+  }
   countDurations();
   setInterval(countDurations, 1000);
   document.addEventListener("htmx:oobAfterSwap", countDurations);
