@@ -1323,3 +1323,24 @@
 - Observed: us-015-pull-request-selection
 - Learning: git commit strips each message line that starts with # as a comment, and the commit agent wraps its prose with no check, so in pull-request-selection the lines that began with #54 and #issuecomment-1 vanished from two task commits and took half a sentence with them; the run wrote both messages again. A message about a pull request number, an issue number or a URL fragment keeps the # inside a line, for example 'the value #54', and the run reads git log -1 --format=%B after the commit.
 - Apply when: Committing a task of gh-pipeline whose message names a pull request or issue number such as #54, or a URL fragment such as #issuecomment-1, through the commit or pcommit agent
+
+## A new test of an earlier task's code goes into that task's commit with the output of that commit
+- Type: pattern
+- Recorded: 2026-11-30
+- Observed: task 4 — us-020-job-stages
+- Learning: In us-020-job-stages an audit test of the stable sort of task 3 expected the after parts of task 4, so it was folded onto task 4, and run-verifier raised that the task 3 commit left its sort with no test. The fix put the test with the output of task 3 (no after) in the task 3 commit, and task 4 changed one expected line. A git rebase -i that adds a test block to an earlier commit can replay the later commit with no conflict and keep both copies of the block, so compare git diff <old tip> HEAD after it. In GIT_SEQUENCE_EDITOR use perl -pi -e, because git runs /usr/bin/sed, which reads -i as BSD sed does.
+- Apply when: Folding an audit fix that adds a test of an earlier task's code when a later task commit changes the output that the test expects, such as a TestWrite job line of internal/cli/text
+
+## slices.SortFunc keeps the order of equal items up to 12 items, so a test of a stable sort needs 13
+- Type: constraint
+- Recorded: 2026-11-30
+- Observed: task 3 — us-020-job-stages
+- Learning: slices.SortFunc in the Go version of gh-pipeline sorts 12 or fewer items with an insertion sort, which keeps equal items in order, so a test of 12 or fewer items passes when SortStableFunc becomes SortFunc; the audit of us-020-job-stages raised this at medium. One item of a later stage first and then 12 items of one stage makes SortFunc move the seventh item to the front, as the TestWrite scenario 'a run of more than 12 job groups keeps the order of the first jobs in each stage' shows. Prove such a test with a proposed mutant that changes SortStableFunc to SortFunc.
+- Apply when: Writing or testing code of gh-pipeline that calls slices.SortStableFunc, sort.SliceStable or sort.Stable, where the order of equal items is a behaviour that a caller sees
+
+## Write the examples of the text output in the docs from the output of text.Write
+- Type: pattern
+- Recorded: 2026-11-30
+- Observed: task 5 — us-020-job-stages
+- Learning: A job line of docs/cli.md and README.md lines up as many as six columns of its run (stage number, name, run time, wait, environment, after) by display width. In us-020-job-stages a temporary test in internal/cli/text that called text.Write with the run times, waits, environments and needs of each example gave every job line of eight examples, while a count by hand in a TestWrite scenario of the same columns was one space short. Delete the temporary test with /bin/rm -f before clerk finish, because rm asks for a confirmation in this shell.
+- Apply when: Changing what text.Write writes on a job line or a run line, together with the examples of the text output in docs/cli.md and README.md
