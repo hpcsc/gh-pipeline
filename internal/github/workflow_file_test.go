@@ -132,6 +132,35 @@ func TestWorkflowFiles(t *testing.T) {
 			}, files.Uses())
 		})
 	})
+
+	t.Run("give", func(t *testing.T) {
+		t.Run("gives each run its upstream workflows and each job its YAML job, and gives a job the environment of its YAML job, else of the reusable workflow that its caller job calls, else of its deployment", func(t *testing.T) {
+			files := github.WorkflowFiles{
+				".github/workflows/deploy.yml": {Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  smoke:\n    environment: smoke-tests\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./smoke\n  deploy-staging:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: staging\n  deploy-preview:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: ${{ github.head_ref }}\n"},
+			}
+			reusable := github.ReusableWorkflowFiles{
+				"./.github/workflows/roll-out.yml": {Content: "on: workflow_call\njobs:\n  roll-out:\n    environment: ${{ inputs.environment }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./roll-out\n"},
+			}
+			deployments := pipeline.Deployments{
+				{ID: 1907001, Environment: "Smoke-Tests", JobID: 86201106},
+				{ID: 1907002, Environment: "Staging", JobID: 86201107},
+				{ID: 1907003, Environment: "preview-54", JobID: 86201111},
+			}
+			runs := []pipeline.Run{{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "workflow_run", Jobs: []pipeline.Job{
+				{ID: 86201106, Name: "smoke"},
+				{ID: 86201107, Name: "deploy-staging / roll-out"},
+				{ID: 86201111, Name: "deploy-preview / roll-out"},
+			}}}
+
+			given := files.Give(runs, reusable, deployments)
+
+			require.Equal(t, []pipeline.Run{{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "workflow_run", UpstreamWorkflows: []string{"CI"}, Jobs: []pipeline.Job{
+				{ID: 86201106, Name: "smoke", YAMLJob: &pipeline.YAMLJob{Key: "smoke", Name: "smoke"}, Environment: "smoke-tests"},
+				{ID: 86201107, Name: "deploy-staging / roll-out", YAMLJob: &pipeline.YAMLJob{Key: "deploy-staging", Name: "deploy-staging"}, Environment: "staging"},
+				{ID: 86201111, Name: "deploy-preview / roll-out", YAMLJob: &pipeline.YAMLJob{Key: "deploy-preview", Name: "deploy-preview"}, Environment: "preview-54"},
+			}}}, given)
+		})
+	})
 }
 
 func TestReusableWorkflowFiles(t *testing.T) {

@@ -59,6 +59,10 @@ func (f WorkflowFiles) GiveYAMLJobs(runs []pipeline.Run) []pipeline.Run {
 	return given
 }
 
+func (f WorkflowFiles) Give(runs []pipeline.Run, reusable ReusableWorkflowFiles, deployments pipeline.Deployments) []pipeline.Run {
+	return deployments.GiveEnvironments(reusable.GiveEnvironments(f, f.GiveYAMLJobs(f.GiveUpstreamWorkflows(runs))))
+}
+
 func (f WorkflowFiles) Uses() []string {
 	var uses []string
 	for _, parsed := range f.parsed() {

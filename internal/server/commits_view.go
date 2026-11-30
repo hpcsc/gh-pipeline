@@ -322,7 +322,7 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		return selectedCommit{}, false, err
 	}
 
-	p := pipeline.New(held.Commit, deployments.GiveEnvironments(files.GiveYAMLJobs(runs)), nil)
+	p := pipeline.New(held.Commit, files.Give(runs, nil, deployments), nil)
 	selected := selectedCommit{
 		SHA:                 held.SHA,
 		Subject:             held.Subject,
