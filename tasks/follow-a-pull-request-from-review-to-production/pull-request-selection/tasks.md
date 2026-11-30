@@ -254,20 +254,20 @@ prints as `--pr` does. An argument that starts with `http://` or `https://` and 
 because a ref cannot hold a colon.
 
 **Acceptance Criteria:**
-- [ ] `gh pipeline https://github.com/octo-org/payments/pull/54` selects pull request 54 of `octo-org/payments` on
+- [x] `gh pipeline https://github.com/octo-org/payments/pull/54` selects pull request 54 of `octo-org/payments` on
   github.com, and prints the same output as `gh pipeline -R octo-org/payments --pr 54`.
-- [ ] A URL with more after the number selects the same pull request: `/pull/54/files`, `/pull/54?w=1`,
+- [x] A URL with more after the number selects the same pull request: `/pull/54/files`, `/pull/54?w=1`,
   `/pull/54#issuecomment-1`, and a trailing `/`.
-- [ ] A URL on a GitHub Enterprise Server host, such as `https://ghe.example.com/octo-org/payments/pull/54`, sends each
+- [x] A URL on a GitHub Enterprise Server host, such as `https://ghe.example.com/octo-org/payments/pull/54`, sends each
   request only to the API of that host, with the token that gh holds for that host, also when the host of the session
   is another host. A host written in capitals or as a subdomain of github.com is github.com.
-- [ ] The repository of the URL wins over the repository of the local clone, `-R` and `GH_REPO`. Outside a local
+- [x] The repository of the URL wins over the repository of the local clone, `-R` and `GH_REPO`. Outside a local
   clone, the URL needs no `-R`.
-- [ ] A URL that names no pull request, such as the URL of an issue, of a commit or of a repository, or `/pull/` with
+- [x] A URL that names no pull request, such as the URL of an issue, of a commit or of a repository, or `/pull/` with
   no number or with a number below 1, prints a message that names the URL and the form of the URL of a pull request,
   reads nothing from GitHub, and exits with 1.
-- [ ] A URL together with `--pr` is refused as a ref together with `--pr`.
-- [ ] An argument that does not start with `http://` or `https://` stays a ref: the tests of the groups `ref` and
+- [x] A URL together with `--pr` is refused as a ref together with `--pr`.
+- [x] An argument that does not start with `http://` or `https://` stays a ref: the tests of the groups `ref` and
   `repository` pass with no change.
 
 **Affected Files/Modules:**

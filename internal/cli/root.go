@@ -80,7 +80,7 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 			},
 		},
 		Arguments: []cli.Argument{
-			&cli.StringArg{Name: "ref"},
+			&cli.StringArg{Name: "argument"},
 		},
 		Action: printPipeline,
 		Commands: []*cli.Command{
@@ -152,13 +152,21 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 
-	pullRequest, err := pullRequestNumber(cmd)
+	number, err := pullRequestNumber(cmd)
 	if err != nil {
 		return err
 	}
 
+	argument := cmd.StringArg("argument")
 	selected := cmd.String("repo")
-	repo, err := findRepository(selected)
+	var repo repository.Repository
+	var ref string
+	if isURL(argument) {
+		repo, number, err = pullRequestOfURL(argument)
+	} else {
+		ref = argument
+		repo, err = findRepository(selected)
+	}
 	if err != nil {
 		return err
 	}
@@ -175,9 +183,9 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	var commit pipeline.Commit
-	switch ref := cmd.StringArg("ref"); {
-	case pullRequest != 0:
-		commit, err = commitOfPullRequest(ctx, client, pullRequest)
+	switch {
+	case number != 0:
+		commit, err = commitOfPullRequest(ctx, client, number)
 	case ref != "":
 		commit, err = client.Commit(ctx, ref)
 	case selected != "":

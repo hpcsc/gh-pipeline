@@ -74,7 +74,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Select a pull request with its URL",
       "language": "Go",
       "testable": true,
