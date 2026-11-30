@@ -190,17 +190,17 @@ repository read, and `docs/cli.md` promises each key for the life of a major ver
 request.
 
 **Acceptance Criteria:**
-- [ ] `gh pipeline --pr 54` for an open pull request prints its pull request line, then the commit line of its head
+- [x] `gh pipeline --pr 54` for an open pull request prints its pull request line, then the commit line of its head
   commit, then the runs, and exits with 0.
-- [ ] For a merged pull request, the pull request line names `merged into main` and the short SHA of the head commit,
+- [x] For a merged pull request, the pull request line names `merged into main` and the short SHA of the head commit,
   and the commit line under it is the merge commit.
-- [ ] For a pull request closed with no merge, the pull request line has the mark `closed`, and the commit line under
+- [x] For a pull request closed with no merge, the pull request line has the mark `closed`, and the commit line under
   it is its last head commit.
-- [ ] The URL of the pull request prints the same output as `--pr`.
-- [ ] `--pr 54 --json` prints the document with the `pullRequest` object of the pull request.
-- [ ] `--pr 54 --watch` outside a terminal prints the pipeline once at its end with the pull request line above the
+- [x] The URL of the pull request prints the same output as `--pr`.
+- [x] `--pr 54 --json` prints the document with the `pullRequest` object of the pull request.
+- [x] `--pr 54 --watch` outside a terminal prints the pipeline once at its end with the pull request line above the
   commit line, and the result line; `--pr 54 --watch --json` prints one document with the `pullRequest` object.
-- [ ] A ref, `-R` with no ref, and `HEAD` print no pull request line; the tests of `TestRun` for them pass with no
+- [x] A ref, `-R` with no ref, and `HEAD` print no pull request line; the tests of `TestRun` for them pass with no
   change.
 
 **Affected Files/Modules:**

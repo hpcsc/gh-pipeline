@@ -67,11 +67,15 @@ func isHostOfGH(host string) bool {
 	})
 }
 
-func commitOfPullRequest(ctx context.Context, client *github.Client, number int) (pipeline.Commit, error) {
+func readSelectedPullRequest(ctx context.Context, client *github.Client, number int) (*pipeline.SelectedPullRequest, pipeline.Commit, error) {
 	pullRequest, err := client.SelectedPullRequest(ctx, number)
 	if err != nil {
-		return pipeline.Commit{}, err
+		return nil, pipeline.Commit{}, err
 	}
 
-	return client.Commit(ctx, pullRequest.PipelineSHA())
+	commit, err := client.Commit(ctx, pullRequest.PipelineSHA())
+	if err != nil {
+		return nil, pipeline.Commit{}, err
+	}
+	return &pullRequest, commit, nil
 }

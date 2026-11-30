@@ -183,9 +183,10 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	var commit pipeline.Commit
+	var pullRequest *pipeline.SelectedPullRequest
 	switch {
 	case number != 0:
-		commit, err = commitOfPullRequest(ctx, client, number)
+		pullRequest, commit, err = readSelectedPullRequest(ctx, client, number)
 	case ref != "":
 		commit, err = client.Commit(ctx, ref)
 	case selected != "":
@@ -198,7 +199,7 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	read := func(ctx context.Context) (pipeline.Pipeline, error) {
-		return readPipeline(ctx, client, commit)
+		return readPipeline(ctx, client, commit, pullRequest)
 	}
 	if cmd.Bool("watch") {
 		watched, err := newWatch(cmd, read, filter, terminal).Run(ctx)
@@ -262,7 +263,7 @@ func newWatch(cmd *cli.Command, read func(context.Context) (pipeline.Pipeline, e
 	return watch.OutsideTerminal(read, out, errOut)
 }
 
-func readPipeline(ctx context.Context, client *github.Client, commit pipeline.Commit) (pipeline.Pipeline, error) {
+func readPipeline(ctx context.Context, client *github.Client, commit pipeline.Commit, pullRequest *pipeline.SelectedPullRequest) (pipeline.Pipeline, error) {
 	runs, err := client.Runs(ctx, commit.SHA, time.Time{})
 	if err != nil {
 		return pipeline.Pipeline{}, err
@@ -280,7 +281,9 @@ func readPipeline(ctx context.Context, client *github.Client, commit pipeline.Co
 		}
 	}
 
-	return pipeline.New(commit, runs, pushedWith), nil
+	pipelineOfCommit := pipeline.New(commit, runs, pushedWith)
+	pipelineOfCommit.SelectedPullRequest = pullRequest
+	return pipelineOfCommit, nil
 }
 
 func serve(ctx context.Context, cmd *cli.Command) error {

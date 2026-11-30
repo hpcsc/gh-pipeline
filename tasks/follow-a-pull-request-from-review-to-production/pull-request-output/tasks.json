@@ -53,7 +53,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Show the selected pull request in each output of gh pipeline",
       "language": "Go",
       "testable": true,
