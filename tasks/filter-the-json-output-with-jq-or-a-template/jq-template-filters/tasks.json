@@ -30,7 +30,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "End a watch with the filtered text of its last refresh",
       "language": "Go",
       "testable": true,

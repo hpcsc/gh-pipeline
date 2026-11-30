@@ -9,6 +9,7 @@ import (
 )
 
 type jsonOutput struct {
+	filter document.Filter
 	out    io.Writer
 	errOut io.Writer
 }
@@ -24,7 +25,7 @@ func (j jsonOutput) refreshFailed(_ *refresh, err error, at time.Time) {
 }
 
 func (j jsonOutput) end(last *refresh) error {
-	return document.Write(j.out, last.pipeline)
+	return j.filter.Write(j.out, last.pipeline)
 }
 
 func (j jsonOutput) stop(*refresh) error {

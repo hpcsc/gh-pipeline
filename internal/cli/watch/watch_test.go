@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/cli/document"
 	"github.com/hpcsc/gh-pipeline/internal/cli/watch"
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -352,7 +353,7 @@ func TestWatch(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: succeededWithPath}}}
 
-				watching := startWatchAsJSON(t, read)
+				watching := startWatchAsJSON(t, read, document.Filter{})
 
 				synctest.Wait()
 				require.Empty(t, watching.out.String())
@@ -367,7 +368,7 @@ func TestWatch(t *testing.T) {
 				noRun := pipeline.Pipeline{Commit: commit}
 				read := &fakeRead{answers: []readAnswer{{pipeline: noRun}}}
 
-				watching := startWatchAsJSON(t, read)
+				watching := startWatchAsJSON(t, read, document.Filter{})
 
 				require.Equal(t, ending{pipeline: noRun, at: 5 * time.Minute}, watching.waitForEnd(t))
 				require.Equal(t, `{
@@ -389,7 +390,7 @@ func TestWatch(t *testing.T) {
 				pushedWith := pipeline.Pipeline{Commit: commit, PushedWith: &newer}
 				read := &fakeRead{answers: []readAnswer{{pipeline: pipeline.Pipeline{Commit: commit}}, {pipeline: pushedWith}}}
 
-				watching := startWatchAsJSON(t, read)
+				watching := startWatchAsJSON(t, read, document.Filter{})
 
 				require.Equal(t, ending{pipeline: pushedWith, at: 15 * time.Second}, watching.waitForEnd(t))
 				require.Equal(t, `{
@@ -413,7 +414,7 @@ func TestWatch(t *testing.T) {
 				unreachable := errors.New("github.com answered 502: Bad Gateway")
 				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: unreachable}, {pipeline: succeededWithPath}}}
 
-				watching := startWatchAsJSON(t, read)
+				watching := startWatchAsJSON(t, read, document.Filter{})
 
 				synctest.Sleep(15 * time.Second)
 				synctest.Wait()
@@ -427,7 +428,7 @@ func TestWatch(t *testing.T) {
 		t.Run("an interrupt after a refresh that read the pipeline writes no document, and says that the watch stopped before the pipeline ended", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}}}
-				watching := startWatchAsJSON(t, read)
+				watching := startWatchAsJSON(t, read, document.Filter{})
 				synctest.Sleep(20 * time.Second)
 
 				watching.stop()
@@ -445,7 +446,7 @@ func TestWatch(t *testing.T) {
 				notFound := fmt.Errorf("the repository octo-org/payments on github.com %w, or the token cannot read it", github.ErrNotFound)
 				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: notFound}}}
 
-				watching := startWatchAsJSON(t, read)
+				watching := startWatchAsJSON(t, read, document.Filter{})
 
 				ended := watching.waitForEnd(t)
 				require.ErrorIs(t, ended.err, github.ErrNotFound)
@@ -461,9 +462,36 @@ func TestWatch(t *testing.T) {
 				ctx, stop := context.WithCancel(t.Context())
 				defer stop()
 
-				_, err := watch.AsJSON(read.read, closedPipe{}, io.Discard).Run(ctx)
+				_, err := watch.AsJSON(read.read, document.Filter{}, closedPipe{}, io.Discard).Run(ctx)
 
 				require.ErrorIs(t, err, io.ErrClosedPipe)
+			})
+		})
+
+		t.Run("with a jq filter, writes nothing until the pipeline ends, then the filtered text of the pipeline of the last refresh once, with no result line, and gives its caller that pipeline", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: succeededWithPath}}}
+
+				watching := startWatchAsJSON(t, read, jqFilter(t, `.runs[] | "\(.workflowName) \(.status)"`))
+
+				synctest.Wait()
+				require.Empty(t, watching.out.String())
+				require.Equal(t, ending{pipeline: succeededWithPath, at: 15 * time.Second}, watching.waitForEnd(t))
+				require.Equal(t, "CI completed\n", watching.out.String())
+				require.Empty(t, watching.errOut.String())
+			})
+		})
+
+		t.Run("a filter that fails on the document at the end writes nothing, and gives its error to the caller with the pipeline of the last refresh", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {pipeline: succeededWithPath}}}
+
+				watching := startWatchAsJSON(t, read, jqFilter(t, `.commit.sha, .runs.id`))
+
+				ended := watching.waitForEnd(t)
+				require.ErrorContains(t, ended.err, "the jq expression of --jq failed on the document: ")
+				require.Equal(t, succeededWithPath, ended.pipeline)
+				require.Empty(t, watching.out.String())
 			})
 		})
 	})
@@ -861,10 +889,17 @@ func startWatchInTerminal(t *testing.T, read *fakeRead) *watching {
 	return w
 }
 
-func startWatchAsJSON(t *testing.T, read *fakeRead) *watching {
+func startWatchAsJSON(t *testing.T, read *fakeRead, filter document.Filter) *watching {
 	w := &watching{ended: make(chan ending, 1)}
-	w.start(t, watch.AsJSON(read.read, &w.out, &w.errOut))
+	w.start(t, watch.AsJSON(read.read, filter, &w.out, &w.errOut))
 	return w
+}
+
+func jqFilter(t *testing.T, expression string) document.Filter {
+	t.Helper()
+	filter, err := document.JQFilter(expression, nil)
+	require.NoError(t, err)
+	return filter
 }
 
 func (w *watching) start(t *testing.T, running *watch.Watch) {

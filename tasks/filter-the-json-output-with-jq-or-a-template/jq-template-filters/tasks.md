@@ -161,17 +161,17 @@ filter that its caller gives, once, when the pipeline ends. With a filter that h
 watch writes the whole document, as it does now.
 
 **Acceptance Criteria:**
-- [ ] The watch with the JSON output takes a filter from its caller. With a filter that has no expression and no
+- [x] The watch with the JSON output takes a filter from its caller. With a filter that has no expression and no
   template, each test of the group `output as JSON` of `TestWatch` passes with only the change of the call.
-- [ ] With a jq filter, the watch writes nothing to its output before the pipeline ends, then the filtered text of the
+- [x] With a jq filter, the watch writes nothing to its output before the pipeline ends, then the filtered text of the
   pipeline of the last refresh once, with no result line, and gives its caller that pipeline.
-- [ ] With a template filter, the watch writes the text of the template over the pipeline of the last refresh once,
+- [x] With a template filter, the watch writes the text of the template over the pipeline of the last refresh once,
   at the end.
-- [ ] A filter that fails on the document at the end gives its error to the caller of the watch, and the watch writes
+- [x] A filter that fails on the document at the end gives its error to the caller of the watch, and the watch writes
   nothing to its output.
-- [ ] A watch with a filter that stops at an interrupt or at an answer of GitHub that ends it writes nothing to its
+- [x] A watch with a filter that stops at an interrupt or at an answer of GitHub that ends it writes nothing to its
   output.
-- [ ] `internal/cli/root.go` gives the watch a filter with no expression and no template, so `gh pipeline --watch
+- [x] `internal/cli/root.go` gives the watch a filter with no expression and no template, so `gh pipeline --watch
   --json` prints the whole document as before, and the `--watch` tests of `TestRun` pass with no change.
 
 **Affected Files/Modules:**

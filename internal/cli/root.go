@@ -189,7 +189,7 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 func newWatch(cmd *cli.Command, read func(context.Context) (pipeline.Pipeline, error)) *watch.Watch {
 	out, errOut := cmd.Root().Writer, cmd.Root().ErrWriter
 	if cmd.Bool("json") {
-		return watch.AsJSON(read, out, errOut)
+		return watch.AsJSON(read, document.Filter{}, out, errOut)
 	}
 	file, isFile := out.(*os.File)
 	if os.Getenv("GH_FORCE_TTY") != "" || isFile && term.IsTerminal(file) {
