@@ -243,18 +243,18 @@ that is not the order of the run.
 order of the workflow file. The `after` parts of the lines of one run stand in one column.
 
 **Acceptance Criteria:**
-- [ ] A job that needs build shows `after build` after its run time, its wait and its environment:
+- [x] A job that needs build shows `after build` after its run time, its wait and its environment:
   `    2 ✓ test   1m 43s  after build`.
-- [ ] A job with more than one need shows them in the order of the file, with a comma and a space between them:
+- [x] A job with more than one need shows them in the order of the file, with a comma and a space between them:
   `after test, lint`.
-- [ ] The `after` parts of the lines of one run are in one column: a line with no wait or no environment fills those
+- [x] The `after` parts of the lines of one run are in one column: a line with no wait or no environment fills those
   columns with spaces when an `after` follows, and environments with characters two columns wide line up.
-- [ ] A line with no needs, and every line of a run with no YAML key, ends at its last part, with no space after it.
-- [ ] Every job of one job group shows the same `after`.
-- [ ] A need of a key with no job in the run shows too, as the file names it.
-- [ ] The `after` part leaves out the control characters of a need, because the content of a workflow file reaches
+- [x] A line with no needs, and every line of a run with no YAML key, ends at its last part, with no space after it.
+- [x] Every job of one job group shows the same `after`.
+- [x] A need of a key with no job in the run shows too, as the file names it.
+- [x] The `after` part leaves out the control characters of a need, because the content of a workflow file reaches
   the CLI with no sanitizing.
-- [ ] The tests of `TestRun` expect the needs, for example `        2 ✓ staging     5m 22s  after gate` and
+- [x] The tests of `TestRun` expect the needs, for example `        2 ✓ staging     5m 22s  after gate` and
   `        3 ✗ production  1h 01m  after staging` in the Deploy of `runs.json`.
 
 **Affected Files/Modules:**

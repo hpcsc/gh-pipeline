@@ -100,10 +100,14 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 	slices.SortStableFunc(groups, func(a, b pipeline.JobGroup) int { return cmp.Compare(a.Stage, b.Stage) })
 	showsStages := slices.ContainsFunc(groups, func(group pipeline.JobGroup) bool { return group.YAMLJob != nil })
 
-	var stageNumbers, icons, names, runTimes, waits, environments []string
-	var stageNumberWidth, nameWidth, runTimeWidth, waitWidth int
+	var stageNumbers, icons, names, runTimes, waits, environments, afters []string
+	var stageNumberWidth, nameWidth, runTimeWidth, waitWidth, environmentWidth int
 	previousStage := 0
 	for _, group := range groups {
+		after := ""
+		if needs := group.Needs(); len(needs) > 0 {
+			after = "  after " + withoutControlCharacters(strings.Join(needs, ", "))
+		}
 		for _, job := range group.Jobs {
 			stageNumber := ""
 			if group.Stage != previousStage {
@@ -123,10 +127,12 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 			runTimes = append(runTimes, runTime)
 			waits = append(waits, wait)
 			environments = append(environments, environment)
+			afters = append(afters, after)
 			stageNumberWidth = max(stageNumberWidth, len(stageNumber))
 			nameWidth = max(nameWidth, uniseg.StringWidth(name))
 			runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTime))
 			waitWidth = max(waitWidth, len(wait))
+			environmentWidth = max(environmentWidth, uniseg.StringWidth(environment))
 		}
 	}
 
@@ -138,11 +144,14 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 			stageNumber = fmt.Sprintf("%*s ", stageNumberWidth, stageNumbers[i])
 		}
 		padding := strings.Repeat(" ", nameWidth-uniseg.StringWidth(names[i]))
-		wait := waits[i]
-		if environments[i] != "" {
+		wait, environment := waits[i], environments[i]
+		if environment != "" || afters[i] != "" {
 			wait += strings.Repeat(" ", waitWidth-len(wait))
 		}
-		fmt.Fprintf(&lines, "%s%s%s %s%s  %*s%s%s\n", indent, stageNumber, icons[i], names[i], padding, runTimeWidth, runTimes[i], wait, environments[i])
+		if afters[i] != "" {
+			environment += strings.Repeat(" ", environmentWidth-uniseg.StringWidth(environment))
+		}
+		fmt.Fprintf(&lines, "%s%s%s %s%s  %*s%s%s%s\n", indent, stageNumber, icons[i], names[i], padding, runTimeWidth, runTimes[i], wait, environment, afters[i])
 	}
 	return lines.String()
 }
