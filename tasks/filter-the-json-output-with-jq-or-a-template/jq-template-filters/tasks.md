@@ -90,35 +90,35 @@ over the document with the template functions of `gh`. An expression or a templa
 the filter is made, before any write, so that the command can refuse it before it reads GitHub.
 
 **Acceptance Criteria:**
-- [ ] A filter with no expression and no template writes the same bytes as `document.Write` for the same pipeline.
+- [x] A filter with no expression and no template writes the same bytes as `document.Write` for the same pipeline.
   The test compares the two outputs, not a literal document.
-- [ ] A jq filter writes what the jq package of go-gh gives from the document: a string, a number, a boolean or null
+- [x] A jq filter writes what the jq package of go-gh gives from the document: a string, a number, a boolean or null
   at the top level is raw text on its own line, as `jq -r` writes it, and each other value is JSON on its own line.
   `.runs[] | select(.workflowName == "Deploy") | .conclusion` writes the conclusion of each Deploy run, and
   `.runs[0].id` writes the full ID of the run.
-- [ ] With a terminal, each JSON value of a jq filter is indented with two spaces, and colored when the terminal shows
+- [x] With a terminal, each JSON value of a jq filter is indented with two spaces, and colored when the terminal shows
   color. With no terminal, each JSON value is on one line with no color.
-- [ ] A template filter writes the text of the Go template over the document, with the functions that the template
+- [x] A template filter writes the text of the Go template over the document, with the functions that the template
   package of go-gh gives, as `gh` does: `tablerow`, `tablerender`, `timeago`, `timefmt`, `truncate`, `hyperlink`,
   `color`, `autocolor`, `join`, `pluck`, and the functions of sprig that go-gh adds. A table that `tablerow` starts and
   the template does not render is written at the end. `{{range .runs}}{{tablerow .workflowName .id}}{{end}}` writes the
   full ID of each run.
-- [ ] A template gets the width of the terminal, or 80 with no terminal, so `tablerow` and `truncate` fit that width.
+- [x] A template gets the width of the terminal, or 80 with no terminal, so `tablerow` and `truncate` fit that width.
   `autocolor` colors only when the terminal shows color.
-- [ ] `timeago` counts from the time of the write, also when the filter was made two hours before the write.
-- [ ] An expression that gojq cannot parse or compile, such as `.runs[` or `nosuch(1)`, is refused when the filter is
+- [x] `timeago` counts from the time of the write, also when the filter was made two hours before the write.
+- [x] An expression that gojq cannot parse or compile, such as `.runs[` or `nosuch(1)`, is refused when the filter is
   made, with an error that starts `the jq expression of --jq is not valid: ` and holds the error of gojq. A template
   that does not parse, such as `{{.runs` or `{{nosuch}}`, is refused with an error that starts
   `the template of --template is not valid: ` and holds the error of the parse.
-- [ ] A valid expression that gives an error only on some documents, such as `.runs[0].jobs[]`, is not refused when
+- [x] A valid expression that gives an error only on some documents, such as `.runs[0].jobs[]`, is not refused when
   the filter is made.
-- [ ] An expression or a template that fails on the document, such as `.runs.id` or `{{.runs.id}}`, writes nothing to
+- [x] An expression or a template that fails on the document, such as `.runs.id` or `{{.runs.id}}`, writes nothing to
   the writer, and gives an error that starts `the jq expression of --jq failed on the document: ` or
   `the template of --template failed on the document: `, with the error of jq or of the template.
-- [ ] The expression and the template read the document with each control character of a value as caret text, as the
+- [x] The expression and the template read the document with each control character of a value as caret text, as the
   HTTP client of `gh` gives the text of an API answer: a job whose environment holds ESC gives `^[` in its place, from
   `.runs[0].jobs[0].environment` and from a template that writes the environment.
-- [ ] A writer that fails gives its error.
+- [x] A writer that fails gives its error.
 
 **Affected Files/Modules:**
 - `internal/cli/document/filter.go` — new: the filter, the terminal that it writes for, and the two functions that

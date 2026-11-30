@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Filter the JSON document with a jq expression or a Go template",
       "language": "Go",
       "testable": true,
