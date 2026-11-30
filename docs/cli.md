@@ -307,7 +307,8 @@ GitHub has no workflow run for this commit yet.
   - GitHub lists at most 1,000 runs for this search. When more runs are in that time, the command does not find the
     newer commit.
 
-A ref is a full or a short SHA, a branch or a tag:
+A ref is a full or a short SHA, a branch or a tag. In place of a ref, the command also takes the URL of a pull
+request, as [The Pipeline of a Pull Request](#the-pipeline-of-a-pull-request) tells:
 
 ```shell
 gh pipeline -R cli/cli 44ee177    # a short SHA
@@ -316,6 +317,7 @@ gh pipeline -R cli/cli v2.60.0    # a tag
 gh pipeline -R cli/cli            # no ref: the newest commit of the default branch of cli/cli
 gh pipeline main                  # a branch of the repository of the local clone
 gh pipeline                       # no ref: the commit at HEAD of the local clone
+gh pipeline https://github.com/cli/cli/pull/15173   # the URL of a pull request: the commit of the pull request
 ```
 
 - The repository is that of the local clone, which the command finds as other `gh` commands do. `-R` (long form
@@ -329,7 +331,7 @@ gh pipeline                       # no ref: the commit at HEAD of the local clon
   `gh auth login --hostname <host>`.
 - A failure prints a message to the standard error, and the exit status is 1. The message names the cause: a ref
   that names no commit, a repository that does not exist or that the token cannot read, a commit at `HEAD` that is
-  not on GitHub yet, or a rate limit, with the time when the limit resets.
+  not on GitHub yet, a pull request that does not exist, or a rate limit, with the time when the limit resets.
 
 ### Other Runs on This SHA
 
@@ -361,6 +363,81 @@ GitHub runs these events on the newest commit of the default branch, not on the 
 - A commit with no other runs prints no such list.
 - A commit whose only runs are other runs prints `GitHub has no workflow run for this commit yet.`, and then the
   list. The command does not search for a newer commit of its push.
+
+### The Pipeline of a Pull Request
+
+```shell
+gh pipeline --pr <number> [-R [HOST/]OWNER/REPO] [--watch] [--json] [--jq <expression> | --template <template>]
+gh pipeline <URL of a pull request> [--watch] [--json] [--jq <expression> | --template <template>]
+```
+
+`--pr` and the URL of a pull request select a pull request. The command prints the pipeline of the commit of the
+pull request:
+
+| The pull request | The commit |
+| --- | --- |
+| Open, also as a draft | Its newest head commit. GitHub runs the `pull_request` events of the pull request on this commit. |
+| Merged | The commit that the merge put on the base branch of the pull request: a merge commit, a squash commit or the last commit of a rebase. The deploys after the merge run on this commit. |
+| Closed with no merge | Its last head commit |
+
+```shell
+$ gh pipeline --pr 54
+3f2a1c9  Add a retry to the payment client
+
+✓ CI  [pull_request]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433642
+    ✓ build  2m 49s
+    ✓ test   1m 43s
+```
+
+```shell
+gh pipeline --pr 54                                           # pull request 54 of the repository of the local clone
+gh pipeline -R cli/cli --pr 15173                             # pull request 15173 of cli/cli
+gh pipeline https://github.com/cli/cli/pull/15173             # the same pull request, from its URL
+gh pipeline https://github.com/cli/cli/pull/15173/files       # the URL of a tab of the pull request
+gh pipeline https://ghe.example.com/octo-org/payments/pull/54 # a pull request on a GitHub Enterprise Server
+```
+
+- The command reads the pull request with one call, `GET /repos/{owner}/{repo}/pulls/{number}`, before it reads the
+  commit. Then it reads the pipeline of that commit as it does for a ref.
+- The output of a pull request is the output of its commit, with the same bytes as for a ref of that commit: the
+  text, the JSON document and the watch name no pull request.
+- `--pr` reads the pull request in the repository of the local clone, of `-R` or of `GH_REPO`. With `-R` or
+  `GH_REPO`, `--pr` does not read the default branch of the repository.
+- The URL selects the repository and the host that it names, as `gh pr view <URL>` does. They win over the repository
+  of the local clone, `-R` and `GH_REPO`, so outside a local clone the URL needs no `-R`. The command sends each request
+  only to the host of the URL, with the token that `gh` holds for that host. A host in capitals or a subdomain of
+  `github.com` is `github.com`.
+- The host of a URL must be a host that `gh` knows: a host of `gh auth login`, the host of `GH_HOST`, or `github.com`
+  when `GH_TOKEN` or `GITHUB_TOKEN` is set. `gh` gives `GH_ENTERPRISE_TOKEN` to every host that is not `github.com`,
+  and without this rule a pasted URL on another host gets that token. The command refuses such a URL before any
+  request.
+- The form of the URL is `https://HOST/OWNER/REPO/pull/NUMBER`, and the command also takes `http://`. The URL can have
+  more after the number, such as `/files`, `?w=1` or `#issuecomment-1`.
+- An argument that starts with `http://` or `https://` is a URL, because a ref cannot hold a colon. Another argument
+  is a ref. A ref that names a branch stays a branch, also when the branch has a pull request.
+- The command does not take `#54`, because bash reads an unquoted `#` as the start of a comment.
+- A pull request from a fork has its head commit and its runs in the repository of the pull request. The command
+  sends no request for the repository of the fork.
+- `--pr` and the URL work with `--json`, `--jq`, `--template` and `--watch`. The command reads the pull request and its
+  commit one time, at the start. The watch keeps that commit: a push to the pull request or its merge during the watch
+  does not move the watch to another commit.
+- A pull request costs one call more than a ref of its commit. With `--watch`, the command reads the pull request
+  only at the start, and each refresh costs the calls of a ref.
+
+Each refusal prints its message to the standard error and nothing to the standard output, and the exit status is 1:
+
+| Input | Message | Reads GitHub |
+| --- | --- | --- |
+| `--pr` together with a ref or a URL | `the command takes a ref, the URL of a pull request or --pr: give only one of them` | No |
+| `--pr 0` or a negative number | `the number of a pull request is 1 or more, not 0` | No |
+| `--pr` with a value that is not a number, such as `#54` | The usage error of the flag, `invalid value "#54" for flag -pr`, and the help of the command on the standard output | No |
+| A URL that names no pull request, such as the URL of an issue, of a commit or of a repository, `/pull/` with no number or with a number below 1, or an owner or a name with a character that GitHub does not allow there | `<URL> is not the URL of a pull request: give a URL in the form https://HOST/OWNER/REPO/pull/NUMBER, or a ref` | No |
+| A URL on a host that `gh` does not know | `the URL <URL> names the host <host>, which gh does not know, so the command sends it no token: run gh auth login --hostname <host>` | No |
+| A number that GitHub answers with 404 | `the pull request #54 does not exist in the repository octo-org/payments on github.com, or the token cannot read the repository` | Yes |
+
+GitHub answers 404 for a number that names no pull request, for the number of an issue, and for a repository that
+the token cannot read. The command makes no second call to tell them apart. A rate limit, a token that GitHub
+refuses and an answer 403 give the same messages as for a ref.
 
 ### Watch a Commit
 

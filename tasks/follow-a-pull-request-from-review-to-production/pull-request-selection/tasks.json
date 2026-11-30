@@ -97,7 +97,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Document the pipeline of a pull request",
       "language": "Markdown",
       "testable": false,

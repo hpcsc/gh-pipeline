@@ -301,16 +301,16 @@ host only the token that gh holds for that host.
 of a pull request closed with no merge, the repository of a URL, and the read of one pull request.
 
 **Acceptance Criteria:**
-- [ ] `docs/cli.md` has a section "The Pipeline of a Pull Request" after "Other Runs on This SHA" and before "Watch a
+- [x] `docs/cli.md` has a section "The Pipeline of a Pull Request" after "Other Runs on This SHA" and before "Watch a
   Commit", with its own synopsis for `--pr <number>` and for the URL. It says which commit the command shows before
   the merge, after the merge and after a close with no merge; that the command reads the pull request with one call
   before the commit; that the repository and the host of a URL win over the local clone, `-R` and `GH_REPO`; that
   `--pr` works with `--json` and `--watch`, and that a watch keeps the commit that it selected at its start; each
   refusal and its message; and that the command does not take `#54`.
-- [ ] The section says that the output of a pull request is the output of its commit, and names no pull request.
-- [ ] The list of refs (`docs/cli.md:311-331`) names the URL of a pull request, with an example. The synopses of
+- [x] The section says that the output of a pull request is the output of its commit, and names no pull request.
+- [x] The list of refs (`docs/cli.md:311-331`) names the URL of a pull request, with an example. The synopses of
   "The Pipeline of a Commit" (`:19`) and "Watch a Commit" (`:368`) do not change.
-- [ ] `docs/design.md` "The CLI" (`:211-215`) says that a pull request closed with no merge gives its last head
+- [x] `docs/design.md` "The CLI" (`:211-215`) says that a pull request closed with no merge gives its last head
   commit, and that a URL selects the repository that it names. "The Data From GitHub" (`:39-62`) has a row for a pull
   request by its number, `GET /repos/{owner}/{repo}/pulls/{number}`, with the webhook `pull_request`.
 

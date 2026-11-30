@@ -56,6 +56,7 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | The runs of an event since a time, for the branches of the runs | `GET /repos/{owner}/{repo}/actions/runs?event={event}&created=>={time}` | `workflow_run` |
 | The commits behind the branch of a deploy | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | `push`, which moves the branch |
 | The open pull requests | `GET /repos/{owner}/{repo}/pulls` | `pull_request` |
+| A pull request, by its number | `GET /repos/{owner}/{repo}/pulls/{number}` | `pull_request` |
 
 The CLI uses only the REST API. For one commit with 6 runs of 5 workflows, it makes about 13 calls, and one more for
 each reusable workflow that the jobs call, at most 20. That is far below the limit of 5,000 calls each hour for the
@@ -205,14 +206,18 @@ or 403 for a policy of the organization, and the job shows no environment.
 ## The CLI
 
 ```
-gh pipeline [ref | --pr <number>] [--watch] [--json] [--jq <expression> | --template <template>]
+gh pipeline [ref | <URL of a pull request> | --pr <number>] [--watch] [--json] [--jq <expression> | --template <template>]
 ```
 
-- `ref` is a SHA, a branch, a tag, or the URL of a pull request. Without it, the CLI uses `HEAD` of the local
-  repository. `--pr` takes the number of a pull request. The CLI does not take `#54`, because bash reads an
-  unquoted `#` as the start of a comment.
+- A ref is a SHA, a branch or a tag. Without a ref, a URL or `--pr`, the CLI uses `HEAD` of the local repository.
+  `--pr` takes the number of a pull request. The CLI does not take `#54`, because bash reads an unquoted `#` as the
+  start of a comment.
+- The URL of a pull request selects the repository and the host that it names, over the local clone, `-R` and
+  `GH_REPO`. The host must be a host that `gh` knows, because `gh` gives `GH_ENTERPRISE_TOKEN` to every host that is
+  not `github.com`. `--pr` reads the pull request in the repository of the local clone, of `-R` or of `GH_REPO`.
 - Before the merge, a pull request gives its newest head commit. After the merge, it gives the commit that the
-  merge put on the base branch of the pull request, and the output names both commits.
+  merge put on the base branch of the pull request, and the output names both commits. A pull request closed with no
+  merge gives its last head commit.
 - The CLI uses [go-gh](https://github.com/cli/go-gh) for the host and the token of the `gh` session, so it works
   with GitHub Enterprise Server too. It gives the HTTP client of go-gh to go-github.
 - The CLI keeps each parsed workflow file in the cache folder of the user, by the SHA of the file.
