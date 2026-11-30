@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1605,6 +1606,212 @@ jobs:
 			require.Empty(t, stderr)
 			require.JSONEq(t, pushedWithDocument, stdout)
 		})
+
+		t.Run("filter", func(t *testing.T) {
+			const indentedCommit = `{
+  "sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b",
+  "subject": "Add a retry to the payment client"
+}
+`
+			threeSHAs := "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b 3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"
+			const threeSHAsTemplate = `{{tablerow (printf "%s %s %s" .commit.sha .commit.sha .commit.sha)}}`
+			answerRunsOfMain := func(t *testing.T) *fakeGitHub {
+				return newFakeGitHub(t).
+					answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+					answerRuns("api.github.com", "/repos/octo-org/payments")
+			}
+
+			t.Run("--help lists --jq with the short name -q and --template with the short name -t, each of which needs --json", func(t *testing.T) {
+				code, stdout, stderr := run(t, "--help")
+
+				require.Equal(t, 0, code, stderr)
+				require.Regexp(t, `--jq string, -q string\s+filter the JSON document with a jq expression; needs --json\n`, stdout)
+				require.Regexp(t, `--template string, -t string\s+format the JSON document with a Go template; needs --json\n`, stdout)
+			})
+
+			t.Run("--jq prints what the expression gives from the document, nothing to the standard error, and exits with 0", func(t *testing.T) {
+				answerRunsOfMain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--json", "--jq", `.runs[] | select(.workflowName == "Deploy") | .upstream.rule`, "main")
+
+				require.Equal(t, 0, code, stderr)
+				require.Empty(t, stderr)
+				require.Equal(t, "derived\n", stdout)
+			})
+
+			t.Run("--template prints the text of the template over the document, with the full ID of each run from tablerow, nothing to the standard error, and exits with 0", func(t *testing.T) {
+				answerRunsOfMain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--json", "--template", `{{range .runs}}{{tablerow .workflowName (or .conclusion .status) .id}}{{end}}`, "main")
+
+				require.Equal(t, 0, code, stderr)
+				require.Empty(t, stderr)
+				require.Equal(t, "CI       success    30433642\n"+
+					"CodeQL   cancelled  30433644\n"+
+					"Deploy   failure    30433650\n"+
+					"Notify   skipped    30433677\n"+
+					"Release  queued     30433681\n", stdout)
+			})
+
+			refusals := []struct {
+				name    string
+				args    []string
+				message string
+			}{
+				{name: "--jq with no --json", args: []string{"--jq", ".runs[0].id"}, message: "--jq filters the JSON document, so it needs --json"},
+				{name: "--template with no --json", args: []string{"--template", "{{.commit.sha}}"}, message: "--template formats the JSON document, so it needs --json"},
+				{name: "--watch --jq with no --json", args: []string{"--watch", "--jq", ".runs[0].id"}, message: "--jq filters the JSON document, so it needs --json"},
+				{name: "--watch --template with no --json", args: []string{"--watch", "--template", "{{.commit.sha}}"}, message: "--template formats the JSON document, so it needs --json"},
+				{name: "--jq and --template with no --json", args: []string{"--template", "{{.commit.sha}}", "--jq", ".runs[0].id"}, message: "--jq filters the JSON document, so it needs --json"},
+				{name: "--jq and --template with --json", args: []string{"--json", "--jq", ".runs[0].id", "--template", "{{.commit.sha}}"}, message: "give --jq or --template, not both"},
+				{name: "an expression that gojq cannot parse", args: []string{"--json", "--jq", ".runs["}, message: "the jq expression of --jq is not valid: "},
+				{name: "a template that does not parse", args: []string{"--json", "--template", "{{.runs"}, message: "the template of --template is not valid: "},
+				{name: "an expression that gojq cannot compile, with --watch", args: []string{"--watch", "--json", "--jq", "nosuch(1)"}, message: "the jq expression of --jq is not valid: "},
+				{name: "a template that names a function that does not exist, with --watch", args: []string{"--watch", "--json", "--template", "{{nosuch}}"}, message: "the template of --template is not valid: "},
+			}
+			for _, refusal := range refusals {
+				t.Run(refusal.name+" prints its message to the standard error, nothing to the standard output, exits with 1, and sends no request to GitHub", func(t *testing.T) {
+					gitHub := answerRunsOfMain(t)
+					useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+					code, stdout, stderr := run(t, append(refusal.args, "main")...)
+
+					require.Equal(t, 1, code)
+					require.Empty(t, stdout)
+					require.True(t, strings.HasPrefix(stderr, refusal.message), stderr)
+					require.Empty(t, gitHub.requests())
+				})
+			}
+
+			t.Run("an expression that fails on the document prints its message to the standard error, nothing to the standard output, and exits with 1", func(t *testing.T) {
+				answerRunsOfMain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--json", "--jq", ".commit.sha, .runs.id", "main")
+
+				require.Equal(t, 1, code)
+				require.Empty(t, stdout)
+				require.True(t, strings.HasPrefix(stderr, "the jq expression of --jq failed on the document: "), stderr)
+			})
+
+			t.Run("outside a terminal, a JSON value of --jq is on one line with no color", func(t *testing.T) {
+				answerRunsOfMain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--json", "--jq", ".commit", "main")
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, `{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","subject":"Add a retry to the payment client"}`+"\n", stdout)
+			})
+
+			t.Run("a file that a terminal does not hold, with no GH_FORCE_TTY, is not a terminal, so a JSON value of --jq is on one line with no color", func(t *testing.T) {
+				answerRunsOfMain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+				out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+				require.NoError(t, err)
+				defer func() { require.NoError(t, out.Close()) }()
+				var stderr bytes.Buffer
+
+				code := cli.Run(context.Background(), []string{"gh-pipeline", "--json", "--jq", ".commit", "main"}, out, &stderr)
+
+				require.Equal(t, 0, code, stderr.String())
+				written, err := os.ReadFile(out.Name())
+				require.NoError(t, err)
+				require.Equal(t, `{"sha":"3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b","subject":"Add a retry to the payment client"}`+"\n", string(written))
+			})
+
+			t.Run("with GH_FORCE_TTY, a JSON value of --jq is indented with two spaces and colored", func(t *testing.T) {
+				answerRunsOfMain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1"})
+
+				code, stdout, stderr := run(t, "--json", "--jq", ".commit", "main")
+
+				require.Equal(t, 0, code, stderr)
+				require.Contains(t, stdout, "\x1b[")
+				require.Equal(t, indentedCommit, regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(stdout, ""))
+			})
+
+			for _, noColor := range []struct{ name, value string }{{name: "NO_COLOR", value: "1"}, {name: "CLICOLOR", value: "0"}} {
+				t.Run(fmt.Sprintf("with GH_FORCE_TTY and %s=%s, a JSON value of --jq is indented with two spaces and has no color", noColor.name, noColor.value), func(t *testing.T) {
+					answerRunsOfMain(t)
+					useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1", noColor.name: noColor.value})
+
+					code, stdout, stderr := run(t, "--json", "--jq", ".commit", "main")
+
+					require.Equal(t, 0, code, stderr)
+					require.Equal(t, indentedCommit, stdout)
+				})
+			}
+
+			t.Run("outside a terminal, a template gets the width 80", func(t *testing.T) {
+				answerRunsOfMain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--json", "--template", threeSHAsTemplate, "main")
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, threeSHAs[:77]+"...\n", stdout)
+			})
+
+			t.Run("with GH_FORCE_TTY=30, a template gets the width 30", func(t *testing.T) {
+				answerRunsOfMain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "30"})
+
+				code, stdout, stderr := run(t, "--json", "--template", threeSHAsTemplate, "main")
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, threeSHAs[:27]+"...\n", stdout)
+			})
+
+			t.Run("with --watch outside a terminal, --jq prints the filtered text of the last refresh once, with no result line and nothing to the standard error, and exits with 1 for the failed Deploy", func(t *testing.T) {
+				answerChain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--watch", "--json", "--jq", `.runs[] | "\(.workflowName) \(.conclusion)"`, "main")
+
+				require.Equal(t, 1, code)
+				require.Empty(t, stderr)
+				require.Equal(t, "CI success\nDeploy failure\nNotify skipped\n", stdout)
+			})
+
+			t.Run("with --watch outside a terminal, --jq over a pipeline whose runs all passed or were skipped prints the filtered text and exits with 0", func(t *testing.T) {
+				newFakeGitHub(t).
+					answer("api.github.com", "/repos/octo-org/payments/commits/main", http.StatusOK, commitBody, nil).
+					answerRuns("api.github.com", "/repos/octo-org/payments").
+					answer("api.github.com", "/repos/octo-org/payments/actions/runs", http.StatusOK, readBody(t, "runs_that_passed.json"), nil)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--watch", "--json", "--jq", `.runs[] | "\(.workflowName) \(.conclusion)"`, "main")
+
+				require.Equal(t, 0, code, stderr)
+				require.Empty(t, stderr)
+				require.Equal(t, "CI success\nNotify skipped\n", stdout)
+			})
+
+			t.Run("with --watch, an expression that fails on the document prints its message to the standard error at the end, nothing to the standard output, and exits with 1", func(t *testing.T) {
+				answerChain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--watch", "--json", "--jq", ".commit.sha, .runs.id", "main")
+
+				require.Equal(t, 1, code)
+				require.Empty(t, stdout)
+				require.True(t, strings.HasPrefix(stderr, "the jq expression of --jq failed on the document: "), stderr)
+			})
+
+			t.Run("with --watch, --template prints the text of the template once, at the end", func(t *testing.T) {
+				answerChain(t)
+				useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token"})
+
+				code, stdout, stderr := run(t, "--watch", "--json", "--template", `{{range .runs}}{{tablerow .workflowName .conclusion}}{{end}}`, "main")
+
+				require.Equal(t, 1, code)
+				require.Empty(t, stderr)
+				require.Equal(t, "CI      success\nDeploy  failure\nNotify  skipped\n", stdout)
+			})
+		})
 	})
 
 	t.Run("serve", func(t *testing.T) {
@@ -2543,7 +2750,7 @@ func freeAddress(t *testing.T) string {
 }
 
 func useSession(t *testing.T, env map[string]string) {
-	for _, name := range []string{"GH_HOST", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_DEBUG", "GH_FORCE_TTY"} {
+	for _, name := range []string{"GH_HOST", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_DEBUG", "GH_FORCE_TTY", "NO_COLOR", "CLICOLOR"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("GH_PATH", filepath.Join(t.TempDir(), "no-gh"))

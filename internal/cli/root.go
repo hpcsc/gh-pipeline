@@ -64,6 +64,16 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 				Name:  "json",
 				Usage: "print the pipeline as one JSON document; with --watch, print it once when the pipeline ends",
 			},
+			&cli.StringFlag{
+				Name:    "jq",
+				Aliases: []string{"q"},
+				Usage:   "filter the JSON document with a jq expression; needs --json",
+			},
+			&cli.StringFlag{
+				Name:    "template",
+				Aliases: []string{"t"},
+				Usage:   "format the JSON document with a Go template; needs --json",
+			},
 		},
 		Arguments: []cli.Argument{
 			&cli.StringArg{Name: "ref"},
@@ -132,6 +142,12 @@ func newVersionCommand() *cli.Command {
 }
 
 func printPipeline(ctx context.Context, cmd *cli.Command) error {
+	terminal := terminalOf(cmd.Root().Writer)
+	filter, err := newFilter(cmd, terminal)
+	if err != nil {
+		return err
+	}
+
 	selected := cmd.String("repo")
 	repo, err := findRepository(selected)
 	if err != nil {
@@ -166,7 +182,7 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return readPipeline(ctx, client, commit)
 	}
 	if cmd.Bool("watch") {
-		watched, err := newWatch(cmd, read).Run(ctx)
+		watched, err := newWatch(cmd, read, filter, terminal).Run(ctx)
 		if err != nil {
 			return err
 		}
@@ -181,18 +197,47 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	if cmd.Bool("json") {
-		return document.Write(cmd.Root().Writer, pipelineOfCommit)
+		return filter.Write(cmd.Root().Writer, pipelineOfCommit)
 	}
 	return text.Write(cmd.Root().Writer, pipelineOfCommit, time.Now())
 }
 
-func newWatch(cmd *cli.Command, read func(context.Context) (pipeline.Pipeline, error)) *watch.Watch {
+func newFilter(cmd *cli.Command, terminal *document.Terminal) (document.Filter, error) {
+	jq, template := cmd.IsSet("jq"), cmd.IsSet("template")
+	switch {
+	case jq && !cmd.Bool("json"):
+		return document.Filter{}, errors.New("--jq filters the JSON document, so it needs --json")
+	case template && !cmd.Bool("json"):
+		return document.Filter{}, errors.New("--template formats the JSON document, so it needs --json")
+	case jq && template:
+		return document.Filter{}, errors.New("give --jq or --template, not both")
+	case jq:
+		return document.JQFilter(cmd.String("jq"), terminal)
+	case template:
+		return document.TemplateFilter(cmd.String("template"), terminal)
+	default:
+		return document.Filter{}, nil
+	}
+}
+
+func terminalOf(out io.Writer) *document.Terminal {
+	file, isFile := out.(*os.File)
+	if os.Getenv("GH_FORCE_TTY") == "" && !(isFile && term.IsTerminal(file)) {
+		return nil
+	}
+	width, _, err := term.FromEnv().Size()
+	if err != nil {
+		width = 80
+	}
+	return &document.Terminal{Width: width, Color: !term.IsColorDisabled()}
+}
+
+func newWatch(cmd *cli.Command, read func(context.Context) (pipeline.Pipeline, error), filter document.Filter, terminal *document.Terminal) *watch.Watch {
 	out, errOut := cmd.Root().Writer, cmd.Root().ErrWriter
 	if cmd.Bool("json") {
-		return watch.AsJSON(read, document.Filter{}, out, errOut)
+		return watch.AsJSON(read, filter, out, errOut)
 	}
-	file, isFile := out.(*os.File)
-	if os.Getenv("GH_FORCE_TTY") != "" || isFile && term.IsTerminal(file) {
+	if terminal != nil {
 		return watch.InTerminal(read, out)
 	}
 	return watch.OutsideTerminal(read, out, errOut)

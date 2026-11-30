@@ -55,7 +55,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Print the filtered document with --jq or --template",
       "language": "Go",
       "testable": true,

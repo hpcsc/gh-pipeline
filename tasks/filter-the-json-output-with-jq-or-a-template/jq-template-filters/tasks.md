@@ -210,37 +210,37 @@ prints that text once, when the pipeline ends. Each flag needs `--json`, and the
 checks the flags, the expression and the template before it reads GitHub.
 
 **Acceptance Criteria:**
-- [ ] `--help` lists `--jq` with the short name `-q` and `--template` with the short name `-t`, each with a usage that
+- [x] `--help` lists `--jq` with the short name `-q` and `--template` with the short name `-t`, each with a usage that
   says that it filters or formats the JSON document and needs `--json`.
-- [ ] `gh pipeline --json --jq '.runs[] | select(.workflowName == "Deploy") | .upstream.rule' main` with the runs of
+- [x] `gh pipeline --json --jq '.runs[] | select(.workflowName == "Deploy") | .upstream.rule' main` with the runs of
   `testdata/runs.json` prints `derived` and a newline, nothing to the standard error, and exits with 0.
-- [ ] `gh pipeline --json --template` with a template that writes the workflow name and the conclusion of each run,
+- [x] `gh pipeline --json --template` with a template that writes the workflow name and the conclusion of each run,
   over the same runs, prints one line for each run, nothing to the standard error, and exits with 0.
-- [ ] `--jq` with no `--json` prints `--jq filters the JSON document, so it needs --json` to the standard error,
+- [x] `--jq` with no `--json` prints `--jq filters the JSON document, so it needs --json` to the standard error,
   nothing to the standard output, exits with 1, and sends no request to GitHub. `--template` with no `--json` prints
   `--template formats the JSON document, so it needs --json` in the same way. Both hold with `--watch` too. With both
   flags and no `--json`, the command prints the message of `--jq`.
-- [ ] `--jq` and `--template` together with `--json` print `give --jq or --template, not both`, exit with 1, and send
+- [x] `--jq` and `--template` together with `--json` print `give --jq or --template, not both`, exit with 1, and send
   no request to GitHub.
-- [ ] An expression or a template that is not valid prints the message of the filter to the standard error, nothing to
+- [x] An expression or a template that is not valid prints the message of the filter to the standard error, nothing to
   the standard output, exits with 1, and sends no request to GitHub, also with `--watch`.
-- [ ] An expression that fails on the document, such as `.runs.id`, prints its message to the standard error, nothing
+- [x] An expression that fails on the document, such as `.runs.id`, prints its message to the standard error, nothing
   to the standard output, and exits with 1.
-- [ ] Outside a terminal, a JSON value of `--jq` is on one line with no color, and a template gets the width 80. With
+- [x] Outside a terminal, a JSON value of `--jq` is on one line with no color, and a template gets the width 80. With
   `GH_FORCE_TTY`, a JSON value is indented with two spaces and colored; with `NO_COLOR` set, or `CLICOLOR=0`, it has no
   color. With `GH_FORCE_TTY=30`, a template gets the width 30.
-- [ ] One rule of `internal/cli` decides whether the standard output is a terminal, for the watch and for the filter,
+- [x] One rule of `internal/cli` decides whether the standard output is a terminal, for the watch and for the filter,
   and the tests of the watch in a terminal pass with no change.
-- [ ] `--watch --json --jq` outside a terminal prints the filtered text of the last refresh once, with no result line
+- [x] `--watch --json --jq` outside a terminal prints the filtered text of the last refresh once, with no result line
   and nothing to the standard error. It exits with 1 for the pipeline of `testdata/runs_of_a_chain.json`, whose Deploy
   failed, and with 0 for the pipeline of `testdata/runs_that_passed.json`.
-- [ ] `--watch --json --jq` with an expression that fails on the document prints its message to the standard error at
+- [x] `--watch --json --jq` with an expression that fails on the document prints its message to the standard error at
   the end, nothing to the standard output, and exits with 1.
-- [ ] `--watch --json --template` prints the text of the template once, at the end.
-- [ ] Each test of a filter compares the text of an expression or a template that names its fields, never a whole
+- [x] `--watch --json --template` prints the text of the template once, at the end.
+- [x] Each test of a filter compares the text of an expression or a template that names its fields, never a whole
   document, so a later field of the document changes none of them.
-- [ ] `useSession` clears `NO_COLOR` and `CLICOLOR`, so a test sees only the color variables that it sets.
-- [ ] The tests of `--json` with no filter, and of `--watch`, pass with no change.
+- [x] `useSession` clears `NO_COLOR` and `CLICOLOR`, so a test sees only the color variables that it sets.
+- [x] The tests of `--json` with no filter, and of `--watch`, pass with no change.
 
 **Affected Files/Modules:**
 - `internal/cli/root.go` — the flags `--jq` and `--template`; at the top of `printPipeline`, the checks of the flags and
