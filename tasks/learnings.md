@@ -149,9 +149,9 @@
 
 ## Fold each hunk of a fix that spans tasks onto the commit that added its lines
 - Type: pattern
-- Recorded: 2026-11-26
-- Observed: see-the-board-change-while-runs-work-pull-requests-from-webhooks
-- Learning: A fix that changes lines of several task commits belongs, hunk by hunk, to the commit that added each line. A rename folds onto the first commit for its definition and the call sites that commit added; a call site that only a later commit added goes in the fixup of that later commit, or the replay conflicts and aborts, as it did twice in pull-requests-from-webhooks. Build the version for the earlier commit from git show HEAD:<file> with only its edits, mark it --onto that commit, then put the final file back and mark --onto the later commit. Dry-run a fold you doubt in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>), and run go vet -tags=unit on each commit after the replay: a test folded onto task 3 once used a name that only task 4 added.
+- Recorded: 2026-11-30
+- Observed: task 3 — us-020-job-group-lines
+- Learning: A fix that changes lines of several task commits belongs, hunk by hunk, to the commit that added each line. A rename folds onto the first commit for its definition and the call sites that commit added; a call site that only a later commit added goes in the fixup of that later commit, or the replay conflicts and aborts, as it did twice in pull-requests-from-webhooks. Build the version for the earlier commit from git show HEAD:<file> with only its edits, mark it --onto that commit, then put the final file back and mark --onto the later commit. Dry-run a fold you doubt in a temporary worktree (git worktree add --detach, then GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash <base>), and run go vet -tags=unit on each commit after the replay: a test folded onto task 3 once used a name that only task 4 added. When two task commits change adjacent lines of one function, as tasks 2 and 3 of job-group-lines did in jobLines, even hunk-by-hunk fixups conflict: save the final files, write each fix of the earlier commit as a perl script, run git rebase -i with GIT_SEQUENCE_EDITOR set to a perl command that turns those picks into edit, apply the script and test at each stop, give the last commit that touches the file the final file at its conflict, and compare git range-diff or git diff <old tip> HEAD after it; this folded two audit rounds with no abort.
 - Apply when: An audit fix in gh-pipeline touches lines of more than one task commit in one file, or renames a name that a later task commit also uses
 ## Make the store fail in a test with a SQLite trigger or a renamed table
 - Type: pattern
@@ -1365,3 +1365,17 @@
 - Observed: task 1 — us-015-pull-request-output
 - Learning: Client.SelectedPullRequest sets MergeCommitSHA only from merge_commit_sha, which GitHub gives as null for some old merges (the client test of the board uses a merge of 2012), and Merged() reads MergeCommitSHA, so such a pull request has the phase closed with no merge, the mark closed and the pipeline of its last head commit. Its commit has no run of GitHub Actions, so the run of pull-request-output left it, and the audit named it its largest open question.
 - Apply when: Planning or auditing a view of gh-pipeline that labels a pull request merged or closed, or that reads Merged() of pipeline.PullRequest or pipeline.SelectedPullRequest as the merged flag of GitHub
+
+## A rule of a job group says whether a skipped job counts as started
+- Type: recurring-finding
+- Recorded: 2026-11-30
+- Observed: task 2 — us-020-job-group-lines
+- Learning: A skipped job has the status completed, so JobGroup.State counts it as started (icon ●) while JobGroup.RunTime leaves it out. The plan of job-group-lines said 'the status of its first job when no job of it started'; audit round 1 found 'completed' beside ● for a group with a skipped first job, and round 2 found the same two meanings of 'started' in docs/cli.md. JobGroup.Status gives the status of the first job that was not skipped.
+- Apply when: Planning, building or documenting a rule of gh-pipeline over the jobs of a JobGroup, a run or a box of the graph that depends on whether a job started, such as a state, an icon, a run time, a status in place of a run time, or a docs sentence about them; write in each criterion whether a skipped job counts as started
+
+## In internal/cli/text, the text of one line in a column is a cell; label and column are taken
+- Type: convention
+- Recorded: 2026-11-30
+- Observed: task 2 — us-020-job-group-lines
+- Learning: label is the text on a graph line (layout.Line.LabelX, view shownLine.Label), and column is a column of boxes in internal/layout or a count of character columns in internal/view (jobNameColumns, cut). job-group-lines named the text of the name column of each line labels, then nameColumns, and audit rounds 1 and 2 each raised the name. The code uses nameCells, jobNameCell and groupNameCell, and nameColumnWidth for the width of the column.
+- Apply when: Naming a slice, a parameter or a helper of internal/cli/text for the text that one line puts in a column of the job lines, or planning such a name in a design.yaml
