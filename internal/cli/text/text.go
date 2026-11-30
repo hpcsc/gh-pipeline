@@ -117,50 +117,57 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 	slices.SortStableFunc(groups, func(a, b pipeline.JobGroup) int { return cmp.Compare(a.Stage, b.Stage) })
 	showsStages := slices.ContainsFunc(groups, func(group pipeline.JobGroup) bool { return group.YAMLJob != nil })
 
-	var stageNumbers, icons, names, runTimes, waits, environments, afters []string
-	var stageNumberWidth, nameWidth, runTimeWidth, waitWidth, environmentWidth int
+	var stageNumbers, nameCells, runTimes, waits, environments, afters []string
+	var stageNumberWidth, nameColumnWidth, runTimeWidth, waitWidth, environmentWidth int
+	add := func(stageNumber, nameCell, runTime, wait, environment, after string) {
+		stageNumbers = append(stageNumbers, stageNumber)
+		nameCells = append(nameCells, nameCell)
+		runTimes = append(runTimes, runTime)
+		waits = append(waits, wait)
+		environments = append(environments, environment)
+		afters = append(afters, after)
+		stageNumberWidth = max(stageNumberWidth, len(stageNumber))
+		nameColumnWidth = max(nameColumnWidth, uniseg.StringWidth(nameCell))
+		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTime))
+		waitWidth = max(waitWidth, len(wait))
+		environmentWidth = max(environmentWidth, uniseg.StringWidth(environment))
+	}
+
 	previousStage := 0
 	for _, group := range groups {
+		stageNumber := ""
+		if group.Stage != previousStage {
+			stageNumber = strconv.Itoa(group.Stage)
+			previousStage = group.Stage
+		}
 		after := ""
 		if needs := group.Needs(); len(needs) > 0 {
 			after = "  after " + withoutControlCharacters(strings.Join(needs, ", "))
 		}
-		for _, job := range group.Jobs {
-			stageNumber := ""
-			if group.Stage != previousStage {
-				stageNumber = strconv.Itoa(group.Stage)
-				previousStage = group.Stage
-			}
-			name, runTime, wait, environment := withoutControlCharacters(job.Name), JobRunTimeOrStatus(job, now), "", ""
-			if waitTime, ok := job.WaitTime(now); ok && waitTime >= shortestWaitShown {
-				wait = "  wait " + Duration(waitTime)
-			}
+		if len(group.Jobs) == 1 {
+			job := group.Jobs[0]
+			environment := ""
 			if jobEnvironment, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
 				environment = "  → " + withoutControlCharacters(jobEnvironment.NameWithMatrixValues())
 			}
-			stageNumbers = append(stageNumbers, stageNumber)
-			icons = append(icons, Icon(job.State()))
-			names = append(names, name)
-			runTimes = append(runTimes, runTime)
-			waits = append(waits, wait)
-			environments = append(environments, environment)
-			afters = append(afters, after)
-			stageNumberWidth = max(stageNumberWidth, len(stageNumber))
-			nameWidth = max(nameWidth, uniseg.StringWidth(name))
-			runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTime))
-			waitWidth = max(waitWidth, len(wait))
-			environmentWidth = max(environmentWidth, uniseg.StringWidth(environment))
+			add(stageNumber, Icon(job.State())+" "+withoutControlCharacters(job.Name), JobRunTimeOrStatus(job, now), waitText(job.WaitTime(now)), environment, after)
+			continue
 		}
+		environment := ""
+		if names := group.EnvironmentNames(); len(names) > 0 {
+			environment = "  → " + withoutControlCharacters(strings.Join(names, ", "))
+		}
+		add(stageNumber, groupNameCell(group), groupRunTimeOrStatus(group, now), waitText(group.WaitTime(now)), environment, after)
 	}
 
 	indent := strings.Repeat(" ", 4*(depth+1))
 	var lines strings.Builder
-	for i := range names {
+	for i := range nameCells {
 		stageNumber := ""
 		if showsStages {
 			stageNumber = fmt.Sprintf("%*s ", stageNumberWidth, stageNumbers[i])
 		}
-		padding := strings.Repeat(" ", nameWidth-uniseg.StringWidth(names[i]))
+		padding := strings.Repeat(" ", nameColumnWidth-uniseg.StringWidth(nameCells[i]))
 		wait, environment := waits[i], environments[i]
 		if environment != "" || afters[i] != "" {
 			wait += strings.Repeat(" ", waitWidth-len(wait))
@@ -168,9 +175,29 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 		if afters[i] != "" {
 			environment += strings.Repeat(" ", environmentWidth-uniseg.StringWidth(environment))
 		}
-		fmt.Fprintf(&lines, "%s%s%s %s%s  %*s%s%s%s\n", indent, stageNumber, icons[i], names[i], padding, runTimeWidth, runTimes[i], wait, environment, afters[i])
+		fmt.Fprintf(&lines, "%s%s%s%s  %*s%s%s%s\n", indent, stageNumber, nameCells[i], padding, runTimeWidth, runTimes[i], wait, environment, afters[i])
 	}
 	return lines.String()
+}
+
+func groupNameCell(group pipeline.JobGroup) string {
+	icons := make([]string, len(group.Jobs))
+	for i, job := range group.Jobs {
+		icons[i] = Icon(job.State())
+	}
+	return fmt.Sprintf("%s %s  %s  %d jobs", Icon(group.State()), withoutControlCharacters(group.YAMLJob.Name), strings.Join(icons, " "), len(group.Jobs))
+}
+
+func groupRunTimeOrStatus(group pipeline.JobGroup, now time.Time) string {
+	runTime, started := group.RunTime(now)
+	return runTimeOrStatus(group.Skipped(), runTime, started, group.Status())
+}
+
+func waitText(waitTime time.Duration, waited bool) string {
+	if !waited || waitTime < shortestWaitShown {
+		return ""
+	}
+	return "  wait " + Duration(waitTime)
 }
 
 func reachedEnvironmentsLine(p pipeline.Pipeline) string {

@@ -250,7 +250,7 @@ func TestRun(t *testing.T) {
 			}
 		})
 
-		t.Run("prints the environment of each deploy job of a push run from the workflow file of the run, with the matrix values of a job of a matrix after a dot, and no environment for a job of a reusable workflow that GitHub does not give", func(t *testing.T) {
+		t.Run("prints the environment of each deploy job of a push run from the workflow file of the run, the jobs of a matrix on one line with the name of their environment, and no environment for a job of a reusable workflow that GitHub does not give", func(t *testing.T) {
 			servicesFile := `name: Services
 on: push
 jobs:
@@ -300,11 +300,10 @@ jobs:
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
 				"\n"+
 				"✓ Services  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433690\n"+
-				"    1 ✓ build              1m 00s\n"+
-				"    2 ✓ migrate               30s  → databases           after build\n"+
-				"    3 ✓ Deploy api         2m 10s  → workers · api       after migrate\n"+
-				"      ✓ Deploy invoices    2m 05s  → workers · invoices  after migrate\n"+
-				"    4 ✓ release / Publish     45s                        after deploy\n"+
+				"    1 ✓ build                1m 00s\n"+
+				"    2 ✓ migrate                 30s  → databases  after build\n"+
+				"    3 ✓ Deploy  ✓ ✓  2 jobs  2m 10s  → workers    after migrate\n"+
+				"    4 ✓ release / Publish       45s               after deploy\n"+
 				"\n"+
 				"Live after  databases 1m 45s  workers · invoices 3m 55s  workers · api 4m 00s\n", stdout)
 		})

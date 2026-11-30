@@ -145,21 +145,21 @@ number when the group is the first of its stage, the icon of the state of the gr
 of each of its jobs, the number of its jobs, its run time, its wait, its environments and its `after`.
 
 **Acceptance Criteria:**
-- [ ] A group of four jobs of stage 2 that need build, which all passed, writes
+- [x] A group of four jobs of stage 2 that need build, which all passed, writes
   `    2 ✓ test  ✓ ✓ ✓ ✓  4 jobs  1m 43s  after build` when no other line of its run is wider.
-- [ ] The name is the name of the YAML job, with each `${{ … }}` taken out, or its key when that leaves no name, as
+- [x] The name is the name of the YAML job, with each `${{ … }}` taken out, or its key when that leaves no name, as
   the box of the board shows it. The icons of the jobs follow the order of the run, with one space between them. The
   count is the number of jobs and the word `jobs`.
-- [ ] The run time of a group line is the run time of the group, `skipped` when every job of it was skipped, and the
+- [x] The run time of a group line is the run time of the group, `skipped` when every job of it was skipped, and the
   status of its first job when no job of it started.
-- [ ] A group line shows `wait` and the wait time of the group when it is 2 seconds or more.
-- [ ] A group line of deploy jobs shows `→` and the environment names of the group, with a comma and a space between
+- [x] A group line shows `wait` and the wait time of the group when it is 2 seconds or more.
+- [x] A group line of deploy jobs shows `→` and the environment names of the group, with a comma and a space between
   them and no matrix values, for example `→ workers`.
-- [ ] The run time, the wait, the environments and the `after` of a group line stand in the columns of its run; its
+- [x] The run time, the wait, the environments and the `after` of a group line stand in the columns of its run; its
   name, its icons and its count together count for the width of the name column of the run, by display width.
-- [ ] A job group of one job keeps its job line, with the name that GitHub gives the job.
-- [ ] A group line leaves out the control characters of the name of its YAML job.
-- [ ] The test of `TestRun` that serves the matrix `Deploy ${{ matrix.service }}` expects one group line for
+- [x] A job group of one job keeps its job line, with the name that GitHub gives the job.
+- [x] A group line leaves out the control characters of the name of its YAML job.
+- [x] The test of `TestRun` that serves the matrix `Deploy ${{ matrix.service }}` expects one group line for
   `Deploy api` and `Deploy invoices`, with `→ workers`, and the line `Live after` as before. The job lines of runs with
   no job group of more than one job do not change.
 

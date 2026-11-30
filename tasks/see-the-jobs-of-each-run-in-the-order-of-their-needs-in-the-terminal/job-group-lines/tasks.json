@@ -29,7 +29,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Write the jobs of one job group as one group line",
       "language": "Go",
       "testable": true,
