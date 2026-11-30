@@ -363,7 +363,8 @@ open.
 ## Set Up the GitHub App
 
 A board with a public address reads GitHub through its own GitHub App. The setup page creates the App with one button.
-A board in the local mode has no App and no setup page.
+A board in the local mode has no App and no setup page. [Set Up the Board for a Team](setup.md) gives each step in
+order, from the start of the server to the first sign-in.
 
 1. Start the server with its public address. Before the setup, the server writes the setup link to its log:
 
