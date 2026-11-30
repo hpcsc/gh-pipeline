@@ -1,0 +1,26 @@
+{
+  "story": "The README shows the install of the CLI with gh, with an example of its output",
+  "story_id": "gh-pipeline/US-006",
+  "tasks_file": "tasks/install-and-upgrade-the-cli-with-gh/readme-install-example/tasks.md",
+  "design_file": "tasks/install-and-upgrade-the-cli-with-gh/readme-install-example/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Show the gh install and an example of the output in the README",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/cli.md:3-14",
+        "docs/cli.md:16-46",
+        "README.md:1-17"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "README.md"
+      ]
+    }
+  ]
+}

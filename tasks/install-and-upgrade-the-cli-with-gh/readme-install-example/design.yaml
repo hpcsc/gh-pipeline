@@ -1,0 +1,2 @@
+design: none
+reason: the change adds the install commands and an example of the output to README.md; it adds no Go type, exported name, field, method or dependency between packages, and changes no release config or CI workflow
