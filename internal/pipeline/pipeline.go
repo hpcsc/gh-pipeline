@@ -127,17 +127,7 @@ func (p Pipeline) Result() (State, bool) {
 			return "", false
 		}
 	}
-
-	switch {
-	case slices.Contains(states, Failure):
-		return Failure, true
-	case slices.Contains(states, Cancelled):
-		return Cancelled, true
-	case !slices.ContainsFunc(states, func(state State) bool { return state != Skipped }):
-		return Skipped, true
-	default:
-		return Success, true
-	}
+	return resultOf(states), true
 }
 
 func (p Pipeline) RunCount() int {

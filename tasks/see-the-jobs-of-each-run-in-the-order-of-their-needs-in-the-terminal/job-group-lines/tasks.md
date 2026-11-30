@@ -97,18 +97,18 @@ line, as the board draws one box, and puts each failed job of it on a line of it
 start to the last end of its jobs, the longest wait of its jobs, and the names of the environments of its deploy jobs.
 
 **Acceptance Criteria:**
-- [ ] A group whose jobs are all queued is queued. A group with a job that has not completed and a job that started
+- [x] A group whose jobs are all queued is queued. A group with a job that has not completed and a job that started
   or completed is in progress.
-- [ ] A group whose jobs all completed is failure when a job failed, else cancelled when a job was cancelled, else
+- [x] A group whose jobs all completed is failure when a job failed, else cancelled when a job was cancelled, else
   skipped when every job was skipped or neutral, else success. `Pipeline.Result` gives the same result for the same
   states, from one rule of `internal/pipeline`, and its tests pass with no change.
-- [ ] A group is skipped when every job of it was skipped; a neutral job is not skipped.
-- [ ] The run time of a group is from the earliest start to the latest end of its jobs that started and were not
+- [x] A group is skipped when every job of it was skipped; a neutral job is not skipped.
+- [x] The run time of a group is from the earliest start to the latest end of its jobs that started and were not
   skipped: jobs from 09:14:20 to 09:15:30 and from 09:14:25 to 09:16:03 give 1m 43s. While a job of the group has not
   completed, the run time goes to the time that the caller gives. A group with no such started job has no run time.
-- [ ] The wait time of a group is the longest wait time of its jobs; a group with no job that has a wait time has
+- [x] The wait time of a group is the longest wait time of its jobs; a group with no job that has a wait time has
   none.
-- [ ] The environment names of a group are the environments of its deploy jobs, each once with no regard to case in
+- [x] The environment names of a group are the environments of its deploy jobs, each once with no regard to case in
   the spelling of its first job, in the order of the run; a group with no deploy job has none.
 
 **Affected Files/Modules:**

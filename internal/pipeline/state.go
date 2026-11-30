@@ -1,5 +1,7 @@
 package pipeline
 
+import "slices"
+
 type State string
 
 const (
@@ -33,4 +35,17 @@ func newState(conclusion string, started bool) State {
 
 func (s State) Completed() bool {
 	return s != Queued && s != InProgress
+}
+
+func resultOf(completed []State) State {
+	switch {
+	case slices.Contains(completed, Failure):
+		return Failure
+	case slices.Contains(completed, Cancelled):
+		return Cancelled
+	case !slices.ContainsFunc(completed, func(state State) bool { return state != Skipped }):
+		return Skipped
+	default:
+		return Success
+	}
 }
