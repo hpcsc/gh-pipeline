@@ -49,7 +49,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Write the job lines of a run in the order of their stages, with the stage number at the first job of each stage",
       "language": "Go",
       "testable": true,

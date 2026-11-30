@@ -114,11 +114,11 @@ func TestRun(t *testing.T) {
 				"    ✓ build  2m 49s\n"+
 				"    ✓ test   1m 43s\n"+
 				"  └ ✗ Deploy  [workflow_run]  1h 07m  attempt 2  derived  https://github.com/octo-org/payments/actions/runs/30433650\n"+
-				"        ✓ gate            5s\n"+
-				"        ✓ staging     5m 22s\n"+
-				"        ✗ production  1h 01m\n"+
+				"        1 ✓ gate            5s\n"+
+				"        2 ✓ staging     5m 22s\n"+
+				"        3 ✗ production  1h 01m\n"+
 				"      └ – Notify  [workflow_run]  skipped  derived  earlier attempt  https://github.com/octo-org/payments/actions/runs/30433677\n"+
-				"            – notify  skipped\n"+
+				"            1 – notify  skipped\n"+
 				"⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644\n"+
 				"    ⊘ analyze (go)  40s\n"+
 				"○ Release  [workflow_dispatch]  queued  manual run by octocat  https://github.com/octo-org/payments/actions/runs/30433681\n"+
@@ -141,11 +141,11 @@ func TestRun(t *testing.T) {
 				"    ✓ build  2m 49s\n"+
 				"    ✓ test   1m 43s\n"+
 				"  └ ✗ Deploy  [workflow_run]  1h 07m  derived  https://github.com/octo-org/payments/actions/runs/30433650\n"+
-				"        ✓ gate            5s\n"+
-				"        ✓ staging     5m 22s\n"+
-				"        ✗ production  1h 01m\n"+
+				"        1 ✓ gate            5s\n"+
+				"        2 ✓ staging     5m 22s\n"+
+				"        3 ✗ production  1h 01m\n"+
 				"      └ – Notify  [workflow_run]  skipped  derived  https://github.com/octo-org/payments/actions/runs/30433677\n"+
-				"            – notify  skipped\n", stdout)
+				"            1 – notify  skipped\n", stdout)
 		})
 
 		t.Run("a workflow_run run whose upstream workflows have no completed run on the commit prints at the top level with the mark upstream run not found", func(t *testing.T) {
@@ -166,9 +166,9 @@ func TestRun(t *testing.T) {
 				"⊘ CodeQL  [push]  45s  https://github.com/octo-org/payments/actions/runs/30433644\n"+
 				"    ⊘ analyze (go)  40s\n"+
 				"✗ Deploy  [workflow_run]  1h 07m  upstream run not found  https://github.com/octo-org/payments/actions/runs/30433650\n"+
-				"    ✓ gate            5s\n"+
-				"    ✓ staging     5m 22s\n"+
-				"    ✗ production  1h 01m\n", stdout)
+				"    1 ✓ gate            5s\n"+
+				"    2 ✓ staging     5m 22s\n"+
+				"    3 ✗ production  1h 01m\n", stdout)
 		})
 
 		t.Run("a workflow_run run whose run name names a run of the commit prints under that run with the mark exact, also when the derived rule picks another upstream run that ended later", func(t *testing.T) {
@@ -300,11 +300,11 @@ jobs:
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
 				"\n"+
 				"✓ Services  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433690\n"+
-				"    ✓ build              1m 00s\n"+
-				"    ✓ migrate               30s  → databases\n"+
-				"    ✓ Deploy api         2m 10s  → workers · api\n"+
-				"    ✓ Deploy invoices    2m 05s  → workers · invoices\n"+
-				"    ✓ release / Publish     45s\n"+
+				"    1 ✓ build              1m 00s\n"+
+				"    2 ✓ migrate               30s  → databases\n"+
+				"    3 ✓ Deploy api         2m 10s  → workers · api\n"+
+				"      ✓ Deploy invoices    2m 05s  → workers · invoices\n"+
+				"    4 ✓ release / Publish     45s\n"+
 				"\n"+
 				"Live after  databases 1m 45s  workers · invoices 3m 55s  workers · api 4m 00s\n", stdout)
 		})
@@ -329,8 +329,8 @@ jobs:
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
 				"\n"+
 				"✓ Deploy  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433691\n"+
-				"    ✓ deploy-staging / roll-out   5m 22s  → staging\n"+
-				"    – deploy-production          skipped  → production\n"+
+				"    1 ✓ deploy-staging / roll-out   5m 22s  → staging\n"+
+				"    2 – deploy-production          skipped  → production\n"+
 				"\n"+
 				"Live after  staging 5m 32s\n", stdout)
 		})
@@ -352,7 +352,7 @@ jobs:
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
 				"\n"+
 				"✓ Release  [push]  6m 00s  https://ghe.example.com/octo-org/payments/actions/runs/30433692\n"+
-				"    ✓ release / publish  2m 30s  → production\n"+
+				"    1 ✓ release / publish  2m 30s  → production\n"+
 				"\n"+
 				"Live after  production 2m 40s\n", stdout)
 			require.Equal(t, []string{"ghe.example.com token ghe_enterprise_token"}, hostsAndTokens(gitHub.requests()))
@@ -381,8 +381,8 @@ jobs:
 			code, stdout, stderr := run(t, "main")
 
 			require.Equal(t, 0, code, stderr)
-			require.Contains(t, stdout, "    ✓ deploy-staging / roll-out     5m 22s  → staging\n    ✓ deploy-production / roll-out  5m 20s  → production\n")
-			require.Contains(t, stdout, "    ✓ rehearse / roll-out  3m 00s  → rehearsal\n")
+			require.Contains(t, stdout, "    1 ✓ deploy-staging / roll-out     5m 22s  → staging\n      ✓ deploy-production / roll-out  5m 20s  → production\n")
+			require.Contains(t, stdout, "    1 ✓ rehearse / roll-out  3m 00s  → rehearsal\n")
 			var workflowFiles []string
 			for _, r := range gitHub.requests() {
 				if strings.HasPrefix(r.path, "/repos/octo-org/payments/contents/") {
@@ -421,7 +421,7 @@ jobs:
 					require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
 						"\n"+
 						"✓ Release  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433692\n"+
-						"    ✓ release / publish  2m 30s\n", stdout)
+						"    1 ✓ release / publish  2m 30s\n", stdout)
 				})
 			}
 		})
@@ -563,8 +563,8 @@ jobs:
 				"✓ CI  [push]  6m 00s  https://github.com/octo-org/payments/actions/runs/30433695\n"+
 				"    ✓ build  5m 45s\n"+
 				"  └ ✓ Deploy  [workflow_run]  10m 55s  derived  https://github.com/octo-org/payments/actions/runs/30433696\n"+
-				"        ✓ staging     4m 20s  → staging\n"+
-				"        ✓ production  6m 25s  → production\n"+
+				"        1 ✓ staging     4m 20s  → staging\n"+
+				"        2 ✓ production  6m 25s  → production\n"+
 				"\n"+
 				"Live after  staging 10m 30s  production 17m 00s\n", stdout)
 		})
@@ -587,8 +587,8 @@ jobs:
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
 				"\n"+
 				"✗ Deploy  [push]  2m 00s  https://github.com/octo-org/payments/actions/runs/30433697\n"+
-				"    ✗ staging      1m 45s  → staging\n"+
-				"    – production  skipped  → production\n"+
+				"    1 ✗ staging      1m 45s  → staging\n"+
+				"    2 – production  skipped  → production\n"+
 				"\n"+
 				"This commit reached no environment, because each deploy job failed, was cancelled or was skipped.\n", stdout)
 		})
@@ -1424,11 +1424,11 @@ jobs:
 			"    ✓ build  2m 49s\n" +
 			"    ✓ test   1m 43s\n" +
 			"  └ ✗ Deploy  [workflow_run]  1h 07m  derived  https://github.com/octo-org/payments/actions/runs/30433650\n" +
-			"        ✓ gate            5s\n" +
-			"        ✓ staging     5m 22s\n" +
-			"        ✗ production  1h 01m\n" +
+			"        1 ✓ gate            5s\n" +
+			"        2 ✓ staging     5m 22s\n" +
+			"        3 ✗ production  1h 01m\n" +
 			"      └ – Notify  [workflow_run]  skipped  derived  https://github.com/octo-org/payments/actions/runs/30433677\n" +
-			"            – notify  skipped\n"
+			"            1 – notify  skipped\n"
 		chainResultLine := "\n✗ failure  First queued run to last job: 1h 24m\n"
 		answerChain := func(t *testing.T, commitPath string) *fakeGitHub {
 			return newFakeGitHub(t).

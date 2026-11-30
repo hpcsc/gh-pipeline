@@ -1,8 +1,11 @@
 package text
 
 import (
+	"cmp"
 	"fmt"
 	"io"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -48,7 +51,7 @@ func commitLine(commit pipeline.Commit) string {
 func runLines(run pipeline.Run, depth int, now time.Time) string {
 	var lines strings.Builder
 	lines.WriteString(runLine(run, depth, now))
-	lines.WriteString(jobLines(run.Jobs, depth, now))
+	lines.WriteString(jobLines(run, depth, now))
 	for _, downstream := range run.Downstream {
 		lines.WriteString(runLines(downstream, depth+1, now))
 	}
@@ -92,37 +95,54 @@ func UpstreamMarks(run pipeline.Run) []string {
 	}
 }
 
-func jobLines(jobs []pipeline.Job, depth int, now time.Time) string {
-	icons := make([]string, len(jobs))
-	names := make([]string, len(jobs))
-	runTimes := make([]string, len(jobs))
-	waits := make([]string, len(jobs))
-	environments := make([]string, len(jobs))
-	var nameWidth, runTimeWidth, waitWidth int
-	for i, job := range jobs {
-		icons[i] = Icon(job.State())
-		names[i] = withoutControlCharacters(job.Name)
-		runTimes[i] = JobRunTimeOrStatus(job, now)
-		if wait, ok := job.WaitTime(now); ok && wait >= shortestWaitShown {
-			waits[i] = "  wait " + Duration(wait)
+func jobLines(run pipeline.Run, depth int, now time.Time) string {
+	groups := run.JobGroups()
+	slices.SortStableFunc(groups, func(a, b pipeline.JobGroup) int { return cmp.Compare(a.Stage, b.Stage) })
+	showsStages := slices.ContainsFunc(groups, func(group pipeline.JobGroup) bool { return group.YAMLJob != nil })
+
+	var stageNumbers, icons, names, runTimes, waits, environments []string
+	var stageNumberWidth, nameWidth, runTimeWidth, waitWidth int
+	previousStage := 0
+	for _, group := range groups {
+		for _, job := range group.Jobs {
+			stageNumber := ""
+			if group.Stage != previousStage {
+				stageNumber = strconv.Itoa(group.Stage)
+				previousStage = group.Stage
+			}
+			name, runTime, wait, environment := withoutControlCharacters(job.Name), JobRunTimeOrStatus(job, now), "", ""
+			if waitTime, ok := job.WaitTime(now); ok && waitTime >= shortestWaitShown {
+				wait = "  wait " + Duration(waitTime)
+			}
+			if jobEnvironment, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
+				environment = "  → " + withoutControlCharacters(jobEnvironment.NameWithMatrixValues())
+			}
+			stageNumbers = append(stageNumbers, stageNumber)
+			icons = append(icons, Icon(job.State()))
+			names = append(names, name)
+			runTimes = append(runTimes, runTime)
+			waits = append(waits, wait)
+			environments = append(environments, environment)
+			stageNumberWidth = max(stageNumberWidth, len(stageNumber))
+			nameWidth = max(nameWidth, uniseg.StringWidth(name))
+			runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTime))
+			waitWidth = max(waitWidth, len(wait))
 		}
-		if environment, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
-			environments[i] = "  → " + withoutControlCharacters(environment.NameWithMatrixValues())
-		}
-		nameWidth = max(nameWidth, uniseg.StringWidth(names[i]))
-		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTimes[i]))
-		waitWidth = max(waitWidth, len(waits[i]))
 	}
 
 	indent := strings.Repeat(" ", 4*(depth+1))
 	var lines strings.Builder
-	for i := range jobs {
+	for i := range names {
+		stageNumber := ""
+		if showsStages {
+			stageNumber = fmt.Sprintf("%*s ", stageNumberWidth, stageNumbers[i])
+		}
 		padding := strings.Repeat(" ", nameWidth-uniseg.StringWidth(names[i]))
 		wait := waits[i]
 		if environments[i] != "" {
 			wait += strings.Repeat(" ", waitWidth-len(wait))
 		}
-		fmt.Fprintf(&lines, "%s%s %s%s  %*s%s%s\n", indent, icons[i], names[i], padding, runTimeWidth, runTimes[i], wait, environments[i])
+		fmt.Fprintf(&lines, "%s%s%s %s%s  %*s%s%s\n", indent, stageNumber, icons[i], names[i], padding, runTimeWidth, runTimes[i], wait, environments[i])
 	}
 	return lines.String()
 }

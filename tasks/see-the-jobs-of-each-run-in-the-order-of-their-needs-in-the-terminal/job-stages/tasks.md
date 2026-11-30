@@ -189,25 +189,25 @@ of the run. The number of the stage stands at the left of the first job line of 
 YAML key writes its job lines as before.
 
 **Acceptance Criteria:**
-- [ ] A run whose jobs have YAML keys writes its job lines in the order of the stages: GitHub gives test (needs
+- [x] A run whose jobs have YAML keys writes its job lines in the order of the stages: GitHub gives test (needs
   build), build, lint, and the lines are build, lint, then test.
-- [ ] The stage number stands at the left of the first job line of each stage, then one space and the status icon:
+- [x] The stage number stands at the left of the first job line of each stage, then one space and the status icon:
   `    1 ✓ build` and then `    2 ✓ test`. The other lines of the stage have spaces in its place.
-- [ ] The stage numbers of a run are right-aligned in a column as wide as its largest stage number, so a run of ten
+- [x] The stage numbers of a run are right-aligned in a column as wide as its largest stage number, so a run of ten
   stages writes ` 9` and `10` in one column.
-- [ ] A job with no YAML key in a run whose other jobs have one stands in stage 1, as its box stands in the first
+- [x] A job with no YAML key in a run whose other jobs have one stands in stage 1, as its box stands in the first
   column of the graph.
-- [ ] A run in which no job has a YAML key writes its jobs in the order that GitHub gives, with no column of stage
+- [x] A run in which no job has a YAML key writes its jobs in the order that GitHub gives, with no column of stage
   numbers: the job tests of `text_test.go` that exist pass with no change.
-- [ ] The run times, the waits and the environments of the lines of one run stay in one column each, and the columns
+- [x] The run times, the waits and the environments of the lines of one run stay in one column each, and the columns
   of one run do not move the columns of another run.
-- [ ] The run lines, their marks, the tree of runs and the URLs do not change, and the job lines of a downstream run
+- [x] The run lines, their marks, the tree of runs and the URLs do not change, and the job lines of a downstream run
   keep the indent of its depth.
-- [ ] The tests of `TestRun` whose runs have a workflow file expect the stage numbers, for example the Deploy of
+- [x] The tests of `TestRun` whose runs have a workflow file expect the stage numbers, for example the Deploy of
   `runs.json`: `        1 ✓ gate            5s`, `        2 ✓ staging     5m 22s`, `        3 ✗ production  1h 01m`,
   and Notify: `            1 – notify  skipped`. The job lines of CI, CodeQL and Release, which have no workflow file
   in the fake, do not change. The `--watch` tests of `TestRun` expect the same lines.
-- [ ] The test of `TestRun` that reads a path of more than one run once (`root_test.go:200-226`) passes with no
+- [x] The test of `TestRun` that reads a path of more than one run once (`root_test.go:200-226`) passes with no
   change.
 
 **Affected Files/Modules:**

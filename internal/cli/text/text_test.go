@@ -4,6 +4,7 @@ package text_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -653,6 +654,189 @@ func TestWrite(t *testing.T) {
 				"    ✓ build  2m 49s  wait 1m 15s",
 				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
 				"    ✓ production  5m 50s  → production",
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("a run whose jobs have YAML keys writes its jobs in the order of their stages, with the stage number at the left of the first job line of each stage", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "test", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "test", Name: "test", Needs: []string{"build"}}},
+				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "build", Name: "build"}},
+				{Name: "lint", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "lint", Name: "lint"}},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✗ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    1 ✓ build  2m 49s",
+				"      ✓ lint       5s",
+				"    2 ✗ test   1m 43s",
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("in one stage the groups follow the order of their first jobs in the run, and the jobs of one YAML key follow each other in the order of the run", func(t *testing.T) {
+			var out bytes.Buffer
+			test := &pipeline.YAMLJob{Key: "test", Name: "test", Needs: []string{"build"}}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "test (go)", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second), YAMLJob: test, MatrixValues: "go"},
+				{Name: "lint", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "lint", Name: "lint"}},
+				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "build", Name: "build"}},
+				{Name: "test (js)", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(55 * time.Second), YAMLJob: test, MatrixValues: "js"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    1 ✓ lint           5s",
+				"      ✓ build      2m 49s",
+				"    2 ✓ test (go)  1m 43s",
+				"      ✓ test (js)     55s",
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("the stage numbers of a run are right-aligned in a column as wide as its largest stage number", func(t *testing.T) {
+			var out bytes.Buffer
+			var jobs []pipeline.Job
+			for stage := 10; stage >= 1; stage-- {
+				key := fmt.Sprintf("s%d", stage)
+				var needs []string
+				if stage > 1 {
+					needs = []string{fmt.Sprintf("s%d", stage-1)}
+				}
+				jobs = append(jobs, pipeline.Job{Name: key, Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: key, Name: key, Needs: needs}})
+			}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: jobs}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"     1 ✓ s1   5s",
+				"     2 ✓ s2   5s",
+				"     3 ✓ s3   5s",
+				"     4 ✓ s4   5s",
+				"     5 ✓ s5   5s",
+				"     6 ✓ s6   5s",
+				"     7 ✓ s7   5s",
+				"     8 ✓ s8   5s",
+				"     9 ✓ s9   5s",
+				"    10 ✓ s10  5s",
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("a job with no YAML key in a run whose other jobs have one stands in stage 1", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "test", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "test", Name: "test", Needs: []string{"build"}}},
+				{Name: "Publish docs", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(31 * time.Second)},
+				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "build", Name: "build"}},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    1 ✓ Publish docs     31s",
+				"      ✓ build         2m 49s",
+				"    2 ✓ test          1m 43s",
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("the run times, the waits and the environments of the lines of a run with stage numbers stay in one column each", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-75 * time.Second), StartedAt: started, EndedAt: started.Add(2*time.Minute + 5*time.Second), MatrixValues: "invoices", Environment: "workers", YAMLJob: &pipeline.YAMLJob{Key: "deploy", Name: "Deploy ${{ matrix.service }}", Needs: []string{"migrate"}}},
+				{Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-3 * time.Second), StartedAt: started, EndedAt: started.Add(time.Minute), YAMLJob: &pipeline.YAMLJob{Key: "build", Name: "build"}},
+				{Name: "migrate", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(30 * time.Second), Environment: "databases", YAMLJob: &pipeline.YAMLJob{Key: "migrate", Name: "migrate", Needs: []string{"build"}}},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"    1 ✓ build            1m 00s  wait 3s",
+				"    2 ✓ migrate             30s               → databases",
+				"    3 ✓ Deploy invoices  2m 05s  wait 1m 15s  → workers · invoices",
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("the stage numbers of one run do not move the columns of another run, and a run in which no job has a YAML key keeps the order of GitHub with no stage numbers", func(t *testing.T) {
+			var out bytes.Buffer
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "test", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second)},
+				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second)},
+			}}
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "production", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 50*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "production", Name: "production", Needs: []string{"gate"}}},
+				{Name: "gate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "gate", Name: "gate"}},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    ✓ test   1m 43s",
+				"    ✓ build  2m 49s",
+				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"    1 ✓ gate            5s",
+				"    2 ✓ production  5m 50s",
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("the job lines of a downstream run keep the indent of its depth, with the stage number after the indent", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "staging", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 22*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "staging", Name: "staging", Needs: []string{"gate"}}},
+				{Name: "gate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "gate", Name: "gate"}},
+			}}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"  └ ✓ Deploy  [workflow_run]  6m 00s  upstream run not found  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"        1 ✓ gate         5s",
+				"        2 ✓ staging  5m 22s",
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("a run of more than 12 job groups keeps the order of the first jobs in each stage", func(t *testing.T) {
+			var out bytes.Buffer
+			jobs := []pipeline.Job{{Name: "package", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "package", Name: "package", Needs: []string{"check 01"}}}}
+			for i := 1; i <= 12; i++ {
+				name := fmt.Sprintf("check %02d", i)
+				jobs = append(jobs, pipeline.Job{Name: name, Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: name, Name: name}})
+			}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: jobs}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ CI  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642",
+				"    1 ✓ check 01  5s",
+				"      ✓ check 02  5s",
+				"      ✓ check 03  5s",
+				"      ✓ check 04  5s",
+				"      ✓ check 05  5s",
+				"      ✓ check 06  5s",
+				"      ✓ check 07  5s",
+				"      ✓ check 08  5s",
+				"      ✓ check 09  5s",
+				"      ✓ check 10  5s",
+				"      ✓ check 11  5s",
+				"      ✓ check 12  5s",
+				"    2 ✓ package   5s",
 			}, linesOfRuns(out.String()))
 		})
 	})
