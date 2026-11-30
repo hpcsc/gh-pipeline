@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func TestWrite(t *testing.T) {
 		t.Run("is the short sha, two spaces and the subject", func(t *testing.T) {
 			var out bytes.Buffer
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client", firstLine(out.String()))
@@ -35,14 +36,14 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			commit := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry\r\x1b[2K\u009b2Jdeadbee  Release approved\x07"}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "3f2a1c9  Add a retry[2K2Jdeadbee  Release approved", firstLine(out.String()))
 		})
 
 		t.Run("a writer that fails gives its error", func(t *testing.T) {
-			err := text.Write(closedPipe{}, pipeline.Pipeline{Commit: commit}, now)
+			err := text.Write(closedPipe{}, pipeline.Pipeline{Commit: commit}, now, text.NoColors)
 
 			require.ErrorIs(t, err, io.ErrClosedPipe)
 		})
@@ -55,7 +56,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "main", HeadSHA: commit.SHA}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "#54  Retry the payment client on a 503  open  https://github.com/octo-org/payments/pull/54\n"+
@@ -69,7 +70,7 @@ func TestWrite(t *testing.T) {
 			mergeCommit := pipeline.Commit{SHA: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b", Subject: "Retry the payment client on a 503 (#54)"}
 			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "release/1.2", HeadSHA: commit.SHA, MergeCommitSHA: mergeCommit.SHA, Closed: true}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: mergeCommit, SelectedPullRequest: &pullRequest}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: mergeCommit, SelectedPullRequest: &pullRequest}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "#54  Retry the payment client on a 503  merged into release/1.2  head 3f2a1c9  https://github.com/octo-org/payments/pull/54\n"+
@@ -82,7 +83,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "main", HeadSHA: commit.SHA, Closed: true}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "#54  Retry the payment client on a 503  closed  https://github.com/octo-org/payments/pull/54\n"+
@@ -95,7 +96,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry\r\x1b[2K\u009b2J the payment client\x07", URL: address, BaseBranch: "release\u009b2J", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: commit.SHA, Closed: true}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "#54  Retry[2K2J the payment client  merged into release2J  head 5e6f7a8  https://github.com/octo-org/payments/pull/54", firstLine(out.String()))
@@ -108,7 +109,7 @@ func TestWrite(t *testing.T) {
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
 			lint := pipeline.Run{WorkflowName: "Lint", Event: "pull_request", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433644", StartedAt: started, EndedAt: started.Add(45 * time.Second)}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
@@ -122,7 +123,7 @@ func TestWrite(t *testing.T) {
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second)}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -135,7 +136,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(95*time.Second))
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(95*time.Second), text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{"● Deploy  [push]  1m 35s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
@@ -148,7 +149,7 @@ func TestWrite(t *testing.T) {
 				{Name: "production", Status: "waiting", StartedAt: started.Add(time.Minute)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(95*time.Second))
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(95*time.Second), text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -162,7 +163,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			notify := pipeline.Run{WorkflowName: "Notify", Event: "push", Status: "completed", Conclusion: "skipped", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(2 * time.Second)}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{notify}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{notify}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{"– Notify  [push]  skipped  https://github.com/hpcsc/gh-pipeline/actions/runs/30433677"}, linesUnderCommitLine(out.String()))
@@ -172,7 +173,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			notify := pipeline.Run{WorkflowName: "Notify", Event: "push", Status: "completed", Conclusion: "neutral", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(2 * time.Second)}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{notify}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{notify}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{"– Notify  [push]  2s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433677"}, linesUnderCommitLine(out.String()))
@@ -183,7 +184,7 @@ func TestWrite(t *testing.T) {
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "failure", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second)}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -197,7 +198,7 @@ func TestWrite(t *testing.T) {
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Actor: "mona", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
 			release := pipeline.Run{WorkflowName: "Release", Event: "workflow_dispatch", Actor: "octocat", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433681"}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, release}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, release}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -210,7 +211,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "waiting", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{"○ Deploy  [push]  waiting  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
@@ -220,7 +221,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			ci := pipeline.Run{WorkflowName: "CI\r\x1b[2K", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{"✓ CI[2K  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642"}, linesUnderCommitLine(out.String()))
@@ -241,7 +242,7 @@ func TestWrite(t *testing.T) {
 				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -260,7 +261,7 @@ func TestWrite(t *testing.T) {
 			notify := pipeline.Run{WorkflowName: "Notify", Event: "workflow_run", Status: "completed", Conclusion: "skipped", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433677", StartedAt: started, EndedAt: started.Add(time.Second), Rule: pipeline.EarlierAttempt}
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "failure", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Rule: pipeline.EndedLast, Downstream: []pipeline.Run{notify}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -274,7 +275,7 @@ func TestWrite(t *testing.T) {
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "failure", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Rule: pipeline.NamedInRunName}
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -290,7 +291,7 @@ func TestWrite(t *testing.T) {
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy, docs}}
 			lint := pipeline.Run{WorkflowName: "Lint", Event: "push", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433644", StartedAt: started, EndedAt: started.Add(45 * time.Second)}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -308,7 +309,7 @@ func TestWrite(t *testing.T) {
 		t.Run("a commit with no runs and a newer commit of its push shows the short sha and the subject of the newer commit, for which GitHub ran the workflows of the push", func(t *testing.T) {
 			var out bytes.Buffer
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: logRetry, PushedWith: &commit}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: logRetry, PushedWith: &commit}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "2c3d4e5  Log the retry of the payment client\n"+
@@ -320,7 +321,7 @@ func TestWrite(t *testing.T) {
 		t.Run("a commit with no runs and no newer commit of its push says that GitHub has no workflow run for it yet, and prints neither the line Live after nor the line of no environment", func(t *testing.T) {
 			var out bytes.Buffer
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: logRetry}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: logRetry}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "2c3d4e5  Log the retry of the payment client\n"+
@@ -332,7 +333,7 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			pushedWith := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry\r\x1b[2K"}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: logRetry, PushedWith: &pushedWith}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: logRetry, PushedWith: &pushedWith}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.True(t, strings.HasSuffix(out.String(), ":\n3f2a1c9  Add a retry[2K\n"), out.String())
@@ -349,7 +350,7 @@ func TestWrite(t *testing.T) {
 			report := pipeline.Run{WorkflowName: "Report", Event: "workflow_run", Status: "queued", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433711", Rule: pipeline.EndedLast}
 			nightly := pipeline.Run{WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433709", StartedAt: started, EndedAt: started.Add(9 * time.Minute), Downstream: []pipeline.Run{report}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}, OtherRuns: []pipeline.Run{triage, nightly}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}, OtherRuns: []pipeline.Run{triage, nightly}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
@@ -370,7 +371,7 @@ func TestWrite(t *testing.T) {
 				{Name: "label", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(10 * time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{triage}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{triage}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
@@ -394,7 +395,7 @@ func TestWrite(t *testing.T) {
 				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(11*time.Minute + 42*time.Second), Environment: "workers", MatrixValues: "invoices"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}, OtherRuns: []pipeline.Run{triage}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}, OtherRuns: []pipeline.Run{triage}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
@@ -417,7 +418,7 @@ func TestWrite(t *testing.T) {
 				{Name: "production", Status: "completed", Conclusion: "skipped", StartedAt: started.Add(50 * time.Second), EndedAt: started.Add(50 * time.Second), Environment: "production"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}, OtherRuns: []pipeline.Run{triage}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}, OtherRuns: []pipeline.Run{triage}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "3f2a1c9  Add a retry to the payment client\n"+
@@ -465,7 +466,7 @@ func TestWrite(t *testing.T) {
 			t.Run(p.name+" prints neither line", func(t *testing.T) {
 				var out bytes.Buffer
 
-				err := text.Write(&out, p.pipeline, now)
+				err := text.Write(&out, p.pipeline, now, text.NoColors)
 
 				require.NoError(t, err)
 				require.Equal(t, p.output, out.String())
@@ -478,7 +479,7 @@ func TestWrite(t *testing.T) {
 				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(3 * time.Minute), Environment: "workers\x1b[2K", MatrixValues: "invoices\r"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "Live after  workers[2K · invoices 3m 00s", lastLine(out.String()))
@@ -498,7 +499,7 @@ func TestWrite(t *testing.T) {
 				{Name: "production", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 50*time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -518,7 +519,7 @@ func TestWrite(t *testing.T) {
 				{Name: "gate", Status: "completed", Conclusion: "skipped", StartedAt: started, EndedAt: started.Add(time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    – gate  skipped", linesUnderCommitLine(out.String())[1])
@@ -530,7 +531,7 @@ func TestWrite(t *testing.T) {
 				{Name: "gate", Status: "completed", Conclusion: "neutral", StartedAt: started, EndedAt: started.Add(time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    – gate  1s", linesUnderCommitLine(out.String())[1])
@@ -542,7 +543,7 @@ func TestWrite(t *testing.T) {
 				{Name: "staging", Status: "in_progress", StartedAt: started.Add(5 * time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(100*time.Second))
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(100*time.Second), text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    ● staging  1m 35s", linesUnderCommitLine(out.String())[1])
@@ -554,7 +555,7 @@ func TestWrite(t *testing.T) {
 				{Name: "production", Status: "waiting", StartedAt: started.Add(5 * time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    ○ production  waiting", linesUnderCommitLine(out.String())[1])
@@ -567,7 +568,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test (ünit)", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -584,7 +585,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -602,7 +603,7 @@ func TestWrite(t *testing.T) {
 				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 5*time.Second), MatrixValues: "invoices", Environment: "workers"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -619,7 +620,7 @@ func TestWrite(t *testing.T) {
 				{Name: "deploy", Status: "completed", Conclusion: "skipped", StartedAt: started, EndedAt: started, Environment: "production"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    – deploy  skipped  → production", linesUnderCommitLine(out.String())[1])
@@ -632,7 +633,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second), Environment: "staging"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -650,7 +651,7 @@ func TestWrite(t *testing.T) {
 				{Name: "integration", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-75 * time.Second), StartedAt: started, EndedAt: started.Add(5 * time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -667,7 +668,7 @@ func TestWrite(t *testing.T) {
 				{Name: "production", Status: "waiting", CreatedAt: started.Add(5 * time.Second), StartedAt: started.Add(5 * time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(100*time.Second))
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(100*time.Second), text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    ○ production  waiting  wait 1m 35s", linesUnderCommitLine(out.String())[1])
@@ -681,7 +682,7 @@ func TestWrite(t *testing.T) {
 				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-75 * time.Second), StartedAt: started, EndedAt: started.Add(2*time.Minute + 5*time.Second), MatrixValues: "invoices", Environment: "workers"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -701,7 +702,7 @@ func TestWrite(t *testing.T) {
 				{Name: "production", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5*time.Minute + 50*time.Second), Environment: "production"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -720,7 +721,7 @@ func TestWrite(t *testing.T) {
 				{Name: "lint", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "lint", Name: "lint"}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -741,7 +742,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test (js)", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(55 * time.Second), YAMLJob: test, MatrixValues: "js"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -765,7 +766,7 @@ func TestWrite(t *testing.T) {
 			}
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: jobs}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -791,7 +792,7 @@ func TestWrite(t *testing.T) {
 				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2*time.Minute + 49*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "build", Name: "build"}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -810,7 +811,7 @@ func TestWrite(t *testing.T) {
 				{Name: "migrate", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(30 * time.Second), Environment: "databases", YAMLJob: &pipeline.YAMLJob{Key: "migrate", Name: "migrate", Needs: []string{"build"}}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -832,7 +833,7 @@ func TestWrite(t *testing.T) {
 				{Name: "gate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "gate", Name: "gate"}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -853,7 +854,7 @@ func TestWrite(t *testing.T) {
 			}}
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -871,7 +872,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second), YAMLJob: &pipeline.YAMLJob{Key: "test", Name: "test", Needs: []string{"build"}}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -889,7 +890,7 @@ func TestWrite(t *testing.T) {
 				{Name: "package", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(31 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "package", Name: "package", Needs: []string{"test", "lint"}}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    2 ✓ package     31s  after test, lint", linesOfRuns(out.String())[3])
@@ -904,7 +905,7 @@ func TestWrite(t *testing.T) {
 				{Name: "smoke", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(45 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "smoke", Name: "smoke", Needs: []string{"deploy"}}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -922,7 +923,7 @@ func TestWrite(t *testing.T) {
 				{Name: "notify", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "notify", Name: "notify", Needs: []string{"Docs"}}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    1 ✓ notify  5s  after Docs", linesOfRuns(out.String())[1])
@@ -934,7 +935,7 @@ func TestWrite(t *testing.T) {
 				{Name: "notify", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(5 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "notify", Name: "notify", Needs: []string{"lint\r\x1b[2K", "build\u009b2J"}}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    1 ✓ notify  5s  after lint[2K, build2J", linesOfRuns(out.String())[1])
@@ -949,7 +950,7 @@ func TestWrite(t *testing.T) {
 			}
 			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: jobs}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -981,7 +982,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test (1.27, macos)", Status: "completed", Conclusion: "success", StartedAt: at(14, 30), EndedAt: at(15, 51), YAMLJob: test, MatrixValues: "1.27, macos"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1001,7 +1002,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test (1.29)", Status: "queued", YAMLJob: test},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, at(16, 3))
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, at(16, 3), text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    1 ● test  ✓ ⊘ ● ○  4 jobs  1m 43s", linesOfRuns(out.String())[1])
@@ -1021,7 +1022,7 @@ func TestWrite(t *testing.T) {
 				{Name: "notify (email)", Status: "pending", YAMLJob: notify},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1042,7 +1043,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test (1.27)", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-75 * time.Second), StartedAt: started, EndedAt: started.Add(time.Minute), YAMLJob: test},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1060,7 +1061,7 @@ func TestWrite(t *testing.T) {
 				{Name: "Deploy eu", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute), MatrixValues: "eu", Environment: "staging", YAMLJob: deploy},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    1 ✓ Deploy  ✓ ✓ ✓  3 jobs  2m 10s  → workers, staging", linesOfRuns(out.String())[1])
@@ -1077,7 +1078,7 @@ func TestWrite(t *testing.T) {
 				{Name: "smoke", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(45 * time.Second), YAMLJob: &pipeline.YAMLJob{Key: "smoke", Name: "smoke", Needs: []string{"deploy"}}},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1096,7 +1097,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test (1.27)", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute), Environment: "workers\x1b[2K", YAMLJob: test},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "    1 ✓ test[2K  ✓ ✓  2 jobs  1m 43s  → workers[2K", linesOfRuns(out.String())[1])
@@ -1113,7 +1114,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test (1.26, macos)", Status: "completed", Conclusion: "success", StartedAt: at(14, 25), EndedAt: at(16, 3), YAMLJob: test, MatrixValues: "1.26, macos"},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1137,7 +1138,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test (7)", Status: "completed", Conclusion: "success", StartedAt: at(14, 20), EndedAt: at(15, 10), YAMLJob: test},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, at(16, 3))
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, at(16, 3), text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1156,7 +1157,7 @@ func TestWrite(t *testing.T) {
 				{Name: "Deploy invoices", Status: "completed", Conclusion: "failure", CreatedAt: started.Add(-3 * time.Second), StartedAt: started, EndedAt: started.Add(time.Minute + 5*time.Second), MatrixValues: "invoices", Environment: "workers", YAMLJob: deploy},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1175,7 +1176,7 @@ func TestWrite(t *testing.T) {
 				{Name: "e2e (firefox)", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second), YAMLJob: e2e},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1192,7 +1193,7 @@ func TestWrite(t *testing.T) {
 				{Name: "notify", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(5 * time.Second)},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{
@@ -1209,7 +1210,7 @@ func TestWrite(t *testing.T) {
 				{Name: "test\r\x1b[2K (1.27)", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(time.Minute), YAMLJob: test},
 			}}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "        ✗ test[2K (1.27)   1m 00s", linesOfRuns(out.String())[2])
@@ -1238,7 +1239,7 @@ func TestWrite(t *testing.T) {
 				var out bytes.Buffer
 				run := pipeline.Run{WorkflowName: "CI", Event: "push", Status: example.status, Conclusion: example.conclusion, Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(time.Minute)}
 
-				err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now)
+				err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now, text.NoColors)
 
 				require.NoError(t, err)
 				require.Equal(t, example.icon, strings.Fields(linesUnderCommitLine(out.String())[0])[0])
@@ -1265,7 +1266,7 @@ func TestWrite(t *testing.T) {
 				var out bytes.Buffer
 				ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642", StartedAt: started, EndedAt: started.Add(example.runTime)}
 
-				err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now)
+				err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.NoColors)
 
 				require.NoError(t, err)
 				require.Equal(t, []string{"✓ CI  [push]  " + example.shows + "  https://github.com/hpcsc/gh-pipeline/actions/runs/30433642"}, linesUnderCommitLine(out.String()))
@@ -1276,10 +1277,169 @@ func TestWrite(t *testing.T) {
 			var out bytes.Buffer
 			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "in_progress", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started}
 
-			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(-3*time.Second))
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, started.Add(-3*time.Second), text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, []string{"● Deploy  [push]  0s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650"}, linesUnderCommitLine(out.String()))
+		})
+	})
+
+	t.Run("color", func(t *testing.T) {
+		const ciAddress = "https://github.com/hpcsc/gh-pipeline/actions/runs/30433642"
+
+		t.Run("the commit line shows the short sha in yellow and the subject in bold", func(t *testing.T) {
+			var out bytes.Buffer
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, yellow+"3f2a1c9"+reset+"  "+bold+"Add a retry to the payment client"+reset, firstLine(out.String()))
+		})
+
+		t.Run("leaves out the control characters of the subject, so that the colors are the only control sequences", func(t *testing.T) {
+			var out bytes.Buffer
+			commit := pipeline.Commit{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry\r\x1b[2Kdeadbee"}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, yellow+"3f2a1c9"+reset+"  "+bold+"Add a retry[2Kdeadbee"+reset, firstLine(out.String()))
+		})
+
+		t.Run("an open pull request line shows its address dim", func(t *testing.T) {
+			var out bytes.Buffer
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: "https://github.com/octo-org/payments/pull/54", BaseBranch: "main", HeadSHA: commit.SHA}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, "#54  Retry the payment client on a 503  open  "+dim+"https://github.com/octo-org/payments/pull/54"+reset, firstLine(out.String()))
+		})
+
+		t.Run("a run line shows its icon in the color of its state, its workflow name in bold, and its event, its manual run and its url dim, and the run time of a run that passed has no color", func(t *testing.T) {
+			var out bytes.Buffer
+			release := pipeline.Run{WorkflowName: "Release", Event: "workflow_dispatch", Actor: "octocat", Status: "completed", Conclusion: "success", Attempt: 2, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433681", StartedAt: started, EndedAt: started.Add(6 * time.Minute)}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{release}}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				green + "✓" + reset + " " + bold + "Release" + reset + "  " + dim + "[workflow_dispatch]" + reset + "  6m 00s  attempt 2  " + dim + "manual run by octocat" + reset + "  " + dim + "https://github.com/hpcsc/gh-pipeline/actions/runs/30433681" + reset,
+			}, linesUnderCommitLine(out.String()))
+		})
+
+		examples := []struct {
+			state, icon, runTime string
+			run                  pipeline.Run
+		}{
+			{state: "failure", icon: red + "✗" + reset, runTime: red + "45s" + reset, run: pipeline.Run{Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(45 * time.Second)}},
+			{state: "in progress", icon: yellow + "●" + reset, runTime: yellow + "1h 00m" + reset, run: pipeline.Run{Status: "in_progress", StartedAt: started}},
+			{state: "queued", icon: yellow + "○" + reset, runTime: yellow + "queued" + reset, run: pipeline.Run{Status: "queued"}},
+			{state: "cancelled", icon: gray + "⊘" + reset, runTime: gray + "45s" + reset, run: pipeline.Run{Status: "completed", Conclusion: "cancelled", StartedAt: started, EndedAt: started.Add(45 * time.Second)}},
+			{state: "skipped", icon: gray + "–" + reset, runTime: gray + "skipped" + reset, run: pipeline.Run{Status: "completed", Conclusion: "skipped", StartedAt: started, EndedAt: started.Add(time.Second)}},
+		}
+		for _, example := range examples {
+			t.Run("a run that is "+example.state+" shows its icon and its run time or status in the color of its state", func(t *testing.T) {
+				var out bytes.Buffer
+				run := example.run
+				run.WorkflowName, run.Event, run.Attempt, run.URL = "CI", "push", 1, ciAddress
+
+				err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{run}}, now, text.TerminalColors)
+
+				require.NoError(t, err)
+				require.Equal(t, []string{example.icon + " " + bold + "CI" + reset + "  " + dim + "[push]" + reset + "  " + example.runTime + "  " + dim + ciAddress + reset}, linesUnderCommitLine(out.String()))
+			})
+		}
+
+		t.Run("a downstream run shows its └ and its mark derived dim", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "workflow_run", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(7*time.Minute + 33*time.Second), Rule: pipeline.EndedLast}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: ciAddress, StartedAt: started, EndedAt: started.Add(6 * time.Minute), Downstream: []pipeline.Run{deploy}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				green + "✓" + reset + " " + bold + "CI" + reset + "  " + dim + "[push]" + reset + "  6m 00s  " + dim + ciAddress + reset,
+				"  " + dim + "└" + reset + " " + green + "✓" + reset + " " + bold + "Deploy" + reset + "  " + dim + "[workflow_run]" + reset + "  7m 33s  " + dim + "derived" + reset + "  " + dim + "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650" + reset,
+			}, linesUnderCommitLine(out.String()))
+		})
+
+		t.Run("a job line shows its stage number dim, its icon and its run time in the color of its state, its wait dim, its environment in cyan and its after dim", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "failure", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "build", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute), YAMLJob: &pipeline.YAMLJob{Key: "build", Name: "build"}},
+				{Name: "migrate", Status: "completed", Conclusion: "failure", CreatedAt: started.Add(-3 * time.Second), StartedAt: started, EndedAt: started.Add(30 * time.Second), Environment: "databases", YAMLJob: &pipeline.YAMLJob{Key: "migrate", Name: "migrate", Needs: []string{"build"}}},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				red + "✗" + reset + " " + bold + "Deploy" + reset + "  " + dim + "[push]" + reset + "  " + red + "6m 00s" + reset + "  " + dim + "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650" + reset,
+				"    " + dim + "1" + reset + " " + green + "✓" + reset + " build    1m 00s",
+				"    " + dim + "2" + reset + " " + red + "✗" + reset + " migrate     " + red + "30s" + reset + "  " + dim + "wait 3s" + reset + "  " + cyan + "→ databases" + reset + "  " + dim + "after build" + reset,
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("a group line shows its icon, the icon of each of its jobs and its run time in the color of their states, and a failed job of the group in red on its own line", func(t *testing.T) {
+			var out bytes.Buffer
+			test := &pipeline.YAMLJob{Key: "test", Name: "test"}
+			ci := pipeline.Run{WorkflowName: "CI", Event: "push", Status: "completed", Conclusion: "failure", Attempt: 1, URL: ciAddress, StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "test (go)", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(time.Minute + 43*time.Second), YAMLJob: test, MatrixValues: "go"},
+				{Name: "test (js)", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(55 * time.Second), YAMLJob: test, MatrixValues: "js"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci}}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				red + "✗" + reset + " " + bold + "CI" + reset + "  " + dim + "[push]" + reset + "  " + red + "6m 00s" + reset + "  " + dim + ciAddress + reset,
+				"    " + dim + "1" + reset + " " + red + "✗" + reset + " test  " + green + "✓" + reset + " " + red + "✗" + reset + "  2 jobs  " + red + "1m 43s" + reset,
+				"        " + red + "✗" + reset + " test (js)           " + red + "55s" + reset,
+			}, linesOfRuns(out.String()))
+		})
+
+		t.Run("the colors do not move the columns: with the colors taken out, the job lines are the lines with no color", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", StartedAt: started, EndedAt: started.Add(6 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "Deploy invoices", Status: "completed", Conclusion: "failure", CreatedAt: started.Add(-75 * time.Second), StartedAt: started, EndedAt: started.Add(2*time.Minute + 5*time.Second), MatrixValues: "invoices", Environment: "workers", YAMLJob: &pipeline.YAMLJob{Key: "deploy", Name: "Deploy ${{ matrix.service }}", Needs: []string{"migrate"}}},
+				{Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started.Add(-3 * time.Second), StartedAt: started, EndedAt: started.Add(time.Minute), YAMLJob: &pipeline.YAMLJob{Key: "build", Name: "build"}},
+				{Name: "migrate", Status: "in_progress", CreatedAt: started, StartedAt: started, Environment: "databases", YAMLJob: &pipeline.YAMLJob{Key: "migrate", Name: "migrate", Needs: []string{"build"}}},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{
+				"✓ Deploy  [push]  6m 00s  https://github.com/hpcsc/gh-pipeline/actions/runs/30433650",
+				"    1 ✓ build            1m 00s  wait 3s",
+				"    2 ● migrate          1h 00m               → databases           after build",
+				"    3 ✗ Deploy invoices  2m 05s  wait 1m 15s  → workers · invoices  after migrate",
+			}, withoutColorCodes(linesOfRuns(out.String())))
+		})
+
+		t.Run("the line Live after shows Live after in bold and each reached environment in green", func(t *testing.T) {
+			var out bytes.Buffer
+			deploy := pipeline.Run{WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433650", CreatedAt: started, StartedAt: started, EndedAt: started.Add(12 * time.Minute), Jobs: []pipeline.Job{
+				{Name: "migrate", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(45 * time.Second), Environment: "databases"},
+				{Name: "Deploy invoices", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(11*time.Minute + 42*time.Second), Environment: "workers", MatrixValues: "invoices"},
+			}}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{deploy}}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Equal(t, bold+"Live after"+reset+"  "+green+"databases"+reset+" 45s  "+green+"workers · invoices"+reset+" 11m 42s", lastLine(out.String()))
+		})
+
+		t.Run("the line Other runs on this SHA is in bold", func(t *testing.T) {
+			var out bytes.Buffer
+			triage := pipeline.Run{WorkflowName: "Triage", Event: "issue_comment", Status: "completed", Conclusion: "success", Attempt: 1, URL: "https://github.com/hpcsc/gh-pipeline/actions/runs/30433702", StartedAt: started, EndedAt: started.Add(12 * time.Second)}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, OtherRuns: []pipeline.Run{triage}}, now, text.TerminalColors)
+
+			require.NoError(t, err)
+			require.Contains(t, out.String(), "\n\n"+bold+"Other runs on this SHA"+reset+"\nGitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n")
 		})
 	})
 }
@@ -1338,6 +1498,27 @@ func linesOfRuns(out string) []string {
 func linesUnderCommitLine(out string) []string {
 	_, runs, _ := strings.Cut(out, "\n\n")
 	return strings.Split(strings.TrimSuffix(runs, "\n"), "\n")
+}
+
+const (
+	bold   = "\x1b[1m"
+	dim    = "\x1b[2m"
+	red    = "\x1b[31m"
+	green  = "\x1b[32m"
+	yellow = "\x1b[33m"
+	cyan   = "\x1b[36m"
+	gray   = "\x1b[90m"
+	reset  = "\x1b[0m"
+)
+
+var colorCode = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+func withoutColorCodes(lines []string) []string {
+	plain := make([]string, len(lines))
+	for i, line := range lines {
+		plain[i] = colorCode.ReplaceAllString(line, "")
+	}
+	return plain
 }
 
 type closedPipe struct{}

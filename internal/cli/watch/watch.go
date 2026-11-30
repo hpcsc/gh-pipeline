@@ -34,8 +34,8 @@ type Watch struct {
 	output output
 }
 
-func InTerminal(read func(context.Context) (pipeline.Pipeline, error), out io.Writer) *Watch {
-	return &Watch{read: read, output: terminalOutput{out: out}}
+func InTerminal(read func(context.Context) (pipeline.Pipeline, error), out io.Writer, colors text.Colors) *Watch {
+	return &Watch{read: read, output: terminalOutput{out: out, colors: colors}}
 }
 
 func OutsideTerminal(read func(context.Context) (pipeline.Pipeline, error), out io.Writer, errOut io.Writer) *Watch {
@@ -121,13 +121,13 @@ func (r *refresh) pipelineEndedMoreThan(before time.Duration) bool {
 	return completed && r.at.Sub(ended) > before
 }
 
-func (r *refresh) write(w io.Writer) error {
-	return text.Write(w, r.pipeline, r.at)
+func (r *refresh) write(w io.Writer, colors text.Colors) error {
+	return text.Write(w, r.pipeline, r.at, colors)
 }
 
-func (r *refresh) writeWithResult(w io.Writer) error {
-	if err := r.write(w); err != nil {
+func (r *refresh) writeWithResult(w io.Writer, colors text.Colors) error {
+	if err := r.write(w, colors); err != nil {
 		return err
 	}
-	return text.WriteResult(w, r.pipeline)
+	return text.WriteResult(w, r.pipeline, colors)
 }

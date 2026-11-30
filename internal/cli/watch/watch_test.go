@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/cli/document"
+	"github.com/hpcsc/gh-pipeline/internal/cli/text"
 	"github.com/hpcsc/gh-pipeline/internal/cli/watch"
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -537,6 +538,28 @@ func TestWatch(t *testing.T) {
 			})
 		})
 
+		t.Run("with the terminal colors, each refresh draws the pipeline in color", func(t *testing.T) {
+			const (
+				bold   = "\x1b[1m"
+				dim    = "\x1b[2m"
+				yellow = "\x1b[33m"
+				reset  = "\x1b[0m"
+			)
+			synctest.Test(t, func(t *testing.T) {
+				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}}}
+				colored := &watching{ended: make(chan ending, 1)}
+
+				colored.start(t, watch.InTerminal(read.read, &colored.out, text.TerminalColors))
+
+				synctest.Wait()
+				require.Equal(t, enterAlternateScreen+drawn(
+					yellow+"3f2a1c9"+reset+"  "+bold+"Add a retry to the payment client"+reset,
+					"",
+					yellow+"●"+reset+" "+bold+"CI"+reset+"  "+dim+"[push]"+reset+"  "+yellow+"3m 00s"+reset+"  "+dim+"https://github.com/octo-org/payments/actions/runs/30433642"+reset,
+				), colored.out.String())
+			})
+		})
+
 		t.Run("a refresh that cannot reach GitHub keeps the pipeline of the last refresh that read it on the screen with the line of the error under it, and the next refresh that reads replaces both", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				read := &fakeRead{answers: []readAnswer{{pipeline: inProgress}, {err: unreachable}, {pipeline: inProgress}}}
@@ -888,7 +911,7 @@ func startWatch(t *testing.T, read *fakeRead) *watching {
 
 func startWatchInTerminal(t *testing.T, read *fakeRead) *watching {
 	w := &watching{ended: make(chan ending, 1)}
-	w.start(t, watch.InTerminal(read.read, &w.out))
+	w.start(t, watch.InTerminal(read.read, &w.out, text.NoColors))
 	return w
 }
 

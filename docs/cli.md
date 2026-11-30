@@ -161,6 +161,26 @@ Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  
 | `●` | In progress, also a run that waits for an approval after one of its jobs started or ended |
 | `○` | Not started: queued, waiting, requested or pending |
 
+### Colors
+
+In a terminal, the command shows the parts of the pipeline in colors. The output is a terminal when the standard
+output is a terminal, or when `GH_FORCE_TTY` is set, as for [`--watch`](#watch-a-commit). The command writes no color
+when `NO_COLOR` is set or `CLICOLOR` is 0. It writes no color outside a terminal either, for example in a pipe, in a
+file or in the log of a CI job.
+
+| Part | Color |
+| --- | --- |
+| The status icon of a run, a job or a group line, and the result line of the watch | The color of the state, as on the board: green for `✓`, red for `✗`, yellow for `●` and `○`, and gray for `⊘` and `–` |
+| The run time or the status of a run, a job or a group line | The color of the state, but no color for a run or a job that passed |
+| The short SHA of the commit line | Yellow |
+| The subject of the commit, the workflow name of a run, and the lines `Live after` and `Other runs on this SHA` | Bold |
+| The event in brackets, each URL, the marks `derived`, `exact`, `earlier attempt` and `upstream run not found`, `manual run by <login>`, `└`, the stage number, `wait` and `after` | Dim |
+| `→` and the environment of a job line or a group line | Cyan |
+| Each environment in the line `Live after` | Green |
+
+The command uses the 16 basic colors of the terminal, so the theme of the terminal sets the exact shades. The colors
+do not move the columns of a run.
+
 ### Live After
 
 After the runs of the commit and a blank line, the line `Live after` lists each environment that a deploy job of the

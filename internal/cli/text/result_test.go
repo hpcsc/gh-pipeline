@@ -36,7 +36,7 @@ func TestWriteResult(t *testing.T) {
 						{ID: 13, WorkflowName: "Lint", Status: "completed", Conclusion: example.conclusions[1], CreatedAt: pushed.Add(time.Second), EndedAt: pushed.Add(14*time.Minute + 32*time.Second)},
 					}}
 
-					err := text.WriteResult(&out, built)
+					err := text.WriteResult(&out, built, text.NoColors)
 
 					require.NoError(t, err)
 					require.Equal(t, "\n"+example.line+"\n", out.String())
@@ -54,7 +54,7 @@ func TestWriteResult(t *testing.T) {
 			nightly := pipeline.Run{ID: 40, WorkflowName: "Nightly", Event: "schedule", Status: "completed", Conclusion: "failure", CreatedAt: pushed.Add(-time.Hour), EndedAt: pushed.Add(time.Hour)}
 			built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{ci, lint}, OtherRuns: []pipeline.Run{nightly}}
 
-			err := text.WriteResult(&out, built)
+			err := text.WriteResult(&out, built, text.NoColors)
 
 			require.NoError(t, err)
 			require.Equal(t, "\n✓ success  First queued run to last job: 21m 07s\n", out.String())
@@ -74,10 +74,35 @@ func TestWriteResult(t *testing.T) {
 				t.Run(name, func(t *testing.T) {
 					var out bytes.Buffer
 
-					err := text.WriteResult(&out, built)
+					err := text.WriteResult(&out, built, text.NoColors)
 
 					require.NoError(t, err)
 					require.Empty(t, out.String())
+				})
+			}
+		})
+
+		t.Run("with the terminal colors, the status icon and the result are in the color of the result", func(t *testing.T) {
+			examples := []struct {
+				conclusion string
+				line       string
+			}{
+				{conclusion: "success", line: green + "✓" + reset + " " + green + "success" + reset + "  First queued run to last job: 6m 00s"},
+				{conclusion: "failure", line: red + "✗" + reset + " " + red + "failure" + reset + "  First queued run to last job: 6m 00s"},
+				{conclusion: "cancelled", line: gray + "⊘" + reset + " " + gray + "cancelled" + reset + "  First queued run to last job: 6m 00s"},
+				{conclusion: "skipped", line: gray + "–" + reset + " " + gray + "skipped" + reset + "  First queued run to last job: 6m 00s"},
+			}
+			for _, example := range examples {
+				t.Run(example.conclusion, func(t *testing.T) {
+					var out bytes.Buffer
+					built := pipeline.Pipeline{Commit: commit, Runs: []pipeline.Run{
+						{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: example.conclusion, CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)},
+					}}
+
+					err := text.WriteResult(&out, built, text.TerminalColors)
+
+					require.NoError(t, err)
+					require.Equal(t, "\n"+example.line+"\n", out.String())
 				})
 			}
 		})
@@ -87,7 +112,7 @@ func TestWriteResult(t *testing.T) {
 				{ID: 12, WorkflowName: "CI", Status: "completed", Conclusion: "success", CreatedAt: pushed, EndedAt: pushed.Add(6 * time.Minute)},
 			}}
 
-			err := text.WriteResult(closedPipe{}, built)
+			err := text.WriteResult(closedPipe{}, built, text.NoColors)
 
 			require.ErrorIs(t, err, io.ErrClosedPipe)
 		})

@@ -219,7 +219,7 @@ func printPipeline(ctx context.Context, cmd *cli.Command) error {
 	if cmd.Bool("json") {
 		return filter.Write(cmd.Root().Writer, pipelineOfCommit)
 	}
-	return text.Write(cmd.Root().Writer, pipelineOfCommit, time.Now())
+	return text.Write(cmd.Root().Writer, pipelineOfCommit, time.Now(), colorsOf(terminal))
 }
 
 func newFilter(cmd *cli.Command, terminal *document.Terminal) (document.Filter, error) {
@@ -252,13 +252,20 @@ func terminalOf(out io.Writer) *document.Terminal {
 	return &document.Terminal{Width: width, Color: !term.IsColorDisabled()}
 }
 
+func colorsOf(terminal *document.Terminal) text.Colors {
+	if terminal != nil && terminal.Color {
+		return text.TerminalColors
+	}
+	return text.NoColors
+}
+
 func newWatch(cmd *cli.Command, read func(context.Context) (pipeline.Pipeline, error), filter document.Filter, terminal *document.Terminal) *watch.Watch {
 	out, errOut := cmd.Root().Writer, cmd.Root().ErrWriter
 	if cmd.Bool("json") {
 		return watch.AsJSON(read, filter, out, errOut)
 	}
 	if terminal != nil {
-		return watch.InTerminal(read, out)
+		return watch.InTerminal(read, out, colorsOf(terminal))
 	}
 	return watch.OutsideTerminal(read, out, errOut)
 }

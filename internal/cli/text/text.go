@@ -17,29 +17,29 @@ import (
 
 const shortestWaitShown = 2 * time.Second
 
-func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
+func Write(w io.Writer, p pipeline.Pipeline, now time.Time, colors Colors) error {
 	var out strings.Builder
 	if p.SelectedPullRequest != nil {
-		out.WriteString(pullRequestLine(*p.SelectedPullRequest))
+		out.WriteString(pullRequestLine(*p.SelectedPullRequest, colors))
 	}
-	out.WriteString(commitLine(p.Commit) + "\n")
+	out.WriteString(commitLine(p.Commit, colors) + "\n")
 	switch {
 	case len(p.Runs) > 0:
 		for _, run := range p.Runs {
-			out.WriteString(runLines(run, 0, now))
+			out.WriteString(runLines(run, 0, now, colors))
 		}
 	case p.PushedWith != nil:
 		out.WriteString("This commit came in one push with a newer commit. GitHub ran the workflows of the push for the newer commit:\n")
-		out.WriteString(commitLine(*p.PushedWith))
+		out.WriteString(commitLine(*p.PushedWith, colors))
 	default:
 		out.WriteString("GitHub has no workflow run for this commit yet.\n")
 	}
-	out.WriteString(reachedEnvironmentsLine(p))
+	out.WriteString(reachedEnvironmentsLine(p, colors))
 	if len(p.OtherRuns) > 0 {
-		out.WriteString("\nOther runs on this SHA\n")
+		out.WriteString("\n" + colors.style(colors.bold, "Other runs on this SHA") + "\n")
 		out.WriteString("GitHub runs these events on the newest commit of the default branch, not on the commit that the event is about.\n")
 		for _, run := range p.OtherRuns {
-			out.WriteString(runLines(run, 0, now))
+			out.WriteString(runLines(run, 0, now, colors))
 		}
 	}
 
@@ -47,7 +47,7 @@ func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 	return err
 }
 
-func pullRequestLine(pullRequest pipeline.SelectedPullRequest) string {
+func pullRequestLine(pullRequest pipeline.SelectedPullRequest, colors Colors) string {
 	fields := []string{fmt.Sprintf("#%d", pullRequest.Number), withoutControlCharacters(pullRequest.Title)}
 	switch pullRequest.Phase() {
 	case pipeline.PullRequestMerged:
@@ -57,42 +57,45 @@ func pullRequestLine(pullRequest pipeline.SelectedPullRequest) string {
 	default:
 		fields = append(fields, "open")
 	}
-	fields = append(fields, pullRequest.URL)
+	fields = append(fields, colors.style(colors.dim, pullRequest.URL))
 	return strings.Join(fields, "  ") + "\n"
 }
 
-func commitLine(commit pipeline.Commit) string {
-	return commit.ShortSHA() + "  " + withoutControlCharacters(commit.Subject) + "\n"
+func commitLine(commit pipeline.Commit, colors Colors) string {
+	return colors.style(colors.yellow, commit.ShortSHA()) + "  " + colors.style(colors.bold, withoutControlCharacters(commit.Subject)) + "\n"
 }
 
-func runLines(run pipeline.Run, depth int, now time.Time) string {
+func runLines(run pipeline.Run, depth int, now time.Time, colors Colors) string {
 	var lines strings.Builder
-	lines.WriteString(runLine(run, depth, now))
-	lines.WriteString(jobLines(run, depth, now))
+	lines.WriteString(runLine(run, depth, now, colors))
+	lines.WriteString(jobLines(run, depth, now, colors))
 	for _, downstream := range run.Downstream {
-		lines.WriteString(runLines(downstream, depth+1, now))
+		lines.WriteString(runLines(downstream, depth+1, now, colors))
 	}
 	return lines.String()
 }
 
-func runLine(run pipeline.Run, depth int, now time.Time) string {
+func runLine(run pipeline.Run, depth int, now time.Time, colors Colors) string {
+	state := run.State()
 	fields := []string{
-		Icon(run.State()) + " " + withoutControlCharacters(run.WorkflowName),
-		"[" + run.Event + "]",
-		RunTimeOrStatus(run, now),
+		colors.state(state, Icon(state)) + " " + colors.style(colors.bold, withoutControlCharacters(run.WorkflowName)),
+		colors.style(colors.dim, "["+run.Event+"]"),
+		colors.runTime(state, RunTimeOrStatus(run, now)),
 	}
 	if run.Attempt > 1 {
 		fields = append(fields, fmt.Sprintf("attempt %d", run.Attempt))
 	}
-	fields = append(fields, UpstreamMarks(run)...)
-	if run.Manual() {
-		fields = append(fields, "manual run by "+run.Actor)
+	for _, mark := range UpstreamMarks(run) {
+		fields = append(fields, colors.style(colors.dim, mark))
 	}
-	fields = append(fields, run.URL)
+	if run.Manual() {
+		fields = append(fields, colors.style(colors.dim, "manual run by "+run.Actor))
+	}
+	fields = append(fields, colors.style(colors.dim, run.URL))
 
 	indent := ""
 	if depth > 0 {
-		indent = strings.Repeat(" ", 4*depth-2) + "└ "
+		indent = strings.Repeat(" ", 4*depth-2) + colors.style(colors.dim, "└") + " "
 	}
 	return indent + strings.Join(fields, "  ") + "\n"
 }
@@ -112,27 +115,30 @@ func UpstreamMarks(run pipeline.Run) []string {
 	}
 }
 
-func jobLines(run pipeline.Run, depth int, now time.Time) string {
+type cell struct {
+	plain, colored string
+}
+
+func spaced(text string, color func(string) string) cell {
+	if text == "" {
+		return cell{}
+	}
+	return cell{plain: "  " + text, colored: "  " + color(text)}
+}
+
+type jobLine struct {
+	stageNumber                             string
+	name, runTime, wait, environment, after cell
+}
+
+func jobLines(run pipeline.Run, depth int, now time.Time, colors Colors) string {
 	groups := run.JobGroups()
 	slices.SortStableFunc(groups, func(a, b pipeline.JobGroup) int { return cmp.Compare(a.Stage, b.Stage) })
 	showsStages := slices.ContainsFunc(groups, func(group pipeline.JobGroup) bool { return group.YAMLJob != nil })
+	dim := func(s string) string { return colors.style(colors.dim, s) }
+	cyan := func(s string) string { return colors.style(colors.cyan, s) }
 
-	var stageNumbers, nameCells, runTimes, waits, environments, afters []string
-	var stageNumberWidth, nameColumnWidth, runTimeWidth, waitWidth, environmentWidth int
-	add := func(stageNumber, nameCell, runTime, wait, environment, after string) {
-		stageNumbers = append(stageNumbers, stageNumber)
-		nameCells = append(nameCells, nameCell)
-		runTimes = append(runTimes, runTime)
-		waits = append(waits, wait)
-		environments = append(environments, environment)
-		afters = append(afters, after)
-		stageNumberWidth = max(stageNumberWidth, len(stageNumber))
-		nameColumnWidth = max(nameColumnWidth, uniseg.StringWidth(nameCell))
-		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(runTime))
-		waitWidth = max(waitWidth, len(wait))
-		environmentWidth = max(environmentWidth, uniseg.StringWidth(environment))
-	}
-
+	var lines []jobLine
 	previousStage := 0
 	for _, group := range groups {
 		stageNumber := ""
@@ -142,81 +148,108 @@ func jobLines(run pipeline.Run, depth int, now time.Time) string {
 		}
 		after := ""
 		if needs := group.Needs(); len(needs) > 0 {
-			after = "  after " + withoutControlCharacters(strings.Join(needs, ", "))
+			after = "after " + withoutControlCharacters(strings.Join(needs, ", "))
 		}
 		if len(group.Jobs) == 1 {
 			job := group.Jobs[0]
-			add(stageNumber, jobNameCell(job), JobRunTimeOrStatus(job, now), waitText(job.WaitTime(now)), jobEnvironmentText(job), after)
+			lines = append(lines, jobLine{stageNumber: stageNumber, name: jobNameCell(job, colors), runTime: jobRunTimeCell(job, now, colors),
+				wait: spaced(waitText(job.WaitTime(now)), dim), environment: spaced(jobEnvironmentText(job), cyan), after: spaced(after, dim)})
 			continue
 		}
 		environment := ""
 		if names := group.EnvironmentNames(); len(names) > 0 {
-			environment = "  → " + withoutControlCharacters(strings.Join(names, ", "))
+			environment = "→ " + withoutControlCharacters(strings.Join(names, ", "))
 		}
-		add(stageNumber, groupNameCell(group), groupRunTimeOrStatus(group, now), waitText(group.WaitTime(now)), environment, after)
+		lines = append(lines, jobLine{stageNumber: stageNumber, name: groupNameCell(group, colors), runTime: groupRunTimeCell(group, now, colors),
+			wait: spaced(waitText(group.WaitTime(now)), dim), environment: spaced(environment, cyan), after: spaced(after, dim)})
 		for _, job := range group.Jobs {
 			if job.State() == pipeline.Failure {
-				add("", "  "+jobNameCell(job), JobRunTimeOrStatus(job, now), waitText(job.WaitTime(now)), jobEnvironmentText(job), "")
+				name := jobNameCell(job, colors)
+				lines = append(lines, jobLine{name: cell{plain: "  " + name.plain, colored: "  " + name.colored}, runTime: jobRunTimeCell(job, now, colors),
+					wait: spaced(waitText(job.WaitTime(now)), dim), environment: spaced(jobEnvironmentText(job), cyan)})
 			}
 		}
 	}
 
+	var stageNumberWidth, nameColumnWidth, runTimeWidth, waitWidth, environmentWidth int
+	for _, line := range lines {
+		stageNumberWidth = max(stageNumberWidth, len(line.stageNumber))
+		nameColumnWidth = max(nameColumnWidth, uniseg.StringWidth(line.name.plain))
+		runTimeWidth = max(runTimeWidth, utf8.RuneCountInString(line.runTime.plain))
+		waitWidth = max(waitWidth, len(line.wait.plain))
+		environmentWidth = max(environmentWidth, uniseg.StringWidth(line.environment.plain))
+	}
+
 	indent := strings.Repeat(" ", 4*(depth+1))
-	var lines strings.Builder
-	for i := range nameCells {
+	var written strings.Builder
+	for _, line := range lines {
 		stageNumber := ""
 		if showsStages {
-			stageNumber = fmt.Sprintf("%*s ", stageNumberWidth, stageNumbers[i])
+			stageNumber = strings.Repeat(" ", stageNumberWidth-len(line.stageNumber)) + dim(line.stageNumber) + " "
 		}
-		padding := strings.Repeat(" ", nameColumnWidth-uniseg.StringWidth(nameCells[i]))
-		wait, environment := waits[i], environments[i]
-		if environment != "" || afters[i] != "" {
-			wait += strings.Repeat(" ", waitWidth-len(wait))
+		name := line.name.colored + strings.Repeat(" ", nameColumnWidth-uniseg.StringWidth(line.name.plain))
+		runTime := strings.Repeat(" ", runTimeWidth-utf8.RuneCountInString(line.runTime.plain)) + line.runTime.colored
+		wait, environment := line.wait.colored, line.environment.colored
+		if line.environment.plain != "" || line.after.plain != "" {
+			wait += strings.Repeat(" ", waitWidth-len(line.wait.plain))
 		}
-		if afters[i] != "" {
-			environment += strings.Repeat(" ", environmentWidth-uniseg.StringWidth(environment))
+		if line.after.plain != "" {
+			environment += strings.Repeat(" ", environmentWidth-uniseg.StringWidth(line.environment.plain))
 		}
-		fmt.Fprintf(&lines, "%s%s%s%s  %*s%s%s%s\n", indent, stageNumber, nameCells[i], padding, runTimeWidth, runTimes[i], wait, environment, afters[i])
+		fmt.Fprintf(&written, "%s%s%s  %s%s%s%s\n", indent, stageNumber, name, runTime, wait, environment, line.after.colored)
 	}
-	return lines.String()
+	return written.String()
 }
 
-func jobNameCell(job pipeline.Job) string {
-	return Icon(job.State()) + " " + withoutControlCharacters(job.Name)
+func jobNameCell(job pipeline.Job, colors Colors) cell {
+	icon, name := Icon(job.State()), withoutControlCharacters(job.Name)
+	return cell{plain: icon + " " + name, colored: colors.state(job.State(), icon) + " " + name}
+}
+
+func jobRunTimeCell(job pipeline.Job, now time.Time, colors Colors) cell {
+	runTime := JobRunTimeOrStatus(job, now)
+	return cell{plain: runTime, colored: colors.runTime(job.State(), runTime)}
 }
 
 func jobEnvironmentText(job pipeline.Job) string {
 	if environment, deployJob := job.EnvironmentWithMatrixValues(); deployJob {
-		return "  → " + withoutControlCharacters(environment.NameWithMatrixValues())
+		return "→ " + withoutControlCharacters(environment.NameWithMatrixValues())
 	}
 	return ""
 }
 
-func groupNameCell(group pipeline.JobGroup) string {
-	icons := make([]string, len(group.Jobs))
+func groupNameCell(group pipeline.JobGroup, colors Colors) cell {
+	plainIcons := make([]string, len(group.Jobs))
+	coloredIcons := make([]string, len(group.Jobs))
 	for i, job := range group.Jobs {
-		icons[i] = Icon(job.State())
+		plainIcons[i] = Icon(job.State())
+		coloredIcons[i] = colors.state(job.State(), plainIcons[i])
 	}
-	return fmt.Sprintf("%s %s  %s  %d jobs", Icon(group.State()), withoutControlCharacters(group.YAMLJob.Name), strings.Join(icons, " "), len(group.Jobs))
+	icon, name, count := Icon(group.State()), withoutControlCharacters(group.YAMLJob.Name), fmt.Sprintf("%d jobs", len(group.Jobs))
+	return cell{
+		plain:   fmt.Sprintf("%s %s  %s  %s", icon, name, strings.Join(plainIcons, " "), count),
+		colored: fmt.Sprintf("%s %s  %s  %s", colors.state(group.State(), icon), name, strings.Join(coloredIcons, " "), count),
+	}
 }
 
-func groupRunTimeOrStatus(group pipeline.JobGroup, now time.Time) string {
+func groupRunTimeCell(group pipeline.JobGroup, now time.Time, colors Colors) cell {
 	runTime, started := group.RunTime(now)
-	return runTimeOrStatus(group.Skipped(), runTime, started, group.Status())
+	shown := runTimeOrStatus(group.Skipped(), runTime, started, group.Status())
+	return cell{plain: shown, colored: colors.runTime(group.State(), shown)}
 }
 
 func waitText(waitTime time.Duration, waited bool) string {
 	if !waited || waitTime < shortestWaitShown {
 		return ""
 	}
-	return "  wait " + Duration(waitTime)
+	return "wait " + Duration(waitTime)
 }
 
-func reachedEnvironmentsLine(p pipeline.Pipeline) string {
+func reachedEnvironmentsLine(p pipeline.Pipeline, colors Colors) string {
 	if reachedEnvironments := p.ReachedEnvironments(); len(reachedEnvironments) > 0 {
-		line := "\nLive after"
+		line := "\n" + colors.style(colors.bold, "Live after")
 		for _, reached := range reachedEnvironments {
-			line += "  " + withoutControlCharacters(reached.Environment.NameWithMatrixValues()) + " " + Duration(reached.TimeToReach)
+			line += "  " + colors.style(colors.green, withoutControlCharacters(reached.Environment.NameWithMatrixValues())) + " " + Duration(reached.TimeToReach)
 		}
 		return line + "\n"
 	}

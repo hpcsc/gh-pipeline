@@ -98,6 +98,35 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("color", func(t *testing.T) {
+		t.Run("with GH_FORCE_TTY, prints the short sha in yellow and the subject in bold", func(t *testing.T) {
+			newFakeGitHub(t).
+				answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitBody, nil).
+				answerRuns("api.github.com", "/repos/hpcsc/gh-pipeline")
+			useSession(t, map[string]string{"GH_REPO": "hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1"})
+
+			code, stdout, stderr := run(t, "main")
+
+			require.Equal(t, 0, code, stderr)
+			require.Equal(t, yellow+"3f2a1c9"+reset+"  "+bold+"Add a retry to the payment client"+reset, firstLine(stdout))
+		})
+
+		for _, noColor := range []struct{ name, value string }{{name: "NO_COLOR", value: "1"}, {name: "CLICOLOR", value: "0"}} {
+			t.Run(fmt.Sprintf("with GH_FORCE_TTY and %s=%s, prints with no color", noColor.name, noColor.value), func(t *testing.T) {
+				newFakeGitHub(t).
+					answer("api.github.com", "/repos/hpcsc/gh-pipeline/commits/main", http.StatusOK, commitBody, nil).
+					answerRuns("api.github.com", "/repos/hpcsc/gh-pipeline")
+				useSession(t, map[string]string{"GH_REPO": "hpcsc/gh-pipeline", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1", noColor.name: noColor.value})
+
+				code, stdout, stderr := run(t, "main")
+
+				require.Equal(t, 0, code, stderr)
+				require.Equal(t, "3f2a1c9  Add a retry to the payment client", firstLine(stdout))
+				require.NotContains(t, stdout, "\x1b")
+			})
+		}
+	})
+
 	t.Run("runs", func(t *testing.T) {
 		t.Run("prints a line for each run of the commit under the commit line, in the order in which GitHub created them, each workflow_run run under its upstream run, a manual run with the login of the person who started it, and the jobs of each run under it", func(t *testing.T) {
 			newFakeGitHub(t).
@@ -1491,7 +1520,18 @@ jobs:
 			require.Contains(t, stdout, "show the pipeline again every 15 seconds until it ends, then print its result; exit with 1 when a run failed or was cancelled")
 		})
 
-		t.Run("with GH_FORCE_TTY, the watch enters the alternate screen, leaves it at its end, and then writes the pipeline and the result line on the normal screen", func(t *testing.T) {
+		t.Run("with GH_FORCE_TTY and NO_COLOR, the watch enters the alternate screen, leaves it at its end, and then writes the pipeline and the result line on the normal screen", func(t *testing.T) {
+			answerChain(t, "/repos/octo-org/payments/commits/main")
+			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1", "NO_COLOR": "1"})
+
+			code, stdout, stderr := run(t, "--watch", "main")
+
+			require.Equal(t, 1, code)
+			require.Empty(t, stderr)
+			require.Equal(t, "\x1b[?1049h\x1b[?7l\x1b[?7h\x1b[?1049l"+chainOutput+chainResultLine, stdout)
+		})
+
+		t.Run("with GH_FORCE_TTY, the watch writes the pipeline and the result line on the normal screen in color", func(t *testing.T) {
 			answerChain(t, "/repos/octo-org/payments/commits/main")
 			useSession(t, map[string]string{"GH_REPO": "octo-org/payments", "GH_TOKEN": "gho_github_token", "GH_FORCE_TTY": "1"})
 
@@ -1499,7 +1539,8 @@ jobs:
 
 			require.Equal(t, 1, code)
 			require.Empty(t, stderr)
-			require.Equal(t, "\x1b[?1049h\x1b[?7l\x1b[?7h\x1b[?1049l"+chainOutput+chainResultLine, stdout)
+			require.Contains(t, stdout, "\x1b[?1049l"+yellow+"3f2a1c9"+reset+"  "+bold+"Add a retry to the payment client"+reset+"\n")
+			require.True(t, strings.HasSuffix(stdout, "\n"+red+"✗"+reset+" "+red+"failure"+reset+"  First queued run to last job: 1h 24m\n"), stdout)
 		})
 
 		t.Run("a file that a terminal does not hold, with no GH_FORCE_TTY, is not a terminal, so the watch writes the pipeline and the result line with no control sequence", func(t *testing.T) {
@@ -3005,6 +3046,13 @@ jobs:
 		})
 	})
 }
+
+const (
+	bold   = "\x1b[1m"
+	red    = "\x1b[31m"
+	yellow = "\x1b[33m"
+	reset  = "\x1b[0m"
+)
 
 func run(t *testing.T, args ...string) (int, string, string) {
 	var stdout, stderr bytes.Buffer

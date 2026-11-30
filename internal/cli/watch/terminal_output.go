@@ -19,7 +19,8 @@ const (
 )
 
 type terminalOutput struct {
-	out io.Writer
+	out    io.Writer
+	colors text.Colors
 }
 
 var _ output = terminalOutput{}
@@ -40,7 +41,7 @@ func (t terminalOutput) refreshFailed(last *refresh, err error, at time.Time) {
 
 func (t terminalOutput) end(last *refresh) error {
 	t.toNormalScreen()
-	return last.writeWithResult(t.out)
+	return last.writeWithResult(t.out, t.colors)
 }
 
 func (t terminalOutput) stop(last *refresh) error {
@@ -48,7 +49,7 @@ func (t terminalOutput) stop(last *refresh) error {
 	if last == nil {
 		return nil
 	}
-	return last.write(t.out)
+	return last.write(t.out, t.colors)
 }
 
 func (t terminalOutput) toNormalScreen() {
@@ -58,7 +59,7 @@ func (t terminalOutput) toNormalScreen() {
 func (t terminalOutput) draw(last *refresh, under string) {
 	var screen strings.Builder
 	if last != nil {
-		_ = last.write(&screen)
+		_ = last.write(&screen, t.colors)
 	}
 	screen.WriteString(under)
 
