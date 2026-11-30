@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Place the job boxes of the graph by the stages of their job groups",
       "language": "Go",
       "testable": true,

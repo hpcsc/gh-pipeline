@@ -45,13 +45,12 @@ type Icon struct {
 }
 
 type JobBox struct {
-	Jobs    []pipeline.Job
-	YAMLJob *pipeline.YAMLJob
-	X       int
-	Y       int
-	Width   int
-	Height  int
-	Icons   []Icon
+	pipeline.JobGroup
+	X      int
+	Y      int
+	Width  int
+	Height int
+	Icons  []Icon
 }
 
 func (b *JobBox) place(x, y int) {
@@ -69,13 +68,6 @@ func (b *JobBox) place(x, y int) {
 		})
 	}
 	b.Height += (len(b.Jobs) - 1) / iconsPerRow * iconStep
-}
-
-func (b JobBox) needs() []string {
-	if b.YAMLJob == nil {
-		return nil
-	}
-	return b.YAMLJob.Needs
 }
 
 type RunLink struct {
@@ -116,30 +108,23 @@ type RunBox struct {
 func newRunBox(run pipeline.Run, x, y int) RunBox {
 	box := RunBox{Run: run, X: x, Y: y}
 	jobBoxOfKey := map[string]int{}
-	for _, job := range run.Jobs {
-		if job.YAMLJob != nil {
-			if i, found := jobBoxOfKey[job.YAMLJob.Key]; found {
-				box.JobBoxes[i].Jobs = append(box.JobBoxes[i].Jobs, job)
-				continue
-			}
-			jobBoxOfKey[job.YAMLJob.Key] = len(box.JobBoxes)
-		}
-		box.JobBoxes = append(box.JobBoxes, JobBox{Jobs: []pipeline.Job{job}, YAMLJob: job.YAMLJob})
-	}
-
-	columnOfJobBox := map[int]int{}
 	var columnBottoms []int
-	for i := range box.JobBoxes {
-		column := box.columnOf(i, jobBoxOfKey, columnOfJobBox)
+	for _, group := range run.JobGroups() {
+		if group.YAMLJob != nil {
+			jobBoxOfKey[group.YAMLJob.Key] = len(box.JobBoxes)
+		}
+		column := group.Stage - 1
 		for len(columnBottoms) <= column {
 			columnBottoms = append(columnBottoms, y+runHead)
 		}
-		box.JobBoxes[i].place(x+runPadding+column*(jobWidth+jobColumnGap), columnBottoms[column])
-		columnBottoms[column] = box.JobBoxes[i].Y + box.JobBoxes[i].Height + jobGap
+		jobBox := JobBox{JobGroup: group}
+		jobBox.place(x+runPadding+column*(jobWidth+jobColumnGap), columnBottoms[column])
+		columnBottoms[column] = jobBox.Y + jobBox.Height + jobGap
+		box.JobBoxes = append(box.JobBoxes, jobBox)
 	}
 
 	for _, to := range box.JobBoxes {
-		for _, need := range to.needs() {
+		for _, need := range to.Needs() {
 			if i, found := jobBoxOfKey[need]; found {
 				from := box.JobBoxes[i]
 				box.Lines = append(box.Lines, newLine(from.X+from.Width, from.Y+jobMiddle, to.X, to.Y+jobMiddle, jobColumnGap))
@@ -155,21 +140,6 @@ func newRunBox(run pipeline.Run, x, y int) RunBox {
 	box.Width = runPadding + columns*jobWidth + (columns-1)*jobColumnGap + runPadding
 	box.Height = bottom - jobGap + runPadding - y
 	return box
-}
-
-func (b RunBox) columnOf(i int, jobBoxOfKey map[string]int, columnOfJobBox map[int]int) int {
-	if column, known := columnOfJobBox[i]; known {
-		return column
-	}
-	columnOfJobBox[i] = 0
-	column := 0
-	for _, need := range b.JobBoxes[i].needs() {
-		if needed, found := jobBoxOfKey[need]; found {
-			column = max(column, b.columnOf(needed, jobBoxOfKey, columnOfJobBox)+1)
-		}
-	}
-	columnOfJobBox[i] = column
-	return column
 }
 
 type Graph struct {

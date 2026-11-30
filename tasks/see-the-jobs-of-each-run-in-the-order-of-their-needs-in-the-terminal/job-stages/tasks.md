@@ -150,14 +150,14 @@ column of the stage of its group. `internal/layout` keeps no rule of its own for
 a box takes. The graph is the same as before.
 
 **Acceptance Criteria:**
-- [ ] Each job box is the job group of a run, placed: a box of stage 1 stands in the first column, and a box of stage
+- [x] Each job box is the job group of a run, placed: a box of stage 1 stands in the first column, and a box of stage
   N in column N.
-- [ ] The boxes of a run keep the order of their first jobs in the run, and the lines of needs go between the same
+- [x] The boxes of a run keep the order of their first jobs in the run, and the lines of needs go between the same
   boxes as before.
-- [ ] `internal/layout` holds no grouping of jobs by YAML key and no rule of the column of a box.
-- [ ] Every test of `internal/layout` and of `internal/view` passes with no change: the job boxes, their columns,
+- [x] `internal/layout` holds no grouping of jobs by YAML key and no rule of the column of a box.
+- [x] Every test of `internal/layout` and of `internal/view` passes with no change: the job boxes, their columns,
   their places, their icons, their lines and the order of the boxes on the page are the same.
-- [ ] `internal/view` reads the jobs and the YAML job of a box as before, with no change to its code.
+- [x] `internal/view` reads the jobs and the YAML job of a box as before, with no change to its code.
 
 **Affected Files/Modules:**
 - `internal/layout/graph.go` — `JobBox` holds the job group that it places; `newRunBox` places the job groups of the
