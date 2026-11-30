@@ -30,10 +30,9 @@ $ gh pipeline 3f2a1c9
     2 ✓ test   1m 43s           after build
   └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/octo-org/payments/actions/runs/30433650
         1 ✓ gate                       5s
-        2 ✓ staging                5m 22s               → staging             after gate
-          ✓ Deploy api             1m 12s  wait 14s     → workers · api       after gate
-          ✓ Deploy invoices        1m 08s  wait 1m 05s  → workers · invoices  after gate
-        3 ✓ production / roll-out  1m 50s  wait 12s     → production          after staging, deploy
+        2 ✓ staging                5m 22s               → staging     after gate
+          ✓ Deploy  ✓ ✓  2 jobs    1m 59s  wait 1m 05s  → workers     after gate
+        3 ✓ production / roll-out  1m 50s  wait 12s     → production  after staging, deploy
       └ ● Notify  [workflow_run]  12s  derived  https://github.com/octo-org/payments/actions/runs/30433677
             1 – slack  skipped
               ● email      12s
@@ -56,9 +55,41 @@ Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  
   [the YAML key of a job](design.md#the-yaml-key-of-a-job) finds the job of the file, and a need of a key with no job
   in the run counts for nothing.
 - The jobs of a run show in the order of their stages. In one stage, the YAML keys follow the order of their first
-  jobs in the run, and the jobs of one YAML key, for example the jobs of a matrix, follow each other in the order of
-  the run. The stage number stands at the left of the first job of each stage, in a column as wide as the largest
-  stage number of the run. The graph of the board puts the boxes of jobs in columns by the same rule.
+  jobs in the run. The stage number stands at the left of the first line of each stage, in a column as wide as the
+  largest stage number of the run. The graph of the board puts the boxes of jobs in columns by the same rule.
+- When a YAML key has more than one job, its jobs show as one line, the group line. The graph of the board shows them
+  as one box. Examples are the jobs of a matrix, and the jobs of a reusable workflow that one caller job calls. In
+  the example, `Deploy  ✓ ✓  2 jobs` is the group line of the matrix `Deploy ${{ matrix.service }}`, with the jobs
+  `Deploy api` and `Deploy invoices`.
+- A group line shows, in this order:
+  - the stage number, the icon of its state and the name of its YAML job
+  - the icon of each of its jobs in the order of the run, and the number of its jobs, for example `2 jobs`
+  - the time from the start of its first job to the end of its last job. A skipped job does not count. While a job
+    of the line has not ended, the time goes to the time of the read.
+  - `wait` and the longest wait of its jobs, when that wait is 2 seconds or more
+  - `→` and the names of the environments of its deploy jobs
+  - `after` and the YAML keys that its YAML job needs
+- The name of a group line is the `name` of its job in the workflow file with each `${{ … }}` taken out, or its key
+  when that leaves no name. The run time, the wait, the environments and `after` of a group line stand in the columns
+  of its run. A YAML key with one job, also a matrix of one value, shows a job line with the name that GitHub gives the
+  job.
+- The icon of a group line follows from the states of its jobs. While a job of the line has not ended, the icon is
+  `○` when every job of the line waits to start, and `●` in all other cases. When every job ended, the icon is `✗`
+  when a job failed. Else it is `⊘` when a job was cancelled, `–` when every job was skipped or neutral, and `✓` in
+  all other cases.
+- A group line whose jobs were all skipped shows `skipped` in place of a run time. A group line whose jobs wait to
+  start or were skipped shows the status of its first job that was not skipped, for example `queued`.
+- Under a group line, each job of the line whose icon is `✗` shows on a line of its own, two columns further in. That
+  line shows the name that GitHub gives the job, its run time, its wait and its environment with its matrix values,
+  in the columns of the run. It shows no stage number and no `after`. A job that was cancelled or skipped, or that
+  has not ended, shows only as its icon on the group line:
+
+  ```text
+  ✗ CI  [push]  4m 40s  https://github.com/octo-org/payments/actions/runs/30433712
+      1 ✓ build                  2m 49s
+      2 ✗ test  ✓ ✓ ✗ ✓  4 jobs  1m 43s  after build
+          ✗ test (1.27, macos)   1m 21s
+  ```
 - A job with no YAML key, in a run whose workflow file the command read, is stage 1. For example, a job whose name
   matches no job of the file has no YAML key.
 - A run whose workflow file the command cannot read, because the file is not at the commit or is not YAML, shows its
@@ -66,7 +97,7 @@ Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  
   job of the file.
 - A job whose YAML job has `needs` shows `after` and the YAML keys that it needs, in the order of the file, for
   example `after staging, deploy`. `after` stands after the run time, the wait and the environment, and the `after`
-  parts of the jobs of one run are in one column. Each job of a matrix shows the `after` of its YAML job.
+  parts of the lines of one run are in one column. A group line shows the `after` of its YAML job.
 - A job line shows `wait` and the wait of the job after its run time, for example `wait 1m 05s`, when the wait is 2
   seconds or more. The wait is the time from the creation of the job to its start, in which the job waits for a
   runner. A job that has not started shows its wait so far, at the time when the command reads it. A skipped job shows
@@ -75,10 +106,13 @@ Live after  workers · api 7m 39s  workers · invoices 8m 26s  staging 11m 36s  
   time of the approval. So a deploy job that waited 20 minutes for a reviewer shows a wait of 20 minutes.
 - A deploy job is a job whose workflow file names an environment, as `environment: production` or as a map with a
   `name`. Its job line shows `→` and the name of the environment after the run time and the wait, in the spelling of
-  the file. A job of a matrix also shows its matrix values after ` · `, for example `→ workers · invoices`. The rule
-  of [the YAML key of a job](design.md#the-yaml-key-of-a-job) finds the job of the file and reads the matrix values
-  from the name that GitHub gives the job. The environments of the jobs of one run are in one column. A skipped
-  deploy job shows `skipped` and its environment.
+  the file. The job line of a job of a matrix also shows its matrix values after ` · `, for example
+  `→ workers · invoices`. The rule of [the YAML key of a job](design.md#the-yaml-key-of-a-job) finds the job of the
+  file and reads the matrix values from the name that GitHub gives the job. The environments of the lines of one run
+  are in one column. A skipped deploy job shows `skipped` and its environment.
+- A group line shows only the names of the environments of its deploy jobs, for example `→ workers`. Each name shows
+  once, with no regard to case, and a comma and a space stand between two names. The matrix values of each deploy job
+  that passed show in the line `Live after`.
 - A job whose environment name holds an expression, for example `environment: ${{ matrix.env }}`, shows no
   environment, because GitHub gives the name its value only when the job runs.
 - A caller job calls a reusable workflow with `uses`, and GitHub names each job of the reusable workflow

@@ -38,10 +38,9 @@ $ gh pipeline 3f2a1c9
     2 ✓ test   1m 43s           after build
   └ ✓ Deploy  [workflow_run]  7m 33s  derived  https://github.com/octo-org/payments/actions/runs/30433650
         1 ✓ gate                       5s
-        2 ✓ staging                5m 22s               → staging             after gate
-          ✓ Deploy api             1m 12s  wait 14s     → workers · api       after gate
-          ✓ Deploy invoices        1m 08s  wait 1m 05s  → workers · invoices  after gate
-        3 ✓ production / roll-out  1m 50s  wait 12s     → production          after staging, deploy
+        2 ✓ staging                5m 22s               → staging     after gate
+          ✓ Deploy  ✓ ✓  2 jobs    1m 59s  wait 1m 05s  → workers     after gate
+        3 ✓ production / roll-out  1m 50s  wait 12s     → production  after staging, deploy
       └ ● Notify  [workflow_run]  12s  derived  https://github.com/octo-org/payments/actions/runs/30433677
             1 – slack  skipped
               ● email      12s

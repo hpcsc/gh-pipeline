@@ -75,7 +75,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Document the group line in the terminal",
       "language": "Markdown",
       "testable": false,

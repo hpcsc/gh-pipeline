@@ -101,8 +101,9 @@ The wildcards of a job of a matrix also give its matrix values, in the order of 
 `Deploy ${{ matrix.service }} to production` matches the job `Deploy api to production`, so that job has the matrix
 value `api`. The wildcard after ` / ` is the name of the job in the called workflow, not a matrix value, and a job
 with no matrix has no matrix values. All the jobs of one YAML key, for example the jobs of one matrix, share one box
-on the graph. A box of more than one job shows the name of the job in the YAML with each `${{ … }}` taken out, or its
-key when that leaves no name. A box of one job shows the name that GitHub gives the job.
+on the graph and one line in the CLI. A box or a line of more than one job shows the name of the job in the YAML with
+each `${{ … }}` taken out, or its key when that leaves no name. A box or a line of one job shows the name that GitHub
+gives the job.
 
 The `needs` of a job name keys with no regard to case, as GitHub reads them, and a key named twice counts once.
 
@@ -484,7 +485,7 @@ repository. Open the file in a browser to try the views.
 - In a run, each job group gets one box: the jobs of one YAML key, or one job with no YAML key. `pipeline` gives the
   job groups of a run and the stage of each, its `needs` depth in the run from 1, and a box of stage N stands in
   column N. A matrix gives one box, with one status for each job. The CLI writes the jobs of a run in the order of
-  the same stages.
+  the same stages, and a job group of more than one job as one line, with one icon for each job.
 - A line from an upstream run to the run that it started is dashed when the link is derived, and solid when the link
   is exact: the run name of the run names the upstream run. With the switch on, each line shows the label of the kind
   of its link in [How gh-pipeline Finds Each Link](#how-gh-pipeline-finds-each-link): `recorded` from a start point,

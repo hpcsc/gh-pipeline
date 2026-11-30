@@ -233,22 +233,22 @@ examples show the jobs of a matrix on one line. `docs/design.md` says that the j
 the CLI, as they share one box on the graph.
 
 **Acceptance Criteria:**
-- [ ] "The Pipeline of a Commit" in `docs/cli.md` says that the jobs of one YAML key, for example the jobs of a matrix
+- [x] "The Pipeline of a Commit" in `docs/cli.md` says that the jobs of one YAML key, for example the jobs of a matrix
   or the jobs of a reusable workflow that one caller job calls, show as one line, and what that line holds: the stage
   number, the icon of its state, the name of the YAML job, the icon of each job in the order of the run, the number of
   jobs, the time from the start of the first job to the end of the last one, the longest wait, the environment names
   with no matrix values, and `after`.
-- [ ] It says how the state of the line follows from the states of its jobs, and that a line whose jobs were all
+- [x] It says how the state of the line follows from the states of its jobs, and that a line whose jobs were all
   skipped shows `skipped`, and one whose jobs have not started shows the status of its first job.
-- [ ] It says that each job of the line whose icon is `✗` shows on its own line under it, with its full name, its run
+- [x] It says that each job of the line whose icon is `✗` shows on its own line under it, with its full name, its run
   time, its wait and its environment with its matrix values.
-- [ ] The bullet of deploy jobs says that a job line of a job of a matrix shows its matrix values after ` · `, and
+- [x] The bullet of deploy jobs says that a job line of a job of a matrix shows its matrix values after ` · `, and
   that a line of the jobs of one YAML key shows only the names of the environments; the matrix values of the deploy
   jobs that passed stay in the line `Live after`.
-- [ ] The example of "The Pipeline of a Commit" shows `Deploy api` and `Deploy invoices` as one line of the matrix
+- [x] The example of "The Pipeline of a Commit" shows `Deploy api` and `Deploy invoices` as one line of the matrix
   `Deploy`, and an example shows a failed job of a matrix under its line. When `README.md` holds an example of the text
   output, it shows the jobs of a matrix as that example does.
-- [ ] `docs/design.md:102-104` says that the jobs of one YAML key share one box on the graph and one line in the CLI,
+- [x] `docs/design.md:102-104` says that the jobs of one YAML key share one box on the graph and one line in the CLI,
   and that the name rule of a box of more than one job applies to that line.
 
 **Affected Files/Modules:**
