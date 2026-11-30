@@ -35,6 +35,26 @@ func TestSelectedPullRequest(t *testing.T) {
 		})
 	})
 
+	t.Run("phase", func(t *testing.T) {
+		t.Run("an open pull request is open", func(t *testing.T) {
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, HeadSHA: headSHA}
+
+			require.Equal(t, pipeline.PullRequestOpen, pullRequest.Phase())
+		})
+
+		t.Run("a merged pull request, which GitHub also calls closed, is merged", func(t *testing.T) {
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, HeadSHA: headSHA, MergeCommitSHA: mergeCommitSHA, Closed: true}
+
+			require.Equal(t, pipeline.PullRequestMerged, pullRequest.Phase())
+		})
+
+		t.Run("a pull request closed with no merge is closed with no merge", func(t *testing.T) {
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, HeadSHA: headSHA, Closed: true}
+
+			require.Equal(t, pipeline.PullRequestClosedWithNoMerge, pullRequest.Phase())
+		})
+	})
+
 	t.Run("pipeline SHA", func(t *testing.T) {
 		t.Run("an open pull request gives its newest head commit", func(t *testing.T) {
 			pullRequest := pipeline.SelectedPullRequest{Number: 54, HeadSHA: headSHA}

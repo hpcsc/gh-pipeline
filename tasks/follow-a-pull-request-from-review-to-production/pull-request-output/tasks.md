@@ -100,16 +100,16 @@ pipeline starts with the pull request line, then the commit line and the rest as
 writes the same bytes as before.
 
 **Acceptance Criteria:**
-- [ ] An open pull request writes `#54  Add a retry to the payment client  open
+- [x] An open pull request writes `#54  Add a retry to the payment client  open
   https://github.com/octo-org/payments/pull/54` (one line, two spaces before the address), then the commit line of its
   head commit.
-- [ ] A merged pull request writes `#54  Add a retry to the payment client  merged into main  head 5e6f7a8
+- [x] A merged pull request writes `#54  Add a retry to the payment client  merged into main  head 5e6f7a8
   https://github.com/octo-org/payments/pull/54` (one line), then the commit line of its merge commit, so the output
   names the head commit and the merge commit. A base branch such as `release/1.2` shows as `merged into release/1.2`.
-- [ ] A pull request closed with no merge writes the mark `closed` in its pull request line, then the commit line of
+- [x] A pull request closed with no merge writes the mark `closed` in its pull request line, then the commit line of
   its last head commit.
-- [ ] The pull request line leaves out each control character of the title, as the commit line does for a subject.
-- [ ] A pipeline with no pull request writes the same bytes as before: the tests of `text_test.go` that exist pass with
+- [x] The pull request line leaves out each control character of the title, as the commit line does for a subject.
+- [x] A pipeline with no pull request writes the same bytes as before: the tests of `text_test.go` that exist pass with
   no change.
 
 **Affected Files/Modules:**

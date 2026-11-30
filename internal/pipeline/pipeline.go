@@ -9,10 +9,11 @@ import (
 var otherRunEvents = []string{"issue_comment", "pull_request_review", "pull_request_review_comment", "schedule", "dynamic"}
 
 type Pipeline struct {
-	Commit     Commit
-	Runs       []Run
-	OtherRuns  []Run
-	PushedWith *Commit
+	Commit              Commit
+	Runs                []Run
+	OtherRuns           []Run
+	PushedWith          *Commit
+	SelectedPullRequest *SelectedPullRequest
 }
 
 func New(commit Commit, runs []Run, pushedWith *Commit) Pipeline {

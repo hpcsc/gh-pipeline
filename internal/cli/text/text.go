@@ -19,6 +19,9 @@ const shortestWaitShown = 2 * time.Second
 
 func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 	var out strings.Builder
+	if p.SelectedPullRequest != nil {
+		out.WriteString(pullRequestLine(*p.SelectedPullRequest))
+	}
 	out.WriteString(commitLine(p.Commit) + "\n")
 	switch {
 	case len(p.Runs) > 0:
@@ -42,6 +45,20 @@ func Write(w io.Writer, p pipeline.Pipeline, now time.Time) error {
 
 	_, err := io.WriteString(w, out.String())
 	return err
+}
+
+func pullRequestLine(pullRequest pipeline.SelectedPullRequest) string {
+	fields := []string{fmt.Sprintf("#%d", pullRequest.Number), withoutControlCharacters(pullRequest.Title)}
+	switch pullRequest.Phase() {
+	case pipeline.PullRequestMerged:
+		fields = append(fields, "merged into "+withoutControlCharacters(pullRequest.BaseBranch), "head "+pipeline.Commit{SHA: pullRequest.HeadSHA}.ShortSHA())
+	case pipeline.PullRequestClosedWithNoMerge:
+		fields = append(fields, "closed")
+	default:
+		fields = append(fields, "open")
+	}
+	fields = append(fields, pullRequest.URL)
+	return strings.Join(fields, "  ") + "\n"
 }
 
 func commitLine(commit pipeline.Commit) string {

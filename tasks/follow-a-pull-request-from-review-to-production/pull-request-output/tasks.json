@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Name the selected pull request above the commit line",
       "language": "Go",
       "testable": true,
@@ -41,7 +41,9 @@
         "internal/cli/document/document_test.go:470-551",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/cli/document/document.go",
         "internal/cli/document/document_test.go",
@@ -66,7 +68,9 @@
         "task:1",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/cli/root.go",
         "internal/cli/pull_request.go",
@@ -85,7 +89,9 @@
         "docs/cli.md:497-579",
         "docs/cli.md:583-653"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/cli.md"
       ]

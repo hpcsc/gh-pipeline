@@ -47,6 +47,60 @@ func TestWrite(t *testing.T) {
 		})
 	})
 
+	t.Run("pull request line", func(t *testing.T) {
+		const address = "https://github.com/octo-org/payments/pull/54"
+
+		t.Run("an open pull request writes its number, its title, the mark open and its address above the commit line of its head commit", func(t *testing.T) {
+			var out bytes.Buffer
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "main", HeadSHA: commit.SHA}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "#54  Retry the payment client on a 503  open  https://github.com/octo-org/payments/pull/54\n"+
+				"3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"GitHub has no workflow run for this commit yet.\n", out.String())
+		})
+
+		t.Run("a merged pull request writes the mark merged into its base branch and the short sha of its head commit, above the commit line of its merge commit", func(t *testing.T) {
+			var out bytes.Buffer
+			mergeCommit := pipeline.Commit{SHA: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b", Subject: "Retry the payment client on a 503 (#54)"}
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "release/1.2", HeadSHA: commit.SHA, MergeCommitSHA: mergeCommit.SHA, Closed: true}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: mergeCommit, SelectedPullRequest: &pullRequest}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "#54  Retry the payment client on a 503  merged into release/1.2  head 3f2a1c9  https://github.com/octo-org/payments/pull/54\n"+
+				"9a8b7c6  Retry the payment client on a 503 (#54)\n"+
+				"\n"+
+				"GitHub has no workflow run for this commit yet.\n", out.String())
+		})
+
+		t.Run("a pull request closed with no merge writes the mark closed, above the commit line of its last head commit", func(t *testing.T) {
+			var out bytes.Buffer
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry the payment client on a 503", URL: address, BaseBranch: "main", HeadSHA: commit.SHA, Closed: true}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "#54  Retry the payment client on a 503  closed  https://github.com/octo-org/payments/pull/54\n"+
+				"3f2a1c9  Add a retry to the payment client\n"+
+				"\n"+
+				"GitHub has no workflow run for this commit yet.\n", out.String())
+		})
+
+		t.Run("leaves out the control characters of the title and of the base branch", func(t *testing.T) {
+			var out bytes.Buffer
+			pullRequest := pipeline.SelectedPullRequest{Number: 54, Title: "Retry\r\x1b[2K\u009b2J the payment client\x07", URL: address, BaseBranch: "release\u009b2J", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: commit.SHA, Closed: true}
+
+			err := text.Write(&out, pipeline.Pipeline{Commit: commit, SelectedPullRequest: &pullRequest}, now)
+
+			require.NoError(t, err)
+			require.Equal(t, "#54  Retry[2K2J the payment client  merged into release2J  head 5e6f7a8  https://github.com/octo-org/payments/pull/54", firstLine(out.String()))
+		})
+	})
+
 	t.Run("runs", func(t *testing.T) {
 		t.Run("after the commit line and a blank line, each run shows a status icon, the workflow name, the event, the run time and the url, in the order of the pipeline", func(t *testing.T) {
 			var out bytes.Buffer

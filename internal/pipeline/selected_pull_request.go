@@ -1,5 +1,13 @@
 package pipeline
 
+type PullRequestPhase string
+
+const (
+	PullRequestOpen              PullRequestPhase = "open"
+	PullRequestMerged            PullRequestPhase = "merged"
+	PullRequestClosedWithNoMerge PullRequestPhase = "closed with no merge"
+)
+
 type SelectedPullRequest struct {
 	Number         int
 	Title          string
@@ -12,6 +20,17 @@ type SelectedPullRequest struct {
 
 func (p SelectedPullRequest) Merged() bool {
 	return p.MergeCommitSHA != ""
+}
+
+func (p SelectedPullRequest) Phase() PullRequestPhase {
+	switch {
+	case p.Merged():
+		return PullRequestMerged
+	case p.Closed:
+		return PullRequestClosedWithNoMerge
+	default:
+		return PullRequestOpen
+	}
 }
 
 func (p SelectedPullRequest) PipelineSHA() string {
