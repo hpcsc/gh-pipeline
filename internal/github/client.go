@@ -239,6 +239,29 @@ func (c *Client) PullRequest(ctx context.Context, number int) (pullRequest pipel
 	return pullRequest, closed, nil
 }
 
+func (c *Client) SelectedPullRequest(ctx context.Context, number int) (pipeline.SelectedPullRequest, error) {
+	read, _, err := c.rest.PullRequests.Get(ctx, c.owner, c.name, number)
+	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
+		return pipeline.SelectedPullRequest{}, fmt.Errorf("the pull request #%d %w in the repository %s/%s on %s, or the token cannot read the repository", number, ErrNotFound, c.owner, c.name, c.host)
+	}
+	if err != nil {
+		return pipeline.SelectedPullRequest{}, c.explain(err)
+	}
+
+	selected := pipeline.SelectedPullRequest{
+		Number:     read.GetNumber(),
+		Title:      read.GetTitle(),
+		URL:        read.GetHTMLURL(),
+		BaseBranch: read.GetBase().GetRef(),
+		HeadSHA:    read.GetHead().GetSHA(),
+		Closed:     read.GetState() == "closed",
+	}
+	if read.GetMerged() {
+		selected.MergeCommitSHA = read.GetMergeCommitSHA()
+	}
+	return selected, nil
+}
+
 func (c *Client) MergedPullRequests(ctx context.Context, closedCount int) ([]pipeline.PullRequest, error) {
 	listed, err := c.pullRequestsUpdatedLast(ctx, "closed", closedCount)
 	if err != nil {

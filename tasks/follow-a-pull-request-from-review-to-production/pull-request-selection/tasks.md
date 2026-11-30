@@ -147,18 +147,18 @@ the merge commit only when GitHub says that the pull request is merged, the base
 number that GitHub answers with 404 gives an error that names the pull request and the repository.
 
 **Acceptance Criteria:**
-- [ ] An open pull request (`pull_request_open.json`) comes with its number, its title, its address, the base branch
+- [x] An open pull request (`pull_request_open.json`) comes with its number, its title, its address, the base branch
   `main`, the SHA of its head commit, no merge commit, and not closed.
-- [ ] A merged pull request (`pull_request_merged.json`) comes with the SHA of its last head commit, the SHA of its
+- [x] A merged pull request (`pull_request_merged.json`) comes with the SHA of its last head commit, the SHA of its
   merge commit, and closed.
-- [ ] A pull request closed with no merge (`pull_request_closed.json`) comes with the SHA of its last head commit, no
+- [x] A pull request closed with no merge (`pull_request_closed.json`) comes with the SHA of its last head commit, no
   merge commit, and closed, although GitHub names the commit of its test merge in `merge_commit_sha`.
-- [ ] An answer 404 gives an error that names the pull request as `#<number>`, the repository as `OWNER/REPO` and the
+- [x] An answer 404 gives an error that names the pull request as `#<number>`, the repository as `OWNER/REPO` and the
   host, says that the pull request does not exist or that the token cannot read the repository, and is
   `github.ErrNotFound`. GitHub gives the same answer for the number of an issue.
-- [ ] A rate limit gives the message of the rate limit with the time of the reset, and 401 and 403 give
+- [x] A rate limit gives the message of the rate limit with the time of the reset, and 401 and 403 give
   `ErrTokenRefused` and `ErrForbidden`, as the other reads of the client do.
-- [ ] `Client.PullRequest`, `Client.OpenPullRequests`, `Client.OpenPullRequestsIfChanged` and
+- [x] `Client.PullRequest`, `Client.OpenPullRequests`, `Client.OpenPullRequestsIfChanged` and
   `github.ReadPullRequestChange` give the same values as before. Their tests in `client_test.go` and
   `pull_request_change_test.go` pass with no change.
 

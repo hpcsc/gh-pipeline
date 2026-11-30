@@ -23,7 +23,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Read a pull request by its number, with its head commit in every state",
       "language": "Go",
       "testable": true,

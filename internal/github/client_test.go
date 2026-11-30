@@ -2372,6 +2372,121 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("selected pull request", func(t *testing.T) {
+		pullRequestURL := "https://api.github.com/repos/octo-org/payments/pulls/61"
+
+		t.Run("an open pull request comes with its number, its title, its address, its base branch and the SHA of its head commit, with no merge commit and not closed", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusOK, "pull_request_open.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, err := client.SelectedPullRequest(context.Background(), 61)
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.SelectedPullRequest{
+				Number:     61,
+				Title:      "Send the refund receipt by email",
+				URL:        "https://github.com/octo-org/payments/pull/61",
+				BaseBranch: "main",
+				HeadSHA:    "4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a",
+			}, pullRequest)
+			require.Equal(t, []string{pullRequestURL}, gitHub.requests)
+		})
+
+		t.Run("a merged pull request comes closed, with the SHA of its last head commit and the SHA of its merge commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusOK, "pull_request_merged.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, err := client.SelectedPullRequest(context.Background(), 61)
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.SelectedPullRequest{
+				Number:         61,
+				Title:          "Send the refund receipt to the card holder",
+				URL:            "https://github.com/octo-org/payments/pull/61",
+				BaseBranch:     "main",
+				HeadSHA:        "8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e",
+				MergeCommitSHA: "a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8",
+				Closed:         true,
+			}, pullRequest)
+		})
+
+		t.Run("a pull request closed with no merge comes closed, with the SHA of its last head commit and no merge commit, although GitHub names the commit of its test merge", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusOK, "pull_request_closed.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, err := client.SelectedPullRequest(context.Background(), 61)
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.SelectedPullRequest{
+				Number:     61,
+				Title:      "Send the refund receipt to the card holder",
+				URL:        "https://github.com/octo-org/payments/pull/61",
+				BaseBranch: "main",
+				HeadSHA:    "8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f9e",
+				Closed:     true,
+			}, pullRequest)
+		})
+
+		t.Run("a number that GitHub answers with 404 gives ErrNotFound, with an error that names the pull request, the repository, the host and both causes", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer("https://ghe.example.com/api/v3/repos/octo-org/payments/pulls/54", http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "ghe.example.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, err := client.SelectedPullRequest(context.Background(), 54)
+
+			require.Zero(t, pullRequest)
+			require.ErrorIs(t, err, github.ErrNotFound)
+			require.EqualError(t, err, "the pull request #54 does not exist in the repository octo-org/payments on ghe.example.com, or the token cannot read the repository")
+		})
+
+		t.Run("a refusal for the rate limit tells when the limit resets", func(t *testing.T) {
+			useTimeZone(t, sydney)
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, err := client.SelectedPullRequest(context.Background(), 61)
+
+			require.Zero(t, pullRequest)
+			refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+			require.True(t, limited)
+			require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+			require.ErrorContains(t, err, "17:30:00 AEDT")
+		})
+
+		t.Run("a token that GitHub refuses gives ErrTokenRefused", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(pullRequestURL, http.StatusUnauthorized, "bad_credentials.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, err := client.SelectedPullRequest(context.Background(), 61)
+
+			require.Zero(t, pullRequest)
+			require.ErrorIs(t, err, github.ErrTokenRefused)
+			require.NotErrorIs(t, err, github.ErrNotFound)
+		})
+
+		t.Run("a 403 that is not a rate limit, such as a token that SAML single sign-on of the organization refuses, gives ErrForbidden", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers[pullRequestURL] = answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization."}`)}
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			pullRequest, err := client.SelectedPullRequest(context.Background(), 61)
+
+			require.Zero(t, pullRequest)
+			require.ErrorIs(t, err, github.ErrForbidden)
+			require.NotErrorIs(t, err, github.ErrNotFound)
+		})
+	})
+
 	t.Run("rate limit", func(t *testing.T) {
 		rateLimitURL := "https://api.github.com/rate_limit"
 
