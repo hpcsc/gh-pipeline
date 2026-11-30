@@ -27,7 +27,7 @@ const (
 	unusedShareOfTheLocalMode   = 0.5
 	shutdownGrace               = 20 * time.Second
 	gitHubCallTimeout           = shutdownGrace / 2
-	contentPolicy               = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+	contentPolicy               = "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
 var (

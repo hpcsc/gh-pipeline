@@ -444,7 +444,11 @@ only the repositories that the token of that person can read.
 
 ## The Board
 
-The server makes the pages as HTML with `html/template`, and sends the updates as server-sent events. An update
+The server makes the pages as HTML with `html/template`, and sends the updates as server-sent events. The pages share
+one stylesheet, with the design of [the prototype](prototype/board.html) in a light and a dark scheme. The prototype
+uses IBM Plex, and the board uses the fonts Inter and JetBrains Mono, which the binary holds under the SIL Open Font
+License 1.1. The licenses of Inter and JetBrains Mono reserve no font name, so a changed copy of a font, for example a
+copy with fewer characters, can keep its name. An update
 carries no data. On each update, the page fetches the page that it shows, and htmx changes the parts that the update
 touches. So the page shows only what the rules of the page let its viewer see. Plain JavaScript shows times in the
 time zone of the viewer. The zoom of the graph needs no script: radio buttons and CSS rules set it. The switch "Show

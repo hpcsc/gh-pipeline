@@ -57,7 +57,7 @@ func newSetup(config Config, publicAddress *url.URL) (*setup, error) {
 		httpClient:      config.HTTPClient,
 		log:             config.Log,
 		linkValue:       rand.Text(),
-		pages:           template.Must(template.New("setup").Parse(setupHTML)),
+		pages:           template.Must(template.New("setup").Funcs(template.FuncMap{"asset": view.AssetPath}).Parse(setupHTML)),
 		policy:          contentPolicy + "; script-src 'sha256-" + base64.StdEncoding.EncodeToString(submitHash[:]) + "'",
 		states:          map[string]time.Time{},
 	}

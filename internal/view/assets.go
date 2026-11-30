@@ -1,6 +1,7 @@
 package view
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -12,7 +13,15 @@ import (
 var assetFiles embed.FS
 
 var contentTypes = map[string]string{
-	".js": "text/javascript; charset=utf-8",
+	".css":   "text/css; charset=utf-8",
+	".js":    "text/javascript; charset=utf-8",
+	".woff2": "font/woff2",
+}
+
+var bundle = newAssets()
+
+func AssetPath(name string) string {
+	return bundle.pathOf(name)
 }
 
 type asset struct {
@@ -28,15 +37,30 @@ type assets struct {
 func newAssets() *assets {
 	a := &assets{paths: map[string]string{}, served: map[string]asset{}}
 	entries, _ := assetFiles.ReadDir("assets")
+	var stylesheets []string
 	for _, entry := range entries {
 		contentType, served := contentTypes[path.Ext(entry.Name())]
-		if !served {
-			continue
+		switch {
+		case !served:
+		case path.Ext(entry.Name()) == ".css":
+			stylesheets = append(stylesheets, entry.Name())
+		default:
+			content, _ := assetFiles.ReadFile("assets/" + entry.Name())
+			a.add(entry.Name(), content, contentType)
 		}
-		content, _ := assetFiles.ReadFile("assets/" + entry.Name())
-		a.add(entry.Name(), content, contentType)
+	}
+	for _, name := range stylesheets {
+		content, _ := assetFiles.ReadFile("assets/" + name)
+		a.add(name, a.withPaths(content), contentTypes[".css"])
 	}
 	return a
+}
+
+func (a *assets) withPaths(stylesheet []byte) []byte {
+	for name, at := range a.paths {
+		stylesheet = bytes.ReplaceAll(stylesheet, []byte(`url("`+name+`")`), []byte(`url("`+at+`")`))
+	}
+	return stylesheet
 }
 
 func (a *assets) add(name string, content []byte, contentType string) {

@@ -1,0 +1,5 @@
+{{define "bar"}}<header class="bar"><div class="bar-inner">
+<div class="brand"><h1><a href="/" title="All repositories">gh-pipeline</a></h1>{{with .FullName}}<span class="repo">{{.}}</span>{{end}}</div>
+{{if .FullName}}<nav class="tabs"><a class="tab" href="{{.CommitsAddress}}"{{if eq .Tab "commits"}} aria-current="page"{{end}}>Commits</a><a class="tab" href="{{.EnvironmentsAddress}}"{{if eq .Tab "environments"}} aria-current="page"{{end}}>Environments</a></nav>
+{{end}}{{with .Viewer.Login}}<div class="viewer"><span>{{.}}</span><form method="post" action="{{$.Viewer.SignOutAddress}}"><button type="submit">Sign out</button></form></div>
+{{end}}</div></header>{{end}}

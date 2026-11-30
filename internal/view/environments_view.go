@@ -32,23 +32,26 @@ func newEnvironmentsView(config Config, assets *assets, commitsView *commitsView
 		store:       config.Store,
 		assets:      assets,
 		commitsView: commitsView,
-		pages:       template.Must(template.New("environments").Parse(environmentsHTML)),
+		pages:       pagesOf("environments", environmentsHTML),
 	}
 }
 
 func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
-		Viewer             ViewerHeader
-		Scripts            []string
-		FullName           string
-		CommitsViewAddress string
-		FollowPath         string
-		ShownPath          string
-		Message            string
-		Environments       []environmentRow
+		Viewer              ViewerHeader
+		Scripts             []string
+		Tab                 string
+		FullName            string
+		CommitsAddress      string
+		EnvironmentsAddress string
+		FollowPath          string
+		ShownPath           string
+		Message             string
+		Environments        []environmentRow
 	}{
 		Viewer:  v.viewers.HeaderOf(r),
 		Scripts: []string{v.assets.pathOf("htmx.min.js"), v.assets.pathOf("htmx-ext-sse.min.js"), v.assets.pathOf("board.js")},
+		Tab:     "environments",
 	}
 
 	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)
@@ -68,7 +71,8 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.FullName = repository.FullName()
-	data.CommitsViewAddress = v.commitsView.addressOf(repository)
+	data.CommitsAddress = v.commitsView.addressOf(repository)
+	data.EnvironmentsAddress = v.commitsView.addressOf(repository, "environments")
 
 	rows, err := v.rowsOf(r.Context(), repository)
 	if err != nil {

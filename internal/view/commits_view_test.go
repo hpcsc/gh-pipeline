@@ -186,16 +186,18 @@ func TestCommitsView(t *testing.T) {
 		})
 
 		for _, path := range []string{"/repositories/octo-org/payments", "/repositories/octo-org/payments/commits/" + addRetry.SHA} {
-			t.Run("the page "+path+" links to the list of repositories and to the environments page of the repository", func(t *testing.T) {
+			t.Run("the bar of the page "+path+" names the repository, links to the list of repositories, and has the tabs Commits, shown, and Environments", func(t *testing.T) {
 				dataFolder := t.TempDir()
 				pages := pagesOfPayments(t, dataFolder)
 				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
 
 				page := get(pages, path).Body.String()
 
-				back := regexp.MustCompile(`(?s)<p class="back">.*?</p>`).FindString(page)
-				require.Equal(t, []string{"/", "https://board.example.com/repositories/octo-org/payments/environments"}, linkAddresses(back))
-				require.Equal(t, "All repositories · Environments of octo-org/payments", textOf(back))
+				bar := regexp.MustCompile(`(?s)<header class="bar">.*?</header>`).FindString(page)
+				require.Equal(t, []string{"/", "https://board.example.com/repositories/octo-org/payments", "https://board.example.com/repositories/octo-org/payments/environments"}, linkAddresses(bar))
+				require.Equal(t, "gh-pipeline octo-org/payments Commits Environments", textOf(bar))
+				require.Contains(t, bar, `<a class="tab" href="https://board.example.com/repositories/octo-org/payments" aria-current="page">Commits</a>`)
+				require.Contains(t, bar, `<a class="tab" href="https://board.example.com/repositories/octo-org/payments/environments">Environments</a>`)
 			})
 		}
 	})
@@ -891,7 +893,7 @@ func TestCommitsView(t *testing.T) {
 
 			page := get(pages, "/repositories/octo-org/payments").Body.String()
 
-			require.Regexp(t, `<section class="commits">\s*<details class="branch-selector" id="branch-selector"><summary>`, page)
+			require.Regexp(t, `<aside class="commits">\s*<details class="branch-selector" id="branch-selector"><summary>`, page)
 			require.Equal(t, 1, strings.Count(page, "<details"))
 			for _, part := range parts {
 				require.NotContains(t, partOf(t, page, part), "branch-selector", part)
@@ -904,10 +906,10 @@ func TestCommitsView(t *testing.T) {
 			pages := pagesOfPayments(t, dataFolder)
 			keepBranches(t, storeIn(t, dataFolder), release)
 
-			page := get(pages, "/repositories/octo-org/payments").Body.String()
+			styles := stylesheetOf(t, pages, get(pages, "/repositories/octo-org/payments").Body.String())
 
-			require.Regexp(t, `\.branch-selector summary \{[^}]*overflow-wrap: anywhere;`, page)
-			require.Regexp(t, `\.branch-selector a \{[^}]*overflow-wrap: anywhere;`, page)
+			require.Regexp(t, `\.branch-selector summary \{[^}]*overflow-wrap: anywhere;`, styles)
+			require.Regexp(t, `\.branch-selector a \{[^}]*overflow-wrap: anywhere;`, styles)
 		})
 
 		t.Run("a repository whose store holds no default branch yet shows no selector, its list keeps the heading Pushes to the default branch, and a branch in its address gets 404", func(t *testing.T) {
@@ -1363,7 +1365,7 @@ func TestCommitsView(t *testing.T) {
 			require.Equal(t, http.StatusOK, page.Code)
 			text := textOf(page.Body.String())
 			require.Contains(t, text, release.SHA+" Release 1.2 Grace Hopper")
-			require.Contains(t, text, "1 run 1 job")
+			require.Contains(t, text, "1 Run 1 Job")
 			require.Empty(t, markedRows(page.Body.String()))
 			require.Equal(t, "Push 9e8d7c6 Release 1.2 ✓ Deploy 3m 55s ✓ production 3m 55s", visibleTextOf(graphOf(page.Body.String())))
 		})
@@ -1386,9 +1388,9 @@ func TestCommitsView(t *testing.T) {
 
 			text := textOf(page.Body.String())
 			require.Contains(t, text, "✓ success")
-			require.Contains(t, text, "First queued run to last job: 6m 30s")
-			require.Contains(t, text, "2 runs")
-			require.Contains(t, text, "3 jobs")
+			require.Contains(t, text, "6m 30s First queued run to last job")
+			require.Contains(t, text, "2 Runs")
+			require.Contains(t, text, "3 Jobs")
 		})
 
 		t.Run("the header shows a queued, cancelled or skipped pipeline with the icon and the word of its overall state", func(t *testing.T) {
@@ -1422,11 +1424,11 @@ func TestCommitsView(t *testing.T) {
 
 			text := textOf(page.Body.String())
 			require.Contains(t, text, "● in progress")
-			require.Regexp(t, `Running for 5m 0\ds`, text)
-			require.Contains(t, text, "1 run 1 job")
+			require.Regexp(t, `5m 0\ds Running for`, text)
+			require.Contains(t, text, "1 Run 1 Job")
 		})
 
-		t.Run("the header shows Live after and each environment that a deploy job of the pipeline deployed to with success, with its matrix values after · and its time from the first queued run, in the order of that time, as text and not as chips", func(t *testing.T) {
+		t.Run("the header shows Live after and each environment that a deploy job of the pipeline deployed to with success, with its matrix values after · and its time from the first queued run, in the order of that time, as neutral chips and not as Live chips", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			opened := storeIn(t, dataFolder)
@@ -1455,7 +1457,7 @@ func TestCommitsView(t *testing.T) {
 
 			header := partOf(t, page.Body.String(), "commit-header")
 			require.Contains(t, textOf(header), "Live after staging 8m 14s workers · invoices 10m 00s production 12m 09s")
-			require.NotContains(t, header, `class="chip`)
+			require.NotContains(t, header, `class="chip live`)
 		})
 
 		t.Run("a deploy job that failed, was cancelled, was skipped or has not ended gives no entry, also when its deployment has the status success", func(t *testing.T) {
@@ -1850,7 +1852,7 @@ func TestCommitsView(t *testing.T) {
 			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 6m 00s ✓ Deploy 0s", visibleTextOf(graph))
 			require.ElementsMatch(t, []string{"start 0 to run 0, solid", "run 0 to run 1, dashed"}, drawn.lineEnds())
 			require.Greater(t, drawn.runs[1].box.x, drawn.runs[0].box.x+drawn.runs[0].box.width)
-			require.Regexp(t, `\.graph \.dashed \{[^}]*stroke-dasharray`, page.Body.String())
+			require.Regexp(t, `\.graph \.dashed \{[^}]*stroke-dasharray`, stylesheetOf(t, pages, page.Body.String()))
 		})
 
 		t.Run("the page links a workflow_run run under the run that its run name names, in the next column level with that run, with a solid line from it, where the derived rule picks the run that ended last", func(t *testing.T) {
@@ -2100,7 +2102,7 @@ func TestCommitsView(t *testing.T) {
 			size := regexp.MustCompile(`<svg class="graph" viewBox="0 0 (\d+) (\d+)" width="(\d+)" height="(\d+)"`).FindStringSubmatch(page.Body.String())
 			require.Len(t, size, 5)
 			require.Equal(t, []string{size[1], size[2]}, []string{size[3], size[4]})
-			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, page.Body.String())
+			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, stylesheetOf(t, pages, page.Body.String()))
 		})
 
 		t.Run("a name too long for its box is cut to fit, and the whole name shows as the title of the box", func(t *testing.T) {
@@ -2490,15 +2492,16 @@ jobs:
 			size := regexp.MustCompile(`<svg class="graph" viewBox="0 0 (\d+) \d+" width="\d+" height="\d+" style="--width: (\d+)px"`).FindStringSubmatch(body)
 			require.Len(t, size, 3)
 			require.Equal(t, size[1], size[2])
-			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, body)
-			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls"><fieldset class="zoom">.*?</fieldset>.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>\s*</div>`, body)
+			styles := stylesheetOf(t, pages, body)
+			require.Regexp(t, `\.graph \{[^}]*max-width: 100%;[^}]*height: auto;`, styles)
+			require.Regexp(t, `(?s)<div class="graph-controls">.*?<fieldset class="seg zoom">.*?</fieldset>.*?</div>\s*</div>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>`, body)
 			controls := radioControlsOf(body, "zoom")
 			require.Len(t, controls, 6)
 			for _, control := range controls[1:] {
 				percent, err := strconv.Atoi(strings.TrimSuffix(control.label, " %"))
 				require.NoError(t, err)
 				share := strconv.FormatFloat(float64(percent)/100, 'f', -1, 64)
-				require.Regexp(t, `\.zoomable:has\(#`+regexp.QuoteMeta(control.id)+`:checked\) \.graph \{ max-width: none; width: calc\(var\(--width\) \* `+regexp.QuoteMeta(share)+`\); \}`, body)
+				require.Regexp(t, `\.graph-or-timeline:has\(#`+regexp.QuoteMeta(control.id)+`:checked\) \.graph \{ max-width: none; width: calc\(var\(--width\) \* `+regexp.QuoteMeta(share)+`\); \}`, styles)
 			}
 		})
 
@@ -2511,7 +2514,20 @@ jobs:
 
 			body := page.Body.String()
 			require.Regexp(t, `<div class="frame"><div id="graph"><svg class="graph"`, body)
-			require.Regexp(t, `\.frame \{[^}]*overflow: auto;[^}]*max-height: \d+vh;`, body)
+			require.Regexp(t, `\.frame \{[^}]*overflow: auto;[^}]*max-height: \d+vh;`, stylesheetOf(t, pages, body))
+		})
+
+		t.Run("the toolbar of the graph has a legend: a solid line is recorded, from YAML or exact, and a dashed line is derived", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+
+			page := get(pages, "/repositories/octo-org/payments").Body.String()
+
+			legend := elementOf(t, page, `class="legend"`)
+			require.Equal(t, "Recorded, from YAML or exact Derived", textOf(legend))
+			require.Regexp(t, `<span class="dashed">.*Derived</span>`, legend)
+			require.Contains(t, elementOf(t, page, `class="toolbar"`), legend)
 		})
 
 		t.Run("the switch Show how links are found stands beside the zoom controls above the graph, and is off when the page opens", func(t *testing.T) {
@@ -2547,9 +2563,10 @@ jobs:
 			id := switchesOf(body)[0].id
 			require.Equal(t, []string{"start 0 to run 0, solid: recorded"}, drawingOf(t, graphOf(body)).labeledLineEnds())
 			require.Equal(t, "Push 3f2a1c9 Retry payments ✓ CI 0s", visibleTextOf(graphOf(body)))
-			require.Regexp(t, `\.graph \.link-label \{[^}]*display: none;`, body)
-			require.Regexp(t, `\.zoomable:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.link-label \{ display: inline; \}`, body)
-			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls">.*?<input type="checkbox" id="`+regexp.QuoteMeta(id)+`">.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>\s*</div>`, body)
+			styles := stylesheetOf(t, pages, body)
+			require.Regexp(t, `\.graph \.link-label \{[^}]*display: none;`, styles)
+			require.Regexp(t, `\.graph-or-timeline:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.link-label \{ display: inline; \}`, styles)
+			require.Regexp(t, `(?s)<div class="graph-or-timeline">.*?<input type="checkbox" id="`+regexp.QuoteMeta(id)+`">.*?<div class="frame"><div id="graph"><svg class="graph".*?</svg></div></div>`, body)
 		})
 
 		t.Run("with the switch on, a line from the start point of a commit or of a manual run shows recorded, a line of a need shows from YAML, and a line to a run whose run name names its upstream run shows exact, with no wait", func(t *testing.T) {
@@ -2695,7 +2712,7 @@ jobs:
 			}
 		})
 
-		t.Run("the switch stands in the wrapper that hides the zoom controls while there is no graph, so it hides with them", func(t *testing.T) {
+		t.Run("the switch stands in the toolbar that hides with the zoom controls while there is no graph", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, nil, nil))
@@ -2707,8 +2724,8 @@ jobs:
 			switches := switchesOf(body)
 			require.Len(t, switches, 1)
 			require.False(t, switches[0].on)
-			require.Contains(t, body, `.zoomable:not(:has(.graph)) { display: none; }`)
-			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls"><fieldset class="zoom">.*?</fieldset>.*?<input type="checkbox" id="`+regexp.QuoteMeta(switches[0].id)+`">.*?</div>\s*<div class="frame">`, body)
+			require.Contains(t, stylesheetOf(t, pages, body), `.graph-or-timeline:not(:has(.graph)) .toolbar, .graph-or-timeline:not(:has(.graph)) .frame { display: none; }`)
+			require.Regexp(t, `(?s)<div class="toolbar">.*?<input type="checkbox" id="`+regexp.QuoteMeta(switches[0].id)+`">.*?<fieldset class="seg zoom">.*?</fieldset>.*?</div>\s*</div>\s*<div class="frame">`, body)
 		})
 
 		t.Run("with the switch on, a box of one job shows its key line in place of its run time, a box of more than one job shows it in place of its name, and with the switch off each box shows what it showed before", func(t *testing.T) {
@@ -2761,9 +2778,10 @@ jobs:
 			id := switchesOf(body)[0].id
 			require.Equal(t, []string{"✓ build 1m 00s", "✓ lint 20s", "Test 2 jobs", "✓ Package the app 2m 00s"}, jobBoxTextsWithSwitchOff(graph))
 			require.Equal(t, []string{"✓ build jobs.build", "✓ lint jobs.lint", "jobs.test · need… 2 jobs", "✓ Package the app jobs.package · needs tes…"}, jobBoxTextsWithSwitchOn(graph))
-			require.Regexp(t, `\.graph \.key-line \{[^}]*display: none;`, body)
-			require.Regexp(t, `\.zoomable:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.key-line \{ display: inline; \}`, body)
-			require.Regexp(t, `\.zoomable:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.switch-off \{ display: none; \}`, body)
+			styles := stylesheetOf(t, pages, body)
+			require.Regexp(t, `\.graph \.key-line \{[^}]*display: none;`, styles)
+			require.Regexp(t, `\.graph-or-timeline:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.key-line \{ display: inline; \}`, styles)
+			require.Regexp(t, `\.graph-or-timeline:has\(#`+regexp.QuoteMeta(id)+`:checked\) \.graph \.switch-off \{ display: none; \}`, styles)
 			require.Contains(t, visibleTextOf(graph), "✓ build 1m 00s ✓ lint 20s Test 2 jobs")
 			require.Subset(t, titlesOf(graph), []string{"Test: 2 jobs", "jobs.test · needs build", "Package the app: success", "jobs.package · needs test, lint, build"})
 		})
@@ -2950,6 +2968,7 @@ jobs:
 
 				body := page.Body.String()
 				rows := timelineRowsOf(t, body)
+				styles := stylesheetOf(t, pages, body)
 				require.Equal(t, []string{
 					"CI: success 0.0–10.0",
 					"build: failure 0.0–7.5",
@@ -2960,7 +2979,7 @@ jobs:
 				}, runPartsOf(rows))
 				for _, row := range rows {
 					if row.runPart != nil {
-						require.Regexp(t, `\.timeline \.run-part\.`+row.runPart.class+`[^{]*\{[^}]*background: [^;]+;`, body, row.title)
+						require.Regexp(t, `\.timeline \.run-part\.`+row.runPart.class+`[^{]*\{[^}]*background: [^;]+;`, styles, row.title)
 					}
 				}
 			})
@@ -3034,7 +3053,7 @@ jobs:
 				"Deploy the payment service to production | Deploy the payment service to production",
 				"Migrate the database of the ledger | Migrate the database of the ledger",
 			}, namesAndTitles)
-			require.Regexp(t, `\.timeline \.name \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;`, body)
+			require.Regexp(t, `\.timeline \.name \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;`, stylesheetOf(t, pages, body))
 		})
 
 		t.Run("each name from GitHub shows as text, never as markup", func(t *testing.T) {
@@ -3136,9 +3155,10 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			body := page.Body.String()
-			require.Regexp(t, `\.timeline \.wait-part \{[^}]*background: repeating-linear-gradient\(`, body)
-			require.NotRegexp(t, `\.timeline \.run-part[^{]*\{[^}]*repeating-linear-gradient`, body)
-			require.NotRegexp(t, `\.wait-part\.`, body)
+			styles := stylesheetOf(t, pages, body)
+			require.Regexp(t, `\.timeline \.wait-part \{[^}]*background: repeating-linear-gradient\(`, styles)
+			require.NotRegexp(t, `\.timeline \.run-part[^{]*\{[^}]*repeating-linear-gradient`, styles)
+			require.NotRegexp(t, `\.wait-part\.`, styles)
 			timeline := partOf(t, body, "timeline")
 			require.Contains(t, timeline, `<span class="wait-part" `)
 			require.True(t, strings.HasSuffix(textOf(timeline), "The hatched part of the bar of a job is the wait for a runner, and the solid part is the run time."), textOf(timeline))
@@ -3176,12 +3196,13 @@ jobs:
 			for _, control := range radioControlsOf(body, "show") {
 				ids[control.label] = regexp.QuoteMeta(control.id)
 			}
-			require.Regexp(t, `\.graph-or-timeline:has\(#`+ids["Timeline"]+`:checked\) \.graph-controls, \.graph-or-timeline:has\(#`+ids["Timeline"]+`:checked\) \.frame \{ display: none; \}`, body)
-			require.Regexp(t, `\.graph-or-timeline:has\(#`+ids["Graph"]+`:checked\) \.timeline-frame \{ display: none; \}`, body)
-			require.NotRegexp(t, `(?m)^\s*\.timeline-frame \{[^}]*display: none`, body)
+			styles := stylesheetOf(t, pages, body)
+			require.Regexp(t, `\.graph-or-timeline:has\(#`+ids["Timeline"]+`:checked\) \.graph-controls, \.graph-or-timeline:has\(#`+ids["Timeline"]+`:checked\) \.frame \{ display: none; \}`, styles)
+			require.Regexp(t, `\.graph-or-timeline:has\(#`+ids["Graph"]+`:checked\) \.timeline-frame \{ display: none; \}`, styles)
+			require.NotRegexp(t, `(?m)^\s*\.timeline-frame \{[^}]*display: none`, styles)
 			wrapper := elementOf(t, body, `class="graph-or-timeline"`)
 			require.Regexp(t, `(?s)<input type="radio" name="show" id="`+ids["Graph"]+`".*?<input type="radio" name="show" id="`+ids["Timeline"]+`"`, wrapper)
-			require.Regexp(t, `(?s)<div class="graph-controls">.*?id="zoom-fit".*?id="show-links".*?</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, wrapper)
+			require.Regexp(t, `(?s)<div class="graph-controls">.*?id="show-links".*?id="zoom-fit".*?</div>\s*</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, wrapper)
 			require.Contains(t, wrapper, `<div class="timeline-frame"><div id="timeline"><div class="timeline">`)
 		})
 
@@ -3196,7 +3217,7 @@ jobs:
 			require.Len(t, radioControlsOf(body, "show"), 2)
 			require.Empty(t, radioControlsOf(elementOf(t, body, `class="graph-controls"`), "show"))
 			require.Empty(t, radioControlsOf(elementOf(t, body, `class="frame"`), "show"))
-			require.NotRegexp(t, `:checked\)[^{]*\.show[ ,{]`, body)
+			require.NotRegexp(t, `:checked\)[^{]*\.show[ ,{]`, stylesheetOf(t, pages, body))
 		})
 
 		t.Run("the timeline stands under the graph in a frame that scrolls it sideways, and it fits the width of the page down to its least width", func(t *testing.T) {
@@ -3207,10 +3228,11 @@ jobs:
 			page := get(pages, "/repositories/octo-org/payments")
 
 			body := page.Body.String()
-			require.Regexp(t, `(?s)<svg class="graph".*?</svg></div></div>\s*</div>\s*<div class="timeline-frame"><div id="timeline"><div class="timeline">`, body)
-			require.Regexp(t, `\.timeline-frame \{[^}]*overflow-x: auto;`, body)
-			require.Regexp(t, `\.timeline \{[^}]*min-width: \d+px;`, body)
-			require.Regexp(t, `\.timeline \.row \{[^}]*grid-template-columns: [^;]*minmax\(0, 1fr\)`, body)
+			styles := stylesheetOf(t, pages, body)
+			require.Regexp(t, `(?s)<svg class="graph".*?</svg></div></div>\s*<div class="timeline-frame"><div id="timeline"><div class="timeline">`, body)
+			require.Regexp(t, `\.timeline-frame \{[^}]*overflow-x: auto;`, styles)
+			require.Regexp(t, `\.timeline \{[^}]*min-width: \d+px;`, styles)
+			require.Regexp(t, `\.timeline \.row \{[^}]*grid-template-columns: [^;]*minmax\(0, 1fr\)`, styles)
 		})
 
 		t.Run("the bar of each deploy job whose state is success has the chip <environment> live with its matrix values after ·, also a job of a reusable workflow whose environment its deployment gives and each of two jobs that deployed to one environment, and a job with no environment has none", func(t *testing.T) {
@@ -3369,7 +3391,7 @@ jobs:
 
 				body := page.Body.String()
 				require.Equal(t, []countedDuration{{seconds: 600, text: "10m 00s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}, {seconds: 187, text: "3m 07s"}, {seconds: 125, text: "2m 05s"}}, countedDurationsOf(t, body))
-				require.Contains(t, textOf(body), "Running for 10m 00s")
+				require.Contains(t, textOf(body), "10m 00s Running for")
 				require.Contains(t, visibleTextOf(graphOf(body)), "✓ CI 1m 00s ✓ build 45s ● Deploy 3m 07s ● production 2m 05s ○ smoke queued – docs skipped")
 			})
 		})
@@ -3419,7 +3441,7 @@ jobs:
 				page := get(pages, "/repositories/octo-org/payments")
 
 				body := page.Body.String()
-				require.Contains(t, textOf(body), "First queued run to last job: 4m 00s")
+				require.Contains(t, textOf(body), "4m 00s First queued run to last job")
 				require.Empty(t, countedDurationsOf(t, body))
 			})
 		})
@@ -4170,7 +4192,7 @@ jobs:
 
 			page := get(pages, paymentsPath).Body.String()
 
-			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls"><fieldset class="zoom">.*?</fieldset>.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, page)
+			require.Regexp(t, `(?s)<div class="graph-controls">.*?<fieldset class="seg zoom">.*?</fieldset>.*?</div>\s*</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, page)
 			for _, part := range parts {
 				require.NotContains(t, partOf(t, page, part), `name="zoom"`, part)
 				require.NotContains(t, partOf(t, page, part), `class="frame"`, part)
@@ -4187,7 +4209,7 @@ jobs:
 
 			switches := switchesOf(page)
 			require.Len(t, switches, 1)
-			require.Regexp(t, `(?s)<div class="zoomable">\s*<div class="graph-controls">.*?<input type="checkbox" id="`+regexp.QuoteMeta(switches[0].id)+`">.*?</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, page)
+			require.Regexp(t, `(?s)<div class="graph-controls"><span class="switch"><input type="checkbox" id="`+regexp.QuoteMeta(switches[0].id)+`">.*?</div>\s*</div>\s*<div class="frame"><div id="graph"><svg class="graph"`, page)
 			for _, part := range parts {
 				require.Empty(t, switchesOf(partOf(t, page, part)), part)
 				require.NotContains(t, partOf(t, page, part), `id="`+switches[0].id+`"`, part)
@@ -4204,7 +4226,7 @@ jobs:
 			require.Contains(t, textOf(partOf(t, page, "commit-header")), "GitHub has no workflow run for this commit.")
 			require.Empty(t, graphOf(page))
 			require.Equal(t, radioControl{id: "zoom-fit", label: "Fit", on: true}, radioControlsOf(page, "zoom")[0])
-			require.Contains(t, page, `.zoomable:not(:has(.graph)) { display: none; }`)
+			require.Contains(t, stylesheetOf(t, pages, page), `.graph-or-timeline:not(:has(.graph)) .toolbar, .graph-or-timeline:not(:has(.graph)) .frame { display: none; }`)
 		})
 
 		t.Run("the controls Show stand outside the parts that an update swaps, so an update keeps the choice of the graph or the timeline", func(t *testing.T) {
@@ -4230,7 +4252,7 @@ jobs:
 
 			require.Empty(t, graphOf(page))
 			require.Equal(t, radioControl{id: "show-graph", label: "Graph", on: true}, radioControlsOf(page, "show")[0])
-			require.Contains(t, page, `.graph-or-timeline:not(:has(.graph)) .show { display: none; }`)
+			require.Contains(t, stylesheetOf(t, pages, page), `.graph-or-timeline:not(:has(.graph)) .toolbar, .graph-or-timeline:not(:has(.graph)) .frame { display: none; }`)
 		})
 
 		t.Run("htmx runs no expression of an attribute and no script of a swapped part, sends requests only to the board, keeps no copy of the page in the storage of the browser, and swaps only an answer of 200", func(t *testing.T) {
@@ -4317,7 +4339,7 @@ jobs:
 				require.Equal(t, http.StatusOK, page.Code)
 				require.Regexp(t, `^/assets/[0-9a-f]+/board\.js$`, scriptPathOf(t, body, "board.js"))
 				require.Equal(t, scriptElementCount(body), boardScriptCount(body))
-				require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
+				require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "font-src 'self'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
 			})
 		}
 	})
@@ -4615,7 +4637,11 @@ func textOf(page string) string {
 }
 
 func rowsOf(page string) string {
-	return regexp.MustCompile(`(?s)<section class="commits"[^>]*>.*?</section>`).FindString(page)
+	rows := regexp.MustCompile(`(?s)<aside class="commits"[^>]*>(.*?)</aside>`).FindStringSubmatch(page)
+	if rows == nil {
+		return ""
+	}
+	return rows[1]
 }
 
 func otherRunsOf(page string) string {

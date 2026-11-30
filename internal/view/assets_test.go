@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -52,6 +53,59 @@ func TestAssets(t *testing.T) {
 				require.Equal(t, "text/javascript; charset=utf-8", script.Header().Get("Content-Type"), file)
 				require.Equal(t, string(content), script.Body.String(), file)
 			}
+		})
+
+		t.Run("each page links the stylesheet of the board, which the pages send as CSS that the browser keeps for a year", func(t *testing.T) {
+			pages := pagesOfPayments(t, t.TempDir())
+
+			for _, path := range []string{"/", "/repositories/octo-org/payments", "/repositories/octo-org/payments/environments"} {
+				link := regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)">`).FindStringSubmatch(get(pages, path).Body.String())
+				require.NotNil(t, link, path)
+				stylesheet := get(pages, link[1])
+
+				require.Regexp(t, `^/assets/[0-9a-f]{64}/board\.css$`, link[1], path)
+				require.Equal(t, http.StatusOK, stylesheet.Code, path)
+				require.Equal(t, "text/css; charset=utf-8", stylesheet.Header().Get("Content-Type"), path)
+				require.Equal(t, "public, max-age=31536000, immutable", stylesheet.Header().Get("Cache-Control"), path)
+			}
+		})
+
+		t.Run("the stylesheet names each font of Inter and JetBrains Mono by the path at which the pages send it, as woff2 from the binary", func(t *testing.T) {
+			pages := pagesOfPayments(t, t.TempDir())
+			styles := stylesheetOf(t, pages, get(pages, "/").Body.String())
+			fonts := map[string]bool{}
+
+			for _, found := range regexp.MustCompile(`url\("(/assets/[0-9a-f]{64}/([^"]+))"\)`).FindAllStringSubmatch(styles, -1) {
+				published, err := os.ReadFile(filepath.Join("assets", found[2]))
+				require.NoError(t, err)
+				font := get(pages, found[1])
+				require.Equal(t, http.StatusOK, font.Code, found[2])
+				require.Equal(t, "font/woff2", font.Header().Get("Content-Type"), found[2])
+				require.Equal(t, string(published), font.Body.String(), found[2])
+				fonts[found[2]] = true
+			}
+
+			require.Equal(t, map[string]bool{
+				"Inter-Regular.woff2":         true,
+				"Inter-Medium.woff2":          true,
+				"Inter-SemiBold.woff2":        true,
+				"JetBrainsMono-Regular.woff2": true,
+				"JetBrainsMono-Medium.woff2":  true,
+			}, fonts)
+			require.NotRegexp(t, `url\("(Inter|JetBrainsMono)-`, styles)
+		})
+
+		t.Run("a file of the assets with no type of content, such as the license of a font, has no path", func(t *testing.T) {
+			pages := pagesOfPayments(t, t.TempDir())
+			styles := stylesheetOf(t, pages, get(pages, "/").Body.String())
+			hash := strings.Split(regexp.MustCompile(`/assets/([0-9a-f]{64})/Inter-Regular\.woff2`).FindString(styles), "/")[2]
+
+			answers := map[string]int{}
+			for _, license := range []string{"Inter-LICENSE.txt", "JetBrains-Mono-LICENSE.txt"} {
+				answers[license] = get(pages, "/assets/"+hash+"/"+license).Code
+			}
+
+			require.Equal(t, map[string]int{"Inter-LICENSE.txt": http.StatusNotFound, "JetBrains-Mono-LICENSE.txt": http.StatusNotFound}, answers)
 		})
 
 		t.Run("a path of no asset answers 404, also with the hash of another content or the name of no asset", func(t *testing.T) {

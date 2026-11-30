@@ -2,6 +2,8 @@ package view
 
 import (
 	"context"
+	_ "embed"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -9,6 +11,9 @@ import (
 
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
+
+//go:embed templates/bar.html
+var barHTML string
 
 const (
 	UpdatesRoute = "GET /repositories/{owner}/{name}/updates"
@@ -34,15 +39,18 @@ func (c Config) policyWithScripts() string {
 	return c.ContentPolicy + "; script-src 'self'; connect-src 'self'"
 }
 
+func pagesOf(name, page string) *template.Template {
+	return template.Must(template.Must(template.New(name).Funcs(template.FuncMap{"asset": AssetPath}).Parse(page)).Parse(barHTML))
+}
+
 func Handle(routes *http.ServeMux, config Config) {
-	assets := newAssets()
-	routes.HandleFunc("GET "+AssetsPath, assets.serve)
-	commitsView := newCommitsView(config, assets)
+	routes.HandleFunc("GET "+AssetsPath, bundle.serve)
+	commitsView := newCommitsView(config, bundle)
 	routes.HandleFunc("GET /{$}", newRepositoriesView(config, commitsView).show)
 	routes.HandleFunc("GET /repositories/{owner}/{name}", commitsView.show)
 	routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}", commitsView.show)
 	routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}/runs/{run}", commitsView.show)
 	routes.HandleFunc("GET /repositories/{owner}/{name}/commits/{sha}/jobs/{job}", commitsView.show)
-	routes.HandleFunc("GET /repositories/{owner}/{name}/environments", newEnvironmentsView(config, assets, commitsView).show)
+	routes.HandleFunc("GET /repositories/{owner}/{name}/environments", newEnvironmentsView(config, bundle, commitsView).show)
 	routes.HandleFunc(UpdatesRoute, config.Updates.serve)
 }

@@ -82,7 +82,7 @@ func newSignIns(config Config, publicAddress *url.URL, setup *setup) *signIns {
 		publicAddress: publicAddress,
 		setup:         setup,
 		httpClient:    config.HTTPClient,
-		pages:         template.Must(template.New("signin").Parse(signInHTML)),
+		pages:         template.Must(template.New("signin").Funcs(template.FuncMap{"asset": view.AssetPath}).Parse(signInHTML)),
 		byValue:       map[string]*signIn{},
 	}
 }

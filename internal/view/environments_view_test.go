@@ -37,7 +37,7 @@ func TestEnvironmentsView(t *testing.T) {
 			page := get(pages, environmentsPath)
 
 			require.Equal(t, http.StatusOK, page.Code)
-			require.Contains(t, regexp.MustCompile(`<h2>[^<]*</h2>`).FindString(page.Body.String()), "octo-org/payments")
+			require.Contains(t, regexp.MustCompile(`<span class="repo">[^<]*</span>`).FindString(page.Body.String()), "octo-org/payments")
 			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "Environments")
 		})
 
@@ -431,14 +431,16 @@ func TestEnvironmentsView(t *testing.T) {
 			}, linkAddresses(partOf(t, page.Body.String(), "environments")))
 		})
 
-		t.Run("the page links to the list of repositories and to the page of its repository", func(t *testing.T) {
+		t.Run("the bar of the page names the repository, links to the list of repositories, and has the tabs Commits and Environments, shown", func(t *testing.T) {
 			pages := pagesOfPayments(t, t.TempDir())
 
 			page := get(pages, environmentsPath).Body.String()
 
-			back := regexp.MustCompile(`(?s)<p class="back">.*?</p>`).FindString(page)
-			require.Equal(t, []string{"/", "https://board.example.com/repositories/octo-org/payments"}, linkAddresses(back))
-			require.Equal(t, "All repositories · Commits of octo-org/payments", textOf(back))
+			bar := regexp.MustCompile(`(?s)<header class="bar">.*?</header>`).FindString(page)
+			require.Equal(t, []string{"/", "https://board.example.com/repositories/octo-org/payments", "https://board.example.com/repositories/octo-org/payments/environments"}, linkAddresses(bar))
+			require.Equal(t, "gh-pipeline octo-org/payments Commits Environments", textOf(bar))
+			require.Contains(t, bar, `<a class="tab" href="https://board.example.com/repositories/octo-org/payments">Commits</a>`)
+			require.Contains(t, bar, `<a class="tab" href="https://board.example.com/repositories/octo-org/payments/environments" aria-current="page">Environments</a>`)
 		})
 	})
 
@@ -526,7 +528,7 @@ func TestEnvironmentsView(t *testing.T) {
 			}
 			require.Equal(t, []string{"htmx.min.js", "htmx-ext-sse.min.js", "board.js"}, names)
 			require.Equal(t, scriptElementCount(body), len(names))
-			require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
+			require.Equal(t, []string{"base-uri 'none'", "connect-src 'self'", "default-src 'none'", "font-src 'self'", "frame-ancestors 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'"}, directivesOf(page.Header().Get("Content-Security-Policy")))
 		})
 	})
 }

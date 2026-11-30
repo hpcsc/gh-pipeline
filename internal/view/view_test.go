@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/view"
+	"github.com/stretchr/testify/require"
 )
 
 var payments = github.Repository{ID: 5123456700, InstallationID: 51234567, Owner: "octo-org", Name: "payments"}
@@ -99,7 +101,7 @@ func newPages(t *testing.T, dataFolder string, viewers *fakeViewers, changes ...
 		Updates:              p.updates,
 		LinksFrom:            &url.URL{Scheme: "https", Host: "board.example.com"},
 		GitHubHost:           "github.com",
-		ContentPolicy:        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+		ContentPolicy:        "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
 		CommitsShown:         50,
 		BranchSelectorPeriod: 30 * 24 * time.Hour,
 		OldestRunToKeep:      func(now time.Time) time.Time { return now.Add(-90 * 24 * time.Hour) },
@@ -135,6 +137,14 @@ func (p *pages) markedBranches() []string {
 func inLocalMode(config *view.Config) {
 	config.LinksFrom = &url.URL{Path: "/"}
 	config.InstallAddress = nil
+}
+
+func stylesheetOf(t *testing.T, pages http.Handler, page string) string {
+	link := regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)">`).FindStringSubmatch(page)
+	require.NotNil(t, link, "the page links no stylesheet")
+	stylesheet := get(pages, link[1])
+	require.Equal(t, http.StatusOK, stylesheet.Code)
+	return stylesheet.Body.String()
 }
 
 func get(pages http.Handler, target string) *httptest.ResponseRecorder {

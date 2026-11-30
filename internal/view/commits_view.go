@@ -50,7 +50,7 @@ func newCommitsView(config Config, assets *assets) *commitsView {
 		viewers:   config.Viewers,
 		store:     config.Store,
 		assets:    assets,
-		pages:     template.Must(template.New("commits").Parse(commitsHTML)),
+		pages:     pagesOf("commits", commitsHTML),
 	}
 }
 
@@ -58,7 +58,9 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		Viewer              ViewerHeader
 		Scripts             []string
+		Tab                 string
 		FullName            string
+		CommitsAddress      string
 		EnvironmentsAddress string
 		FollowPath          string
 		ShownPath           string
@@ -73,6 +75,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	}{
 		Viewer:  v.viewers.HeaderOf(r),
 		Scripts: []string{v.assets.pathOf("htmx.min.js"), v.assets.pathOf("htmx-ext-sse.min.js"), v.assets.pathOf("board.js")},
+		Tab:     "commits",
 	}
 
 	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)
@@ -92,6 +95,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.FullName = repository.FullName()
+	data.CommitsAddress = v.addressOf(repository)
 	data.EnvironmentsAddress = v.addressOf(repository, "environments")
 	data.FollowPath = v.pathOf(repository, "updates")
 

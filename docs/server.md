@@ -819,8 +819,14 @@ changes its name on GitHub opens under its new name, with the commits that the s
 the store keeps the old name of the repository. In the poll mode, the store takes the new name at the next read of the
 installations, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells. With a public
 address, the page calls GitHub only to read the list of the viewer. When GitHub refuses that list, the page shows why,
-as the page `/` does. In the local mode, the page calls GitHub for nothing. The page links to the list of repositories
-and to the environments page of its repository, as [The Environments Page](#the-environments-page) tells.
+as the page `/` does. In the local mode, the page calls GitHub for nothing.
+
+A bar at the top of the page names the repository and links to the list of repositories. Its tabs "Commits" and
+"Environments" link to the page of the repository and to its environments page, as
+[The Environments Page](#the-environments-page) tells, and the tab of the shown page is marked. Under the bar, the list
+of the pushes and the open pull requests stands in a card at the left, and the selected commit stands at its right: the
+header, the toolbar, the graph or the timeline, and the details. On a narrow screen, the list stands above the selected
+commit.
 
 The page lists the pushes of the 50 newest commits of the shown branch that the store holds, newest first: the
 number of commits that the backfill reads. [The Branch Selector](#the-branch-selector) tells the list of a branch other
@@ -1139,7 +1145,8 @@ The selected commit shows:
   job, in the format of a run time. For example "Live after staging 8m 14s workers · invoices 10m 00s production
   12m 09s". The entries follow the rule of [Live After](cli.md#live-after): one entry for each environment and each set
   of matrix values, sorted by their time, where the deploy jobs of the runs under other runs count and the jobs of the
-  other runs on the SHA do not. The entries are text, not chips.
+  other runs on the SHA do not. Each entry is a neutral chip, not a green "Live" chip as in the rows of the list,
+  because a later deploy can replace the commit in that environment.
   - A deploy job is a job with an environment. The page finds the environment of a job in the workflow file that the
     store keeps for its run. When the file names none, the page takes the environment of the deployment that GitHub
     wrote for the job: the deployment whose deploy job is that job, as [The Store](#the-store) tells, in the spelling
@@ -1249,14 +1256,23 @@ language with no short name for the zone gives the offset from UTC, for example 
 of a viewer, and a viewer cannot choose another zone. A run time and "Running for" are durations, which have no time
 zone.
 
-The server sends each script from the binary at `/assets/{hash}/{name}`, where the hash comes from the content of
-the script. An asset needs no sign-in, and the browser keeps it for one year, because a new content gets a new
-address. The content security policy of these three pages allows only the scripts of the address of the board and
-connections to it (`script-src 'self'; connect-src 'self'`), and these pages have no inline script. Of the other
+The server sends each asset from the binary at `/assets/{hash}/{name}`, where the hash comes from the content of the
+asset: each script, the stylesheet of the board, and the fonts Inter and JetBrains Mono. The binary holds the license
+of each font, the SIL Open Font License 1.1, and sends no copy of it. Both fonts can draw some groups of characters as
+one sign, for example `->` as an arrow. The pages turn this off, so a name from GitHub or from a workflow file shows
+each of its characters. An asset needs no sign-in, and the
+browser keeps it for one year, because a new content gets a new address. Every page of the board, the setup and the
+sign-in too, takes its styles and its fonts only from the address of the board (`style-src 'self' 'unsafe-inline';
+font-src 'self'`). The inline styles that the policy allows hold the width of the graph and the place of each bar of
+the timeline. Each page follows the light or the dark scheme of the browser. The content security policy of these
+three pages allows only the scripts of the address of the board and connections to it (`script-src 'self';
+connect-src 'self'`), and these pages have no inline script. Of the other
 pages, only the setup page allows a script: its one inline script. Every answer of the server carries
 `X-Content-Type-Options: nosniff`.
 
-The switch "Show how links are found" stands above the graph, beside the controls "Zoom". It is off when a page opens.
+The switch "Show how links are found" stands in the toolbar above the graph, between the controls "Show" and the
+controls "Zoom". It is off when a page opens. A legend at the end of the toolbar tells the two kinds of line: a solid
+line is recorded, from YAML or exact, and a dashed line is derived.
 With the switch on, each line of the graph shows a label that tells how the board found the link of that line:
 
 | Line | Label |
@@ -1293,13 +1309,13 @@ same.
 
 ### The Timeline
 
-Above the graph, the controls "Show" choose what the page shows for the selected commit: "Graph" or "Timeline".
-"Graph" is on when a page opens. With "Timeline" on, the page hides the row of the controls "Zoom" and the switch "Show
-how links are found", and the frame of the graph, and shows the timeline in their place. The controls "Show" stand
-outside that row, so they stay on the page. Radio buttons and CSS rules set the choice, so the controls need no script.
+At the start of the toolbar above the graph, the controls "Show" choose what the page shows for the selected commit:
+"Graph" or "Timeline". "Graph" is on when a page opens. With "Timeline" on, the page hides the switch "Show how links are
+found", the controls "Zoom", the legend and the frame of the graph, and shows the timeline in their place. The controls
+"Show" stand outside that part of the toolbar, so they stay on the page. Radio buttons and CSS rules set the choice, so the controls need no script.
 The page does not keep the choice, and no address names it: the next page opens with the graph. An update keeps the
-choice, as [Updates With No Reload](#updates-with-no-reload) tells. While the selected commit has no graph, the
-controls "Show" hide, so the first run of the commit shows the graph.
+choice, as [Updates With No Reload](#updates-with-no-reload) tells. While the selected commit has no graph, the whole
+toolbar hides, so the first run of the commit shows the graph.
 
 The timeline puts each run and job of the pipeline on one time axis:
 
@@ -1439,8 +1455,9 @@ The same viewers can open the page as the page of its repository, as
 from GitHub holds the repository can open it, and any other viewer gets the answer 404 with no data of the repository,
 also when the store holds deployments of it. A browser with no sign-in goes to /signin, which keeps the path of the
 page. In the local mode, the page of a repository that the start names answers each request to the loopback address,
-with no sign-in. In each mode, the page asks the browser to keep no copy of it. The page links to the list of
-repositories and to the page of its repository. The page of a repository and the page of a commit link to it.
+with no sign-in. In each mode, the page asks the browser to keep no copy of it. The bar of the page names the
+repository, links to the list of repositories, and has the tabs "Commits" and "Environments", with "Environments"
+marked. The tab "Environments" of the page of a repository and of the page of a commit links to it.
 
 The page has one row for each environment and set of matrix values that the deployments in the store name: the row of
 a deployment is its environment and the matrix values of its deploy job. The deploy job of a deployment and its matrix

@@ -5,176 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{if .FullName}}{{.FullName}} · {{end}}gh-pipeline</title>
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyEnabled":false,"historyCacheSize":0,"refreshOnHistoryMiss":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"200","swap":true},{"code":".*","swap":false}]}'>
+<link rel="stylesheet" href="{{asset "board.css"}}">
 {{range .Scripts}}<script src="{{.}}" defer></script>
-{{end}}<style>
-  :root { --ink: #1f2328; --muted: #59636e; --line: #d1d9e0; --accent: #1f6feb; --alert: #cf222e; --page: #f6f8fa; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: var(--page); }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px; }
-  header h1 { margin: 0; font-size: 16px; }
-  header h1 a { color: inherit; text-decoration: none; }
-  .viewer { display: flex; align-items: center; gap: 12px; color: var(--muted); }
-  .viewer form { margin: 0; }
-  main { max-width: 1280px; margin: 32px auto; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
-  .columns { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 32px; align-items: start; }
-  @media (max-width: 900px) { .columns { grid-template-columns: minmax(0, 1fr); } .commit { order: -1; } }
-  h2 { margin-top: 0; font-size: 20px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .message { padding: 8px 12px; border-left: 3px solid var(--alert); background: #fff5f5; }
-  .back { margin: 0 0 16px; font-size: 13px; }
-  h3 { margin: 24px 0 8px; font-size: 15px; }
-  ol { list-style: none; margin: 0; padding: 0; }
-  li { padding: 10px 0; border-bottom: 1px solid var(--line); }
-  li:last-child { border-bottom: 0; }
-  li.selected { margin: 0 -8px; padding: 10px 8px; background: #ddf4ff; border-radius: 6px; }
-  .subject a { color: inherit; text-decoration: none; }
-  .subject a:hover { text-decoration: underline; }
-  .columns > section { min-width: 0; }
-  #commit-header > .sha { overflow-wrap: anywhere; }
-  .commit h3 { margin: 4px 0 8px; font-size: 18px; }
-  .meta, .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
-  .stats { margin: 12px 0; color: var(--ink); }
-  .live-after { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; color: var(--muted); font-size: 13px; }
-  .live-after span { overflow-wrap: anywhere; }
-  .live-after b { color: var(--ink); font-weight: 600; }
-  .pill { padding: 2px 10px; border: 1px solid var(--line); border-radius: 12px; }
-  .pill.success { color: #1a7f37; }
-  .pill.failure { color: var(--alert); }
-  .pill.in-progress, .pill.queued { color: #9a6700; }
-  .pill.skipped, .pill.cancelled { color: var(--muted); }
-  .graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin: 8px 0; }
-  .zoom, .show { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; border: 0; font-size: 13px; }
-  .show { margin-top: 16px; }
-  .zoom legend, .show legend { float: left; margin-right: 8px; padding: 0; color: var(--muted); }
-  .zoom input, .show input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; }
-  .zoom label, .show label { padding: 2px 10px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
-  .zoom input:checked + label, .show input:checked + label { color: var(--accent); background: #ddf4ff; border-color: var(--accent); font-weight: 600; }
-  .zoom input:focus-visible + label, .show input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .graph-or-timeline:not(:has(.graph)) .show { display: none; }
-  .graph-or-timeline:has(#show-timeline:checked) .graph-controls, .graph-or-timeline:has(#show-timeline:checked) .frame { display: none; }
-  .graph-or-timeline:has(#show-graph:checked) .timeline-frame { display: none; }
-  .switch { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-  .switch input { margin: 0; accent-color: var(--accent); }
-  .switch label { cursor: pointer; }
-  .zoomable:not(:has(.graph)) { display: none; }
-  .frame { overflow: auto; max-height: 72vh; border: 1px solid var(--line); border-radius: 8px; }
-  .graph { display: block; max-width: 100%; height: auto; }
-  .zoomable:has(#zoom-50:checked) .graph { max-width: none; width: calc(var(--width) * 0.5); }
-  .zoomable:has(#zoom-75:checked) .graph { max-width: none; width: calc(var(--width) * 0.75); }
-  .zoomable:has(#zoom-100:checked) .graph { max-width: none; width: calc(var(--width) * 1); }
-  .zoomable:has(#zoom-150:checked) .graph { max-width: none; width: calc(var(--width) * 1.5); }
-  .zoomable:has(#zoom-200:checked) .graph { max-width: none; width: calc(var(--width) * 2); }
-  .graph .line { stroke: #afb8c1; stroke-width: 1.5; }
-  .graph .dashed { stroke-dasharray: 6 4; }
-  {{/* internal/layout keeps each gap of the graph wide enough for a label of 11px */}}.graph .link-label { display: none; font-size: 11px; fill: var(--muted); paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
-  .zoomable:has(#show-links:checked) .graph .link-label { display: inline; }
-  .graph .key-line { display: none; font-size: 11px; fill: var(--muted); }
-  .zoomable:has(#show-links:checked) .graph .key-line { display: inline; }
-  .zoomable:has(#show-links:checked) .graph .switch-off { display: none; }
-  .graph .note { font-size: 12px; fill: var(--muted); }
-  .graph .box { fill: #fff; stroke: var(--line); }
-  .graph .start .box { fill: var(--page); }
-  .graph .job .box { fill: var(--page); }
-  .graph a:hover .box { stroke: var(--accent); }
-  .graph a[aria-current="true"] > g > .box { stroke: var(--accent); stroke-width: 2.5; }
-  .graph .github-link .hit, .graph .job > a > .hit { fill: transparent; }
-  .graph .job:has(> a:hover) > .box { stroke: var(--accent); }
-  .graph .job:has(> a[aria-current="true"]) > .box { stroke: var(--accent); stroke-width: 2.5; }
-  .graph .github-link .arrow { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-  .graph .github-link:hover .hit { stroke: var(--accent); }
-  .graph .github-link:hover .arrow { stroke: var(--accent); }
-  .graph .job-icon .hit { fill: transparent; }
-  .graph a:hover .job-icon .hit { stroke: var(--accent); }
-  .graph text { font-size: 13px; fill: var(--ink); }
-  .graph .label { font-weight: 600; }
-  .graph .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--muted); }
-  .graph .time { font-size: 12px; fill: var(--muted); }
-  .graph .run > .name { font-weight: 600; }
-  .graph .success > .icon { fill: #1a7f37; }
-  .graph .failure > .icon { fill: var(--alert); }
-  .graph .in-progress > .icon, .graph .queued > .icon { fill: #9a6700; }
-  .graph .skipped > .icon, .graph .cancelled > .icon { fill: var(--muted); }
-  .timeline-frame { overflow-x: auto; margin-top: 8px; }
-  .timeline { min-width: 600px; font-size: 13px; }
-  .timeline .row { display: grid; grid-template-columns: 12em minmax(0, 1fr) 5em; gap: 12px; align-items: center; padding: 2px 0; }
-  .timeline .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .timeline .run-row .name { font-weight: 600; }
-  .timeline .job-row .name { padding-left: 20px; }
-  .timeline .axis .name { color: var(--muted); font-size: 12px; text-align: right; }
-  .timeline .time { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
-  .timeline .bar { position: relative; height: 10px; }
-  .timeline .run-row .bar { height: 14px; }
-  .timeline .axis .bar { height: 22px; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .timeline .tick { position: absolute; bottom: 4px; transform: translateX(-50%); font-size: 11px; line-height: 1; color: var(--muted); white-space: nowrap; }
-  .timeline .tick::after { content: ""; position: absolute; left: 50%; bottom: -5px; height: 4px; border-left: 1px solid var(--line); }
-  .timeline .run-part, .timeline .wait-part { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; }
-  .timeline .bar .chip { position: absolute; top: 50%; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 14px; background: #fff; transform: translateY(-50%); }
-  .timeline .bar .chip.before-end { margin-left: -6px; transform: translate(-100%, -50%); }
-  .timeline .wait-part { background: repeating-linear-gradient(135deg, #8c959f 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1px #afb8c1; }
-  .timeline .note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
-  .timeline .success { color: #1a7f37; }
-  .timeline .failure { color: var(--alert); }
-  .timeline .in-progress, .timeline .queued { color: #9a6700; }
-  .timeline .skipped, .timeline .cancelled { color: var(--muted); }
-  .timeline .run-part.success { background: #1a7f37; }
-  .timeline .run-part.failure { background: var(--alert); }
-  .timeline .run-part.in-progress, .timeline .run-part.queued { background: #9a6700; }
-  .timeline .run-part.skipped, .timeline .run-part.cancelled { background: var(--muted); }
-  .top, .bottom { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
-  .bottom { flex-wrap: wrap; row-gap: 4px; }
-  .sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .subject { margin: 2px 0 4px; }
-  .runs { display: flex; gap: 4px; }
-  .run { font-size: 15px; line-height: 1; }
-  .run.success { color: #1a7f37; }
-  .run.failure { color: var(--alert); }
-  .run.in-progress, .run.queued { color: #9a6700; }
-  .run.skipped, .run.cancelled { color: var(--muted); }
-  .chip { padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
-  .chip.live { color: #1a7f37; border-color: #1a7f37; }
-  .commit h4 { margin: 24px 0 4px; font-size: 15px; }
-  .hint { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
-  #details { margin-top: 16px; }
-  .details { padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
-  .details h4 { margin: 0 0 8px; overflow-wrap: anywhere; }
-  .details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 12px 0 0; font-size: 13px; }
-  .details dt { color: var(--muted); }
-  .details dd { margin: 0; overflow-wrap: anywhere; }
-  .details .table-frame { overflow-x: auto; margin-top: 12px; }
-  .details table { border-collapse: collapse; font-size: 13px; white-space: nowrap; }
-  .details th, .details td { padding: 4px 16px 4px 0; text-align: left; border-bottom: 1px solid var(--line); }
-  .details th { color: var(--muted); font-weight: 400; }
-  .details tbody tr:last-child td { border-bottom: 0; }
-  @media (max-width: 600px) { .details dl { grid-template-columns: minmax(0, 1fr); } .details dd { margin-bottom: 4px; } }
-  .other-runs { list-style: none; margin: 0; padding: 0; }
-  .other-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .branch-selector { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
-  .branch-selector summary { padding: 4px 10px; cursor: pointer; overflow-wrap: anywhere; }
-  .branch-selector ul { list-style: none; margin: 0; padding: 0 10px 8px; max-height: 50vh; overflow-y: auto; }
-  .branch-selector li { padding: 4px 0; border-bottom: 0; }
-  .branch-selector a { overflow-wrap: anywhere; }
-  .branch-selector a[aria-current="true"] { font-weight: 600; }
-  a { color: var(--accent); }
-  button { padding: 4px 12px; font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
-</style>
-</head>
+{{end}}</head>
 <body>
-<header>
-  <h1><a href="/">gh-pipeline</a></h1>
-  {{with .Viewer.Login}}<div class="viewer">
-    <span>{{.}}</span>
-    <form method="post" action="{{$.Viewer.SignOutAddress}}"><button type="submit">Sign out</button></form>
-  </div>{{end}}
-</header>
-<main>
-<p class="back"><a href="/">All repositories</a>{{with .EnvironmentsAddress}} · <a href="{{.}}">Environments of {{$.FullName}}</a>{{end}}</p>
+{{template "bar" .}}
+<main class="page">
 <p id="token-problem" class="message" role="alert"{{if not .Viewer.TokenProblem}} hidden{{end}}>{{.Viewer.TokenProblem}}</p>
-{{if .FullName}}<h2>{{.FullName}}</h2>
-{{end}}{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
+{{if .Message}}<p class="message" role="alert">{{.Message}}</p>
 {{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page{{if .Viewer.Login}}: after a restart of the board, a reload signs you in again{{end}}.</p>
 <div hx-ext="sse" sse-connect="{{.FollowPath}}">
 <div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#commits,#commit-header,#graph,#timeline,#details,#other-runs,#follow"></div>
-<div class="columns">
-<section class="commits">
+<div class="split">
+<aside class="commits">
 {{with .Branches}}<details class="branch-selector" id="branch-selector"><summary>Branch <b>{{$.ShownBranch}}</b></summary>
 <ul>
 {{range .}}  <li><a href="{{.Address}}"{{if .Shown}} aria-current="true"{{end}}>{{.Name}}</a></li>
@@ -201,24 +44,24 @@
   </li>
 {{end}}</ol>
 {{end}}</div>
-</section>
-<section class="commit">
-<div id="commit-header">{{with .Selected}}<div class="sha">{{.SHA}}</div>
-<h3>{{.Subject}}</h3>
+</aside>
+<div class="main">
+<section class="c-head card" id="commit-header">{{with .Selected}}<div class="c-title"><span class="sha">{{.SHA}}</span><h2>{{.Subject}}</h2></div>
 <div class="meta"><span>{{.Author}}</span>{{with .PullRequest}}<a href="{{.URL}}">PR #{{.Number}} {{.Title}}</a>{{end}}</div>
 {{if .RunCount}}<div class="stats">
   <span class="pill {{.State.Class}}">{{.State.Icon}} {{.State.Text}}</span>
-  <span>{{if .Completed}}First queued run to last job:{{else}}Running for{{end}} <b{{if .Duration.CountsUp}} data-seconds="{{.Duration.Seconds}}"{{end}}>{{.Duration.Text}}</b></span>
-  <span><b>{{.RunCount}}</b> {{if eq .RunCount 1}}run{{else}}runs{{end}}</span>
-  <span><b>{{.JobCount}}</b> {{if eq .JobCount 1}}job{{else}}jobs{{end}}</span>
+  <span class="stat"><b{{if .Duration.CountsUp}} data-seconds="{{.Duration.Seconds}}"{{end}}>{{.Duration.Text}}</b><span>{{if .Completed}}First queued run to last job{{else}}Running for{{end}}</span></span>
+  <span class="stat"><b>{{.RunCount}}</b><span>{{if eq .RunCount 1}}Run{{else}}Runs{{end}}</span></span>
+  <span class="stat"><b>{{.JobCount}}</b><span>{{if eq .JobCount 1}}Job{{else}}Jobs{{end}}</span></span>
 </div>
-{{with .ReachedEnvironments}}<p class="live-after">Live after{{range .}} <span><b>{{.Name}}</b> {{.TimeToReach}}</span>{{end}}</p>
+{{with .ReachedEnvironments}}<div class="live-after"><span class="label">Live after</span>{{range .}} <span class="chip">{{.Name}} <span class="duration">{{.TimeToReach}}</span></span>{{end}}</div>
 {{end}}{{else}}<p>GitHub has no workflow run for this commit.</p>
-{{end}}{{end}}</div>
+{{end}}{{end}}</section>
 <div class="graph-or-timeline">
-<fieldset class="show"><legend>Show</legend><input type="radio" name="show" id="show-graph" checked><label for="show-graph">Graph</label><input type="radio" name="show" id="show-timeline"><label for="show-timeline">Timeline</label></fieldset>
-<div class="zoomable">
-<div class="graph-controls"><fieldset class="zoom"><legend>Zoom</legend><input type="radio" name="zoom" id="zoom-fit" checked><label for="zoom-fit">Fit</label><input type="radio" name="zoom" id="zoom-50"><label for="zoom-50">50 %</label><input type="radio" name="zoom" id="zoom-75"><label for="zoom-75">75 %</label><input type="radio" name="zoom" id="zoom-100"><label for="zoom-100">100 %</label><input type="radio" name="zoom" id="zoom-150"><label for="zoom-150">150 %</label><input type="radio" name="zoom" id="zoom-200"><label for="zoom-200">200 %</label></fieldset><span class="switch"><input type="checkbox" id="show-links"><label for="show-links">Show how links are found</label></span></div>
+<div class="toolbar">
+<fieldset class="seg show"><legend>Show</legend><input type="radio" name="show" id="show-graph" checked><label for="show-graph">Graph</label><input type="radio" name="show" id="show-timeline"><label for="show-timeline">Timeline</label></fieldset>
+<div class="graph-controls"><span class="switch"><input type="checkbox" id="show-links"><label for="show-links">Show how links are found</label></span><fieldset class="seg zoom"><legend>Zoom</legend><input type="radio" name="zoom" id="zoom-fit" checked><label for="zoom-fit">Fit</label><input type="radio" name="zoom" id="zoom-50"><label for="zoom-50">50 %</label><input type="radio" name="zoom" id="zoom-75"><label for="zoom-75">75 %</label><input type="radio" name="zoom" id="zoom-100"><label for="zoom-100">100 %</label><input type="radio" name="zoom" id="zoom-150"><label for="zoom-150">150 %</label><input type="radio" name="zoom" id="zoom-200"><label for="zoom-200">200 %</label></fieldset><div class="legend"><span><svg width="28" height="8" aria-hidden="true"><path d="M1 4 H27"/></svg>Recorded, from YAML or exact</span><span class="dashed"><svg width="28" height="8" aria-hidden="true"><path d="M1 4 H27"/></svg>Derived</span></div></div>
+</div>
 <div class="frame"><div id="graph">{{with .Selected}}{{if .RunCount}}{{with .Graph}}<svg class="graph" viewBox="0 0 {{.Width}} {{.Height}}" width="{{.Width}}" height="{{.Height}}" style="--width: {{.Width}}px">
 <title>The runs and jobs of this commit</title>
 {{range .Lines}}<line class="line{{if .Dashed}} dashed{{end}}" x1="{{.FromX}}" y1="{{.FromY}}" x2="{{.ToX}}" y2="{{.ToY}}"/>{{template "link-label" .}}
@@ -229,7 +72,6 @@
 {{range .Icons}}<a href="{{.Address}}"><g class="job-icon {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}{{with .MatrixValues}} · {{.}}{{end}}: {{.State.Text}}</title><rect class="hit" width="{{.Width}}" height="{{.Height}}" rx="3"/><text class="icon" x="1" y="12">{{.State.Icon}}</text></g></a>
 {{end}}{{else}}<a href="{{.DetailsAddress}}"{{if .Selected}} aria-current="true"{{end}}><g class="job {{.State.Class}}" transform="translate({{.X}},{{.Y}})"><title>{{.Name}}: {{.State.Text}}&#10;{{.KeyLine}}</title><rect class="box" width="{{.Width}}" height="{{.Height}}" rx="6"/><text class="icon" x="10" y="20">{{.State.Icon}}</text><text class="name" x="28" y="20">{{.CutName}}</text><text class="time switch-off" x="28" y="38"{{if .RunTime.CountsUp}} data-seconds="{{.RunTime.Seconds}}"{{end}}>{{.RunTime.Text}}</text><text class="key-line" x="28" y="38">{{.CutKeyLine}}</text></g></a>
 {{end}}{{end}}{{end}}</svg>{{end}}{{end}}{{end}}</div></div>
-</div>
 <div class="timeline-frame"><div id="timeline">{{with .Selected}}{{if .RunCount}}{{with .Timeline}}<div class="timeline">
 <div class="row axis"><span class="name"><time datetime="{{.Start.Datetime}}">{{.Start.Text}}</time></span><span class="bar">{{range .Ticks}}<span class="tick" style="left: {{.Left}}%">{{.Text}}</span>{{end}}</span><span class="time"></span></div>
 {{range .RunBars}}<div class="row run-row" title="{{.Name}}"><span class="name"><span class="{{.State.Class}}">{{.State.Icon}}</span> {{.Name}}</span><span class="bar">{{template "run-part" .}}</span>{{template "run-time" .RunTime}}</div>
@@ -271,7 +113,7 @@
 {{range .}}  <li><span class="run {{.State.Class}}" role="img" aria-label="{{.Name}}: {{.State.Text}}" title="{{.Name}}: {{.State.Text}}">{{.State.Icon}}</span><span>{{.Name}}</span><span class="chip">{{.Event}}</span><a href="{{.Address}}">Open on GitHub</a></li>
 {{end}}</ul>
 {{end}}{{end}}</div>
-</section>
+</div>
 </div>
 </div>
 {{end}}</main>

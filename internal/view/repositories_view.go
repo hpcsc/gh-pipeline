@@ -21,7 +21,7 @@ func newRepositoriesView(config Config, commitsView *commitsView) *repositoriesV
 		installAddress: config.InstallAddress,
 		viewers:        config.Viewers,
 		commitsView:    commitsView,
-		pages:          template.Must(template.New("repositories").Parse(repositoriesHTML)),
+		pages:          pagesOf("repositories", repositoriesHTML),
 	}
 }
 

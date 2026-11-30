@@ -4002,7 +4002,11 @@ func textOf(page string) string {
 }
 
 func rowsOf(page string) string {
-	return regexp.MustCompile(`(?s)<section class="commits"[^>]*>.*?</section>`).FindString(page)
+	rows := regexp.MustCompile(`(?s)<aside class="commits"[^>]*>(.*?)</aside>`).FindStringSubmatch(page)
+	if rows == nil {
+		return ""
+	}
+	return rows[1]
 }
 
 func graphOf(page string) string {

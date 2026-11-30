@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -966,7 +967,7 @@ func TestServer(t *testing.T) {
 			}
 
 			for name, answer := range answers {
-				require.Equal(t, "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'", answer.Header().Get("Content-Security-Policy"), name)
+				require.Equal(t, "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'", answer.Header().Get("Content-Security-Policy"), name)
 			}
 		})
 
@@ -1131,6 +1132,24 @@ func TestServer(t *testing.T) {
 
 			require.Equal(t, http.StatusInternalServerError, page.Code)
 			requireLogged(t, log, `level=ERROR msg="the board cannot read the commits of a repository" repository=octo-org/payments`)
+		})
+
+		t.Run("the setup page and each page of the sign-in link the stylesheet of the board, which needs no sign-in", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub().answerSignIn("a1b2c3", "ghu_octocat", "octocat"), io.Discard)
+			viewer := signIn(t, board, "a1b2c3")
+			pages := map[string]string{
+				"the setup page":           getAs(board, "/setup", viewer).Body.String(),
+				"a message of the sign-in": returnToSignIn(board, url.Values{"code": {"a1b2c3"}}).Body.String(),
+				"the page of a sign-out":   signOut(board, viewer).Body.String(),
+			}
+
+			for name, page := range pages {
+				link := regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)">`).FindStringSubmatch(page)
+				require.NotNil(t, link, name)
+				stylesheet := get(board, link[1])
+				require.Equal(t, http.StatusOK, stylesheet.Code, name)
+				require.Equal(t, "text/css; charset=utf-8", stylesheet.Header().Get("Content-Type"), name)
+			}
 		})
 
 	})
