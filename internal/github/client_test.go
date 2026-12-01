@@ -625,7 +625,7 @@ func TestClient(t *testing.T) {
 				gitHub.answer(jobsURL(id), http.StatusOK, "no_jobs.json", nil)
 			}
 			gitHub.answerJSON(runsURL+"&per_page=100", map[string]any{"total_count": 10, "workflow_runs": listed}, nil)
-			jobsCalls := newJobsCallsAtOnce(gitHub, 10, 200*time.Millisecond)
+			jobsCalls := newCallsAtOnce(gitHub, "/jobs", 10, 200*time.Millisecond)
 			client, err := github.NewClient(&http.Client{Transport: jobsCalls}, "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -1032,6 +1032,24 @@ func TestClient(t *testing.T) {
 			require.Equal(t, []string{deployWorkflowURL}, gitHub.requests)
 		})
 
+		t.Run("reads 8 files at the same time, and no more", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			var paths []string
+			for n := 1; n <= 10; n++ {
+				path := fmt.Sprintf(".github/workflows/deploy-%02d.yml", n)
+				paths = append(paths, path)
+				gitHub.answerWorkflowFile("https://api.github.com/repos/hpcsc/gh-pipeline/contents/"+path+"?ref=3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", deployWorkflow)
+			}
+			fileCalls := newCallsAtOnce(gitHub, "/contents/", 10, 200*time.Millisecond)
+			client, err := github.NewClient(&http.Client{Transport: fileCalls}, "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			_, err = client.WorkflowFiles(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", paths)
+
+			require.NoError(t, err)
+			require.Equal(t, 8, fileCalls.mostAtOnce())
+		})
+
 		noFiles := []struct {
 			name   string
 			status int
@@ -1140,6 +1158,23 @@ func TestClient(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, want, files)
 			require.Len(t, gitHub.requests, 20)
+		})
+
+		t.Run("reads 8 files at the same time, and no more", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			var uses []string
+			for n := 1; n <= 10; n++ {
+				uses = append(uses, fmt.Sprintf("./.github/workflows/deploy-%02d.yml", n))
+				gitHub.answerWorkflowFile(fmt.Sprintf("https://api.github.com/repos/hpcsc/gh-pipeline/contents/.github/workflows/deploy-%02d.yml?ref=%s", n, sha), deployWorkflow)
+			}
+			fileCalls := newCallsAtOnce(gitHub, "/contents/", 10, 200*time.Millisecond)
+			client, err := github.NewClient(&http.Client{Transport: fileCalls}, "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			_, err = client.ReusableWorkflowFiles(context.Background(), sha, uses)
+
+			require.NoError(t, err)
+			require.Equal(t, 8, fileCalls.mostAtOnce())
 		})
 
 		t.Run("a uses value of another form is not read", func(t *testing.T) {
@@ -3364,10 +3399,11 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	return response, nil
 }
 
-type jobsCallsAtOnce struct {
-	base  http.RoundTripper
-	total int
-	hold  time.Duration
+type callsAtOnce struct {
+	base     http.RoundTripper
+	pathPart string
+	total    int
+	hold     time.Duration
 
 	mu      sync.Mutex
 	arrived int
@@ -3376,39 +3412,39 @@ type jobsCallsAtOnce struct {
 	allIn   chan struct{}
 }
 
-func newJobsCallsAtOnce(base http.RoundTripper, total int, hold time.Duration) *jobsCallsAtOnce {
-	return &jobsCallsAtOnce{base: base, total: total, hold: hold, allIn: make(chan struct{})}
+func newCallsAtOnce(base http.RoundTripper, pathPart string, total int, hold time.Duration) *callsAtOnce {
+	return &callsAtOnce{base: base, pathPart: pathPart, total: total, hold: hold, allIn: make(chan struct{})}
 }
 
-func (j *jobsCallsAtOnce) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !strings.HasSuffix(req.URL.Path, "/jobs") {
-		return j.base.RoundTrip(req)
+func (c *callsAtOnce) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !strings.Contains(req.URL.Path, c.pathPart) {
+		return c.base.RoundTrip(req)
 	}
 
-	j.mu.Lock()
-	j.arrived++
-	j.held++
-	j.most = max(j.most, j.held)
-	if j.arrived == j.total {
-		close(j.allIn)
+	c.mu.Lock()
+	c.arrived++
+	c.held++
+	c.most = max(c.most, c.held)
+	if c.arrived == c.total {
+		close(c.allIn)
 	}
-	j.mu.Unlock()
+	c.mu.Unlock()
 
 	select {
-	case <-j.allIn:
-	case <-time.After(j.hold):
+	case <-c.allIn:
+	case <-time.After(c.hold):
 	}
 
-	j.mu.Lock()
-	j.held--
-	j.mu.Unlock()
-	return j.base.RoundTrip(req)
+	c.mu.Lock()
+	c.held--
+	c.mu.Unlock()
+	return c.base.RoundTrip(req)
 }
 
-func (j *jobsCallsAtOnce) mostAtOnce() int {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.most
+func (c *callsAtOnce) mostAtOnce() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.most
 }
 
 func (f *fakeGitHub) openAnswers() int {

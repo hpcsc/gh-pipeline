@@ -20,7 +20,7 @@ import (
 const (
 	maxReusableWorkflows = 20
 	maxFilteredRuns      = 1000
-	maxJobsCallsAtOnce   = 8
+	maxCallsAtOnce       = 8
 )
 
 var (
@@ -332,7 +332,7 @@ func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) (
 	}
 
 	jobsCalls, jobsCtx := errgroup.WithContext(ctx)
-	jobsCalls.SetLimit(maxJobsCallsAtOnce)
+	jobsCalls.SetLimit(maxCallsAtOnce)
 	for i := range runs {
 		jobsCalls.Go(func() error {
 			jobs, err := c.Jobs(jobsCtx, runs[i].ID)
@@ -401,14 +401,19 @@ func (c *Client) runsOfEventSince(ctx context.Context, event string, since time.
 }
 
 func (c *Client) WorkflowFiles(ctx context.Context, sha string, paths []string) (WorkflowFiles, error) {
+	paths = slices.Compact(slices.Sorted(slices.Values(paths)))
+	var locations []fileLocation
+	for _, path := range paths {
+		locations = append(locations, fileLocation{owner: c.owner, repository: c.name, path: path, ref: sha})
+	}
+
 	files := WorkflowFiles{}
-	for _, path := range slices.Compact(slices.Sorted(slices.Values(paths))) {
-		file, found, err := c.workflowFile(ctx, fileLocation{owner: c.owner, repository: c.name, path: path, ref: sha})
-		if err != nil {
-			return nil, err
+	for i, read := range c.workflowFilesAt(ctx, locations) {
+		if read.err != nil {
+			return nil, read.err
 		}
-		if found {
-			files[path] = file
+		if read.found {
+			files[paths[i]] = read.file
 		}
 	}
 
@@ -416,27 +421,51 @@ func (c *Client) WorkflowFiles(ctx context.Context, sha string, paths []string) 
 }
 
 func (c *Client) ReusableWorkflowFiles(ctx context.Context, sha string, uses []string) (ReusableWorkflowFiles, error) {
-	files := ReusableWorkflowFiles{}
-	reads := 0
+	var values []string
+	var locations []fileLocation
 	for _, value := range slices.Compact(slices.Sorted(slices.Values(uses))) {
 		location, readable := c.locationOfUses(value, sha)
-		if !readable || reads == maxReusableWorkflows {
+		if !readable || len(locations) == maxReusableWorkflows {
 			continue
 		}
-		reads++
-		file, found, err := c.workflowFile(ctx, location)
-		if errors.Is(err, ErrForbidden) {
+		values = append(values, value)
+		locations = append(locations, location)
+	}
+
+	files := ReusableWorkflowFiles{}
+	for i, read := range c.workflowFilesAt(ctx, locations) {
+		if errors.Is(read.err, ErrForbidden) {
 			continue
 		}
-		if err != nil {
-			return nil, err
+		if read.err != nil {
+			return nil, read.err
 		}
-		if found {
-			files[value] = file
+		if read.found {
+			files[values[i]] = read.file
 		}
 	}
 
 	return files, nil
+}
+
+type workflowFileRead struct {
+	file  WorkflowFile
+	found bool
+	err   error
+}
+
+func (c *Client) workflowFilesAt(ctx context.Context, locations []fileLocation) []workflowFileRead {
+	reads := make([]workflowFileRead, len(locations))
+	var calls errgroup.Group
+	calls.SetLimit(maxCallsAtOnce)
+	for i, location := range locations {
+		calls.Go(func() error {
+			reads[i].file, reads[i].found, reads[i].err = c.workflowFile(ctx, location)
+			return nil
+		})
+	}
+	_ = calls.Wait()
+	return reads
 }
 
 func (c *Client) locationOfUses(uses, sha string) (fileLocation, bool) {

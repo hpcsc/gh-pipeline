@@ -2067,8 +2067,8 @@ token within its rate limit, at least 15 seconds after the end of the pass befor
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells. A board with a GitHub App polls only after its setup
 ends, and a board in the local mode polls from its start. A board with webhooks polls no repository.
 
-A pass reads one repository at a time, with one request at a time. The jobs of the runs of a commit are the one
-exception: the pass reads them for up to 8 runs at the same time. A pass reads in this order:
+A pass reads one repository at a time, with one request at a time. The jobs and the workflow files of the runs of a
+commit are the exceptions: the pass reads up to 8 of them at the same time. A pass reads in this order:
 
 | Read | Asks with | The poll then |
 | --- | --- | --- |
@@ -2351,8 +2351,9 @@ The server reads each repository of the store whose backfill did not finish:
   [The Poll of the Repositories](#the-poll-of-the-repositories) tell.
 - Every hour, for a backfill that did not finish.
 
-It reads one repository at a time, with one request at a time. The jobs of the runs of a commit are the one
-exception: the backfill reads them for up to 8 runs at the same time. The worker and the poll work during a backfill.
+It reads one repository at a time, with one request at a time. The jobs and the workflow files of the runs of a
+commit are the exceptions: the backfill reads up to 8 of them at the same time. The worker and the poll work during a
+backfill.
 Each request to GitHub has a timeout of 30 seconds. With a GitHub App, before the setup ends, the server reads no
 repository. In the local mode, the backfill reads from the start, and the stop at one half of the rate limit of the
 token holds it, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
@@ -2531,9 +2532,9 @@ The backfiller backfills each branch that waits for its backfill, one at a time,
 - At start, after each page that marks a branch to backfill, and every hour, for a branch whose backfill did not
   finish.
 
-It reads with the token of the backfill of the repository, one request at a time, but it reads the jobs of the runs of
-a commit for up to 8 runs at the same time. Each request has a timeout of 30 seconds. In the local mode, the stop at
-one half of the rate limit of the token holds it, as
+It reads with the token of the backfill of the repository, one request at a time, but it reads the jobs and the
+workflow files of the runs of a commit up to 8 at the same time. Each request has a timeout of 30 seconds. In the
+local mode, the stop at one half of the rate limit of the token holds it, as
 [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. For each branch, the backfill reads:
 
 - The rate limit of the token, a read that GitHub counts against no limit. When the token has one half of its limit or
