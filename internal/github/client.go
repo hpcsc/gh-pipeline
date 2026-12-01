@@ -14,11 +14,13 @@ import (
 
 	gogithub "github.com/google/go-github/v93/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
 	maxReusableWorkflows = 20
 	maxFilteredRuns      = 1000
+	maxJobsCallsAtOnce   = 8
 )
 
 var (
@@ -326,13 +328,20 @@ func (c *Client) Runs(ctx context.Context, sha string, createdSince time.Time) (
 		if run.CreatedAt.Before(createdSince) {
 			continue
 		}
-
-		jobs, err := c.Jobs(ctx, run.ID)
-		if err != nil {
-			return nil, err
-		}
-		run.Jobs = jobs
 		runs = append(runs, run)
+	}
+
+	jobsCalls, jobsCtx := errgroup.WithContext(ctx)
+	jobsCalls.SetLimit(maxJobsCallsAtOnce)
+	for i := range runs {
+		jobsCalls.Go(func() error {
+			jobs, err := c.Jobs(jobsCtx, runs[i].ID)
+			runs[i].Jobs = jobs
+			return err
+		})
+	}
+	if err := jobsCalls.Wait(); err != nil {
+		return nil, err
 	}
 
 	return runs, nil

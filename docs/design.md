@@ -322,7 +322,8 @@ a failed delivery again. The receiver still keeps a signed delivery, so a delive
   repository that GitHub no longer lists leaves the store, and a read that fails changes nothing. A read that adds a
   repository starts its backfill at once.
 
-- A pass of the poll reads each repository of the store, one at a time and one request at a time: at start, and
+- A pass of the poll reads each repository of the store, one at a time and one request at a time, except the jobs of
+  the runs of a commit, which it reads for up to 8 runs at the same time. It starts a pass at start, and
   then after a wait, at least 15 seconds after the end of the pass before it. For each repository, it reads the SHA of
   the newest commit of the default branch, with the SHA that it read before; the 100 open pull requests that GitHub
   updated last; the newest 100 runs, and the runs in progress, which hold a run that someone runs again; for each run

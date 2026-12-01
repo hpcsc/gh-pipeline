@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -616,6 +617,24 @@ func TestClient(t *testing.T) {
 			}, jobsOfRuns(runs))
 		})
 
+		t.Run("reads the jobs of 8 runs at the same time, and of no more", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			var listed []map[string]any
+			for id := 1; id <= 10; id++ {
+				listed = append(listed, map[string]any{"id": id, "name": fmt.Sprintf("Workflow %d", id), "created_at": "2026-11-20T09:14:10Z"})
+				gitHub.answer(jobsURL(id), http.StatusOK, "no_jobs.json", nil)
+			}
+			gitHub.answerJSON(runsURL+"&per_page=100", map[string]any{"total_count": 10, "workflow_runs": listed}, nil)
+			jobsCalls := newJobsCallsAtOnce(gitHub, 10, 200*time.Millisecond)
+			client, err := github.NewClient(&http.Client{Transport: jobsCalls}, "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			_, err = client.Runs(context.Background(), "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", time.Time{})
+
+			require.NoError(t, err)
+			require.Equal(t, 8, jobsCalls.mostAtOnce())
+		})
+
 		t.Run("a refusal for the rate limit while the client reads the jobs tells when the limit resets", func(t *testing.T) {
 			useTimeZone(t, sydney)
 			gitHub := newFakeGitHub(t).
@@ -624,7 +643,8 @@ func TestClient(t *testing.T) {
 					"X-Ratelimit-Limit":     {"5000"},
 					"X-Ratelimit-Remaining": {"0"},
 					"X-Ratelimit-Reset":     {"1795588200"},
-				})
+				}).
+				answer(jobsURL(30433642), http.StatusOK, "no_jobs.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
 			require.NoError(t, err)
 
@@ -3239,8 +3259,10 @@ type answer struct {
 }
 
 type fakeGitHub struct {
-	t        *testing.T
-	answers  map[string]answer
+	t       *testing.T
+	answers map[string]answer
+
+	mu       sync.Mutex
 	requests []string
 	methods  []string
 	headers  []http.Header
@@ -3290,10 +3312,13 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.RawQuery != "" {
 		url += "?" + req.URL.RawQuery
 	}
+	form := f.form(req)
+	f.mu.Lock()
 	f.requests = append(f.requests, url)
 	f.methods = append(f.methods, req.Method)
 	f.headers = append(f.headers, req.Header.Clone())
-	f.forms = append(f.forms, f.form(req))
+	f.forms = append(f.forms, form)
+	f.mu.Unlock()
 
 	found, ok := f.answers[url+" If-None-Match "+req.Header.Get("If-None-Match")]
 	if !ok {
@@ -3302,7 +3327,11 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !ok {
 		found, ok = f.answers[url]
 	}
-	require.True(f.t, ok, "the fake GitHub has no answer for %s", url)
+	// the client can call from a goroutine of its own, where require cannot stop the test
+	if !ok {
+		f.t.Errorf("the fake GitHub has no answer for %s", url)
+		return nil, fmt.Errorf("the fake GitHub has no answer for %s", url)
+	}
 	if found.err != nil {
 		return nil, found.err
 	}
@@ -3311,7 +3340,10 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	if found.file != "" {
 		var err error
 		body, err = os.ReadFile(filepath.Join("testdata", found.file))
-		require.NoError(f.t, err)
+		if err != nil {
+			f.t.Errorf("the fake GitHub cannot read its answer: %v", err)
+			return nil, err
+		}
 	}
 
 	recorder := httptest.NewRecorder()
@@ -3325,9 +3357,58 @@ func (f *fakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 	response := recorder.Result()
 	response.Request = req
 	answered := &answerBody{Reader: strings.NewReader(recorder.Body.String())}
+	f.mu.Lock()
 	f.bodies = append(f.bodies, answered)
+	f.mu.Unlock()
 	response.Body = answered
 	return response, nil
+}
+
+type jobsCallsAtOnce struct {
+	base  http.RoundTripper
+	total int
+	hold  time.Duration
+
+	mu      sync.Mutex
+	arrived int
+	held    int
+	most    int
+	allIn   chan struct{}
+}
+
+func newJobsCallsAtOnce(base http.RoundTripper, total int, hold time.Duration) *jobsCallsAtOnce {
+	return &jobsCallsAtOnce{base: base, total: total, hold: hold, allIn: make(chan struct{})}
+}
+
+func (j *jobsCallsAtOnce) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !strings.HasSuffix(req.URL.Path, "/jobs") {
+		return j.base.RoundTrip(req)
+	}
+
+	j.mu.Lock()
+	j.arrived++
+	j.held++
+	j.most = max(j.most, j.held)
+	if j.arrived == j.total {
+		close(j.allIn)
+	}
+	j.mu.Unlock()
+
+	select {
+	case <-j.allIn:
+	case <-time.After(j.hold):
+	}
+
+	j.mu.Lock()
+	j.held--
+	j.mu.Unlock()
+	return j.base.RoundTrip(req)
+}
+
+func (j *jobsCallsAtOnce) mostAtOnce() int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.most
 }
 
 func (f *fakeGitHub) openAnswers() int {
