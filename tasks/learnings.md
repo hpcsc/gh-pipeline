@@ -1428,3 +1428,10 @@
 - Observed: task 5 — rate-limit-check
 - Learning: connectionChecker reads GET /rate_limit with the client of the first repository of the store by owner and name, and only after a minute with no other read of the board. So with a GitHub App of more than one installation, a used-up limit of another installation shows no note, and a poll that reads one installation every 15 seconds keeps the check from any read. Audit round 2 of rate-limit-check raised docs that promised the note of a refusal for every installation.
 - Apply when: Planning or documenting a rule that reads the outcome of the connection check as the state of the whole board, such as the health numbers of US-029, a note for each installation, or a docs sentence about the note of a refusal of the rate limit
+
+## In the zsh of the runs, a redirection onto a file that exists fails with file exists
+- Type: constraint
+- Recorded: 2026-12-02
+- Observed: task 3 — rate-limit-check
+- Learning: The shell of the runs sets noclobber, so cat > file <<EOF onto a file that exists prints '(eval):1: file exists: <path>' and leaves the file as it was. In rate-limit-check, a template then named a field that the unchanged Go file did not have, and the view tests failed with 'the part read-problem does not end', which pointed away from the cause. Write a whole file with the Write tool, or use >| in the shell.
+- Apply when: Overwriting a file with a shell redirection in a run of gh-pipeline, such as a heredoc to a Go file, a template or a log file that exists
