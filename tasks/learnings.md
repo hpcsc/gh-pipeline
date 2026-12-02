@@ -1421,3 +1421,10 @@
 - Observed: task 4 — rate-limit-check
 - Learning: github.Reads counts every success, so a read that fetches no data of a repository, such as the GET /rate_limit of connectionChecker, moves LastSuccessAt and the time after 'The data is from' in the note. Audit round 1 of rate-limit-check reproduced a note whose time moved each minute during a refusal of the rate limit while the board read no data (medium, runtime); the fix makes the job make no read until the time of the refusal. Before a new job reads through recordingConfig, decide whether its success may move the time of the data.
 - Apply when: Adding a read to a job of internal/server that goes through the transport of github.Reads (recordingConfig) and fetches no data of a repository, such as a check, a ping or a read for the numbers of US-029, or changing what moves LastSuccessAt
+
+## The connection check of the board reads the rate limit of one installation only
+- Type: constraint
+- Recorded: 2026-12-02
+- Observed: task 5 — rate-limit-check
+- Learning: connectionChecker reads GET /rate_limit with the client of the first repository of the store by owner and name, and only after a minute with no other read of the board. So with a GitHub App of more than one installation, a used-up limit of another installation shows no note, and a poll that reads one installation every 15 seconds keeps the check from any read. Audit round 2 of rate-limit-check raised docs that promised the note of a refusal for every installation.
+- Apply when: Planning or documenting a rule that reads the outcome of the connection check as the state of the whole board, such as the health numbers of US-029, a note for each installation, or a docs sentence about the note of a refusal of the rate limit
