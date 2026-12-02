@@ -173,14 +173,14 @@ that shows a job.
 of its environment in its run.
 
 **Acceptance Criteria:**
-- [ ] The bar of a job whose approval gives a wait for approval has an approval part from the creation of the job to the
+- [x] The bar of a job whose approval gives a wait for approval has an approval part from the creation of the job to the
   end of that wait, and its wait part goes from there to the start of the job, where its run part starts.
-- [ ] The approval part of a job that waits for approval goes to the time given, at the end of the axis, and the job has
+- [x] The approval part of a job that waits for approval goes to the time given, at the end of the axis, and the job has
   no wait part.
-- [ ] A job that ended with no approval has an approval part to its end, and no wait part and no run part.
-- [ ] A job with no approval, and a job whose approval gives no wait for approval, keep their wait part and their run
+- [x] A job that ended with no approval has an approval part to its end, and no wait part and no run part.
+- [x] A job with no approval, and a job whose approval gives no wait for approval, keep their wait part and their run
   part as before.
-- [ ] Each part stays inside the axis, no part ends before it starts, and the approval part never overlaps the wait
+- [x] Each part stays inside the axis, no part ends before it starts, and the approval part never overlaps the wait
   part or the run part of its job.
 
 **Affected Files/Modules:**

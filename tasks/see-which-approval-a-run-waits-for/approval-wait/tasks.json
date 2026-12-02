@@ -49,7 +49,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Place the wait for approval of each job on the timeline",
       "language": "Go",
       "testable": true,

@@ -248,6 +248,89 @@ func TestTimeline(t *testing.T) {
 			require.Equal(t, []*layout.BarPart{nil, nil, nil, {From: 0.1, To: 0.2}}, waitPartsOfJobBars(timeline.RunBars[0]))
 		})
 
+		t.Run("the approval part of a job goes from its creation to the time of its approving review, its wait part from there to its start, and its run part from its start", func(t *testing.T) {
+			deploy := completedRun(13, "Deploy", 0, 30*time.Second, 10*time.Minute, pipeline.Job{ID: 131, Name: "production", Status: "completed", Conclusion: "success",
+				CreatedAt: pushed.Add(time.Minute), StartedAt: pushed.Add(4 * time.Minute), EndedAt: pushed.Add(5 * time.Minute), Environment: "production"})
+			deploy.Approvals = []pipeline.Approval{{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: pushed.Add(3 * time.Minute)}}}
+
+			timeline := layout.PlaceOnTimeline(pipeline.New(commit, []pipeline.Run{deploy}, nil), pushed.Add(time.Hour))
+
+			job := timeline.RunBars[0].JobBars[0]
+			require.Equal(t, &layout.BarPart{From: 0.1, To: 0.3}, job.ApprovalPart)
+			require.Equal(t, &layout.BarPart{From: 0.3, To: 0.4}, job.WaitPart)
+			require.Equal(t, &layout.BarPart{From: 0.4, To: 0.5}, job.RunPart)
+		})
+
+		t.Run("the approval part of a job that waits for approval goes from its creation to the time given, at the end of the axis, and the job has no wait part and no run part", func(t *testing.T) {
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "push", Status: "waiting", CreatedAt: pushed,
+				Jobs:      []pipeline.Job{{ID: 131, Name: "production", Status: "waiting", CreatedAt: pushed.Add(8 * time.Minute), StartedAt: pushed.Add(8 * time.Minute), Environment: "production"}},
+				Approvals: []pipeline.Approval{{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}}}
+
+			timeline := layout.PlaceOnTimeline(pipeline.New(commit, []pipeline.Run{deploy}, nil), pushed.Add(10*time.Minute))
+
+			job := timeline.RunBars[0].JobBars[0]
+			require.Equal(t, &layout.BarPart{From: 0.8, To: 1}, job.ApprovalPart)
+			require.Nil(t, job.WaitPart)
+			require.Nil(t, job.RunPart)
+		})
+
+		t.Run("a job that ended with no approval has an approval part from its creation to its end, and no wait part and no run part", func(t *testing.T) {
+			for name, review := range map[string]*pipeline.Review{
+				"rejected review": {ReviewedBy: "octocat", ReviewedAt: pushed.Add(5 * time.Minute)},
+				"no review":       nil,
+			} {
+				t.Run(name, func(t *testing.T) {
+					deploy := completedRun(13, "Deploy", 0, 30*time.Second, 10*time.Minute, pipeline.Job{ID: 131, Name: "production", Status: "completed", Conclusion: "cancelled",
+						CreatedAt: pushed.Add(2 * time.Minute), StartedAt: pushed.Add(2 * time.Minute), EndedAt: pushed.Add(6 * time.Minute), Environment: "production"})
+					deploy.Approvals = []pipeline.Approval{{Environment: "production", Review: review}}
+
+					timeline := layout.PlaceOnTimeline(pipeline.New(commit, []pipeline.Run{deploy}, nil), pushed.Add(time.Hour))
+
+					job := timeline.RunBars[0].JobBars[0]
+					require.Equal(t, &layout.BarPart{From: 0.2, To: 0.6}, job.ApprovalPart)
+					require.Nil(t, job.WaitPart)
+					require.Nil(t, job.RunPart)
+				})
+			}
+		})
+
+		t.Run("a job with no approval, and a job whose approval gives no wait for approval, keep their wait part and their run part, and have no approval part", func(t *testing.T) {
+			deploy := completedRun(13, "Deploy", 0, 30*time.Second, 10*time.Minute,
+				pipeline.Job{ID: 131, Name: "staging", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(time.Minute), StartedAt: pushed.Add(2 * time.Minute), EndedAt: pushed.Add(4 * time.Minute), Environment: "staging"},
+				pipeline.Job{ID: 132, Name: "production", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(time.Minute), StartedAt: pushed.Add(3 * time.Minute), EndedAt: pushed.Add(4 * time.Minute), Environment: "production"},
+				pipeline.Job{ID: 133, Name: "cancelled at its creation", Status: "completed", Conclusion: "cancelled", CreatedAt: pushed.Add(5 * time.Minute), StartedAt: pushed.Add(5 * time.Minute), EndedAt: pushed.Add(7 * time.Minute)},
+			)
+			deploy.Approvals = []pipeline.Approval{{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat"}}}
+
+			timeline := layout.PlaceOnTimeline(pipeline.New(commit, []pipeline.Run{deploy}, nil), pushed.Add(time.Hour))
+
+			bar := timeline.RunBars[0]
+			require.Equal(t, []*layout.BarPart{nil, nil, nil}, approvalPartsOfJobBars(bar))
+			require.Equal(t, []*layout.BarPart{{From: 0.1, To: 0.2}, {From: 0.1, To: 0.3}, nil}, waitPartsOfJobBars(bar))
+			require.Equal(t, []*layout.BarPart{{From: 0.2, To: 0.4}, {From: 0.3, To: 0.4}, {From: 0.5, To: 0.7}}, runPartsOfJobBars(bar))
+		})
+
+		t.Run("the approval part stays inside the axis and ends where the wait part or the run part of its job starts", func(t *testing.T) {
+			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "push", Status: "in_progress", CreatedAt: pushed, StartedAt: pushed.Add(30 * time.Second),
+				Jobs: []pipeline.Job{
+					{ID: 131, Name: "reviewed after its start", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(time.Minute), StartedAt: pushed.Add(3 * time.Minute), EndedAt: pushed.Add(5 * time.Minute), Environment: "production"},
+					{ID: 132, Name: "reviewed after the time given", Status: "queued", CreatedAt: pushed.Add(8 * time.Minute), StartedAt: pushed.Add(8 * time.Minute), Environment: "staging"},
+					{ID: 133, Name: "created before the axis", Status: "in_progress", CreatedAt: pushed.Add(-time.Minute), StartedAt: pushed.Add(2 * time.Minute), Environment: "test"},
+				},
+				Approvals: []pipeline.Approval{
+					{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: pushed.Add(4 * time.Minute)}},
+					{Environment: "staging", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: pushed.Add(12 * time.Minute)}},
+					{Environment: "test", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: pushed.Add(time.Minute)}},
+				}}
+
+			timeline := layout.PlaceOnTimeline(pipeline.New(commit, []pipeline.Run{deploy}, nil), pushed.Add(10*time.Minute))
+
+			bar := timeline.RunBars[0]
+			require.Equal(t, []*layout.BarPart{{From: 0.1, To: 0.3}, {From: 0.8, To: 1}, {From: 0, To: 0.1}}, approvalPartsOfJobBars(bar))
+			require.Equal(t, []*layout.BarPart{nil, nil, {From: 0.1, To: 0.2}}, waitPartsOfJobBars(bar))
+			require.Equal(t, []*layout.BarPart{{From: 0.3, To: 0.5}, nil, {From: 0.2, To: 1}}, runPartsOfJobBars(bar))
+		})
+
 		t.Run("each part stays inside the axis, and no part ends before it starts", func(t *testing.T) {
 			ci := completedRun(12, "CI", 0, 30*time.Second, 10*time.Minute,
 				completedJob(101, "created before the axis", -time.Minute, time.Minute, 2*time.Minute),
@@ -313,6 +396,14 @@ func waitPartsOfJobBars(bar layout.RunBar) []*layout.BarPart {
 	var parts []*layout.BarPart
 	for _, job := range bar.JobBars {
 		parts = append(parts, job.WaitPart)
+	}
+	return parts
+}
+
+func approvalPartsOfJobBars(bar layout.RunBar) []*layout.BarPart {
+	var parts []*layout.BarPart
+	for _, job := range bar.JobBars {
+		parts = append(parts, job.ApprovalPart)
 	}
 	return parts
 }

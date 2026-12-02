@@ -24,9 +24,10 @@ type Tick struct {
 }
 
 type JobBar struct {
-	Job      pipeline.Job
-	WaitPart *BarPart
-	RunPart  *BarPart
+	Job          pipeline.Job
+	ApprovalPart *BarPart
+	WaitPart     *BarPart
+	RunPart      *BarPart
 }
 
 type RunBar struct {
@@ -82,15 +83,27 @@ func (t Timeline) runBarOf(run pipeline.Run, now time.Time) RunBar {
 		bar.RunPart = t.partOf(run.StartedAt, run.StartedAt.Add(runTime))
 	}
 	for _, job := range run.Jobs {
-		bar.JobBars = append(bar.JobBars, t.jobBarOf(job, now))
+		bar.JobBars = append(bar.JobBars, t.jobBarOf(job, run, now))
 	}
 	return bar
 }
 
-func (t Timeline) jobBarOf(job pipeline.Job, now time.Time) JobBar {
+func (t Timeline) jobBarOf(job pipeline.Job, run pipeline.Run, now time.Time) JobBar {
 	bar := JobBar{Job: job}
-	if wait, _ := job.WaitTime(now); wait > 0 {
-		bar.WaitPart = t.partOf(job.CreatedAt, job.CreatedAt.Add(wait))
+	waitStart := job.CreatedAt
+	wait, _ := job.WaitTime(now)
+	if approval, found := run.ApprovalOf(job); found {
+		if approvalWait, waited := job.ApprovalWaitTime(approval, now); waited {
+			waitStart = job.CreatedAt.Add(approvalWait)
+			bar.ApprovalPart = t.partOf(job.CreatedAt, waitStart)
+			if job.EndedWithNoApproval(approval) {
+				return bar
+			}
+		}
+		wait, _ = job.RunnerWaitTime(approval, now)
+	}
+	if wait > 0 {
+		bar.WaitPart = t.partOf(waitStart, waitStart.Add(wait))
 	}
 	if runTime, ok := job.RunTime(now); ok && !job.Skipped() {
 		bar.RunPart = t.partOf(job.StartedAt, job.StartedAt.Add(runTime))
