@@ -1,0 +1,124 @@
+{
+  "story": "An operator can tell from two addresses with no sign-in whether the board works",
+  "story_id": "gh-pipeline/US-029",
+  "tasks_file": "tasks/check-the-health-of-the-board/operator-addresses/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Count the failed reads of the board and give the time since its last successful read",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/reads.go:61-65",
+        "internal/github/reads.go:83-112",
+        "internal/github/reads_test.go:89-200",
+        "internal/github/reads_test.go:201-261"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/reads.go",
+        "internal/github/reads_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Answer GET /health with whether the store and the reads from GitHub work",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/server/server.go:343-353",
+        "internal/server/server.go:127-228",
+        "internal/server/connection_checker.go:43-50",
+        "internal/server/server_test.go:857-943",
+        "internal/server/server_test.go:1254-1300",
+        "internal/server/server_test.go:1544-1595",
+        "internal/server/connection_checker_test.go:18-33",
+        "internal/server/local_viewer_test.go:291-304",
+        "internal/server/receiver_test.go:163-172",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/health.go",
+        "internal/server/health_test.go",
+        "internal/server/server.go",
+        "internal/server/server_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Give the time since the last successful read and the count of failed reads at GET /metrics",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "task:2",
+        "internal/server/server.go:343-353",
+        "internal/server/server_test.go:857-943",
+        "internal/server/server_test.go:1544-1595",
+        "internal/server/connection_checker_test.go:18-33"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/metrics.go",
+        "internal/server/metrics_test.go",
+        "internal/server/server.go",
+        "internal/server/server_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Count the failed webhook deliveries at GET /metrics",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/receiver.go:26-62",
+        "internal/github/call_counter.go:8-27",
+        "internal/server/receiver_test.go:105-172",
+        "internal/server/receiver_test.go:235-260",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/server/receiver.go",
+        "internal/server/metrics.go",
+        "internal/server/metrics_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how an operator checks the board",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:755-763",
+        "docs/server.md:100-125",
+        "docs/server.md:1145-1252",
+        "docs/server.md:3095-3119",
+        "docs/design.md:456-497",
+        "docs/design.md:579-596"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/check-the-health-of-the-board/operator-addresses/design.yaml"
+}

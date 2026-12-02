@@ -1,0 +1,61 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. The reset of a rate limit comes from the header
+# X-RateLimit-Reset of an answer. The tests of internal/github run in testing/synctest, as rate_limit_stop_test.go
+# does, and the tests of internal/server run the board in testing/synctest on an in-memory listener and move the fake
+# clock to the first read of the rate limit, a minute after the start (learning "A test of internal/server runs the
+# board in testing/synctest, on an in-memory listener"). The design names no clock.
+types:
+  - name: RateLimits
+    package: internal/github
+    change: new
+    does: records the newest rate limit of each installation from the answers that go through its transports
+    owns:
+      - an answer with the X-RateLimit headers gives the installation of its transport its limit, calls left and reset, and a newer answer replaces them
+      - an answer of 401, an answer to a request under /app/, an answer with no such headers and a request with no answer change nothing
+      - the transport passes each request and each answer on unchanged, and reads no request header and no body
+      - it gives each installation that an answer gave, in the order of the installation IDs
+    fields: [byInstallation]
+    methods: [Transport, Newest]
+  - name: RateLimit
+    package: internal/github
+    change: changed
+    does: the limit, the calls left and the reset of one rate limit of GitHub
+    owns:
+      - the rate limit of an answer comes from its X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset headers, and an answer of 401 or one with a header missing or not a number has none
+    fields: []
+    methods: []
+  - name: RateLimitStop
+    package: internal/github
+    change: changed
+    does: stops the reads of a token at a share of its rate limit
+    owns:
+      - it gives the rate limit of the newest answer that it read, and nothing before the first
+    fields: []
+    methods: [Newest]
+  - name: clients
+    package: internal/server
+    change: changed
+    does: gives each repository a client of GitHub with the installation token of the App
+    owns:
+      - the client of each repository reads through the transport of the record of rate limits for its installation, under the transport of the installation token
+    fields: [rateLimits]
+    methods: []
+  - name: metrics
+    package: internal/server
+    change: changed
+    does: answers the metrics address with the numbers of the board in the text format of Prometheus
+    owns:
+      - two gauges for each rate limit that an answer gave, the calls left and the reset in Unix seconds, with the label installation for a GitHub App and with no label in the local mode
+      - a rate limit that no answer gave has no line, and no line names a host, an account, a repository or a token
+    fields: [rateLimits]
+    methods: []
+functions:
+  - NewRateLimits() *RateLimits
+words:
+  - concept: the record of the newest rate limit of each installation, from the headers of the answers of GitHub
+    word: RateLimits
+    not: [Quotas, RateLimitRecord, Limits, Budgets]
+  - concept: the calls that a rate limit has left until its reset
+    word: remaining
+    not: [quota, budget, credits, calls_left]
+dependencies: []

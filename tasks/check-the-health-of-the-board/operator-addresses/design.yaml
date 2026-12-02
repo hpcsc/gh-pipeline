@@ -1,0 +1,79 @@
+design: planned
+# Time: no type of this design waits or sets a timer. Reads and health read the clock of the process: Reads at the
+# outcome of each read, health when it compares the time since the last successful read with 10 minutes. The tests of
+# internal/github run in testing/synctest, as reads_test.go does, and the tests of internal/server run the board in
+# testing/synctest on an in-memory listener and move the fake clock past the 10 minutes (learning "A test of
+# internal/server runs the board in testing/synctest, on an in-memory listener"). The design names no clock.
+#
+# The word check names the read of the rate limit of connectionChecker. The code of the health address names its two
+# parts by what they judge, the store and GitHub, and not checks.
+types:
+  - name: Reads
+    package: internal/github
+    change: changed
+    does: records the outcome of each read of the board from GitHub that goes through its transport
+    owns:
+      - each failed read adds one to the count of failures, also while a refusal holds or the problem of the reads already shows
+      - a success, an answer that changes nothing, a read that its caller cancels and a recorded refusal add nothing to the count
+      - the time since the last successful read counts from the newest success, or from the start of the board while no read succeeded
+      - neither number calls changed
+    fields: [failures]
+    methods: [FailureCount, SinceLastSuccess]
+  - name: health
+    package: internal/server
+    change: new
+    does: answers the health address with whether the board works
+    owns:
+      - 200 when the store gives its repositories and GitHub gave a successful read in the last 10 minutes, and 503 when either part fails
+      - the 10 minutes count from the newest successful read, or from the start of the board while no read succeeded
+      - a store that holds no repository passes the part of GitHub, because the board then reads nothing; a store that fails leaves the part of GitHub to the time alone
+      - the body gives each part as ok or what failed, with no repository name, no token, no data of a commit and no text of an error
+      - it reads the store and the record of the reads, makes no call to GitHub and writes no log line
+    fields: [store, reads]
+    methods: [answer]
+  - name: metrics
+    package: internal/server
+    change: new
+    does: answers the metrics address with the numbers of the board in the text format of Prometheus
+    owns:
+      - the whole seconds since the last successful read, the count of failed reads, and with a receiver of webhooks the count of failed deliveries
+      - each number follows its HELP and TYPE lines, and no line names a repository, a token or data of a commit
+      - it reads only the memory of the board and makes no call to GitHub
+    fields: [reads, receiver]
+    methods: [answer]
+  - name: receiver
+    package: internal/server
+    change: changed
+    does: takes the webhook deliveries of GitHub at POST /webhooks
+    owns:
+      - after the end of the setup, each request that the receiver does not answer with 202 adds one to the count of failed deliveries
+      - a request before the end of the setup adds nothing, because GitHub sends the ping of the creation of the App before the board has the webhook secret
+    fields: [failedDeliveries]
+    methods: [failedDeliveryCount]
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board
+    owns:
+      - GET /health and GET /metrics need no sign-in, before and after the setup, and only these exact paths
+      - in the local mode they answer only at a loopback host, as every path of the local mode does
+    fields: []
+    methods: []
+functions: []
+words:
+  - concept: the answer of the board at /health about whether it works
+    word: health
+    not: [status, liveness, readiness, healthz, ping]
+  - concept: the numbers of the board at /metrics, for the tools of an operator
+    word: metrics
+    not: [stats, telemetry, counters, gauges]
+  - concept: a request to /webhooks after the end of the setup that the board does not answer with 202, which GitHub records as a failed delivery
+    word: failed delivery
+    not: [refused delivery, rejected delivery, bad delivery, delivery error]
+  - concept: the number of failed reads since the start of the board
+    word: FailureCount
+    not: [ErrorCount, Errors, FailedReads]
+  - concept: the time since the newest successful read, or since the start of the board while no read succeeded
+    word: SinceLastSuccess
+    not: [Age, DataAge, Staleness, StaleFor]
+dependencies: []
