@@ -805,10 +805,10 @@
 
 ## A new page or table of the board makes the lists of docs/server.md short
 - Type: recurring-finding
-- Recorded: 2026-11-28
-- Observed: task 4 — see-which-commit-is-live-in-each-environment-live-commits-from-webhooks
-- Learning: docs/server.md has sentences outside the section of a feature that list every page, every table or every source: which pages show the token problem of gh, which pages follow the updates, what a repository takes with it when it leaves the store or during its backfill, and where a commit comes into the store ('a commit comes into the store only from', in The Work of a Delivery). The docs task of environments-page changed the sections it named, and audit round 2 found four such lists that left out the environments page or the deployments; live-commits-from-webhooks left the list of commit sources without the commit of a live deployment. The precedent lens of the audit gives no lens docs/server.md (277 lines over the shared budget), so no lens reads those lists.
-- Apply when: Writing or planning the docs task of a story of gh-pipeline that adds a page, a table of the store, a part that a repository takes with it, or a new path that keeps commits; search docs/server.md for 'the page of each', 'takes its commits', 'keeps no commits' and 'comes into the store only' before the commit
+- Recorded: 2026-12-02
+- Observed: task 5 — us-028-failed-reads-note
+- Learning: docs/server.md has sentences outside the section of a feature that list every page, every table, every source or every cause of an update: which pages show the token problem of gh, which parts an update changes, which pages follow the updates, what a repository takes with it when it leaves the store or during its backfill, where a commit comes into the store ('a commit comes into the store only from', in The Work of a Delivery), and which stops send no update. The docs task of environments-page changed the sections it named, and audit round 2 found four such lists that left out the environments page or the deployments; live-commits-from-webhooks left the list of commit sources without the commit of a live deployment; failed-reads-note left 'A backfill of a branch that stops sends no update' in The Backfill of a Branch after a failed read started to send the update of the note. The precedent lens of the audit gives no lens docs/server.md (277 lines over the shared budget), so no lens reads those lists.
+- Apply when: Writing or planning the docs task of a story of gh-pipeline that adds a page, a part of a page, a table of the store, a part that a repository takes with it, a new path that keeps commits, or a new cause of an update; search docs/server.md for 'the page of each', 'only the local mode shows', 'sends no update', 'takes its commits', 'keeps no commits' and 'comes into the store only' before the commit
 ## A helper of the fake GitHub of internal/server is a method in setup_test.go
 - Type: pattern
 - Recorded: 2026-11-28
@@ -1379,3 +1379,31 @@
 - Observed: task 2 — us-020-job-group-lines
 - Learning: label is the text on a graph line (layout.Line.LabelX, view shownLine.Label), and column is a column of boxes in internal/layout or a count of character columns in internal/view (jobNameColumns, cut). job-group-lines named the text of the name column of each line labels, then nameColumns, and audit rounds 1 and 2 each raised the name. The code uses nameCells, jobNameCell and groupNameCell, and nameColumnWidth for the width of the column.
 - Apply when: Naming a slice, a parameter or a helper of internal/cli/text for the text that one line puts in a column of the job lines, or planning such a name in a design.yaml
+
+## A test that makes every read of a job fail must also fail its token request and GET /rate_limit
+- Type: pattern
+- Recorded: 2026-12-02
+- Observed: task 4 — us-028-failed-reads-note
+- Learning: github.Reads counts each answer below 400 and each 404, 409 or 422 as a success, and the fakeGitHub of internal/server answers 404 to each request that it does not know. A backfill that a mark of the worker starts asks for its own installation token, and the poll reads GET /rate_limit after each pass, so in failed-reads-note a 500 on the paths under /repos/ alone showed the note and ended it again in the same pass. Fail each path of the job (gitHubWithServerErrors with /repos/ and /rate_limit, or gitHubThatStops in server_test.go), give the backfill an answer that changes nothing, such as 403, or answer the token request with 403 after the first token.
+- Apply when: Writing a test of internal/server that expects the note of failed reads, or a count of failed reads (US-029), while the reads of one job of the board fail, such as the poll, the worker or the backfill, or the read of the rate limit of rate-limit-check
+
+## The worker reads a run from GitHub only when the store does not hold it or the delivery has a newer attempt
+- Type: constraint
+- Recorded: 2026-12-02
+- Observed: task 4 — us-028-failed-reads-note
+- Learning: keeper.mustReadFromGitHub reads the jobs and the workflow file of a run only for a run that the store does not hold, or for a run_attempt above the held attempt. A second workflow_run delivery of the same attempt, also with a new status, reads nothing from GitHub, so a test that posts it to make the worker read again sees no read. Post the delivery with run_attempt 2, then 3 (postRunWith with the field run_attempt).
+- Apply when: Writing a test of internal/server that needs the worker to read the jobs of a run from GitHub again, such as a failed read of the worker followed by a successful one, or a count of the reads of the worker
+
+## A test that compares two renders of a page must hold no pipeline that counts its time
+- Type: recurring-finding
+- Recorded: 2026-12-02
+- Observed: task 2 — us-028-failed-reads-note
+- Learning: The header of the selected commit writes data-seconds and the duration from time.Now() for a pipeline that has not ended, a queued or an in-progress run. A view test on the real clock that rendered a commit page with and without the note and compared the two with require.Equal failed 42 times in 3000 runs, each time a second boundary fell between the renders; the audit raised it as a medium runtime finding. Give each run of the fixture an end, or run the test in synctest so both renders read one time.
+- Apply when: Writing a test of internal/view or internal/server that renders a page twice and compares the bodies, such as a page with and without a message, a note or a part, or a page before and after an update
+
+## A page reads the messages of the whole board before its own reads, so a test of what its own read changed checks the next page
+- Type: recurring-finding
+- Recorded: 2026-12-02
+- Observed: task 4 — us-028-failed-reads-note
+- Learning: commitsView.show and environmentsView.show compute the note of failed reads and the header of the viewer when the request starts, and read the list of the viewer from GitHub after that. A test that checks the first page after a failed read of the list cannot see what that read did to a message of the whole board; the audit raised such a test as one that cannot fail. Request the page a second time, or open a stream before the read, and check the second page.
+- Apply when: Writing a test of internal/server that a read which a page itself makes, such as the list of the repositories of a viewer, does or does not change a message or a note of the whole board
