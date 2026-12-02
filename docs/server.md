@@ -277,6 +277,9 @@ level=WARN msg="the poll cannot read a repository from GitHub, and reads it agai
 level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=0 runs=0 open_pull_requests=0 error="gh holds no token for github.com: run gh auth login --hostname github.com"
 ```
 
+These reads show no note of failed reads: GitHub answers 401 to a refused token, and with no token the board sends no
+request, as [The Note of Failed Reads](#the-note-of-failed-reads) tells.
+
 `gh auth login` and `gh auth logout` take effect with no restart:
 
 - After a new `gh auth login`, the board gets the new token at its next read of the token: at the next request after a
@@ -891,7 +894,8 @@ two passes. A wait of more than 45 seconds, which the rate limit can ask for, ca
 log says so, as [The Wait Between Two Passes](#the-wait-between-two-passes) tells.
 
 The page changes with no reload, as [Updates With No Reload](#updates-with-no-reload) tells. The run time of each run
-and job in progress counts up each second.
+and job in progress counts up each second. While the reads of the board from GitHub fail, the page shows a note above
+its data, as [The Note of Failed Reads](#the-note-of-failed-reads) tells.
 
 ### The Branch Selector
 
@@ -1036,9 +1040,9 @@ shows a change within 60 seconds while the poll waits 15 seconds between two pas
 carries no data. On each update, the page fetches the address of the run or the job that it selects, the page of the
 commit that it shows when it selects no run and no job, or the page of the repository when it shows no commit, with the
 rules of the page. The fetch keeps the `branch` of the address, so the page keeps its shown branch. Then it changes
-seven parts: the message of a problem with the token of `gh`, which only the local mode shows, the list of pushes and
-open pull requests, the header of the selected commit, the graph, the timeline, the details of the selected run or job,
-and the other runs on the SHA. The list holds the Live chips, the header holds the line "Live after", and the timeline
+eight parts: the message of a problem with the token of `gh`, which only the local mode shows, the note of failed reads
+from GitHub, the list of pushes and open pull requests, the header of the selected commit, the graph, the timeline,
+the details of the selected run or job, and the other runs on the SHA. The list holds the Live chips, the header holds the line "Live after", and the timeline
 holds the chips of the bars, so a deploy job that ends with success shows in both. It also takes from the fetched page
 the address that it fetches on the next
 update. The environments page fetches its own address and changes its own parts, as
@@ -1069,18 +1073,22 @@ update. The environments page fetches its own address and changes its own parts,
   when its branch has no live deployment that the worker reads again, or of a
   deployment of a repository that the store does not hold, sends no update. The keep of the branch of a run sends no
   update either, also for a run of a commit that the store does not hold. A delivery of an older state of a run or a job that the store holds still sends an update, and the page then
-  fetches the same state. The backfill of a repository sends no update: a reload shows what it kept.
+  fetches the same state. The backfill of a repository sends no update: a reload shows what it kept. A read of the
+  backfill that starts or ends the note of failed reads sends the update of the note.
 - The backfill of a branch sends an update to each open page of its repository when it finishes, also when GitHub held
   no branch with its name. So the page of the branch shows its pushes, or its note, with no reload. A backfill of a
-  branch that stops sends no update.
-- In the poll mode and in the local mode, a pass sends a repository an update only after it keeps a change. A pass in
-  which GitHub answers 304 to each read of the repository sends it no update, and so does a newest commit, a list of
+  branch that stops sends no update of its own. When the read that stops it is a failed read that starts the note of
+  failed reads, that read sends the update of the note.
+- In the poll mode and in the local mode, a pass sends a repository an update only after it keeps a change, or after a
+  read that starts or ends the note of failed reads. A pass in which GitHub answers 304 to each read of the repository sends it no update, and so does a newest commit, a list of
   open pull requests or a list of closed pull requests that holds only what the store holds, a list of the newest
   deployments with no new deployment, or a status of a deployment not ended that did not change. A changed list of runs sends an update when a run of a
   commit that the store holds changed since the answer before; the first pass after a start keeps each such run. A
   changed answer of the jobs of a run sends an update when a job of it is not in the store at the same state.
 - In the local mode, each change of the message of a problem with the token of `gh` sends an update to each open
   page of each repository, as [The Token of the Local Mode](#the-token-of-the-local-mode) tells.
+- In each mode, each start and each end of the note of failed reads sends an update to each open page of each
+  repository, as [The Note of Failed Reads](#the-note-of-failed-reads) tells.
 
 The page reads the updates from the stream `/repositories/{owner}/{name}/updates`, as server-sent events:
 
@@ -1101,7 +1109,75 @@ The page reads the updates from the stream `/repositories/{owner}/{name}/updates
 When the connection to the board drops, the page shows a note and connects again. When it connects again, the note
 goes, and the page shows the newest state, because the stream sends an update at once. While the note stays, reload the
 page. With a public address, after a restart of the board, each viewer signs in again, and a reload of the page does
-that.
+that. This note tells of the connection from the browser to the board. The note of failed reads tells of the
+connection from the board to GitHub, as [The Note of Failed Reads](#the-note-of-failed-reads) tells.
+
+### The Note of Failed Reads
+
+While the newest read of the board from GitHub failed, the page of each repository, the page of each commit and the
+environments page of each repository show a note above their data. The note says that the board cannot reach GitHub,
+and gives the time of the last read that succeeded:
+
+| Case | The note |
+| --- | --- |
+| A read succeeded after the start of the board | `The board cannot reach GitHub. The data is from 2026-12-02 14:05 UTC.` |
+| No read succeeded after the start of the board | `The board cannot reach GitHub. The data is from before the start of the board at 2026-12-02 09:00 UTC.` |
+
+The time shows in the time zone of the viewer, and in UTC in a browser that runs no script, as the other times of the
+board do. A page with a message, for example the page of a commit that the store does not hold, shows the note too.
+The list of repositories `/` shows no note, because it follows no updates. The board has one note for all its
+repositories, from the reads of all of them.
+
+The note follows the reads of the data of the repositories, which three jobs make:
+
+- The backfill, in each mode, also the backfill of a branch.
+- The worker, with webhooks and in the poll mode.
+- The poll, in the poll mode and in the local mode.
+
+With a GitHub App, the request of these jobs for an installation token is a read too. The other reads of the board do
+not change the note, and each keeps its own message or log line: the reads of the setup, of the sign-in, of the list of
+the repositories of each viewer, of the installations in the poll mode, and of the passes that ask GitHub to send a
+failed delivery again.
+
+Each read of the backfill, the worker or the poll has one of three outcomes:
+
+| Outcome | The answer | The note |
+| --- | --- | --- |
+| Success | A status below 400, 304 too, or 404, 409 or 422, which GitHub gives for a branch, a commit or a repository that it does not hold | Goes. The time of the read becomes the time of the last successful read. |
+| Failure | No answer, for example a connection that fails or the end of the timeout of the read: 10 seconds, and 30 seconds for the backfill. Or a status of 500 or above. | Shows. |
+| Neither | 401, 403, 429 or another status from 400 to 499. A read that the board cancels, for example at a stop. A read that the stop at one half of the rate limit of the local mode refuses before GitHub gets it. | Changes nothing, and the time of the last successful read stays. |
+
+So the note shows at the first failed read and goes at the next successful read. Each start and each end of the note
+sends an update to each open page of each repository, so the note shows and goes with no reload, as
+[Updates With No Reload](#updates-with-no-reload) tells. A further failed read while the note shows sends no update,
+and so does a further successful read with no note. When only some reads fail, for example the reads of one path of the
+API, the note shows at each failed read and goes at each successful one.
+
+In the poll mode and in the local mode, the next pass of the poll shows the note, and the next pass with a successful
+read ends it. A read with no answer fails at its timeout of 10 seconds, so an open page shows the note within 2 minutes
+after GitHub stops answering, unless the rate limit asks the poll for a longer wait, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells. The note changes only at a read of the backfill, the
+worker or the poll. With webhooks, the board reads GitHub only when a delivery or a backfill needs it. So a board with
+webhooks that gets no delivery shows no note while GitHub gives no answer, and a note that one failed read showed stays
+until the next read of the board.
+
+A refusal of a rate limit shows no note: GitHub refuses with 403 or 429, and the stop of the local mode at one half of
+the rate limit refuses the read before GitHub gets it. A refused token shows its own message and no note, as
+[The Token of the Local Mode](#the-token-of-the-local-mode) tells.
+
+While the note shows, the runs and the jobs on each page keep the state of the last successful read. The store keeps
+what the reads gave before, so the board shows no run as failed and no run as gone, and the run time of a run in
+progress keeps its count up. A backfill that a failed read stopped starts again within the hour, as
+[A Backfill That Stops](#a-backfill-that-stops) tells, also when the reads succeed again before then.
+
+The board keeps the time of the last successful read in its memory. After a start, the note has no time of a
+successful read until a read succeeds, and it gives the time of the start. The board writes no log line when the note
+starts or ends. Each job keeps its own log line of a failed read.
+
+The note of a lost connection says "The board lost the connection to this page and connects again". It tells that the
+browser cannot reach the board. The note of failed reads names GitHub, and tells that the board cannot reach GitHub.
+A page that lost its connection to the board gets no update, so it shows a new note of failed reads only after it
+connects again.
 
 ## The Page of a Commit
 
@@ -1574,9 +1650,10 @@ live commit with its subject show at once. In the poll mode and in the local mod
 the repository changes the rows with no reload, as fast as a new run shows: a new deploy, a new status of a deployment
 that has not ended, a new live commit with its subject, and a new count after a push to the branch of a live
 deployment, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. The page follows the updates of its repository, as
-[Updates With No Reload](#updates-with-no-reload) tells. On each update, it fetches its own address and changes three
-parts: the message of a problem with the token of `gh`, which only the local mode shows, the table of the environments,
-and the address that it fetches on the next update. So a push that brings a live commit to the store gives its row the
+[Updates With No Reload](#updates-with-no-reload) tells. On each update, it fetches its own address and changes four
+parts: the message of a problem with the token of `gh`, which only the local mode shows, the note of failed reads from
+GitHub, as [The Note of Failed Reads](#the-note-of-failed-reads) tells, the table of the environments, and the address
+that it fetches on the next update. So a push that brings a live commit to the store gives its row the
 subject and the link to the board.
 
 ## Webhooks
@@ -1782,7 +1859,10 @@ again after the next start.
 When GitHub refuses a read, or does not answer within 10 seconds, the worker keeps the run as the delivery gives it,
 with no jobs, and counts the delivery as worked. It marks the repository to backfill, so the backfill reads the
 repository again at once, or within the hour. A mark that comes during a backfill of the repository makes the backfill
-read the repository again after that backfill ends. The log names the repository, the delivery ID and the cause:
+read the repository again after that backfill ends. A read with no answer, or with an answer of 500 or above, also
+shows the note of failed reads on each page, as [The Note of Failed Reads](#the-note-of-failed-reads) tells, and so does
+a read of the worker for a push, a pull request or a deployment status. The log names the repository, the delivery ID
+and the cause:
 
 ```
 level=WARN msg="the worker cannot read the jobs or the workflow file of a run from GitHub, keeps the run as the delivery gives it, and marks the repository to backfill" repository=octo-org/payments delivery=72d3162e-cc78-11e3-81ab-4c9367dc0958 error="github.com answered 500: Server Error"
@@ -2199,7 +2279,9 @@ the store keeps each row at the newer state.
 
 When GitHub refuses a read of a repository, or does not answer within 10 seconds, the pass does not read the rest of
 that repository and goes on with the next one. The poll keeps no ETag of the answer that it could not read or keep, so
-the next pass reads it again. The log names the repository and the cause once, while the reads of that repository fail:
+the next pass reads it again. A read with no answer, or with an answer of 500 or above, also shows the note of failed
+reads on each page, as [The Note of Failed Reads](#the-note-of-failed-reads) tells. The log names the repository and
+the cause once, while the reads of that repository fail:
 
 ```
 level=WARN msg="the poll cannot read a repository from GitHub, and reads it again in the next pass" repository=octo-org/payments error="github.com answered 500: Server Error"
@@ -2567,8 +2649,9 @@ level=INFO msg="the backfill of a branch found no branch with its name on GitHub
 These stop the backfill of a branch: a refusal of GitHub, a request with no answer within 30 seconds, one half of the
 rate limit of the token or less left at the start of the branch, and in the local mode the stop at one half of the rate
 limit of the token. The commits that the backfill kept stay, and the branch waits
-for its backfill again. The log names the repository, the branch, the number of commits and runs that the backfill
-kept, and the cause. The backfiller does not read the branch again in the same pass. A later pass reads the branch
+for its backfill again. A read with no answer, or with an answer of 500 or above, also shows the note of failed reads
+on each page, as [The Note of Failed Reads](#the-note-of-failed-reads) tells. The log names the repository, the branch,
+the number of commits and runs that the backfill kept, and the cause. The backfiller does not read the branch again in the same pass. A later pass reads the branch
 again from its newest commit:
 
 ```
@@ -2594,7 +2677,8 @@ level=INFO msg="the backfill of a branch finished" repository=octo-org/payments 
 
 When the backfill of a branch finishes, or finds no branch on GitHub, the server sends an update to each open page of
 its repository, as [Updates With No Reload](#updates-with-no-reload) tells. A backfill of a branch that stops sends no
-update. A store that cannot read the branches that wait writes an error to the log, and the backfiller reads them again
+update of its own. When the read that stops it is a failed read that starts the note of failed reads, that read sends
+the update of the note. A store that cannot read the branches that wait writes an error to the log, and the backfiller reads them again
 within an hour:
 
 ```
@@ -2845,7 +2929,9 @@ backfill. In the local mode, the stop at one half of the rate limit of the
 token stops it too, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. The commits, runs and pull
 requests and the deployments that the backfill kept stay in the store, and the backfill of the next repository starts.
 The log names the repository, the number of commits, runs, open pull requests and deployments that the backfill kept,
-and the cause. For a rate limit, the cause tells the time when the limit resets:
+and the cause. A read with no answer, or with an answer of 500 or above, also shows the note of failed reads on each
+page, as [The Note of Failed Reads](#the-note-of-failed-reads) tells. For a rate limit, the cause tells the time when
+the limit resets:
 
 ```
 level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=12 runs=40 open_pull_requests=0 deployments=0 error="the token used up a rate limit of GitHub, which resets at 15:04:05 AEDT"

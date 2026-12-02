@@ -296,20 +296,20 @@ the record too, so a failed read of either shows the note, and a successful one 
 while the reads fail.
 
 **Acceptance Criteria:**
-- [ ] `docs/server.md` has a section on the note, under "The Page of a Repository": the pages that show it (the page of
+- [x] `docs/server.md` has a section on the note, under "The Page of a Repository": the pages that show it (the page of
   a repository, of a commit and the environments page, and not `/`), its two forms of words, the reads that it follows
   (the backfill, the worker and the poll) and the reads outside it, which answers count as a success, as a failure or
   as neither, that it shows at the first failed read and goes at the next successful read with no reload, that the
   runs and the jobs keep the state of the last successful read, and how to tell it from the note of a lost connection.
-- [ ] The same section says that the note changes only at a read of the backfill, the worker or the poll, so with
+- [x] The same section says that the note changes only at a read of the backfill, the worker or the poll, so with
   webhooks and no delivery it does not change, and that a refusal of a rate limit shows no note.
-- [ ] "Updates With No Reload" (`docs/server.md:1024-1104`) names the note among the parts that an update changes,
+- [x] "Updates With No Reload" (`docs/server.md:1024-1104`) names the note among the parts that an update changes,
   says that each start and end of the note sends an update to each open page of each repository, and tells the note
   of a lost connection apart from it.
-- [ ] "The Environments Page" (`docs/server.md:1576-1580`) names the note among the parts that an update changes.
-- [ ] Each list of `docs/server.md` that names the messages of a page, or says that a failed read writes only a log
+- [x] "The Environments Page" (`docs/server.md:1576-1580`) names the note among the parts that an update changes.
+- [x] Each list of `docs/server.md` that names the messages of a page, or says that a failed read writes only a log
   line, holds the note: search for "the page of each", "only the local mode shows" and "log each read that fails".
-- [ ] `docs/design.md` has a subsection on the record of the reads and the note at the end of "The Server", after "Who
+- [x] `docs/design.md` has a subsection on the record of the reads and the note at the end of "The Server", after "Who
   Can See a Repository", and changes no other section.
 
 **Affected Files/Modules:**

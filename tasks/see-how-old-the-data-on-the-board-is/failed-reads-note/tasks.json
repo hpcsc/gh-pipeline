@@ -105,7 +105,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md and docs/design.md that each page of a repository shows a note while the reads fail",
       "language": "Markdown",
       "testable": false,

@@ -449,6 +449,35 @@ that user in the installation. The server keeps that answer for 10 minutes.
 In local mode, no viewer signs in. Only the person at the machine reaches the loopback address, and the board shows
 only the repositories that the token of that person can read.
 
+### The Note of Failed Reads
+
+The board records the outcome of each read that its backfill, its worker and its poll make from GitHub. The record,
+`github.Reads`, gives a transport for the HTTP client of these jobs, and sorts each answer that comes through that
+transport into one of three outcomes:
+
+- A success: a status below 400, or 404, 409 or 422. GitHub gives 404, 409 and 422 for a branch, a commit or a
+  repository that it does not hold, so GitHub answered.
+- A failure: no answer, also at the end of the timeout of the read, or a status of 500 or above.
+- Neither: any other status, and a read that the board cancels.
+
+While the newest success or failure is a failure, each page of a repository shows a note with the time of the last
+success. Each start and each end of that state sends an update to each open page of each repository, as the message
+of a problem with the token of `gh` does.
+
+- The transport of the record sits under the token transports and under the stop of the local mode at one half of the
+  rate limit. So a missing token and a refusal of that stop never reach it. A refused token reaches it as an answer of
+  401, which changes nothing. A refused token has its own message, and a rate limit is not a failure of the
+  connection.
+- The reads of the setup, the sign-in, the list of the repositories of each viewer, the installations and the
+  redelivery stay outside the record. Each has its own message or log line, and a refusal of the token of a viewer or
+  of the App says nothing about the data of a repository.
+- The board has one record for all its repositories, because their reads go to one API host, with one App or one
+  token.
+- The record keeps two times and a flag in the memory of the board, and nothing in the store. After a start, the note
+  gives the time of the start until a read succeeds.
+- The record changes only when a job reads GitHub. With webhooks, the board reads only when a delivery or a backfill
+  needs it, so a board with webhooks that gets no delivery shows no note while GitHub gives no answer.
+
 ## The Board
 
 The server makes the pages as HTML with `html/template`, and sends the updates as server-sent events. The pages share
