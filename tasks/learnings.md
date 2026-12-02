@@ -1469,3 +1469,10 @@
 - Observed: task 4 — us-023-approval-wait
 - Learning: The planned design of approval-wait put EndedWithNoApproval, ApprovalWaitTime and RunnerWaitTime on pipeline.Job with an Approval argument, so every caller in internal/layout and internal/view looked the approval up with Run.ApprovalOf and repeated the branch for no approval, and one caller skipped it. The design check moved all three to pipeline.Run (JobEndedWithNoApproval, ApprovalWaitTimeOf, RunnerWaitTimeOf), beside ApprovalOf and JobURL, and the Job methods became unexported.
 - Apply when: Planning or naming in a design.yaml a rule of internal/pipeline that needs a job and a record that its run holds, such as the approval of its environment, its deployment or its upstream run
+
+## Fold a design-check fix that moves names across task commits onto the commit of the design change
+- Type: pattern
+- Recorded: 2026-12-02
+- Observed: task 4 — us-023-approval-wait
+- Learning: In approval-wait the design check of task 4 asked to move methods that tasks 1 to 3 had added and called. clerk fixup mark --onto <the task 4 commit> put the whole move, its tests and the new callers into that one commit, so the commits of tasks 1 to 3 kept their old names and each commit still built and vetted alone; a fold of each hunk into the commit that first wrote the line would have broken the later commits or conflicted in the replay.
+- Apply when: Folding a design-check or audit fix in gh-pipeline that renames, moves or unexports a name that earlier task commits add and call, with clerk fixup mark
