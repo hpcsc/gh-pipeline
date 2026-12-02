@@ -23,7 +23,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 9
+const version = 10
 
 const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NULL AND backfill_asked_at IS NULL`
 
@@ -35,7 +35,15 @@ var ErrHoldsInstallation = errors.New("the store holds an installation of a GitH
 
 var ErrLeftTheStore = errors.New("the repository left the store during the backfill")
 
-var backfillTables = []string{"branch_commits", "branches", "deployments", "workflow_files", "pull_requests", "jobs", "runs", "commits", "backfills"}
+const waitingJob = `EXISTS (SELECT 1 FROM jobs WHERE run_id = runs.id AND run_attempt = runs.attempt AND status = 'waiting')`
+
+const pendingApproval = `EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND run_attempt = runs.attempt AND pending = 1)`
+
+const reviewSinceJobCreated = `EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND run_attempt = runs.attempt AND approved IS NOT NULL AND reviewed_at >= jobs.created_at)`
+
+const approvalsToRead = `(` + waitingJob + `) != (` + pendingApproval + `)`
+
+var backfillTables = []string{"branch_commits", "branches", "deployments", "workflow_files", "pull_requests", "approvals", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -103,6 +111,19 @@ var schema = []string{
 		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
 	)`,
 	`CREATE INDEX IF NOT EXISTS jobs_of_run ON jobs (run_id, run_attempt)`,
+	`CREATE TABLE IF NOT EXISTS approvals (
+		run_id INTEGER NOT NULL,
+		run_attempt INTEGER NOT NULL,
+		environment TEXT NOT NULL COLLATE NOCASE,
+		reviewers TEXT NOT NULL,
+		pending INTEGER NOT NULL,
+		approved INTEGER,
+		reviewed_by TEXT NOT NULL,
+		comment TEXT NOT NULL,
+		reviewed_at TEXT NOT NULL,
+		PRIMARY KEY (run_id, run_attempt, environment),
+		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
+	)`,
 	`CREATE TABLE IF NOT EXISTS workflow_files (
 		repository_id INTEGER NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
 		path TEXT NOT NULL,
@@ -596,6 +617,9 @@ func (s *Store) keepNewerState(ctx context.Context, conn *sql.Conn, run, held pi
 		if _, err := conn.ExecContext(ctx, `DELETE FROM jobs WHERE run_id = ? AND run_attempt = ?`, held.ID, held.Attempt); err != nil {
 			return err
 		}
+		if _, err := conn.ExecContext(ctx, `DELETE FROM approvals WHERE run_id = ? AND run_attempt = ?`, held.ID, held.Attempt); err != nil {
+			return err
+		}
 	}
 	given := run
 	given.Jobs = append(slices.Clone(held.Jobs), run.Jobs...)
@@ -612,7 +636,7 @@ func (s *Store) keepNewerState(ctx context.Context, conn *sql.Conn, run, held pi
 
 func (s *Store) keepJobsOf(ctx context.Context, conn *sql.Conn, run pipeline.Run) error {
 	for _, job := range run.Jobs {
-		if err := s.keepJob(ctx, conn, run.ID, run.Attempt, job); err != nil {
+		if _, _, err := s.keepJob(ctx, conn, run.ID, run.Attempt, job); err != nil {
 			return err
 		}
 	}
@@ -644,35 +668,47 @@ func (s *Store) heldRun(ctx context.Context, conn *sql.Conn, runID int64) (pipel
 	return held, true, rows.Err()
 }
 
-func (s *Store) KeepJob(ctx context.Context, runID int64, runAttempt int, job pipeline.Job) (repositoryID int64, held bool, err error) {
-	err = s.writeLocked(ctx, func(conn *sql.Conn) error {
-		if err := s.keepJob(ctx, conn, runID, runAttempt, job); err != nil {
+func (s *Store) KeepJob(ctx context.Context, runID int64, runAttempt int, job pipeline.Job) (RunOfKeptJob, error) {
+	var kept RunOfKeptJob
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		held, written, err := s.keepJob(ctx, conn, runID, runAttempt, job)
+		if err != nil {
 			return err
 		}
-		repositoryID, held, err = s.repositoryOfJob(ctx, conn, job.ID)
+		kept, err = s.runOfKeptJob(ctx, conn, job, held, written)
 		return err
 	})
 	if err != nil {
-		return 0, false, fmt.Errorf("the server cannot keep the job %d of the run %d: %w", job.ID, runID, err)
+		return RunOfKeptJob{}, fmt.Errorf("the server cannot keep the job %d of the run %d: %w", job.ID, runID, err)
 	}
-	return repositoryID, held, nil
+	return kept, nil
 }
 
-func (s *Store) repositoryOfJob(ctx context.Context, conn *sql.Conn, jobID int64) (int64, bool, error) {
-	var repositoryID int64
-	err := conn.QueryRowContext(ctx, `SELECT runs.repository_id FROM jobs JOIN runs ON runs.id = jobs.run_id AND runs.attempt = jobs.run_attempt WHERE jobs.id = ?`, jobID).Scan(&repositoryID)
+func (s *Store) runOfKeptJob(ctx context.Context, conn *sql.Conn, job, held pipeline.Job, written bool) (RunOfKeptJob, error) {
+	var run RunOfKeptJob
+	repository := &run.Repository
+	var toRead, pending, reviewedSince bool
+	err := conn.QueryRowContext(ctx,
+		`SELECT repositories.id, repositories.installation_id, repositories.owner, repositories.name, runs.head_sha,
+				`+approvalsToRead+`, `+pendingApproval+`, `+reviewSinceJobCreated+`
+			FROM jobs JOIN runs ON runs.id = jobs.run_id AND runs.attempt = jobs.run_attempt JOIN repositories ON repositories.id = runs.repository_id
+			WHERE jobs.id = ?`,
+		job.ID,
+	).Scan(&repository.ID, &repository.InstallationID, &repository.Owner, &repository.Name, &run.HeadSHA, &toRead, &pending, &reviewedSince)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
+		return RunOfKeptJob{}, nil
 	}
 	if err != nil {
-		return 0, false, err
+		return RunOfKeptJob{}, err
 	}
-	return repositoryID, true, nil
+	run.Held = true
+	leftWaiting := held.WaitsForApproval() && !job.WaitsForApproval()
+	run.MustReadApprovals = written && (toRead || leftWaiting && (pending || !reviewedSince))
+	return run, nil
 }
 
-func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAttempt int, job pipeline.Job) error {
-	var held pipeline.Job
-	err := conn.QueryRowContext(ctx, `SELECT status FROM jobs WHERE id = ?`, job.ID).Scan(&held.Status)
+func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAttempt int, job pipeline.Job) (held pipeline.Job, written bool, err error) {
+	err = conn.QueryRowContext(ctx, `SELECT status FROM jobs WHERE id = ?`, job.ID).Scan(&held.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err := conn.ExecContext(ctx,
 			`INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, created_at, started_at, ended_at)
@@ -680,19 +716,81 @@ func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAtt
 				FROM runs WHERE id = ? AND attempt = ?`,
 			job.ID, job.Name, job.Status, job.Conclusion, s.timeText(job.CreatedAt), s.timeText(job.StartedAt), s.timeText(job.EndedAt), runID, runAttempt,
 		)
-		return err
+		return pipeline.Job{}, true, err
 	}
 	if err != nil {
-		return err
+		return pipeline.Job{}, false, err
 	}
 	if s.jobRank(job) < s.jobRank(held) {
-		return nil
+		return held, false, nil
 	}
 	_, err = conn.ExecContext(ctx,
 		`UPDATE jobs SET name = ?, status = ?, conclusion = ?, created_at = ?, started_at = ?, ended_at = ? WHERE id = ?`,
 		job.Name, job.Status, job.Conclusion, s.timeText(job.CreatedAt), s.timeText(job.StartedAt), s.timeText(job.EndedAt), job.ID,
 	)
+	return held, true, err
+}
+
+func (s *Store) KeepApprovals(ctx context.Context, runID int64, runAttempt int, approvals []pipeline.Approval) error {
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		var runs int
+		if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM runs WHERE id = ? AND attempt = ?`, runID, runAttempt).Scan(&runs); err != nil {
+			return err
+		}
+		if runs == 0 {
+			return nil
+		}
+		if _, err := conn.ExecContext(ctx, `UPDATE approvals SET pending = 0 WHERE run_id = ? AND run_attempt = ?`, runID, runAttempt); err != nil {
+			return err
+		}
+		for _, approval := range approvals {
+			if err := s.keepApproval(ctx, conn, runID, runAttempt, approval); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the approvals of the run %d: %w", runID, err)
+	}
+	return nil
+}
+
+func (s *Store) keepApproval(ctx context.Context, conn *sql.Conn, runID int64, runAttempt int, approval pipeline.Approval) error {
+	reviewers := []heldReviewer{}
+	for _, reviewer := range approval.Reviewers {
+		reviewers = append(reviewers, heldReviewer(reviewer))
+	}
+	reviewersText, _ := json.Marshal(reviewers)
+	if approval.Review == nil {
+		_, err := conn.ExecContext(ctx,
+			`INSERT INTO approvals (run_id, run_attempt, environment, reviewers, pending, approved, reviewed_by, comment, reviewed_at) VALUES (?, ?, ?, ?, 1, NULL, '', '', ?)
+				ON CONFLICT (run_id, run_attempt, environment) DO UPDATE SET environment = excluded.environment, reviewers = excluded.reviewers, pending = 1`,
+			runID, runAttempt, approval.Environment, string(reviewersText), s.timeText(time.Time{}),
+		)
+		return err
+	}
+	review := approval.Review
+	_, err := conn.ExecContext(ctx,
+		`INSERT INTO approvals (run_id, run_attempt, environment, reviewers, pending, approved, reviewed_by, comment, reviewed_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
+			ON CONFLICT (run_id, run_attempt, environment) DO UPDATE SET environment = excluded.environment,
+				reviewers = CASE WHEN excluded.reviewers = '[]' THEN approvals.reviewers ELSE excluded.reviewers END,
+				pending = 0, approved = excluded.approved, reviewed_by = excluded.reviewed_by, comment = excluded.comment, reviewed_at = excluded.reviewed_at`,
+		runID, runAttempt, approval.Environment, string(reviewersText), review.Approved, review.ReviewedBy, review.Comment, s.timeText(review.ReviewedAt),
+	)
 	return err
+}
+
+func (s *Store) MustReadApprovals(ctx context.Context, runID int64, runAttempt int) (bool, error) {
+	var toRead bool
+	err := s.db.QueryRowContext(ctx, `SELECT `+approvalsToRead+` FROM runs WHERE id = ? AND attempt = ?`, runID, runAttempt).Scan(&toRead)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("the server cannot read whether the run %d waits for its approvals to be read: %w", runID, err)
+	}
+	return toRead, nil
 }
 
 func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pullRequest pipeline.PullRequest, head pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
@@ -850,6 +948,10 @@ func (s *Store) Runs(ctx context.Context, repositoryID int64, sha string) ([]pip
 		if err != nil {
 			return nil, fmt.Errorf("the server cannot read the runs of the commit %s: %w", sha, err)
 		}
+		runs[i].Approvals, err = s.approvals(ctx, runs[i])
+		if err != nil {
+			return nil, fmt.Errorf("the server cannot read the runs of the commit %s: %w", sha, err)
+		}
 	}
 	return runs, nil
 }
@@ -960,6 +1062,44 @@ func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, err
 		jobs = append(jobs, job)
 	}
 	return jobs, rows.Err()
+}
+
+func (s *Store) approvals(ctx context.Context, run pipeline.Run) ([]pipeline.Approval, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT environment, reviewers, approved, reviewed_by, comment, reviewed_at FROM approvals WHERE run_id = ? AND run_attempt = ? ORDER BY environment`,
+		run.ID, run.Attempt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var approvals []pipeline.Approval
+	for rows.Next() {
+		var approval pipeline.Approval
+		var reviewersText, reviewedAt string
+		var approved sql.NullBool
+		var review pipeline.Review
+		if err := rows.Scan(&approval.Environment, &reviewersText, &approved, &review.ReviewedBy, &review.Comment, &reviewedAt); err != nil {
+			return nil, err
+		}
+		var reviewers []heldReviewer
+		if err := json.Unmarshal([]byte(reviewersText), &reviewers); err != nil {
+			return nil, err
+		}
+		for _, reviewer := range reviewers {
+			approval.Reviewers = append(approval.Reviewers, pipeline.Reviewer(reviewer))
+		}
+		if approved.Valid {
+			review.Approved = approved.Bool
+			if review.ReviewedAt, err = s.timeOf(reviewedAt); err != nil {
+				return nil, err
+			}
+			approval.Review = &review
+		}
+		approvals = append(approvals, approval)
+	}
+	return approvals, rows.Err()
 }
 
 func (s *Store) WorkflowFiles(ctx context.Context, repositoryID int64, sha string) (github.WorkflowFiles, error) {

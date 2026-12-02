@@ -50,7 +50,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Keep the approvals of each attempt of a run in the store",
       "language": "Go",
       "testable": true,

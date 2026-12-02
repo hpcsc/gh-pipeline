@@ -190,27 +190,27 @@ tells the keeper when the approvals of a run must be read from GitHub: at the ke
 for a run that it kept. The tables take the next version.
 
 **Acceptance Criteria:**
-- [ ] A keep of approvals for a run that the store holds at that attempt keeps them, and the runs of the commit give
+- [x] A keep of approvals for a run that the store holds at that attempt keeps them, and the runs of the commit give
   them back, each with its environment, its reviewers in their order, each team still a team, and its review with its
   comment and its time.
-- [ ] A keep replaces the approval of each environment that it names, with no regard to case, and an approval of the
+- [x] A keep replaces the approval of each environment that it names, with no regard to case, and an approval of the
   attempt that it does not name stays as it was. An approval with a review and no reviewer keeps the reviewers that the
   store held for its environment.
-- [ ] A keep of approvals for a run that the store does not hold, or holds at another attempt, keeps nothing.
-- [ ] A newer attempt of a run removes the approvals of the earlier attempt. A run that leaves the store takes its
+- [x] A keep of approvals for a run that the store does not hold, or holds at another attempt, keeps nothing.
+- [x] A newer attempt of a run removes the approvals of the earlier attempt. A run that leaves the store takes its
   approvals with it: the deletion of old runs, a commit that leaves, and a repository that leaves.
-- [ ] An attempt of a run waits for its approvals to be read when it holds a job in the status `waiting` and no
+- [x] An attempt of a run waits for its approvals to be read when it holds a job in the status `waiting` and no
   approval with no review. The store tells this for a run that it holds when the keeper asks, so a new run that the
   store kept with a job in the status `waiting` tells to read, and a run with no such job, or whose approval with no
   review the store holds, tells no read.
-- [ ] The keep of a job gives the repository and the commit of its run, and tells to read the approvals of the run when
+- [x] The keep of a job gives the repository and the commit of its run, and tells to read the approvals of the run when
   its attempt waits for its approvals to be read after the keep, or when the keep moved the job out of the status
   `waiting` while the store holds an approval with no review for that attempt. A keep that leaves the status as it was
   while an approval with no review is held, a keep that the rank of the held state refuses, and a keep of a job of a run
   that the store does not hold tell no read.
-- [ ] `Store.KeepRun` keeps its signature, so the callers of the keep of a run in the tests of internal/server and
+- [x] `Store.KeepRun` keeps its signature, so the callers of the keep of a run in the tests of internal/server and
   internal/poll do not change.
-- [ ] The tables of version 10 are the first with the approvals: a store of version 9 or older drops and creates the
+- [x] The tables of version 10 are the first with the approvals: a store of version 9 or older drops and creates the
   tables of the backfill, the approvals with them, keeps its installations, repositories and deliveries, and every
   repository backfills again; a store of version 10 keeps its approvals at open. When the version on main is above 9
   when this task starts, the approvals take the next version instead, and the version tests say so.

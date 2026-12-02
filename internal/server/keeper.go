@@ -125,12 +125,12 @@ func (k *keeper) readFromGitHub(ctx context.Context, change github.RunChange, he
 }
 
 func (k *keeper) KeepJob(ctx context.Context, change github.JobChange) error {
-	repositoryID, runHeld, err := k.store.KeepJob(ctx, change.RunID, change.RunAttempt, change.Job)
+	kept, err := k.store.KeepJob(ctx, change.RunID, change.RunAttempt, change.Job)
 	if err != nil {
 		return err
 	}
-	if runHeld {
-		k.updates.Send(repositoryID)
+	if kept.RunHeld {
+		k.updates.Send(kept.RepositoryID)
 	}
 	return nil
 }
