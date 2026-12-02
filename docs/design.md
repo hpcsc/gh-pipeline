@@ -57,7 +57,7 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | The newest commit of a branch | `GET /repos/{owner}/{repo}/commits/heads/{branch}`, as a SHA | `push` |
 | The last commits of a branch, from its newest commit | `GET /repos/{owner}/{repo}/commits?sha={sha}` | `push` |
 | The runs of an event since a time, for the branches of the runs | `GET /repos/{owner}/{repo}/actions/runs?event={event}&created=>={time}` | `workflow_run` |
-| The commits behind the branch of a deploy | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}`, field `ahead_by` | `push`, which moves the branch |
+| The commits behind the branch of a deploy, and the 100 newest of them | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}` with no page size: the field `ahead_by` for the count, and the newest 250 commits that GitHub lists, in one call | `push`, which moves the branch |
 | The open pull requests | `GET /repos/{owner}/{repo}/pulls` | `pull_request` |
 | A pull request, by its number | `GET /repos/{owner}/{repo}/pulls/{number}` | `pull_request` |
 
@@ -435,6 +435,7 @@ decisions, so an event log is then a good record for them.
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, the time that GitHub created the job, and the times of its start and its end |
 | `approvals` | run ID, attempt, environment | The people and the teams that can approve the deploy, whether the newest read lists the environment as pending, and the newest review: approved or rejected, the reviewer, the comment and the time |
 | `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
+| `newest_commits_behind` | repository, deployment ID, position | The SHA, the subject and the author of one of the 100 newest commits behind of the deployment, newest first, from the read that counted them |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
 | `branches` | repository, name | Whether it is the default branch, the time of its newest run of a push or a manual run, and the time of the newest mark of the branch to backfill and the time that its newest backfill finished |
 | `branch_commits` | repository, branch, SHA | Nothing more: the commit is a commit of the branch, which the backfill of the branch kept |
@@ -559,7 +560,7 @@ repository. Open the file in a browser to try the views.
 | View | Contents |
 | --- | --- |
 | Commits | The commits of a branch and the open pull requests. A branch selector lists the default branch first, then each branch with a run in the last 30 days. For one commit: the graph, the timeline, and the details of a run or a job. |
-| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. |
+| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. The count of a row opens the list of those commits, newest first, with the pull request that merged each. |
 | Setup | The manifest flow of the GitHub App, and the repositories of the installation. The local mode has no setup page. |
 
 `layout` places the graph:

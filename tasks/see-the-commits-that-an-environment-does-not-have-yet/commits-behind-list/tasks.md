@@ -166,7 +166,8 @@ gives its commits newest first.
 
 **Behavior:** The store keeps, with the count of a deployment, the newest commits behind that the read gave, in a new
 table of version 11 of the tables, in place of the commits that it held for that deployment.
-`Store.NewestCommitsBehind` gives them newest first. A push to the branch of a live deployment, a new live deployment
+`Store.CommitsBehind` gives the count, whether the ref holds the commit and the newest commits behind of one deployment
+from one read, newest first. A push to the branch of a live deployment, a new live deployment
 and a backfill keep the list that their compare gave, because each passes the read to the keep.
 
 **Acceptance Criteria:**
@@ -176,8 +177,9 @@ and a backfill keep the list that their compare gave, because each passes the re
 - [x] `KeepCommitsBehind` keeps the count, whether the ref holds the commit, and the newest commits behind of the
   deployment in one write, in place of the newest commits behind that the deployment held; a keep with no commit leaves
   the deployment none.
-- [x] `NewestCommitsBehind` gives the newest commits behind of one deployment of a repository newest first, as kept; a
-  deployment with none, and a deployment that the store does not hold, give none.
+- [x] `CommitsBehind` gives the count, whether the ref holds the commit and the newest commits behind of one deployment
+  of a repository from one read, the commits newest first, as kept; a deployment with no commit gives its count with
+  none, and a deployment that the store does not hold, or whose commits behind the board did not read, gives none.
 - [x] A deployment that the store does not hold, or holds only for another repository, keeps nothing and gives no error,
   and the check of the deployment runs inside the write lock: a deployment that another connection removes while the
   keep waits for the write lock keeps nothing.
@@ -189,7 +191,7 @@ and a backfill keep the list that their compare gave, because each passes the re
   gave, and the open pages of the repository get an update.
 
 **Affected Files/Modules:**
-- `internal/store/store.go` — the new table, version 11, `KeepCommitsBehind` and `NewestCommitsBehind`
+- `internal/store/store.go` — the new table, version 11, `KeepCommitsBehind` and `CommitsBehind`
 - `internal/store/store_test.go` — the group `keep commits behind`, and a group for the read of the newest commits behind
 - `internal/server/worker_test.go` — the test of a push to the branch of a live deployment gives the compare commits
   through `answerCommitsBehind`, and checks the newest commits behind that the store holds
@@ -349,21 +351,21 @@ host of GitHub that the pages get.
 tables that keeps it.
 
 **Acceptance Criteria:**
-- [ ] "The Environments Page" of `docs/server.md` tells the link of the count, the list with its order and its columns,
+- [x] "The Environments Page" of `docs/server.md` tells the link of the count, the list with its order and its columns,
   the links to the board or to GitHub, the rule of the pull request, the 100 newest with the count and the link to the
   comparison, a row with no list, and the list after a deploy and after a push with no reload, in each mode.
-- [ ] "The Store" of `docs/server.md` has a row for the new table, and its item of the versions names version 11 as the
+- [x] "The Store" of `docs/server.md` has a row for the new table, and its item of the versions names version 11 as the
   first with the newest commits behind of a deployment, the backfill of each repository at the first start, and a
   server of version 10 that then refuses the store.
-- [ ] Each sentence of `docs/server.md` that tells what the compare of the commits behind gives, in "A Push", "A
+- [x] Each sentence of `docs/server.md` that tells what the compare of the commits behind gives, in "A Push", "A
   Deployment Status", "The Poll of the Repositories", "The Backfill" and "The Calls to GitHub", says that it gives the
   newest commits too, in the same one call.
-- [ ] Each list of `docs/server.md` of what a repository or a deployment takes with it names the newest commits behind:
+- [x] Each list of `docs/server.md` of what a repository or a deployment takes with it names the newest commits behind:
   the search for "takes its commits", "takes", "the page of each" and "sends no update" finds no list that leaves them
   out.
-- [ ] `docs/design.md` names the newest commits in the row "The commits behind the branch of a deploy" of "The Data
+- [x] `docs/design.md` names the newest commits in the row "The commits behind the branch of a deploy" of "The Data
   From GitHub", the new table in "The Store", and the list in the row "Environments" of "The Board".
-- [ ] The sentence that the page reads nothing from GitHub stays true and stays.
+- [x] The sentence that the page reads nothing from GitHub stays true and stays.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Environments Page", "The Store", "A Push", "A Deployment Status", "The Poll of the
