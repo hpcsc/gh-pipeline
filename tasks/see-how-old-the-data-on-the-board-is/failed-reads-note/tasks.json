@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Record the outcome of each read of the board from GitHub",
       "language": "Go",
       "testable": true,
@@ -41,7 +41,9 @@
         "internal/view/commits_view_test.go:4365-4385",
         "internal/view/environments_view_test.go:480-495"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/view/view.go",
         "internal/view/commits_view.go",
@@ -68,7 +70,10 @@
         "internal/server/local_viewer_test.go:156-245",
         "internal/server/local_viewer_test.go:349-384"
       ],
-      "depends_on": [1, 2],
+      "depends_on": [
+        1,
+        2
+      ],
       "affected_files": [
         "internal/server/server.go",
         "internal/server/server_test.go"
@@ -89,7 +94,9 @@
         "internal/server/worker_test.go:3751-3766",
         "internal/server/backfiller_test.go:2703-2735"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/server/server.go",
         "internal/server/server_test.go",
@@ -110,7 +117,9 @@
         "docs/server.md:1570-1581",
         "docs/design.md:366-404"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

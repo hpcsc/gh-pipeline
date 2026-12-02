@@ -112,19 +112,19 @@ the newest read that succeeded or failed is a failure, `Reads.Problem` gives the
 successful read, and the record calls its `changed` function when a problem starts and when it ends.
 
 **Acceptance Criteria:**
-- [ ] A read that GitHub answers with a status below 400, 304 too, or with 404, 409 or 422 succeeds. It ends a
+- [x] A read that GitHub answers with a status below 400, 304 too, or with 404, 409 or 422 succeeds. It ends a
   problem, and its time becomes the time of the last successful read.
-- [ ] A read that gets no answer, for example an error of the connection or the end of the timeout of its client, fails,
+- [x] A read that gets no answer, for example an error of the connection or the end of the timeout of its client, fails,
   and so does a read that GitHub answers with a status of 500 or above.
-- [ ] From the first failed read after a successful read, `Problem` gives a problem with the time of that successful
+- [x] From the first failed read after a successful read, `Problem` gives a problem with the time of that successful
   read. With no successful read since the record started, the problem has no time of a successful read and gives the
   time of the start.
-- [ ] A read that GitHub answers with 401, 403, 429 or another status from 400 to 499, and a read that its caller
+- [x] A read that GitHub answers with 401, 403, 429 or another status from 400 to 499, and a read that its caller
   cancels, change nothing: the problem stays as it was, and so does the time of the last successful read.
-- [ ] The record calls `changed` once when a problem starts and once when it ends, outside its lock, and not for a
+- [x] The record calls `changed` once when a problem starts and once when it ends, outside its lock, and not for a
   further failed read during a problem or a further successful read with no problem.
-- [ ] The transport passes each request and each answer on unchanged, keeps no request, and reads no body.
-- [ ] Reads from many goroutines at the same time record each outcome, under `-race`.
+- [x] The transport passes each request and each answer on unchanged, keeps no request, and reads no body.
+- [x] Reads from many goroutines at the same time record each outcome, under `-race`.
 
 **Affected Files/Modules:**
 - `internal/github/reads.go` — new: `Reads`, `ReadProblem`, `NewReads`.
