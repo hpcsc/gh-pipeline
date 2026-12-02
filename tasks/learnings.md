@@ -1414,3 +1414,10 @@
 - Observed: task 1 — rate-limit-check
 - Learning: The tests of internal/poll run the whole board (pollingBoardWithCommit, localPollingBoardWithCommit), so a job of internal/server that reads GitHub after a wait reads in them too. In rate-limit-check, the read of GET /rate_limit after each minute with no other read broke two tests of repository_poller_test.go that timed the passes by the reads of the rate limit while the poll waited more than a minute, and one test of the note in server_test.go whose idle of 5 minutes now held a successful read; the breakdown named neither file. Time the passes by the first read of each pass (the newest commit), and keep the idle of a test under a minute when it must see the reads of one job only.
 - Apply when: Decomposing or building a job of internal/server that reads GitHub on a timer or after an idle, such as the connection check, a repair or a poll; put internal/poll/repository_poller_test.go and the server tests that idle a minute or more or count a request (timesOf, requestsOf, requests()) in the affected files
+
+## A read that fetches no data moves the time of the data in the note of failed reads
+- Type: recurring-finding
+- Recorded: 2026-12-02
+- Observed: task 4 — rate-limit-check
+- Learning: github.Reads counts every success, so a read that fetches no data of a repository, such as the GET /rate_limit of connectionChecker, moves LastSuccessAt and the time after 'The data is from' in the note. Audit round 1 of rate-limit-check reproduced a note whose time moved each minute during a refusal of the rate limit while the board read no data (medium, runtime); the fix makes the job make no read until the time of the refusal. Before a new job reads through recordingConfig, decide whether its success may move the time of the data.
+- Apply when: Adding a read to a job of internal/server that goes through the transport of github.Reads (recordingConfig) and fetches no data of a repository, such as a check, a ping or a read for the numbers of US-029, or changing what moves LastSuccessAt
