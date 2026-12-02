@@ -1490,3 +1490,10 @@
 - Observed: task 4 — us-023-approval-wait
 - Learning: The sed on the PATH of the runs is /opt/homebrew/bin/gsed. sed -i '' 's/a/b/' file prints "can't read s/a/b/: No such file or directory" and leaves the file as it was; in approval-wait the screenshot after such an edit still showed the old stylesheet. Use sed -i 's/a/b/' file, or edit with Python or the Edit tool.
 - Apply when: Editing a file in place with sed in a run of gh-pipeline, such as a value in board.css, a template or a Go file
+
+## Rebase onto a moved main after the design check of the last task and before the suite step
+- Type: pattern
+- Recorded: 2026-12-02
+- Observed: check-the-health-of-the-board
+- Learning: In us-029-rate-limit-metrics, main took 14 Go files of another story during the build. The run rebased after the design check of its last task and before the suite step: no clerk finish was left to refuse the names of main, clerk step took the new merge base as facts.base, clerk audit run --base <new main> reviewed only this run's diff, clerk mutants --base <new main> --since-last-run closed clerk audit accept, and clerk land had nothing to replay. The run passed --base <new main> to clerk audit run, clerk fixup replay and clerk mutants.
+- Apply when: The orchestrator or git log says that main moved during the build of an implement run of gh-pipeline, above all with Go files, and the run has not started its audit; do not rebase between tasks, and do not leave the rebase to clerk land
