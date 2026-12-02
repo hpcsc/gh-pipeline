@@ -1,0 +1,68 @@
+design: planned
+# Time: no type of this design waits on a timer or reads the time. The call timeout of a comparison is the timeout of
+# the HTTP client of its clients (gitHubCallTimeout), as for every read of the board. The tests of internal/server run
+# the board in testing/synctest on an in-memory listener, as TestWorker does, so a read that the fake GitHub holds past
+# the timeout ends on the fake clock with no real wait; no type of this design takes a clock.
+types:
+  - name: Config
+    package: internal/view
+    change: changed
+    does: what the pages of the board get from the server
+    owns:
+      - CommitsBehind reads from GitHub the commits that the commit ref holds after the commit sha in one repository, with their count and their 100 newest, newest first
+    fields: [CommitsBehind]
+    methods: []
+  - name: chosenRows
+    package: internal/view
+    change: changed
+    does: holds the rows of the environments page that the query of its address names
+    owns:
+      - the query values first and second name the two rows of a comparison by the names that the page shows for them
+      - the address that the updates fetch keeps first and second
+    fields: [first, second]
+    methods: []
+  - name: shownComparison
+    package: internal/view
+    change: new
+    does: the comparison of the live commits of two rows, as the template shows it
+    owns:
+      - FirstHas lists the commits that the live commit of the first row has and the live commit of the second row does not have
+      - SecondHas lists the commits that the second has and the first does not have, and is empty when there are none
+      - Message says why the page shows no list for the two rows that the address names, and the lists are empty then
+      - two live commits with no common ancestor give no commit either way, and neither commit holds the other
+    fields: [First, Second, Message, FirstHas, SecondHas]
+    methods: []
+  - name: environmentsView
+    package: internal/view
+    change: changed
+    does: serves the environments page of a repository
+    owns:
+      - the form of two rows stands outside the parts that an update swaps, and the comparison inside the part environments
+      - the page calls Config.CommitsBehind only for two rows with two different live commits
+    fields: []
+    methods: [show]
+  - name: comparisons
+    package: internal/server
+    change: new
+    does: reads from GitHub the commits that one live commit lacks of another, for the environments page, once for each pair
+    owns:
+      - it keeps what GitHub gave for each repository and pair of commits, at most 100 pairs for the board, and drops the pair that it kept first
+      - it keeps no failed read
+      - before a read that it does not hold, it reads the rate limit and refuses the read when fewer than one half of the calls of the limit are left
+      - its clients record no read in github.Reads, so a comparison moves neither the time nor the note of failed reads
+      - it is safe for pages that call it at the same time, and holds no lock across a call to GitHub
+    fields: [clients, pairs]
+    methods: [commitsBehind]
+functions:
+  - newComparisons(clients repositoryClients) *comparisons
+words:
+  - concept: what the board shows of the live commits of two rows
+    word: comparison
+    not: [diff, delta, compare]
+  - concept: the two rows that a viewer chooses
+    word: first row, second row
+    not: [base, head, source, target]
+  - concept: the commits that one live commit has and another live commit does not have
+    word: commits behind
+    not: [missing commits, difference]
+dependencies: []

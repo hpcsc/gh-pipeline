@@ -1,0 +1,147 @@
+{
+  "story": "The environments page lists the commits that the branch of a live commit holds after it",
+  "story_id": "gh-pipeline/US-026",
+  "tasks_file": "tasks/see-the-commits-that-an-environment-does-not-have-yet/commits-behind-list/tasks.md",
+  "design_file": "tasks/see-the-commits-that-an-environment-does-not-have-yet/commits-behind-list/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the newest commits that a branch holds after a deployed commit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:155-175",
+        "internal/github/client.go:177-194",
+        "internal/github/client_test.go:1687-1770",
+        "internal/server/setup_test.go:1260-1262",
+        "internal/server/setup_test.go:1534-1536",
+        "internal/poll/fake_github_test.go:153-159"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/deployment.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/server/setup_test.go",
+        "internal/server/backfiller_test.go",
+        "internal/poll/fake_github_test.go",
+        "internal/poll/repository_poller_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the newest commits behind of each live deployment",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:114-126",
+        "internal/store/store.go:734-783",
+        "internal/store/store.go:1215-1230",
+        "internal/store/store.go:1276-1285",
+        "internal/store/store.go:1831-1850",
+        "internal/store/store.go:1956-1980",
+        "internal/store/store_test.go:5185-5250",
+        "internal/server/worker_test.go:1670-1700",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/worker_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Open the list of the commits behind of a row from its count",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/environments_view.go:92-148",
+        "internal/view/templates/environments.html:22-37",
+        "internal/view/selection.go:11-63",
+        "internal/view/commits_view.go:399-443",
+        "internal/view/commits_view.go:212-215",
+        "internal/view/environments_view_test.go:313-372",
+        "internal/view/environments_view_test.go:465-532",
+        "internal/view/environments_view_test.go:567-604"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/view/environments_view.go",
+        "internal/view/templates/environments.html",
+        "internal/view/environments_view_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Name the pull request that merged each commit of the list",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/pull_request.go:15-22",
+        "internal/view/commits_view.go:296-317",
+        "internal/view/commits_view.go:341-343",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/view/environments_view.go",
+        "internal/view/templates/environments.html",
+        "internal/view/environments_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Show the count and a link to GitHub for a list of more than 100 commits",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/environments_view.go:125-135",
+        "task:3"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/view/environments_view.go",
+        "internal/view/templates/environments.html",
+        "internal/view/environments_view_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the page lists the commits behind",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1641-1753",
+        "docs/server.md:485-630",
+        "docs/server.md:2076-2110",
+        "docs/design.md:39-66",
+        "docs/design.md:408-447"
+      ],
+      "depends_on": [2, 3, 4, 5],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ]
+}

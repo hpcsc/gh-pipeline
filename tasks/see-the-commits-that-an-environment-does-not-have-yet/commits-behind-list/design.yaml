@@ -1,0 +1,102 @@
+design: planned
+# Time: no type of this design waits or reads the time. The read of the commits behind and its keep run where the
+# count runs today (the backfill, the worker, the poll), whose tests run in testing/synctest on an in-memory listener,
+# as TestWorker does; the store test of a keep that waits for the write lock runs in testing/synctest, as
+# holdWriteLockWith does.
+types:
+  - name: CommitsBehind
+    package: internal/pipeline
+    change: changed
+    does: the commits that a ref holds after a commit, as one compare of GitHub gives them
+    owns:
+      - Count counts every commit that the ref holds after the commit, also when the ref does not hold the commit
+      - OnBranch is true only when the ref holds the commit
+      - Newest holds at most the 100 newest of the Count commits, newest first, each with its SHA, subject and author
+      - a deployment that Store.Deployments gives has a CommitsBehind with no Newest; Store.NewestCommitsBehind gives them
+    fields: [Count, OnBranch, Newest]
+    methods: [UpToDate]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads one repository through the REST API of GitHub
+    owns:
+      - CommitsBehind reads compare/{sha}...{ref} with no page size, so GitHub lists the newest 250 commits in one call
+      - CommitsBehind gives ahead_by as the count for each status, OnBranch for the status identical or ahead, and the 100 newest commits of the answer, newest first
+      - a 404 of the compare gives no commit, not on the branch, and no error
+    fields: []
+    methods: [CommitsBehind]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - the tables of version 11 hold the newest commits behind of each deployment in the table newest_commits_behind, under its deployment, so the tables of version 11 rebuild an older store
+      - KeepCommitsBehind keeps the count, OnBranch and the newest commits behind of a deployment in one write, in place of the newest commits behind that it held, and keeps nothing for a deployment that the store does not hold, with the check inside the write lock
+      - NewestCommitsBehind gives the newest commits behind of one deployment of a repository, newest first
+      - the trim of the deployments of an environment and a repository that leaves the store take the newest commits behind of their deployments with them
+    fields: []
+    methods: [KeepCommitsBehind, NewestCommitsBehind]
+  - name: chosenRows
+    package: internal/view
+    change: new
+    does: holds the rows of the environments page that the query of its address names
+    owns:
+      - the query value behind names the row whose list of commits behind shows, by the name that the page shows for the row, and matches only that exact name
+      - it gives the address of the page that opens the list of a row, and the address of the page with no list
+      - the address that the updates fetch keeps the query value
+    fields: [behind]
+    methods: []
+  - name: shownCommitsBehind
+    package: internal/view
+    change: new
+    does: the list of the commits behind of the row that the address names, as the template shows it
+    owns:
+      - Message names the row and says why it has no list, and List is empty then
+      - a row that is up to date says that it has each commit of its branch
+    fields: [Row, Branch, Message, List]
+    methods: []
+  - name: shownCommitList
+    package: internal/view
+    change: new
+    does: the commits of one list of the environments page, as the template shows them
+    owns:
+      - Commits are at most the 100 newest of the Count commits, newest first
+      - CompareAddress is the comparison on GitHub, set only when Count is above the number of Commits
+    fields: [Count, Commits, CompareAddress]
+    methods: []
+  - name: shownCommit
+    package: internal/view
+    change: new
+    does: one commit of a list of the environments page, as the template shows it
+    owns:
+      - Address is the page of the commit on the board when the store holds the commit, and the commit on the host of GitHub of the pages when it does not
+      - PullRequestNumber and PullRequestAddress come from the merged pull request of the store whose merge commit is the commit, and are empty when the store holds none
+    fields: [ShortSHA, Address, Subject, Author, PullRequestNumber, PullRequestAddress, PullRequestTitle]
+    methods: []
+  - name: environmentsView
+    package: internal/view
+    change: changed
+    does: serves the environments page of a repository
+    owns:
+      - the count "1 commit behind" or "N commits behind" of a row links to the address that opens its list
+      - the list of the named row comes from Store.NewestCommitsBehind of its live deployment, and its count from the count of that deployment
+    fields: []
+    methods: [show]
+functions: []
+words:
+  - concept: the commits that the branch of a live deployment holds after its live commit
+    word: commits behind
+    not: [missing commits, pending commits, undeployed commits, changes]
+  - concept: the 100 newest of those commits that the read gives and the store keeps
+    word: newest commits behind
+    not: [recent commits, latest commits, top commits]
+  - concept: the rows of the environments page that the query of its address names
+    word: chosen rows
+    not: [selection, selected rows]
+  - concept: the commits of one row or of one comparison that the page shows under a heading
+    word: list
+    not: [panel, details, drawer]
+  - concept: the pull request whose merge commit is a commit of the list
+    word: the pull request that merged it
+    not: [associated pull request, linked pull request]
+dependencies: []

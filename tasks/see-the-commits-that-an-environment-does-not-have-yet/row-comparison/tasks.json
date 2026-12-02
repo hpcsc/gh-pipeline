@@ -1,0 +1,100 @@
+{
+  "story": "A viewer compares the live commits of two chosen rows on the environments page",
+  "story_id": "gh-pipeline/US-026",
+  "tasks_file": "tasks/see-the-commits-that-an-environment-does-not-have-yet/row-comparison/tasks.md",
+  "design_file": "tasks/see-the-commits-that-an-environment-does-not-have-yet/row-comparison/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Show the commits that the live commit of a first chosen row has and a second row lacks",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/view.go:24-38",
+        "internal/server/server.go:150-153",
+        "internal/server/server.go:213-218",
+        "internal/server/server.go:317-333",
+        "internal/server/clients.go:13-41",
+        "internal/server/session_clients.go:20-37",
+        "internal/server/worker_test.go:1774-1790",
+        "internal/server/backfiller_test.go:2378-2400",
+        "internal/view/environments_view.go",
+        "internal/view/environments_view_test.go"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/view/view.go",
+        "internal/view/environments_view.go",
+        "internal/view/templates/environments.html",
+        "internal/view/environments_view_test.go",
+        "internal/view/assets/board.css",
+        "internal/server/server.go",
+        "internal/server/comparisons.go",
+        "internal/server/comparisons_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "List the commits that the second row has and the first lacks under their own heading",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/view/environments_view.go"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/view/environments_view.go",
+        "internal/view/templates/environments.html",
+        "internal/view/environments_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read each pair of live commits once, within one half of the rate limit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/backfiller.go:215-229",
+        "internal/server/sign_in.go:30-57",
+        "internal/server/clients.go:13-41",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/comparisons.go",
+        "internal/server/comparisons_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how a viewer compares two rows",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1641-1753",
+        "docs/server.md:181-236",
+        "docs/server.md:2830-3066",
+        "docs/design.md:39-66",
+        "docs/design.md:498-547"
+      ],
+      "depends_on": [2, 3],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ]
+}
