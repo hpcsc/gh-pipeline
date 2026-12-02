@@ -108,12 +108,12 @@ the reviewer, the comment, and the time). A run holds its approvals, and gives e
 environment of the job.
 
 **Acceptance Criteria:**
-- [ ] A job takes the approval of its run whose environment is the environment of the job, with no regard to case:
+- [x] A job takes the approval of its run whose environment is the environment of the job, with no regard to case:
   an approval of `Production` is the approval of a job of `production`.
-- [ ] A job with no environment, and a job whose environment no approval of its run names, takes no approval.
-- [ ] Two jobs of one run with different environments, for example two matrix jobs, each take the approval of their own
+- [x] A job with no environment, and a job whose environment no approval of its run names, takes no approval.
+- [x] Two jobs of one run with different environments, for example two matrix jobs, each take the approval of their own
   environment, and two jobs with one environment take the same approval.
-- [ ] A run with no approval gives no approval to any of its jobs.
+- [x] A run with no approval gives no approval to any of its jobs.
 
 **Affected Files/Modules:**
 - `internal/pipeline/approval.go` — new: the approval, the reviewer and the review

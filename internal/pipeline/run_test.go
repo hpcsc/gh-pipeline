@@ -273,6 +273,67 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("approval of a job", func(t *testing.T) {
+		t.Run("a job takes the approval of its run whose environment is the environment of the job, with no regard to case", func(t *testing.T) {
+			staging := pipeline.Approval{Environment: "staging", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}
+			production := pipeline.Approval{
+				Environment: "Production",
+				Reviewers:   []pipeline.Reviewer{{Name: "hubot"}, {Name: "release-managers", Team: true}},
+				Review:      &pipeline.Review{Approved: true, ReviewedBy: "hubot", Comment: "ship it", ReviewedAt: started.Add(4 * time.Minute)},
+			}
+			run := pipeline.Run{Approvals: []pipeline.Approval{staging, production}}
+
+			approval, ok := run.ApprovalOf(pipeline.Job{ID: 86201101, Name: "deploy", Status: "waiting", Environment: "production"})
+
+			require.True(t, ok)
+			require.Equal(t, production, approval)
+		})
+
+		t.Run("a job with no environment takes no approval", func(t *testing.T) {
+			run := pipeline.Run{Approvals: []pipeline.Approval{{Environment: "production"}}}
+
+			_, ok := run.ApprovalOf(pipeline.Job{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success"})
+
+			require.False(t, ok)
+		})
+
+		t.Run("a job whose environment no approval of its run names takes no approval", func(t *testing.T) {
+			run := pipeline.Run{Approvals: []pipeline.Approval{{Environment: "production"}}}
+
+			_, ok := run.ApprovalOf(pipeline.Job{ID: 86201101, Name: "deploy", Status: "waiting", Environment: "staging"})
+
+			require.False(t, ok)
+		})
+
+		t.Run("two jobs of one run with different environments each take the approval of their own environment, and two jobs with one environment take the same approval", func(t *testing.T) {
+			east := pipeline.Approval{Environment: "production-east", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}
+			west := pipeline.Approval{Environment: "production-west", Reviewers: []pipeline.Reviewer{{Name: "hubot"}}}
+			run := pipeline.Run{Approvals: []pipeline.Approval{east, west}}
+			jobs := []pipeline.Job{
+				{ID: 86201101, Name: "deploy (east)", Status: "waiting", Environment: "production-east", MatrixValues: "east"},
+				{ID: 86201102, Name: "deploy (west)", Status: "waiting", Environment: "production-west", MatrixValues: "west"},
+				{ID: 86201103, Name: "smoke (east)", Status: "waiting", Environment: "production-east", MatrixValues: "east"},
+			}
+
+			var approvals []pipeline.Approval
+			for _, job := range jobs {
+				approval, ok := run.ApprovalOf(job)
+				require.True(t, ok)
+				approvals = append(approvals, approval)
+			}
+
+			require.Equal(t, []pipeline.Approval{east, west, east}, approvals)
+		})
+
+		t.Run("a run with no approval gives no approval to any of its jobs", func(t *testing.T) {
+			run := pipeline.Run{}
+
+			_, ok := run.ApprovalOf(pipeline.Job{ID: 86201101, Name: "deploy", Status: "waiting", Environment: "production"})
+
+			require.False(t, ok)
+		})
+	})
+
 	t.Run("job groups", func(t *testing.T) {
 		t.Run("the jobs of one YAML key are one group in the order of the run, and each job with no YAML key is a group of its own, also two with one name", func(t *testing.T) {
 			test := &pipeline.YAMLJob{Key: "test", Name: "test"}

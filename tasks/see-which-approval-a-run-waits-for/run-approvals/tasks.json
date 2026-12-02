@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each job of a run the approval of its environment",
       "language": "Go",
       "testable": true,

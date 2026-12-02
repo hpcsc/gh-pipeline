@@ -33,6 +33,7 @@ type Run struct {
 	StartedAt         time.Time
 	EndedAt           time.Time
 	Jobs              []Job
+	Approvals         []Approval
 	UpstreamWorkflows []string
 	Rule              Rule
 	Downstream        []Run
@@ -135,4 +136,14 @@ func (r Run) UpstreamNotFound() bool {
 
 func (r Run) JobURL(job Job) string {
 	return r.URL + "/job/" + strconv.FormatInt(job.ID, 10)
+}
+
+func (r Run) ApprovalOf(job Job) (Approval, bool) {
+	environmentKey := Environment{Name: job.Environment}.nameKey()
+	for _, approval := range r.Approvals {
+		if approval.environmentKey() == environmentKey {
+			return approval, true
+		}
+	}
+	return Approval{}, false
 }
