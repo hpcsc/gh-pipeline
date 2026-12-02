@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Give the calls left and the reset of each installation at GET /metrics",
       "language": "Go",
       "testable": true,

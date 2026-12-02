@@ -14,13 +14,14 @@ var _ poll.Clients = (*clients)(nil)
 type clients struct {
 	setup        *setup
 	httpClient   http.Client
+	rateLimits   *github.RateLimits
 	byRepository map[github.Repository]*github.Client
 }
 
-func newClients(config Config, setup *setup, timeout time.Duration) *clients {
+func newClients(config Config, setup *setup, rateLimits *github.RateLimits, timeout time.Duration) *clients {
 	httpClient := *config.HTTPClient
 	httpClient.Timeout = timeout
-	return &clients{setup: setup, httpClient: httpClient, byRepository: map[github.Repository]*github.Client{}}
+	return &clients{setup: setup, httpClient: httpClient, rateLimits: rateLimits, byRepository: map[github.Repository]*github.Client{}}
 }
 
 func (c *clients) ForRepository(repository github.Repository) (*github.Client, error) {
@@ -31,7 +32,9 @@ func (c *clients) ForRepository(repository github.Repository) (*github.Client, e
 	if !ended {
 		return nil, errors.New("the setup of the GitHub App has not ended")
 	}
-	client, err := app.Client(&c.httpClient, repository)
+	withRateLimits := c.httpClient
+	withRateLimits.Transport = c.rateLimits.Transport(repository.InstallationID, c.httpClient.Transport)
+	client, err := app.Client(&withRateLimits, repository)
 	if err != nil {
 		return nil, err
 	}

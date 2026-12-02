@@ -7,11 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/stretchr/testify/require"
 )
@@ -181,6 +183,152 @@ gh_pipeline_failed_webhook_deliveries_total 0
 		})
 	})
 
+	t.Run("rate limits of the installations", func(t *testing.T) {
+		const remainingOfOctoOrg = `gh_pipeline_rate_limit_remaining{installation="52817394"}`
+
+		t.Run("after an answer with the headers of the rate limit to a read with the installation token, the answer gives its calls left and its reset in Unix seconds, each a gauge after its HELP and TYPE lines, with the ID of the installation as its label", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				board := runningBoardWithCommit(t, t.TempDir(), gitHubOfPaymentsWithRateLimit(4990, fakeClockStart.Add(time.Hour)), io.Discard)
+				time.Sleep(90 * time.Second)
+				synctest.Wait()
+
+				body := get(board, "/metrics").Body.String()
+
+				require.Contains(t, body, `# HELP gh_pipeline_rate_limit_remaining The calls that the rate limit of each installation has left until its reset, from the newest answer of GitHub.
+# TYPE gh_pipeline_rate_limit_remaining gauge
+gh_pipeline_rate_limit_remaining{installation="52817394"} 4990
+# HELP gh_pipeline_rate_limit_reset_timestamp_seconds The time when the rate limit of each installation resets, in Unix seconds, from the newest answer of GitHub.
+# TYPE gh_pipeline_rate_limit_reset_timestamp_seconds gauge
+gh_pipeline_rate_limit_reset_timestamp_seconds{installation="52817394"} 946688400
+`)
+			})
+		})
+
+		t.Run("after its reset, an installation keeps the calls left and the reset of its newest answer while no newer answer gives the headers", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().answerWithHeader(
+					"GET https://api.github.com/repos/octo-org/payments Bearer "+tokenOfOctoOrg, http.StatusOK,
+					`{"id":718302541,"full_name":"octo-org/payments","default_branch":"main"}`,
+					http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4980"}, "X-Ratelimit-Reset": {"946684860"}},
+				)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				time.Sleep(3 * time.Minute)
+				synctest.Wait()
+
+				body := get(board, "/metrics").Body.String()
+
+				require.NotZero(t, gitHub.rateLimitReads())
+				require.Equal(t, []string{"4980", "946684860"}, []string{metricOf(t, body, remainingOfOctoOrg), metricOf(t, body, `gh_pipeline_rate_limit_reset_timestamp_seconds{installation="52817394"}`)})
+			})
+		})
+
+		for _, job := range []struct {
+			name  string
+			board func(t *testing.T) *server.Server
+		}{
+			{name: "the backfill", board: func(t *testing.T) *server.Server {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().answerWithHeader(
+					"GET https://api.github.com/repos/octo-org/payments Bearer "+tokenOfOctoOrg, http.StatusOK,
+					`{"id":718302541,"full_name":"octo-org/payments","default_branch":"main"}`,
+					http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4980"}, "X-Ratelimit-Reset": {"946688400"}},
+				)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				run(t, board)
+				return board
+			}},
+			{name: "the worker", board: func(t *testing.T) *server.Server {
+				gitHub := gitHubOfPayments().answerWithHeader(
+					jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusOK, `{"total_count":0,"jobs":[]}`,
+					http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4980"}, "X-Ratelimit-Reset": {"946688400"}},
+				)
+				board := runningBoardWithCommit(t, t.TempDir(), gitHub, io.Discard)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", time.Now().Add(-time.Hour))
+				return board
+			}},
+			{name: "the poll", board: func(t *testing.T) *server.Server {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().
+					answerWithHeader(newestCommitRequest(paymentsOfOctoOrg, tokenOfOctoOrg), http.StatusOK, addRetryToPayments.SHA,
+						http.Header{"Etag": {`"` + addRetryToPayments.SHA + `"`}, "X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4980"}, "X-Ratelimit-Reset": {"946688400"}}).
+					answerPolledPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"open-1"`).
+					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`).
+					answerRunsInProgress(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"in-progress-1"`).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg)
+				board := pollingBoard(t, dataFolder, gitHub.httpClient(), io.Discard)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				return board
+			}},
+		} {
+			t.Run("the read of "+job.name+" gives the rate limit of the installation of its repository", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					board := job.board(t)
+					synctest.Wait()
+
+					require.Equal(t, "4980", metricOf(t, get(board, "/metrics").Body.String(), remainingOfOctoOrg))
+				})
+			})
+		}
+
+		t.Run("two installations give the lines of each, in the order of their IDs", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				dotfilesOfOctocat := github.Repository{ID: 802144967, InstallationID: 49120386, Owner: "octocat", Name: "dotfiles"}
+				const tokenOfOctocat = "ghs_29D4f61B3a8c7E5d9F0b2A4c6E8d0F1a3B5c"
+				gitHub := gitHubOfPayments().
+					answerInstallationToken(49120386, tokenOfOctocat).
+					answerWithHeader("GET https://api.github.com/repos/octo-org/payments Bearer "+tokenOfOctoOrg, http.StatusOK,
+						`{"id":718302541,"full_name":"octo-org/payments","default_branch":"main"}`,
+						http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4980"}, "X-Ratelimit-Reset": {"946688400"}}).
+					answerWithHeader("GET https://api.github.com/repos/octocat/dotfiles Bearer "+tokenOfOctocat, http.StatusOK,
+						`{"id":802144967,"full_name":"octocat/dotfiles","default_branch":"main"}`,
+						http.Header{"X-Ratelimit-Limit": {"15000"}, "X-Ratelimit-Remaining": {"14200"}, "X-Ratelimit-Reset": {"946686600"}})
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
+				opened := storeIn(t, dataFolder)
+				installRepositories(t, opened, paymentsOfOctoOrg)
+				installRepositories(t, opened, dotfilesOfOctocat)
+				run(t, board)
+				synctest.Wait()
+
+				body := get(board, "/metrics").Body.String()
+
+				require.Contains(t, body, `# TYPE gh_pipeline_rate_limit_remaining gauge
+gh_pipeline_rate_limit_remaining{installation="49120386"} 14200
+gh_pipeline_rate_limit_remaining{installation="52817394"} 4980
+`)
+				require.Contains(t, body, `# TYPE gh_pipeline_rate_limit_reset_timestamp_seconds gauge
+gh_pipeline_rate_limit_reset_timestamp_seconds{installation="49120386"} 946686600
+gh_pipeline_rate_limit_reset_timestamp_seconds{installation="52817394"} 946688400
+`)
+			})
+		})
+
+		t.Run("an installation that no answer gave has no line, also after the answer to the request for its installation token, which the App signs itself", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := gitHubOfPayments().answerWithHeader(
+					"POST https://api.github.com/app/installations/52817394/access_tokens signed by the App", http.StatusCreated,
+					mustJSON(map[string]any{"token": tokenOfOctoOrg, "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}),
+					http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4999"}, "X-Ratelimit-Reset": {"946688400"}},
+				)
+				board := runningBoardWithCommit(t, t.TempDir(), gitHub, io.Discard)
+				time.Sleep(90 * time.Second)
+				synctest.Wait()
+
+				body := get(board, "/metrics").Body.String()
+
+				require.Contains(t, gitHub.requests(), "POST https://api.github.com/app/installations/52817394/access_tokens")
+				require.NotZero(t, gitHub.rateLimitReads())
+				require.NotContains(t, body, "gh_pipeline_rate_limit")
+				require.Contains(t, body, "gh_pipeline_failed_reads_total 0")
+			})
+		})
+	})
+
 	t.Run("local mode", func(t *testing.T) {
 		t.Run("in the local mode, /metrics answers 200 at a loopback host", func(t *testing.T) {
 			board := localBoardOfLogin(t, t.TempDir(), gitHubOfLocalPayments(), &ghLogin{token: tokenOfTheSession}, io.Discard)
@@ -192,31 +340,32 @@ gh_pipeline_failed_webhook_deliveries_total 0
 	})
 
 	t.Run("side effects", func(t *testing.T) {
-		t.Run("with a GitHub App, the answer holds no repository name, no token and no data of a commit", func(t *testing.T) {
+		t.Run("with a GitHub App, the answer holds no repository name, no account, no token and no data of a commit, also with the lines of a rate limit", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				board := runningBoardWithCommit(t, t.TempDir(), gitHubOfPayments(), io.Discard)
+				board := runningBoardWithCommit(t, t.TempDir(), gitHubOfPaymentsWithRateLimit(4990, fakeClockStart.Add(time.Hour)), io.Discard)
 				time.Sleep(90 * time.Second)
 				synctest.Wait()
 
 				body := get(board, "/metrics").Body.String()
 
-				for _, private := range []string{"octo-org", "payments", tokenOfOctoOrg, addRetryToPayments.SHA, addRetryToPayments.Subject} {
+				for _, private := range []string{"octo-org", "payments", "octocat", tokenOfOctoOrg, addRetryToPayments.SHA, addRetryToPayments.Subject} {
 					require.NotContains(t, body, private)
 				}
 				require.Contains(t, body, "gh_pipeline_failed_reads_total 0")
+				require.Contains(t, body, `gh_pipeline_rate_limit_remaining{installation="52817394"} 4990`)
 			})
 		})
 
-		t.Run("a GET of /metrics makes no call to GitHub: the requests, the reads of the rate limit and the webhook requests of the fake GitHub do not grow", func(t *testing.T) {
+		t.Run("a GET of /metrics makes no call to GitHub, also with the lines of a rate limit: the requests, the reads of the rate limit and the webhook requests of the fake GitHub do not grow", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				gitHub := gitHubOfPayments()
+				gitHub := gitHubOfPaymentsWithRateLimit(4990, fakeClockStart.Add(time.Hour))
 				board := runningBoardWithCommit(t, t.TempDir(), gitHub, io.Discard)
 				time.Sleep(90 * time.Second)
 				synctest.Wait()
 				requests, rateLimitReads, webhookRequests := len(gitHub.requests()), len(gitHub.rateLimitReads()), len(gitHub.webhookRequests())
 
 				for range 3 {
-					require.Equal(t, http.StatusOK, get(board, "/metrics").Code)
+					require.Contains(t, get(board, "/metrics").Body.String(), `gh_pipeline_rate_limit_remaining{installation="52817394"} 4990`)
 				}
 
 				require.Equal(t, []int{requests, rateLimitReads, webhookRequests}, []int{len(gitHub.requests()), len(gitHub.rateLimitReads()), len(gitHub.webhookRequests())})
@@ -224,6 +373,15 @@ gh_pipeline_failed_webhook_deliveries_total 0
 			})
 		})
 	})
+}
+
+func gitHubOfPaymentsWithRateLimit(remaining int, reset time.Time) *fakeGitHub {
+	core := map[string]any{"limit": 5000, "used": 5000 - remaining, "remaining": remaining, "reset": reset.Unix(), "resource": "core"}
+	return gitHubOfPayments().answerWithHeader(
+		rateLimitRequest+" Bearer "+tokenOfOctoOrg, http.StatusOK,
+		mustJSON(map[string]any{"resources": map[string]any{"core": core}, "rate": core}),
+		http.Header{"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {strconv.Itoa(remaining)}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)}},
+	)
 }
 
 func metricOf(t *testing.T, body, name string) string {

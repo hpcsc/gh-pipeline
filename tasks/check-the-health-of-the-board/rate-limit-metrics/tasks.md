@@ -136,15 +136,15 @@ installation, and the metrics give, for each installation that an answer gave, `
 `gh_pipeline_rate_limit_reset_timestamp_seconds` with the label `installation`.
 
 **Acceptance Criteria:**
-- [ ] The reads of the backfill, the worker, the poll and the connection check go through the record, each for the
+- [x] The reads of the backfill, the worker, the poll and the connection check go through the record, each for the
   installation of its repository.
-- [ ] After an answer with the headers to a read with the installation token of 52817394, the metrics give the calls
+- [x] After an answer with the headers to a read with the installation token of 52817394, the metrics give the calls
   left and the reset in Unix seconds of that answer, each line a gauge with its `# HELP` and `# TYPE` lines and the
   label `installation="52817394"`.
-- [ ] Two installations give the lines of each, in the order of their IDs.
-- [ ] An installation that no answer gave has no line. The answer to the request for its installation token does not
+- [x] Two installations give the lines of each, in the order of their IDs.
+- [x] An installation that no answer gave has no line. The answer to the request for its installation token does not
   change its lines.
-- [ ] The lines name no repository, no account and no token, and the read of the metrics makes no call to GitHub: the
+- [x] The lines name no repository, no account and no token, and the read of the metrics makes no call to GitHub: the
   requests, the reads of the rate limit and the webhook requests of the fake GitHub do not grow.
 
 **Affected Files/Modules:**
