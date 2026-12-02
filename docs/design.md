@@ -451,18 +451,18 @@ only the repositories that the token of that person can read.
 
 ### The Note of Failed Reads
 
-The board records the outcome of each read that its backfill, its worker and its poll make from GitHub. The record,
-`github.Reads`, gives a transport for the HTTP client of these jobs, and sorts each answer that comes through that
-transport into one of three outcomes:
+The board records the outcome of each read that its backfill, its worker, its poll and its read of the rate limit make
+from GitHub. The record, `github.Reads`, gives a transport for the HTTP client of these jobs, and sorts each answer
+that comes through that transport into one of three outcomes:
 
 - A success: a status below 400, or 404, 409 or 422. GitHub gives 404, 409 and 422 for a branch, a commit or a
   repository that it does not hold, so GitHub answered.
 - A failure: no answer, also at the end of the timeout of the read, or a status of 500 or above.
 - Neither: any other status, and a read that the board cancels.
 
-While the newest success or failure is a failure, each page of a repository shows a note with the time of the last
-success. Each start and each end of that state sends an update to each open page of each repository, as the message
-of a problem with the token of `gh` does.
+While the newest success or failure is a failure, or while a rate limit stops the reads, each page of a repository
+shows a note with the time of the last success. Each start and each end of that state, and each new time of a refusal,
+sends an update to each open page of each repository, as the message of a problem with the token of `gh` does.
 
 - The transport of the record sits under the token transports and under the stop of the local mode at one half of the
   rate limit. So a missing token and a refusal of that stop never reach it. A refused token reaches it as an answer of
@@ -473,10 +473,23 @@ of a problem with the token of `gh` does.
   of the App says nothing about the data of a repository.
 - The board has one record for all its repositories, because their reads go to one API host, with one App or one
   token.
-- The record keeps two times and a flag in the memory of the board, and nothing in the store. After a start, the note
-  gives the time of the start until a read succeeds.
-- The record changes only when a job reads GitHub. With webhooks, the board reads only when a delivery or a backfill
-  needs it, so a board with webhooks that gets no delivery shows no note while GitHub gives no answer.
+- The record keeps its times, a flag and a refusal in the memory of the board, and nothing in the store. After a start,
+  the note gives the time of the start until a read succeeds.
+- With webhooks, the board reads only when a delivery or a backfill needs it. So `connectionChecker`, a job in its own
+  `schedule.Loop`, reads `GET /rate_limit` one minute after the newest read that succeeded or failed, counted from the
+  start, with the client of the first repository of the store and through the transport of the record. GitHub counts
+  that read against no limit. The loop takes its wait from the time of the newest read, so a board whose poll reads
+  every 15 seconds makes no such read, and a board with webhooks and no delivery shows and ends the note within 2
+  minutes.
+- That read is also where the board learns of a refusal of the rate limit. GitHub refuses a read of the data with 403 or
+  429, and go-github then refuses the later requests of the same client before its transport, so the record sees few of
+  those refusals and they change nothing. The job records the refusal with `Reads.RecordRefusal` when the stop of the
+  local mode refuses its read, or when the rate limit that it reads has no calls left above the share that the board
+  leaves unused: none with webhooks, one fifth in the poll mode and one half in the local mode, the shares of the pace
+  of the poll and of the stop of the local mode. The refusal holds until its time, also through successful reads before
+  it, and the note gives that time. The job makes no read before that time, so its reads of the rate limit, which hold
+  no data, do not move the time of the data in the note. With a GitHub App, the job reads the rate limit of the
+  installation of the first repository only, so a used-up limit of another installation shows no note.
 
 ## The Board
 

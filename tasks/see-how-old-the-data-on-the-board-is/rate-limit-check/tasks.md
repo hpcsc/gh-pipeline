@@ -268,19 +268,19 @@ reads has no calls left above the share that the board leaves unused: none with 
 stop by a rate limit.
 
 **Acceptance Criteria:**
-- [ ] The section of `docs/server.md` on the note of failed reads says that one minute after the newest read that
+- [x] The section of `docs/server.md` on the note of failed reads says that one minute after the newest read that
   succeeded or failed, counted from the start, the board reads the rate limit of GitHub with the client of the first
   repository of the store, a read that GitHub counts against no limit, so the note shows and goes within 2 minutes also
   with webhooks and no delivery. Its sentences that say that the note changes only at a read of the backfill, the
   worker or the poll, and that a refusal of a rate limit shows no note, say the rules of this change.
-- [ ] The same section gives the words of a stop, the shares at which the note shows a stop (none left with webhooks,
+- [x] The same section gives the words of a stop, the shares at which the note shows a stop (none left with webhooks,
   one fifth in the poll mode, one half in the local mode), that the stop holds until its time, and that the secondary
   rate limit of GitHub shows no note.
-- [ ] "The Calls to GitHub" (`docs/server.md:2604-2833`) names the read of the rate limit after each minute with no
+- [x] "The Calls to GitHub" (`docs/server.md:2604-2833`) names the read of the rate limit after each minute with no
   other read, which costs no call, and the installation token that its job asks for each hour with a GitHub App.
-- [ ] "The Reads of the Local Mode" (`docs/server.md:181-231`) and "The Wait Between Two Passes"
+- [x] "The Reads of the Local Mode" (`docs/server.md:181-231`) and "The Wait Between Two Passes"
   (`docs/server.md:2246-2322`) say that the pages show the note of a stop while the board waits for the reset.
-- [ ] The subsection of `docs/design.md` on the note, at the end of "The Server", names the read of the rate limit and
+- [x] The subsection of `docs/design.md` on the note, at the end of "The Server", names the read of the rate limit and
   the stop, and no other section changes.
 
 **Affected Files/Modules:**

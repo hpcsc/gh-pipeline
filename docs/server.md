@@ -192,6 +192,9 @@ After the start, the board reads each repository of the local mode with the toke
   deployment that has not ended and a new count of the commits behind after a push to the branch of a live deployment
   show on an open page within 60 seconds after GitHub records them, while a pass ends within 44 seconds and the poll waits 15 seconds
   between two passes.
+- The board reads the rate limit of the token one minute after its newest read that succeeded or failed, as
+  [The Note of Failed Reads](#the-note-of-failed-reads) tells. While the poll reads every 15 seconds, it makes no such
+  read. The request has a timeout of 10 seconds.
 
 The token of a person has a rate limit of 5,000 calls each hour, and the other `gh` commands of that person use the
 same limit. So the board leaves one half of the limit of the token unused, in two ways:
@@ -227,7 +230,9 @@ A GitHub Enterprise Server with no rate limit answers `GET /rate_limit` with an 
 cannot read the rate limit of the token, and waits 15 seconds between two passes, as
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells.
 
-No page shows the rate limit or the wait of the poll: the log does.
+No page shows the calls left or the wait of the poll: the log does. While the stop holds, the pages show the note of a
+refusal of the rate limit with the time of the reset, because the stop also refuses the read of the rate limit that the
+board makes after each minute with no other read, as [The Note of Failed Reads](#the-note-of-failed-reads) tells.
 
 #### The Token of the Local Mode
 
@@ -1087,8 +1092,9 @@ update. The environments page fetches its own address and changes its own parts,
   changed answer of the jobs of a run sends an update when a job of it is not in the store at the same state.
 - In the local mode, each change of the message of a problem with the token of `gh` sends an update to each open
   page of each repository, as [The Token of the Local Mode](#the-token-of-the-local-mode) tells.
-- In each mode, each start and each end of the note of failed reads sends an update to each open page of each
-  repository, as [The Note of Failed Reads](#the-note-of-failed-reads) tells.
+- In each mode, each start and each end of the note of failed reads, and each start, end and new time of a refusal of
+  the rate limit, sends an update to each open page of each repository, as
+  [The Note of Failed Reads](#the-note-of-failed-reads) tells.
 
 The page reads the updates from the stream `/repositories/{owner}/{name}/updates`, as server-sent events:
 
@@ -1114,38 +1120,44 @@ connection from the board to GitHub, as [The Note of Failed Reads](#the-note-of-
 
 ### The Note of Failed Reads
 
-While the newest read of the board from GitHub failed, the page of each repository, the page of each commit and the
-environments page of each repository show a note above their data. The note says that the board cannot reach GitHub,
-and gives the time of the last read that succeeded:
+While the newest read of the board from GitHub failed, or while a rate limit stops the reads of the board, the page of
+each repository, the page of each commit and the environments page of each repository show a note above their data.
+The note says that the board cannot reach GitHub, or that a rate limit stops its reads until a time, and gives the time
+of the last read that succeeded:
 
 | Case | The note |
 | --- | --- |
 | A read succeeded after the start of the board | `The board cannot reach GitHub. The data is from 2026-12-02 14:05 UTC.` |
 | No read succeeded after the start of the board | `The board cannot reach GitHub. The data is from before the start of the board at 2026-12-02 09:00 UTC.` |
+| A rate limit stops the reads | `A rate limit stops the reads of the board from GitHub until 2026-12-02 15:00 UTC. The data is from 2026-12-02 14:05 UTC.` |
+| A rate limit stops the reads, and no read succeeded after the start of the board | `A rate limit stops the reads of the board from GitHub until 2026-12-02 10:00 UTC. The data is from before the start of the board at 2026-12-02 09:00 UTC.` |
 
-The time shows in the time zone of the viewer, and in UTC in a browser that runs no script, as the other times of the
+Each time shows in the time zone of the viewer, and in UTC in a browser that runs no script, as the other times of the
 board do. A page with a message, for example the page of a commit that the store does not hold, shows the note too.
 The list of repositories `/` shows no note, because it follows no updates. The board has one note for all its
 repositories, from the reads of all of them.
 
-The note follows the reads of the data of the repositories, which three jobs make:
+The note follows the reads of the data of the repositories, which three jobs make, and a read of the rate limit:
 
 - The backfill, in each mode, also the backfill of a branch.
 - The worker, with webhooks and in the poll mode.
 - The poll, in the poll mode and in the local mode.
+- The read of the rate limit after each minute with no other read, in each mode, below.
 
 With a GitHub App, the request of these jobs for an installation token is a read too. The other reads of the board do
 not change the note, and each keeps its own message or log line: the reads of the setup, of the sign-in, of the list of
 the repositories of each viewer, of the installations in the poll mode, and of the passes that ask GitHub to send a
 failed delivery again.
 
-Each read of the backfill, the worker or the poll has one of three outcomes:
+Each of these reads has one of three outcomes:
 
 | Outcome | The answer | The note |
 | --- | --- | --- |
 | Success | A status below 400, 304 too, or 404, 409 or 422, which GitHub gives for a branch, a commit or a repository that it does not hold | Goes. The time of the read becomes the time of the last successful read. |
 | Failure | No answer, for example a connection that fails or the end of the timeout of the read: 10 seconds, and 30 seconds for the backfill. Or a status of 500 or above. | Shows. |
-| Neither | 401, 403, 429 or another status from 400 to 499. A read that the board cancels, for example at a stop. A read that the stop at one half of the rate limit of the local mode refuses before GitHub gets it. | Changes nothing, and the time of the last successful read stays. |
+| Neither | 401, 403, 429 or another status from 400 to 499. A read that the board cancels, for example at a stop. A read of the data that the stop at one half of the rate limit of the local mode refuses before GitHub gets it. | Changes nothing, and the time of the last successful read stays. |
+
+When that stop refuses the read of the rate limit, the board records the refusal, as below.
 
 So the note shows at the first failed read and goes at the next successful read. Each start and each end of the note
 sends an update to each open page of each repository, so the note shows and goes with no reload, as
@@ -1155,24 +1167,60 @@ API, the note shows at each failed read and goes at each successful one.
 
 In the poll mode and in the local mode, the next pass of the poll shows the note, and the next pass with a successful
 read ends it. A read with no answer fails at its timeout of 10 seconds, so an open page shows the note within 2 minutes
-after GitHub stops answering, unless the rate limit asks the poll for a longer wait, as
-[The Wait Between Two Passes](#the-wait-between-two-passes) tells. The note changes only at a read of the backfill, the
-worker or the poll. With webhooks, the board reads GitHub only when a delivery or a backfill needs it. So a board with
-webhooks that gets no delivery shows no note while GitHub gives no answer, and a note that one failed read showed stays
-until the next read of the board.
+after GitHub stops answering.
 
-A refusal of a rate limit shows no note: GitHub refuses with 403 or 429, and the stop of the local mode at one half of
-the rate limit refuses the read before GitHub gets it. A refused token shows its own message and no note, as
-[The Token of the Local Mode](#the-token-of-the-local-mode) tells.
+One minute after the newest read that succeeded or failed, counted from the start of the board, the board reads the rate
+limit of GitHub, `GET /rate_limit`, a read that GitHub counts against no limit. It reads with the client of the first
+repository of the store, by owner and name: with an installation token of the App, or in the local mode with the token
+of `gh`. The outcome of this read counts as the outcome of any other read. So the note shows and goes within 2 minutes,
+one minute and the timeout of 10 seconds of the read, also when the board makes no other read: with webhooks and no
+delivery, or while the rate limit asks the poll for a wait of more than a minute, as
+[The Wait Between Two Passes](#the-wait-between-two-passes) tells. A board whose poll reads every 15 seconds makes no
+such read. A board with no repository in the store reads nothing, and so does a board whose setup of the App has not
+ended. When the store cannot give its repositories, the log says so, and the board tries again a minute later:
+
+```
+level=ERROR msg="the board cannot read the repositories of the store to check its connection to GitHub, and tries again in a minute" error="the server cannot read the repositories of the store: SQL logic error: no such table: repositories (1)"
+```
+
+The read of the rate limit is also where the board learns that a rate limit stops its reads. The note then says so, and
+gives the time when the reads start again: the reset of the limit. The board records a refusal of the rate limit in two
+cases:
+
+- In the local mode, the stop at one half of the rate limit of the token refuses the read of the rate limit, as
+  [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
+- The rate limit that the read gives has no calls left above the share of the limit that the board leaves unused. With
+  webhooks, the board leaves no share unused, so the note shows when no call is left. In the poll mode, the share is one
+  fifth, so the note shows while the poll waits for the reset, as
+  [The Wait Between Two Passes](#the-wait-between-two-passes) tells. In the local mode, the share is one half.
+
+With a GitHub App, the board reads the rate limit of one installation only: the installation of the first repository of
+the store, by owner and name. So when the App has more than one installation, a used-up limit of another installation
+shows no note.
+
+The refusal holds until its time, also through successful reads before that time, for example of the backfill, which no
+share stops with a GitHub App. Such a read moves the time of the data in the note. The board makes no read of the rate
+limit before that time, so its own reads do not move the time in the note. At that time, the board reads the rate limit
+again. The first successful read at or after the time ends the note, also when that time passed a minute before. A
+failed read after the time shows the note of failed reads with no refusal. A later reset moves the time in the note.
+Each start and each end of a refusal, and each new time of a refusal, sends an update to each open page of each
+repository.
+
+An answer of 403 or 429 to a read of the data still changes nothing: the board learns of a refusal of the rate limit
+only from the read of the rate limit. The secondary rate limit of GitHub, which refuses reads for about a minute, shows
+no note, because the read of the rate limit does not see it. A GitHub Enterprise Server with no rate limit answers the
+read of the rate limit with 404, which is a successful read: it ends the note and records no refusal. A refused token
+shows its own message and no note, as [The Token of the Local Mode](#the-token-of-the-local-mode) tells.
 
 While the note shows, the runs and the jobs on each page keep the state of the last successful read. The store keeps
 what the reads gave before, so the board shows no run as failed and no run as gone, and the run time of a run in
 progress keeps its count up. A backfill that a failed read stopped starts again within the hour, as
 [A Backfill That Stops](#a-backfill-that-stops) tells, also when the reads succeed again before then.
 
-The board keeps the time of the last successful read in its memory. After a start, the note has no time of a
-successful read until a read succeeds, and it gives the time of the start. The board writes no log line when the note
-starts or ends. Each job keeps its own log line of a failed read.
+The board keeps the time of the last successful read and the refusal in its memory. After a start, the note has no time
+of a successful read until a read succeeds, and it gives the time of the start. The board writes no log line when the
+note or a refusal starts or ends. Each job keeps its own log line of a failed read, and the read of the rate limit
+writes none.
 
 The note of a lost connection says "The board lost the connection to this page and connects again". It tells that the
 browser cannot reach the board. The note of failed reads names GitHub, and tells that the board cannot reach GitHub.
@@ -2386,6 +2434,12 @@ level=WARN msg="GitHub refused a read of the poll because an installation used u
 level=WARN msg="a rate limit of the token refused a read of the poll, and the poll reads no repository until the time of the refusal" host=github.com repository=octo-org/payments until=2026-11-28T10:00:00.000+11:00 error="the token used up a rate limit of GitHub, which resets at 10:00:00 AEDT"
 ```
 
+While the poll waits for the reset because no call is left above the unused share, the pages show the note of a
+refusal with the time of the reset within 2 minutes: the read of the rate limit after each minute with no other read
+finds the refusal, as [The Note of Failed Reads](#the-note-of-failed-reads) tells. With a GitHub App, this holds only
+for the installation of the first repository of the store. In the local mode, the stop at one half of the limit
+refuses that read, and the note shows in the same way. A refusal for a secondary limit shows no note.
+
 With a GitHub App, the backfill and the reads of the installations do not wait for the poll. The backfill of many
 repositories at the first start can use up the limit of an installation, as it can with webhooks, and the poll then
 waits for the reset. In the local mode, the stop at one half of the limit holds the backfill too, so the backfill and
@@ -2908,6 +2962,12 @@ In the local mode, the poll leaves one half of the limit of the token unused. Fo
 repositories whose passes each count 25 calls, at the start of an hour with all 5,000 calls of the limit left. 2,500
 calls are above one half of the limit, so the first wait is about 60 minutes × 25 ÷ 2,500, about 36 seconds, and the
 poll counts at most 2,500 calls in the hour. With fewer calls left at the start of the hour, it counts fewer.
+
+In each mode, the read of the rate limit one minute after the newest read that succeeded or failed costs no call,
+because GitHub counts no call for `GET /rate_limit`, as [The Note of Failed Reads](#the-note-of-failed-reads) tells. A
+board whose poll reads every 15 seconds makes no such read. With a GitHub App, the job of that read keeps its own
+installation token for the first repository of the store, so it asks GitHub for 1 installation token each hour while it
+reads.
 
 The rate limit of an installation is at least 5,000 calls each hour, and GitHub gives more to an installation on an
 organization with many repositories or users. All the repositories of one installation share its limit, so a team
