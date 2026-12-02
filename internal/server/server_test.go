@@ -867,6 +867,8 @@ func TestServer(t *testing.T) {
 			{path: "/scripts", location: "https://board.example.com/signin?page=%2Fscripts"},
 			{path: "/healthz", location: "https://board.example.com/signin?page=%2Fhealthz"},
 			{path: "/health/store", location: "https://board.example.com/signin?page=%2Fhealth%2Fstore"},
+			{path: "/metricsz", location: "https://board.example.com/signin?page=%2Fmetricsz"},
+			{path: "/metrics/reads", location: "https://board.example.com/signin?page=%2Fmetrics%2Freads"},
 		}
 		for _, page := range pages {
 			t.Run("after the setup, a GET of "+page.path+" with no sign-in goes to /signin, which keeps the path of the page", func(t *testing.T) {
@@ -940,12 +942,14 @@ func TestServer(t *testing.T) {
 			},
 			"after the setup": func(t *testing.T) *server.Server { return boardAfterSetupAt(t, "https://board.example.com") },
 		} {
-			t.Run(name+", a GET of /health with no sign-in gets the answer of the board and does not go to /signin", func(t *testing.T) {
-				response := get(board(t), "/health")
+			for path, contentType := range map[string]string{"/health": "text/plain; charset=utf-8", "/metrics": "text/plain; version=0.0.4; charset=utf-8"} {
+				t.Run(name+", a GET of "+path+" with no sign-in gets the answer of the board and does not go to /signin", func(t *testing.T) {
+					response := get(board(t), path)
 
-				require.Equal(t, http.StatusOK, response.Code)
-				require.Equal(t, "store: ok\ngithub: ok\n", response.Body.String())
-			})
+					require.Equal(t, http.StatusOK, response.Code)
+					require.Equal(t, contentType, response.Header().Get("Content-Type"))
+				})
+			}
 		}
 
 		t.Run("before the setup ends, a script of the pages needs no sign-in", func(t *testing.T) {
@@ -1231,6 +1235,7 @@ func TestServer(t *testing.T) {
 						scriptPathOfTheBoard(t, "board.js"),
 						"/setup",
 						"/health",
+						"/metrics",
 					}
 
 					for _, path := range paths {

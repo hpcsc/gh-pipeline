@@ -30,6 +30,8 @@ const (
 	gitHubCallTimeout         = shutdownGrace / 2
 	healthPath                = "/health"
 	healthRoute               = "GET " + healthPath
+	metricsPath               = "/metrics"
+	metricsRoute              = "GET " + metricsPath
 	contentPolicy             = "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
@@ -154,6 +156,7 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	backfiller := newBackfiller(config, setup.ended, newClients(recordingConfig, setup, backfillCallTimeout), s.store, s.updates)
 	s.handleViews(s.signIns, publicAddress, "github.com", setup.installAddress, backfiller, reads.Problem)
 	s.routes.HandleFunc(healthRoute, newHealth(s.store, reads).answer)
+	s.routes.HandleFunc(metricsRoute, newMetrics(reads).answer)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
@@ -220,6 +223,7 @@ func newInLocalMode(config Config) (*Server, error) {
 	backfiller = newBackfiller(config, alwaysReady, newSessionClients(recordingConfig, session, rateLimitStop, backfillCallTimeout), s.store, s.updates)
 	s.handleViews(viewer, &url.URL{Path: "/"}, config.Host, nil, backfiller, reads.Problem)
 	s.routes.HandleFunc(healthRoute, newHealth(s.store, reads).answer)
+	s.routes.HandleFunc(metricsRoute, newMetrics(reads).answer)
 	clients := newSessionClients(recordingConfig, session, rateLimitStop, gitHubCallTimeout)
 	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfTheLocalMode)
 	s.jobs = []func(context.Context){
@@ -346,7 +350,7 @@ func (s *Server) askToSignIn(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) needsSignIn(r *http.Request) bool {
 	switch {
-	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done" || r.URL.Path == "/webhooks" || r.URL.Path == healthPath || strings.HasPrefix(r.URL.Path, view.AssetsPath):
+	case r.URL.Path == "/signin" || r.URL.Path == "/signin/done" || r.URL.Path == "/webhooks" || r.URL.Path == healthPath || r.URL.Path == metricsPath || strings.HasPrefix(r.URL.Path, view.AssetsPath):
 		return false
 	case r.URL.Path == "/setup" || strings.HasPrefix(r.URL.Path, "/setup/"):
 		_, ended := s.setup.gitHubApp()

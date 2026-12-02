@@ -55,7 +55,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Give the time since the last successful read and the count of failed reads at GET /metrics",
       "language": "Go",
       "testable": true,

@@ -208,16 +208,16 @@ successful read from GitHub and the number of its failed reads since the start. 
 and after the setup, and makes no call to GitHub.
 
 **Acceptance Criteria:**
-- [ ] The answer is `200` with the content type of the text format of Prometheus, version 0.0.4, and each line of a
+- [x] The answer is `200` with the content type of the text format of Prometheus, version 0.0.4, and each line of a
   number follows its `# HELP` and `# TYPE` lines.
-- [ ] `gh_pipeline_time_since_last_successful_read_seconds` is a gauge: the whole seconds since the newest successful
+- [x] `gh_pipeline_time_since_last_successful_read_seconds` is a gauge: the whole seconds since the newest successful
   read, or since the start of the board while no read succeeded.
-- [ ] `gh_pipeline_failed_reads_total` is a counter: the number of failed reads since the start of the board, 0 after a
+- [x] `gh_pipeline_failed_reads_total` is a counter: the number of failed reads since the start of the board, 0 after a
   start.
-- [ ] With a GitHub App, a `GET /metrics` with no sign-in gets the answer, before the setup ends and after it. A path
+- [x] With a GitHub App, a `GET /metrics` with no sign-in gets the answer, before the setup ends and after it. A path
   that only starts with `/metrics` still needs a sign-in. In the local mode, `/metrics` answers at a loopback host, and
   403 at another host.
-- [ ] The answer holds no repository name, no token and no data of a commit, and makes no call to GitHub: the
+- [x] The answer holds no repository name, no token and no data of a commit, and makes no call to GitHub: the
   requests, the reads of the rate limit and the webhook requests of the fake GitHub do not grow.
 
 **Affected Files/Modules:**
