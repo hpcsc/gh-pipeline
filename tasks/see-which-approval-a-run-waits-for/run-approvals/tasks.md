@@ -193,21 +193,22 @@ for a run that it kept. The tables take the next version.
 - [x] A keep of approvals for a run that the store holds at that attempt keeps them, and the runs of the commit give
   them back, each with its environment, its reviewers in their order, each team still a team, and its review with its
   comment and its time.
-- [x] A keep replaces the approval of each environment that it names, with no regard to case, and an approval of the
-  attempt that it does not name stays as it was. An approval with a review and no reviewer keeps the reviewers that the
-  store held for its environment.
+- [x] A keep holds one whole read of the attempt, with no regard to case: an environment that the read lists as pending
+  takes the reviewers of the read, is pending, and keeps the review that the store held; an environment that a review
+  names takes the review, is no longer pending, and keeps the reviewers that the store held when the review gives
+  none; an environment that the read does not name keeps its reviewers and its review, and is no longer pending.
 - [x] A keep of approvals for a run that the store does not hold, or holds at another attempt, keeps nothing.
 - [x] A newer attempt of a run removes the approvals of the earlier attempt. A run that leaves the store takes its
   approvals with it: the deletion of old runs, a commit that leaves, and a repository that leaves.
-- [x] An attempt of a run waits for its approvals to be read when it holds a job in the status `waiting` and no
-  approval with no review. The store tells this for a run that it holds when the keeper asks, so a new run that the
-  store kept with a job in the status `waiting` tells to read, and a run with no such job, or whose approval with no
-  review the store holds, tells no read.
+- [x] An attempt of a run must read its approvals when it holds a job in the status `waiting` and no pending
+  environment, or holds a pending environment and no job in the status `waiting`. The store tells this for an attempt
+  that it holds when the keeper asks, so a new run that the store kept with a job in the status `waiting` tells to
+  read, and a run whose waiting job has a pending environment tells no read.
 - [x] The keep of a job gives the repository and the commit of its run, and tells to read the approvals of the run when
-  its attempt waits for its approvals to be read after the keep, or when the keep moved the job out of the status
-  `waiting` while the store holds an approval with no review for that attempt. A keep that leaves the status as it was
-  while an approval with no review is held, a keep that the rank of the held state refuses, and a keep of a job of a run
-  that the store does not hold tell no read.
+  its attempt must read them after the keep, or when the keep moved the job out of the status `waiting` while the store
+  holds a pending environment for that attempt, or holds no review from after the creation of the job. A keep that
+  leaves the status as it was while a pending environment is held, a keep that the rank of the held state refuses, and
+  a keep of a job of a run that the store does not hold tell no read.
 - [x] `Store.KeepRun` keeps its signature, so the callers of the keep of a run in the tests of internal/server and
   internal/poll do not change.
 - [x] The tables of version 10 are the first with the approvals: a store of version 9 or older drops and creates the
@@ -259,8 +260,8 @@ sends an update to each open page of the repository. The worker and the poll bot
   review of its environment with its time, and the reviewers that it held.
 - [x] A new run or attempt whose jobs the worker reads with a job in the status `waiting` gets its approvals read in
   the same keep.
-- [x] A second job of the same attempt that starts to wait while the store holds an approval with no review reads
-  nothing, and neither does a delivery that repeats the status `waiting`. When GitHub lists no pending environment for
+- [x] A second job of the same attempt that starts to wait while the store holds a pending environment reads nothing,
+  and neither does a delivery that repeats the status `waiting`. When GitHub lists no pending environment for
   an attempt with a waiting job, the next keep of a job of that attempt reads again.
 - [x] After the keep of the approvals, each open stream of the repository gets an update, so an open page shows the
   review and the new state of the job with no reload.
@@ -304,13 +305,13 @@ while the job waits, or the review once a reviewer answered, with a link to the 
 **Acceptance Criteria:**
 - [x] The details of a box whose job has the approval of its environment show the environment, and a link to the run
   on GitHub, where a reviewer approves the deploy.
-- [x] While the job has not completed and its approval has no review, the approval shows "Waits for approval" and who
-  can approve it: each person by login, then each team by name, in the order of GitHub. An approval with no reviewer
-  says that GitHub names no reviewer that the board can read.
+- [x] While the job has the status `waiting`, the approval shows "Waits for approval" and who can approve it: each
+  person by login, then each team by name, in the order of GitHub. An approval with no reviewer says that GitHub names
+  no reviewer that the board can read. A box of two jobs of one environment shows the wait when one of them waits.
 - [x] An approval with a review shows "Approved by" or "Rejected by" with the login of the reviewer, the time of the
   review as a time of the board, in the time zone of the viewer, and the comment. A review with no comment shows no
   comment, and a review with no time shows no time.
-- [x] A completed job whose approval has no review shows that its wait ended with no review.
+- [x] A job that left its wait, whose approval has no review, shows that its wait ended with no review.
 - [x] A box of more than one job shows each approval of its jobs once, in the order of the jobs: two jobs of one
   environment show it once. A box whose jobs have no approval shows no approval.
 - [x] Each environment, login, team name and comment from GitHub shows as text, never as markup.
@@ -346,20 +347,20 @@ while the job waits, or the review once a reviewer answered, with a link to the 
 job show.
 
 **Acceptance Criteria:**
-- [ ] "The Store" of `docs/server.md` has the row of the table `approvals`, names it among the rows that leave with a
+- [x] "The Store" of `docs/server.md` has the row of the table `approvals`, names it among the rows that leave with a
   run and with a repository, and says that the tables of the new version are the first with the approvals, so the first
   start on it backfills each repository again and a server of the version before refuses the store.
-- [ ] "The Work of a Delivery" says that a `workflow_job` delivery that moves a job into or out of the status `waiting`
+- [x] "The Work of a Delivery" says that a `workflow_job` delivery that moves a job into or out of the status `waiting`
   reads the approvals of its run, at its cost in calls, and gives the log line of a refused read; "A New Run" says the
   same for a new run with a job in that status. The poll keeps each job "as for a `workflow_job` delivery", so "The
   Poll of the Repositories" needs no change.
-- [ ] "The Details of a Run or a Job" describes the approval: the environment, who can approve it, the review with its
+- [x] "The Details of a Run or a Job" describes the approval: the environment, who can approve it, the review with its
   time and its comment, a wait that ended with no review, and the link to the run on GitHub. It says where the time of
   a review comes from, that a job that the backfill keeps while it waits shows its approval after the next keep of a
   job of its run, and that `gh pipeline` shows no approval.
-- [ ] "The Data From GitHub" of `docs/design.md` has rows for the pending list of a run, the reviews of a run and the
+- [x] "The Data From GitHub" of `docs/design.md` has rows for the pending list of a run, the reviews of a run and the
   statuses of a deployment, and "The Store" has the row of the table `approvals`.
-- [ ] Each sentence that says the board sends an update after a keep stays true.
+- [x] Each sentence that says the board sends an update after a keep stays true.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Store", "The Work of a Delivery", "A New Run" and "The Details of a Run or a Job"

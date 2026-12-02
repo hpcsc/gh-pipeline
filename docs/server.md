@@ -495,6 +495,7 @@ these tables:
 | `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request or as the commit of a deployment |
 | `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `run_name`, the run name that GitHub gives as `display_title`; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; and in UTC `created_at`, the time that GitHub created the job, `started_at` and `ended_at` |
+| `approvals` | `run_id` and `run_attempt`, the attempt of a run, and `environment`, the name of an environment that the attempt waits for, with no regard to case | `reviewers`, the people and the teams that can approve the deploy, in the order of GitHub, as a JSON list of objects with `name`, the login of a person or the name of a team, and `team`, true for a team; `pending`, 1 while the newest read of GitHub lists the environment as one that the attempt waits for, and 0 after a read that does not; and of the newest review, once a reviewer answered, `approved`, 1 for an approval and 0 for a rejection, `reviewed_by`, the login of the reviewer, `comment`, and `reviewed_at`, the time of the review in UTC. `approved` is NULL while no reviewer answered |
 | `workflow_files` | `repository_id`, `path` and `blob_sha`, the SHA that GitHub gives the content of the file | `content`, the content of the workflow file as GitHub gives it |
 | `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
 | `deployments` | `repository_id` and `id`, the deployment ID | `environment`, the name of the environment of the deployment; `sha`, the commit that it deployed; `ref`, the branch of the deploy with no `refs/heads/`, or a tag or a SHA as GitHub gives it; `created_at` in UTC; and of the newest status that the board read of the deployment `status`, its state as GitHub gives it, `status_id`, its ID, and `status_at`, its time in UTC; and of the commits behind that the board read for the deployment `commits_behind`, the number of commits that the branch of the deploy holds after the commit, and `on_branch`, 1 when the branch holds the commit and 0 when it does not; and of the deploy job of the deployment `job_id`, the ID of the job of GitHub Actions that the newest status names, `job_name`, the name of that job, `run_id`, the run of the job, and `workflow_path` and `workflow_blob_sha`, which name the row of `workflow_files` that holds the workflow file of that run. A deployment of which the board read no status has an empty `status` and the `status_id` 0, and a deployment of which it read no commits behind has an empty `commits_behind` and `on_branch`. A deployment whose status names no job has the `job_id` 0. A deployment whose deploy job is to read has the `job_name` NULL, and a deploy job that GitHub did not give has an empty `job_name` |
@@ -511,9 +512,9 @@ the store keeps for a deployment and did not hold before is not a commit of the 
 not decide whether the default branch holds it, and a commit that it held keeps its flag. A commit that the backfill of
 a branch keeps follows the same rule. The store gives the pull requests of a repository by number, newest first. The
 store keeps each workflow file once for its repository, path and blob SHA: the runs of many commits and the deploy jobs
-with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs of those
-runs, its workflow files, its pull requests, its deployments, its branches, the commits of its branches and its backfill
-with it. The store keeps a delivery for 14 days, and a run for the days to keep runs, except a run of a commit that a
+with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs and the
+approvals of those runs, its workflow files, its pull requests, its deployments, its branches, the commits of its
+branches and its backfill with it. The store keeps a delivery for 14 days, and a run for the days to keep runs, except a run of a commit that a
 deployment names, as [Old Runs and Deliveries](#old-runs-and-deliveries) tells.
 
 The store keeps one default branch for each repository. A keep of another default branch keeps the branch that was the
@@ -535,7 +536,24 @@ The store keeps each commit that a deployment of the store names, with its runs.
 a pull request, the removal of the head commits that no open pull request needs, the trim of old deployments and the
 deletion of old runs leave such a commit and its runs. When the trim removes the last deployment that names a commit
 that is not a commit of the default branch, and no open pull request names it either, the commit leaves the store with
-its runs and their jobs.
+its runs, their jobs and their approvals.
+
+The store keeps the approvals of the attempt of a run that it holds, one for each environment. A keep of the approvals
+of a run that the store does not hold, or holds at another attempt, keeps nothing. A keep holds what one read of GitHub
+gave for the attempt, and the store matches the environments with no regard to case:
+
+- An environment that the read lists as pending takes the people and the teams of the read, and is pending. It keeps
+  the review that the store held for it, so a second wait of the environment in the attempt does not erase the review
+  of the first.
+- An environment that a review names takes that review, and is no longer pending. A review that names no reviewer
+  keeps the reviewers that the store held for its environment, so an approval keeps who could approve it after the
+  review.
+- An environment that the store holds and the read does not name keeps its reviewers and its review, and is no longer
+  pending: its wait ended, for example at the end of a wait timer or at a cancel.
+
+A newer attempt of a run removes the approvals of the earlier attempt, as it
+removes its jobs, and a run that leaves the store takes its approvals with it: the deletion of old runs, a commit that
+leaves the store and a repository that leaves the store remove them.
 
 The removal of the old head commit of a pull request, the removal of the head commits that no open pull request needs
 and the removal of the commits of the trimmed deployments also leave each commit of a branch, with its runs. The store
@@ -592,20 +610,21 @@ the version of the tables that the server makes:
 
 - A store of the same version keeps all of its rows.
 - A store that an earlier version of the server made drops and creates again the tables that the backfill fills:
-  `commits`, `runs`, `jobs`, `workflow_files`, `pull_requests`, `deployments`, `backfills`, `branches` and
-  `branch_commits`. The store keeps its
+  `commits`, `runs`, `jobs`, `approvals`, `workflow_files`, `pull_requests`, `deployments`, `backfills`, `branches`
+  and `branch_commits`. The store keeps its
   installations, repositories and deliveries, and the backfill reads each repository again, as
   [The Backfill](#the-backfill) tells. The server makes this change in one step, so an error during the change leaves the
   store as it was, and the start stops with a message that names the file. The tables of version 4 are the first with
   `deployments`, the tables of version 5 are the first with the commits behind of a deployment, the tables of
   version 6 are the first with the deploy job of a deployment, the tables of version 7 are the first with the run
   name of a run, the tables of version 8 are the first with the branches of a repository and the commits of a
-  branch, and the tables of version 9 are the first with the creation time of a job. So the first start of a server
-  with version 9 on a store of version 8 or older backfills each repository again, and the backfill reads the creation
-  time of each job, the default branch and the branches of the runs of each repository, the run name of each run, the
-  deploy job of each deployment and the commit, the runs and the commits behind of each live deployment, at the cost
-  that [The Calls to GitHub](#the-calls-to-github) gives. A server of version 8 then refuses the store, as the next
-  item tells.
+  branch, the tables of version 9 are the first with the creation time of a job, and the tables of version 10 are the
+  first with the approvals of a run. So the first start of a server with version 10 on a store of version 9 or older
+  backfills each repository again, and the backfill reads the creation time of each job, the default branch and the
+  branches of the runs of each repository, the run name of each run, the deploy job of each deployment and the commit,
+  the runs and the commits behind of each live deployment, at the cost that [The Calls to GitHub](#the-calls-to-github)
+  gives. The backfill reads no approval, as [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. A
+  server of version 9 then refuses the store, as the next item tells.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -624,7 +643,7 @@ With a public address, at each start the server reads `app.json`. When the file 
 link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
 sign-ins do not stay: after a restart, each viewer signs in again.
 
-The store stays: the installations, the repositories, the commits, runs, jobs and workflow files, the pull requests, the
+The store stays: the installations, the repositories, the commits, runs, jobs, approvals and workflow files, the pull requests, the
 deployments, the branches, the backfills that finished, and the deliveries. A repository whose backfill finished is not read again, unless the worker
 or the poll marked it to backfill, as [A New Run](#a-new-run) and [The Poll of the Repositories](#the-poll-of-the-repositories)
 tell. The first start of a server that makes a newer version of the
@@ -1035,10 +1054,11 @@ The rule has these limits:
 An open page of a repository, of a commit or of the environments of a repository follows the updates of its
 repository. After the worker keeps the change of a run, a job, a push, also a push to a backfilled branch, a pull
 request or a deployment status of the repository, the server sends an update to each open page of that repository. It does the same after the worker reads
-again the commits behind of the live deployments of the branch of a push. In the poll mode and the local mode, the poll
-sends the update after it keeps the change of a run, a job, a push, also a push to a backfilled branch, a pull request
-or a deployment, and after it reads
-again the commits behind of the live deployments of a branch whose newest commit changed. In the poll mode and in the local mode, a change shows
+again the commits behind of the live deployments of the branch of a push, and after it keeps the approvals of a run. In
+the poll mode and the local mode, the poll sends the update after it keeps the change of a run, a job, a push, also a
+push to a backfilled branch, a pull request or a deployment, after it reads
+again the commits behind of the live deployments of a branch whose newest commit changed, and after it keeps the
+approvals of a run. In the poll mode and in the local mode, a change shows
 after the next pass of the poll that reads the repository: a pass of 20 repositories whose reads take a second each
 shows a change within 60 seconds while the poll waits 15 seconds between two passes, as
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
@@ -1073,6 +1093,10 @@ update. The environments page fetches its own address and changes its own parts,
 - A `deployment_status` delivery sends an update after the store keeps the deployment, before any read of GitHub,
   also when its status is older than the status that the store holds. When the worker then reads a new live commit, it
   sends one more update after the reads, as [A Deployment Status](#a-deployment-status) tells.
+- A `workflow_job` delivery that reads the approvals of its run sends an update after the store keeps the job, before
+  the read of GitHub, and one more after the store keeps the approvals, as
+  [The Work of a Delivery](#the-work-of-a-delivery) tells. So an open page shows the new state of the job, and then
+  the review, with no reload.
 - A delivery of a run of a commit that the store does not hold, of a job of a run that the store does not hold, of
   a push whose compare lists no commit, or to a branch that the board did not backfill or that waits for its backfill,
   when its branch has no live deployment that the worker reads again, or of a
@@ -1558,6 +1582,29 @@ Then they show:
   the wait. The run time is the run time or the status of the job, as its box shows it. The wait of a queued job and
   the run time of a job in progress count up each second. A table wider than the page scrolls sideways inside its
   frame.
+- Under the rows, each approval of the jobs of the box, once, in the order of the jobs: two jobs of one environment
+  show it once, as the approval of the job of that environment that waits, when one waits. A job takes the approval of its run whose environment is the environment of the job, with no regard to
+  case. An approval names its environment, and links to the run on GitHub, where a reviewer approves the deploy. While
+  its job has the status `waiting`, it shows "Waits for approval" and who can approve: each person by login, then each
+  team by name, each in the order of GitHub, or that GitHub names no reviewer that the board can read. After the wait,
+  it shows "Approved by" or "Rejected by" with the login of the reviewer, the time of the review as a time of the
+  board, and the comment of the reviewer. A review with no comment shows no comment, and a review with no time shows
+  no time. A job that left its wait, whose approval has no review, shows that its wait ended with no review. A box
+  whose jobs have no approval shows no approval.
+
+GitHub records no time of a review. The board takes it from the deployment that GitHub Actions writes for the waiting
+job: the time of the first status after the last `waiting` status of the newest deployment of the environment on the
+commit of the run, when the statuses of that deployment name a job of the run, by the path of
+[The Store](#the-store). GitHub gives the status `queued` at an approval, and `error` when a newer run cancels the
+waiting run. A review whose environment has no such deployment, or whose deployment has no status after `waiting`,
+has no time, and so does a review after the first 10 reviewed environments of one read. The approval shows what the
+two lists of GitHub name: the environments that the run waits for, with their reviewers, and the reviews of the run.
+It shows no wait timer and no rule of a GitHub App of an environment. A job whose environment the board does not
+know, from its workflow file or from its deployment, shows no approval. The two lists of GitHub name no job, so two
+jobs of one attempt that wait for one environment at different times share its approval: while the second job waits,
+a box that holds only the first job shows the review of its wait, and after the second review both show that review,
+the one that GitHub lists first. The backfill reads no approval, so a job that the backfill keeps while it waits shows its approval only
+after the next keep of a job of its run by the worker or the poll. The details of a run show no approval, and `gh pipeline`, its JSON document and its watch show none.
 
 Each clock time of the details is a time of the board, in the time zone of the viewer, as [The Graph](#the-graph)
 tells. The details show no logs, no steps and no annotations of a job: their links to GitHub open them.
@@ -1810,7 +1857,7 @@ These deliveries change the runs and the jobs of the commits that the store hold
 | Event | Change |
 | --- | --- |
 | `workflow_run` | Keeps the run at the newer state, with its ID, attempt, run name, workflow name and path, event, actor, status, conclusion, address and times. A completed run ends at the time when GitHub last updated it. A run that the store did not hold gets its jobs and its workflow file from GitHub, as [A New Run](#a-new-run) tells. |
-| `workflow_job` | Keeps the job at the newer state in its run, with its ID, name, status, conclusion and times. A job that the store did not hold comes after the jobs of its run that the store holds. |
+| `workflow_job` | Keeps the job at the newer state in its run, with its ID, name, status, conclusion and times. A job that the store did not hold comes after the jobs of its run that the store holds. A job that starts or ends a wait for approval reads the approvals of its run, as the text under this table tells. |
 
 A `push` delivery changes the commits of the default branch, the commits of a backfilled branch and the commits behind
 of the live deployments:
@@ -1867,6 +1914,40 @@ before the keep, so only when the days to keep runs are fewer than 30. A `workfl
 attempt of a run, that the store does not hold changes nothing. A reload of the page of a commit shows each new run and
 job, and the state of each, within a few seconds after GitHub sends the webhook.
 
+A job that waits for the approval of an environment has the status `waiting`. The keep of a job reads the approvals
+of its run from GitHub, as [The Store](#the-store) keeps them: the environments that the run waits for, each with the
+people and the teams that can approve the deploy, and the reviews of the run, each with whether the reviewer approved
+or rejected the deploy, the login of the reviewer, the comment and the time. The store decides from what it holds for
+the attempt of the run after the keep:
+
+- A job of the attempt has the status `waiting`, and the store holds no pending environment for the attempt: the
+  board reads the approvals. So the first job that starts to wait reads them, and a job that waits when GitHub listed
+  no pending environment at the read before reads them again.
+- The store holds a pending environment for the attempt, and no job of it has the status `waiting`: a wait ended, and
+  the board reads the review. A read that GitHub refused at the end of a wait, or a job that the backfill moved out of
+  `waiting`, is read at the next keep of a job of the attempt.
+- The keep moves a job out of `waiting` while the store holds a pending environment for the attempt, or holds no
+  review from after the time that GitHub created the job, for example for a job that the backfill kept while it waits,
+  or after a read that GitHub refused at the start of the wait: the board reads them.
+
+A second job of the attempt that starts to wait while the store holds a pending environment reads nothing, and so
+does a delivery that repeats the status `waiting`. So a job that starts to wait for a second environment while
+another environment of the attempt is pending shows its approval only after a later read, for example at the end of
+the other wait. A delivery whose state the store refuses by the rule of the newer
+state reads nothing. A read costs 2 calls, for the pending list and the reviews, and 2 more for each reviewed
+environment, at most 10: the newest deployment of the environment on the commit of the run, and its statuses, which
+give the time of the review. The read has no stop at a share of the rate limit. After the keep of the approvals, the
+server sends one more update to each open page of the repository. The poll keeps each job as for a `workflow_job`
+delivery, so it reads the approvals in the same way.
+
+When GitHub refuses the read of the approvals, or does not answer within 10 seconds, the worker keeps the job as the
+delivery gives it, and counts the delivery as worked. It marks no backfill, because the backfill reads no approval. The
+log names the repository, the run and the cause:
+
+```
+level=WARN msg="the board cannot read the approvals of a run from GitHub, and keeps the run and its jobs as it read them" repository=octo-org/payments run=30433642 error="github.com answered 500: Server Error"
+```
+
 A delivery of another event, for example `ping`, changes nothing, and so does another action of
 an installation delivery, for example `suspend`, or of a `pull_request` delivery, for example `labeled`, `assigned`,
 `review_requested` or `ready_for_review`. The worker counts the delivery as worked. A
@@ -1897,6 +1978,13 @@ So the graph places the jobs of the run by their `needs`, and shows a `workflow_
 [The Graph](#the-graph) tells. A later delivery of the same attempt of a run reads nothing from GitHub: the jobs of the
 run then change with the `workflow_job` deliveries. A new run or a new attempt costs 1 call for its jobs, 1 more for
 each 100 jobs after the first 100, and 1 call for its workflow file when the worker reads it.
+
+After each keep of a run, the worker asks the store whether the attempt of the run must read its approvals, by the
+first two rules of [The Work of a Delivery](#the-work-of-a-delivery). So a new run or attempt whose jobs hold a job in
+the status `waiting` reads them in the same keep, at a cost of 2 calls and 2 more for each reviewed environment, at
+most 10, and a try of the delivery again after an error of the store, or after a stop of the server, reads them too.
+A refused read of the approvals keeps the run with its jobs, marks no backfill, and gives the log line that
+[The Work of a Delivery](#the-work-of-a-delivery) shows.
 
 The worker reads through an installation token of the App, as the backfill does, and keeps one client for each
 repository. So the deliveries of a repository ask GitHub for one installation token for each hour, not one for each
@@ -2154,7 +2242,7 @@ store keeps the listed set:
   its name. A repository that the operator renames, or moves to another account on which the App is installed, keeps
   its commits, runs and pull requests.
 - Each repository that GitHub no longer lists leaves the store, and so does each installation that GitHub no longer
-  lists, with its repositories. A repository that leaves takes its commits, runs, jobs, workflow files, pull requests,
+  lists, with its repositories. A repository that leaves takes its commits, runs, jobs, approvals, workflow files, pull requests,
   deployments, branches, commits of branches and backfill with it, as after an installation delivery.
 - A suspended installation keeps the repositories that the store holds for it, because GitHub lists no repositories of
   a suspended installation.

@@ -51,6 +51,9 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | The 100 newest deployments of a repository | `GET /repos/{owner}/{repo}/deployments` | `deployment_status` |
 | The deployments to an environment | `GET /repos/{owner}/{repo}/deployments?environment={name}` | `deployment_status` |
 | The newest status of a deployment | `GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses?per_page=1` | `deployment_status` |
+| The environments that a run waits for, with the people and the teams that can approve each | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments` | `workflow_job`, whose status `waiting` starts the read |
+| The reviews of a run: approved or rejected, the reviewer, the comment and the environments, with no time | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals` | `workflow_job`, whose end of `waiting` starts the read |
+| The statuses of the newest deployment of an environment on a commit, for the time of a review | `GET /repos/{owner}/{repo}/deployments?sha={sha}&environment={name}&per_page=1`, then `GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses` | None |
 | The newest commit of a branch | `GET /repos/{owner}/{repo}/commits/heads/{branch}`, as a SHA | `push` |
 | The last commits of a branch, from its newest commit | `GET /repos/{owner}/{repo}/commits?sha={sha}` | `push` |
 | The runs of an event since a time, for the branches of the runs | `GET /repos/{owner}/{repo}/actions/runs?event={event}&created=>={time}` | `workflow_run` |
@@ -430,6 +433,7 @@ decisions, so an event log is then a good record for them.
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
 | `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, run name, actor |
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, the time that GitHub created the job, and the times of its start and its end |
+| `approvals` | run ID, attempt, environment | The people and the teams that can approve the deploy, whether the newest read lists the environment as pending, and the newest review: approved or rejected, the reviewer, the comment and the time |
 | `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
 | `branches` | repository, name | Whether it is the default branch, the time of its newest run of a push or a manual run, and the time of the newest mark of the branch to backfill and the time that its newest backfill finished |
