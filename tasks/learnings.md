@@ -1434,3 +1434,10 @@
 - Observed: task 3 — rate-limit-check
 - Learning: The shell of the runs sets noclobber, so cat > file <<EOF onto a file that exists prints '(eval):1: file exists: <path>' and leaves the file as it was. In rate-limit-check, a template then named a field that the unchanged Go file did not have, and the view tests failed with 'the part read-problem does not end', which pointed away from the cause. Write a whole file with the Write tool, or use >| in the shell.
 - Apply when: Overwriting a file with a shell redirection in a run of gh-pipeline, such as a heredoc to a Go file, a template or a log file that exists
+
+## The board records a refusal of the rate limit at a different share in each mode
+- Type: constraint
+- Recorded: 2026-12-02
+- Observed: task 5 — check-the-health-of-the-board
+- Learning: connectionChecker records a refusal when the calls left reach the share that the board leaves unused: none left with webhooks, one fifth in the poll mode, one half in the local mode (the stop of RateLimitStop). The breakdown of operator-addresses named only the local mode and a used-up limit with a GitHub App as the refusals that make /health answer 503, and audit round 1 reproduced a 503 in the poll mode with 900 of 5000 calls left (medium, runtime).
+- Apply when: Planning, documenting or testing a rule of gh-pipeline that a refusal of the rate limit changes, such as the health address of US-029, the note of failed reads, or a docs sentence or a criterion that lists when the reads stop; name the share of each of the three modes
