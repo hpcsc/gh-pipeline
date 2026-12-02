@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Record the newest rate limit of each installation from the answers of GitHub",
       "language": "Go",
       "testable": true,
@@ -44,7 +44,9 @@
         "internal/server/connection_checker_test.go:18-33",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/clients.go",
         "internal/server/worker.go",
@@ -69,7 +71,9 @@
         "internal/server/server_test.go:695-720",
         "task:2"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/github/rate_limit_stop.go",
         "internal/github/rate_limit_stop_test.go",
@@ -91,7 +95,9 @@
         "docs/server.md:1145-1252",
         "docs/design.md:456-497"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

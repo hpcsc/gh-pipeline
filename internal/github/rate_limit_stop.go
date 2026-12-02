@@ -2,7 +2,6 @@ package github
 
 import (
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 )
@@ -31,17 +30,15 @@ func (s *RateLimitStop) refusal(now time.Time) *RateLimitRefusal {
 	return s.last.Refusal(s.unusedShare, now)
 }
 
-func (s *RateLimitStop) read(header http.Header) {
-	limit, limitErr := strconv.Atoi(header.Get("X-RateLimit-Limit"))
-	remaining, remainingErr := strconv.Atoi(header.Get("X-RateLimit-Remaining"))
-	reset, resetErr := strconv.Atoi(header.Get("X-RateLimit-Reset"))
-	if limitErr != nil || remainingErr != nil || resetErr != nil {
+func (s *RateLimitStop) read(response *http.Response) {
+	rateLimit, found := rateLimitOf(response)
+	if !found {
 		return
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.last = RateLimit{Limit: limit, Remaining: remaining, Reset: time.Unix(int64(reset), 0)}
+	s.last = rateLimit
 }
 
 type rateLimitStopTransport struct {
@@ -60,9 +57,8 @@ func (t rateLimitStopTransport) RoundTrip(r *http.Request) (*http.Response, erro
 	}
 
 	response, err := t.base.RoundTrip(r)
-	// GitHub gives the answer of a refused token the rate limit of a request with no token
-	if err == nil && response.StatusCode != http.StatusUnauthorized {
-		t.stop.read(response.Header)
+	if err == nil {
+		t.stop.read(response)
 	}
 	return response, err
 }

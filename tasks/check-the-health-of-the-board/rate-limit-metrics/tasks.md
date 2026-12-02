@@ -92,17 +92,17 @@ Choices that the story leaves open, and that this change makes:
 answer, and gives the newest rate limit of each installation that an answer gave.
 
 **Acceptance Criteria:**
-- [ ] An answer with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` gives the installation of
+- [x] An answer with `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` gives the installation of
   its transport its limit, calls left and reset, and a newer answer replaces them.
-- [ ] An answer of 401, an answer to a request under `/app/`, an answer with a missing header or a header that is not
+- [x] An answer of 401, an answer to a request under `/app/`, an answer with a missing header or a header that is not
   a number, and a request with no answer change nothing.
-- [ ] The record gives each installation with its rate limit in the order of the installation IDs, and nothing before
+- [x] The record gives each installation with its rate limit in the order of the installation IDs, and nothing before
   its first answer.
-- [ ] The transport passes each request and each answer on unchanged, reads no request header and no body, and takes
+- [x] The transport passes each request and each answer on unchanged, reads no request header and no body, and takes
   the default transport for a nil base.
-- [ ] `RateLimitStop` and `RateLimits` read the headers of an answer by one rule in `internal/github/rate_limit.go`, and
+- [x] `RateLimitStop` and `RateLimits` read the headers of an answer by one rule in `internal/github/rate_limit.go`, and
   the tests of `RateLimitStop` pass unchanged.
-- [ ] The record is safe from more than one goroutine.
+- [x] The record is safe from more than one goroutine.
 
 **Affected Files/Modules:**
 - `internal/github/rate_limits.go` — new: the record, its transport and its constructor

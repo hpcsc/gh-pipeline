@@ -1,11 +1,29 @@
 package github
 
-import "time"
+import (
+	"net/http"
+	"strconv"
+	"time"
+)
 
 type RateLimit struct {
 	Limit     int
 	Remaining int
 	Reset     time.Time
+}
+
+func rateLimitOf(response *http.Response) (RateLimit, bool) {
+	// GitHub gives the answer of a refused token the rate limit of a request with no token
+	if response.StatusCode == http.StatusUnauthorized {
+		return RateLimit{}, false
+	}
+	limit, limitErr := strconv.Atoi(response.Header.Get("X-RateLimit-Limit"))
+	remaining, remainingErr := strconv.Atoi(response.Header.Get("X-RateLimit-Remaining"))
+	reset, resetErr := strconv.Atoi(response.Header.Get("X-RateLimit-Reset"))
+	if limitErr != nil || remainingErr != nil || resetErr != nil {
+		return RateLimit{}, false
+	}
+	return RateLimit{Limit: limit, Remaining: remaining, Reset: time.Unix(int64(reset), 0)}, true
 }
 
 func (r RateLimit) waitAfterPass(now time.Time, countedInThePass int, unusedShare float64) time.Duration {
