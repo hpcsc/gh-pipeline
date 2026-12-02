@@ -1448,3 +1448,10 @@
 - Observed: task 2,3 — check-the-health-of-the-board
 - Learning: Server.ServeHTTP refuses a host that is not a loopback host in the local mode, and needsSignIn decides the sign-in, before any route, so a handler test of either rule fails for the reason of the Server test. TestServer holds both rules as path lists: the 403 test of the group host, and the pages of the group sign-in rule. Audit round 1 of operator-addresses raised the 403 tests of TestHealth and TestMetrics as copies of the host test (low, quality).
 - Apply when: Writing tests for a new path or handler of internal/server, such as a page, an address for an operator or a stream, that must answer 403 at a host that is not a loopback host in the local mode, or must need or skip the sign-in with a GitHub App
+
+## The path and route constants of internal/server live in server.go beside needsSignIn
+- Type: convention
+- Recorded: 2026-12-02
+- Observed: task 2,3 — check-the-health-of-the-board
+- Learning: A handler type of internal/server does not read its own path: only Server reads it, to add the route in each constructor and to free the path in needsSignIn. So a path constant in the file of the handler is a second component of that file, and audit round 1 of operator-addresses raised healthPath and metricsPath in health.go and metrics.go under architecture-principles 7 (low, quality); they moved to the const block of server.go.
+- Apply when: Adding a route of internal/server whose path a rule of Server also reads, such as a path with no sign-in, or planning the files of such a handler in a design.yaml
