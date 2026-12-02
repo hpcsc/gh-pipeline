@@ -1210,6 +1210,45 @@ func (f *fakeGitHub) answerDeployments(repository github.Repository, token strin
 	return f
 }
 
+func (f *fakeGitHub) answerApprovals(repository github.Repository, token, sha string, runID int64, approvals ...pipeline.Approval) *fakeGitHub {
+	pending := []map[string]any{}
+	reviews := []map[string]any{}
+	for n, approval := range approvals {
+		environment := map[string]any{"id": 161088068 + n, "name": approval.Environment}
+		if approval.Review == nil {
+			reviewers := []map[string]any{}
+			for _, reviewer := range approval.Reviewers {
+				if reviewer.Team {
+					reviewers = append(reviewers, map[string]any{"type": "Team", "reviewer": map[string]any{"id": 2214, "name": reviewer.Name}})
+					continue
+				}
+				reviewers = append(reviewers, map[string]any{"type": "User", "reviewer": map[string]any{"id": 583231, "login": reviewer.Name}})
+			}
+			pending = append(pending, map[string]any{"environment": environment, "reviewers": reviewers})
+			continue
+		}
+
+		state := "rejected"
+		if approval.Review.Approved {
+			state = "approved"
+		}
+		reviews = append(reviews, map[string]any{"state": state, "comment": approval.Review.Comment, "user": map[string]any{"login": approval.Review.ReviewedBy}, "environments": []map[string]any{environment}})
+		deployments := []map[string]any{}
+		if !approval.Review.ReviewedAt.IsZero() {
+			deploymentID := int64(1900 + n)
+			deployments = append(deployments, map[string]any{"id": deploymentID, "environment": approval.Environment, "sha": sha})
+			logURL := fmt.Sprintf("https://github.com/%s/actions/runs/%d/job/86200950", repository.FullName(), runID)
+			f.answer(reviewStatusesRequest(repository, token, deploymentID), http.StatusOK, mustJSON([]map[string]any{
+				{"state": "queued", "created_at": approval.Review.ReviewedAt.Format(time.RFC3339), "log_url": logURL},
+				{"state": "waiting", "created_at": approval.Review.ReviewedAt.Add(-5 * time.Minute).Format(time.RFC3339), "log_url": logURL},
+			}))
+		}
+		f.answer(reviewDeploymentRequest(repository, token, sha, approval.Environment), http.StatusOK, mustJSON(deployments))
+	}
+	f.answer(pendingDeploymentsRequest(repository, token, runID), http.StatusOK, mustJSON(pending))
+	return f.answer(reviewsRequest(repository, token, runID), http.StatusOK, mustJSON(reviews))
+}
+
 func (f *fakeGitHub) answerJob(repository github.Repository, token string, job github.JobChange) *fakeGitHub {
 	return f.answer(jobRequest(repository, token, job.Job.ID), http.StatusOK, mustJSON(jobJSON(job.RunID, job.RunAttempt, job.Job)))
 }
@@ -1473,6 +1512,23 @@ func deploymentsRequest(repository github.Repository, token, environment string)
 
 func deploymentStatusRequest(repository github.Repository, token string, deploymentID int64) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments/%d/statuses?per_page=1 Bearer %s", repository.FullName(), deploymentID, token)
+}
+
+func pendingDeploymentsRequest(repository github.Repository, token string, runID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d/pending_deployments Bearer %s", repository.FullName(), runID, token)
+}
+
+func reviewsRequest(repository github.Repository, token string, runID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/runs/%d/approvals Bearer %s", repository.FullName(), runID, token)
+}
+
+func reviewDeploymentRequest(repository github.Repository, token, sha, environment string) string {
+	query := url.Values{"environment": {environment}, "per_page": {"1"}, "sha": {sha}}
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments?%s Bearer %s", repository.FullName(), query.Encode(), token)
+}
+
+func reviewStatusesRequest(repository github.Repository, token string, deploymentID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/deployments/%d/statuses?per_page=100 Bearer %s", repository.FullName(), deploymentID, token)
 }
 
 func commitsBehindRequest(repository github.Repository, token, sha, branch string) string {

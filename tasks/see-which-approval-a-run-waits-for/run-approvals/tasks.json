@@ -78,7 +78,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Read the approvals of a run when a job of it starts or ends its wait for approval",
       "language": "Go",
       "testable": true,

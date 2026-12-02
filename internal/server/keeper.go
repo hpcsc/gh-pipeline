@@ -82,7 +82,17 @@ func (k *keeper) KeepRun(ctx context.Context, change github.RunChange) (readErr,
 		return readErr, err
 	}
 	k.updates.Send(change.Repository.ID)
-	return readErr, nil
+	if readErr != nil {
+		return readErr, nil
+	}
+	toRead, err := k.store.MustReadApprovals(ctx, run.ID, run.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	if !toRead {
+		return nil, nil
+	}
+	return nil, k.keepApprovals(ctx, change.Repository, change.HeadSHA, run.ID, run.Attempt)
 }
 
 func (k *keeper) keepBranch(ctx context.Context, change github.RunChange, now time.Time) error {
@@ -129,9 +139,33 @@ func (k *keeper) KeepJob(ctx context.Context, change github.JobChange) error {
 	if err != nil {
 		return err
 	}
-	if kept.RunHeld {
-		k.updates.Send(kept.RepositoryID)
+	if !kept.Held {
+		return nil
 	}
+	k.updates.Send(kept.Repository.ID)
+	if !kept.MustReadApprovals {
+		return nil
+	}
+	return k.keepApprovals(ctx, kept.Repository, kept.HeadSHA, change.RunID, change.RunAttempt)
+}
+
+func (k *keeper) keepApprovals(ctx context.Context, repository github.Repository, sha string, runID int64, runAttempt int) error {
+	client, readErr := k.clients.ForRepository(repository)
+	var approvals []pipeline.Approval
+	if readErr == nil {
+		approvals, readErr = client.Approvals(ctx, runID, sha)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if readErr != nil {
+		k.config.Log.Warn("the board cannot read the approvals of a run from GitHub, and keeps the run and its jobs as it read them", "repository", repository.FullName(), "run", runID, "error", readErr)
+		return nil
+	}
+	if err := k.store.KeepApprovals(ctx, runID, runAttempt, approvals); err != nil {
+		return err
+	}
+	k.updates.Send(repository.ID)
 	return nil
 }
 

@@ -253,20 +253,20 @@ or attempt that the keeper kept with the jobs that it read, the keeper reads the
 sends an update to each open page of the repository. The worker and the poll both reach this through the keeper.
 
 **Acceptance Criteria:**
-- [ ] A `workflow_job` delivery that moves a job of a held run into the status `waiting` makes the worker read the
+- [x] A `workflow_job` delivery that moves a job of a held run into the status `waiting` makes the worker read the
   approvals of the run, and the store then holds the approval of its environment with its reviewers.
-- [ ] A later delivery that moves the job out of `waiting` reads the approvals again, and the store then holds the
+- [x] A later delivery that moves the job out of `waiting` reads the approvals again, and the store then holds the
   review of its environment with its time, and the reviewers that it held.
-- [ ] A new run or attempt whose jobs the worker reads with a job in the status `waiting` gets its approvals read in
+- [x] A new run or attempt whose jobs the worker reads with a job in the status `waiting` gets its approvals read in
   the same keep.
-- [ ] A second job of the same attempt that starts to wait while the store holds an approval with no review reads
+- [x] A second job of the same attempt that starts to wait while the store holds an approval with no review reads
   nothing, and neither does a delivery that repeats the status `waiting`. When GitHub lists no pending environment for
   an attempt with a waiting job, the next keep of a job of that attempt reads again.
-- [ ] After the keep of the approvals, each open stream of the repository gets an update, so an open page shows the
+- [x] After the keep of the approvals, each open stream of the repository gets an update, so an open page shows the
   review and the new state of the job with no reload.
-- [ ] When GitHub refuses the read, the store keeps the job as the delivery gives it, the log names the repository, the
+- [x] When GitHub refuses the read, the store keeps the job as the delivery gives it, the log names the repository, the
   run and the cause, the delivery counts as worked, and the repository is not marked to backfill.
-- [ ] A job of a repository that the store no longer holds reads nothing.
+- [x] A job of a repository that the store no longer holds reads nothing.
 
 **Affected Files/Modules:**
 - `internal/server/keeper.go` — the read and the keep of the approvals after the keep of a job or a run

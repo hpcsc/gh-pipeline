@@ -455,6 +455,297 @@ func TestWorker(t *testing.T) {
 				requireNoDeliveryToWork(t, dataFolder)
 			})
 		})
+
+		t.Run("a job that waits for approval", func(t *testing.T) {
+			waitingBuild := pipeline.Job{ID: 86200950, Name: "build", Status: "waiting", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
+			production := pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "hubot"}, {Name: "Release Managers", Team: true}}}
+			approvedProduction := pipeline.Approval{
+				Environment: "production",
+				Review:      &pipeline.Review{Approved: true, ReviewedBy: "hubot", Comment: "Ship it", ReviewedAt: time.Date(2026, 11, 26, 10, 9, 30, 0, time.UTC)},
+			}
+			boardWithRun := func(t *testing.T, dataFolder string, gitHub *fakeGitHub, log io.Writer) (*server.Server, pipeline.Run) {
+				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				return board, recordedCI(createdAt)
+			}
+			postWaiting := func(t *testing.T, board *server.Server, id string) {
+				postJobWith(t, board, id, "workflow_job_queued.json", map[string]any{"status": "waiting"})
+			}
+
+			t.Run("a delivery that moves a job of a held run into the status waiting makes the worker read the approvals of the run, and the store then holds the approval of its environment with its reviewers", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postRecorded(t, board, "delivery-2", "workflow_job", "workflow_job_queued.json")
+
+					postWaiting(t, board, "delivery-3")
+
+					ci.Jobs = []pipeline.Job{waitingBuild}
+					ci.Approvals = []pipeline.Approval{production}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+				})
+			})
+
+			t.Run("the worker reads the approvals from the repository of the job when the store holds more than one repository", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					apiOfOctoOrg := github.Repository{ID: 718302500, InstallationID: 52817394, Owner: "octo-org", Name: "api"}
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+					opened := storeIn(t, dataFolder)
+					installRepositories(t, opened, apiOfOctoOrg, paymentsOfOctoOrg)
+					require.NoError(t, opened.MarkBackfilled(context.Background(), apiOfOctoOrg.ID, nil))
+					run(t, board)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+					requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+
+					postWaiting(t, board, "delivery-2")
+
+					ci := recordedCI(createdAt)
+					ci.Jobs = []pipeline.Job{waitingBuild}
+					ci.Approvals = []pipeline.Approval{production}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+				})
+			})
+
+			t.Run("a later delivery that moves the job out of waiting reads the approvals again, and the store then holds the review of its environment with its time and the reviewers that it held", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postWaiting(t, board, "delivery-2")
+					ci.Jobs = []pipeline.Job{waitingBuild}
+					ci.Approvals = []pipeline.Approval{production}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					gitHub.answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, approvedProduction)
+
+					postJobWith(t, board, "delivery-3", "workflow_job_queued.json", map[string]any{"status": "in_progress", "started_at": "2026-11-26T10:09:32Z"})
+
+					started := waitingBuild
+					started.Status = "in_progress"
+					started.StartedAt = time.Date(2026, 11, 26, 10, 9, 32, 0, time.UTC)
+					ci.Jobs = []pipeline.Job{started}
+					ci.Approvals = []pipeline.Approval{{Environment: "production", Reviewers: production.Reviewers, Review: approvedProduction.Review}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 2)
+				})
+			})
+
+			t.Run("a second job of the attempt that starts to wait while the store holds an approval with no review reads nothing, and neither does a delivery that repeats the status waiting", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postWaiting(t, board, "delivery-2")
+
+					postJobWith(t, board, "delivery-3", "workflow_job_queued.json", map[string]any{"id": 86200951, "name": "lint", "status": "waiting"})
+					postWaiting(t, board, "delivery-4")
+
+					waitingLint := waitingBuild
+					waitingLint.ID, waitingLint.Name = 86200951, "lint"
+					ci.Jobs = []pipeline.Job{waitingBuild, waitingLint}
+					ci.Approvals = []pipeline.Approval{production}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					requireNoDeliveryToWork(t, dataFolder)
+					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 1)
+				})
+			})
+
+			t.Run("when GitHub lists no pending environment for an attempt with a waiting job, the next keep of a job of that attempt reads again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postWaiting(t, board, "delivery-2")
+					requireNoDeliveryToWork(t, dataFolder)
+					gitHub.answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+
+					postWaiting(t, board, "delivery-3")
+
+					ci.Jobs = []pipeline.Job{waitingBuild}
+					ci.Approvals = []pipeline.Approval{production}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 2)
+				})
+			})
+
+			t.Run("when GitHub refuses the read, the store keeps the job as the delivery gives it, the log names the repository, the run and the cause, the delivery counts as worked, and the repository is not marked to backfill", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfPayments().
+						answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642).
+						answer(pendingDeploymentsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error"}`)
+					board, ci := boardWithRun(t, dataFolder, gitHub, log)
+
+					postWaiting(t, board, "delivery-2")
+
+					requireLogged(t, log, `level=WARN msg="the board cannot read the approvals of a run from GitHub, and keeps the run and its jobs as it read them" repository=octo-org/payments run=30433642 error="github.com answered 500: Server Error"`)
+					requireNoDeliveryToWork(t, dataFolder)
+					ci.Jobs = []pipeline.Job{waitingBuild}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+				})
+			})
+
+			t.Run("an error of the store at the keep of the approvals makes the worker try the delivery again after 1 second, and the approvals are kept when the store works again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board, ci := boardWithRun(t, dataFolder, gitHub, log)
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, `CREATE TRIGGER refuse_approvals BEFORE INSERT ON approvals BEGIN SELECT RAISE(ABORT, 'the store refuses approvals'); END`)
+
+					postWaiting(t, board, "delivery-2")
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Equal(t, "1s", waitsAfterErrors(log)[0])
+					execute(t, operator, `DROP TRIGGER refuse_approvals`)
+					ci.Jobs = []pipeline.Job{waitingBuild}
+					ci.Approvals = []pipeline.Approval{production}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					requireNoDeliveryToWork(t, dataFolder)
+				})
+			})
+
+			t.Run("an error of the store at the read of the repository of the job makes the worker try the delivery again after 1 second, and the approvals are kept when the store works again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board, ci := boardWithRun(t, dataFolder, gitHub, log)
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, `ALTER TABLE repositories RENAME TO repositories_aside`)
+
+					postWaiting(t, board, "delivery-2")
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Equal(t, "1s", waitsAfterErrors(log)[0])
+					execute(t, operator, `ALTER TABLE repositories_aside RENAME TO repositories`)
+					ci.Jobs = []pipeline.Job{waitingBuild}
+					ci.Approvals = []pipeline.Approval{production}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					requireNoDeliveryToWork(t, dataFolder)
+				})
+			})
+
+			t.Run("a read that GitHub refuses when the job leaves waiting is tried again at the next keep of a job of the attempt, and the store then holds the review", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postWaiting(t, board, "delivery-2")
+					requireNoDeliveryToWork(t, dataFolder)
+					gitHub.answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, approvedProduction).
+						answer(pendingDeploymentsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error"}`)
+					postJobWith(t, board, "delivery-3", "workflow_job_queued.json", map[string]any{"status": "in_progress", "started_at": "2026-11-26T10:09:32Z"})
+					requireNoDeliveryToWork(t, dataFolder)
+					gitHub.answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, approvedProduction)
+
+					postJobWith(t, board, "delivery-4", "workflow_job_completed.json", map[string]any{"started_at": "2026-11-26T10:09:32Z"})
+
+					ci.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: waitingBuild.CreatedAt, StartedAt: time.Date(2026, 11, 26, 10, 9, 32, 0, time.UTC), EndedAt: completedBuild().EndedAt}}
+					ci.Approvals = []pipeline.Approval{{Environment: "production", Reviewers: production.Reviewers, Review: approvedProduction.Review}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 3)
+				})
+			})
+
+			t.Run("a job that the store holds as waiting with no approval, as the backfill keeps it, gets the approvals of its run read when it leaves waiting", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, approvedProduction)
+					board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+					backfilled := recordedCI(createdAt)
+					backfilled.Jobs = []pipeline.Job{waitingBuild}
+					require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, backfilled, nil))
+					run(t, board)
+
+					postJobWith(t, board, "delivery-1", "workflow_job_queued.json", map[string]any{"status": "in_progress", "started_at": "2026-11-26T10:09:32Z"})
+
+					started := waitingBuild
+					started.Status = "in_progress"
+					started.StartedAt = time.Date(2026, 11, 26, 10, 9, 32, 0, time.UTC)
+					backfilled.Jobs = []pipeline.Job{started}
+					backfilled.Approvals = []pipeline.Approval{approvedProduction}
+					requireRuns(t, dataFolder, []pipeline.Run{backfilled})
+				})
+			})
+
+			t.Run("an environment that a later read no longer names, for example one with a wait timer and no reviewer, does not hold back the read of a later wait of another environment", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					staging := pipeline.Approval{Environment: "staging"}
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, staging)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postWaiting(t, board, "delivery-2")
+					requireNoDeliveryToWork(t, dataFolder)
+					gitHub.answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642)
+					postJobWith(t, board, "delivery-3", "workflow_job_queued.json", map[string]any{"status": "in_progress", "started_at": "2026-11-26T10:05:00Z"})
+					requireNoDeliveryToWork(t, dataFolder)
+					gitHub.answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+
+					postJobWith(t, board, "delivery-4", "workflow_job_queued.json", map[string]any{"id": 86200951, "name": "lint", "status": "waiting"})
+
+					started := waitingBuild
+					started.Status = "in_progress"
+					started.StartedAt = time.Date(2026, 11, 26, 10, 5, 0, 0, time.UTC)
+					waitingLint := waitingBuild
+					waitingLint.ID, waitingLint.Name = 86200951, "lint"
+					ci.Jobs = []pipeline.Job{started, waitingLint}
+					ci.Approvals = []pipeline.Approval{production, staging}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 3)
+				})
+			})
+
+			t.Run("a second job that waits for an environment that a reviewer approved earlier in the attempt shows the new wait, and the store keeps the earlier review", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postWaiting(t, board, "delivery-2")
+					requireNoDeliveryToWork(t, dataFolder)
+					untimedReview := &pipeline.Review{Approved: true, ReviewedBy: "hubot", Comment: "Ship it"}
+					gitHub.answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, pipeline.Approval{Environment: "production", Review: untimedReview})
+					postJobWith(t, board, "delivery-3", "workflow_job_queued.json", map[string]any{"status": "in_progress", "started_at": "2026-11-26T10:09:32Z"})
+					postJobWith(t, board, "delivery-4", "workflow_job_completed.json", map[string]any{"started_at": "2026-11-26T10:09:32Z"})
+					requireNoDeliveryToWork(t, dataFolder)
+					secondWait := pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "mona"}}}
+					gitHub.answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, secondWait, pipeline.Approval{Environment: "production", Review: untimedReview})
+
+					postJobWith(t, board, "delivery-5", "workflow_job_queued.json", map[string]any{"id": 86200951, "name": "migrate", "status": "waiting"})
+
+					migrate := waitingBuild
+					migrate.ID, migrate.Name = 86200951, "migrate"
+					ci.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: waitingBuild.CreatedAt, StartedAt: time.Date(2026, 11, 26, 10, 9, 32, 0, time.UTC), EndedAt: completedBuild().EndedAt}, migrate}
+					ci.Approvals = []pipeline.Approval{{Environment: "production", Reviewers: secondWait.Reviewers, Review: untimedReview}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 3)
+				})
+			})
+
+			t.Run("a waiting job of a repository that the store no longer holds reads nothing", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+					board, _ := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					execute(t, asOperator(t, dataFolder), `PRAGMA foreign_keys = ON; DELETE FROM repositories WHERE id = 718302541`)
+
+					postWaiting(t, board, "delivery-2")
+
+					requireNoDeliveryToWork(t, dataFolder)
+					require.Equal(t, 0, rowsIn(t, dataFolder, "jobs"))
+					require.Empty(t, requestsOf(gitHub, "/pending_deployments"))
+				})
+			})
+		})
 	})
 
 	t.Run("new run", func(t *testing.T) {
@@ -479,6 +770,78 @@ func TestWorker(t *testing.T) {
 				requested.Jobs = []pipeline.Job{build, lint}
 				requireRuns(t, dataFolder, []pipeline.Run{requested})
 				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciWorkflow}, workflowFilesIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA))
+			})
+		})
+
+		t.Run("a run whose jobs the worker reads with a job in the status waiting gets the approvals of the run read in the same keep", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				waitingLint := pipeline.Job{ID: 86200951, Name: "lint", Status: "waiting", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
+				production := pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "hubot"}}}
+				gitHub := gitHubWithCI().
+					answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, build, waitingLint).
+					answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{build, waitingLint}
+				requested.Approvals = []pipeline.Approval{production}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
+			})
+		})
+
+		t.Run("a later delivery of a run whose waiting job has an approval with no review in the store reads no approvals", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				waitingLint := pipeline.Job{ID: 86200951, Name: "lint", Status: "waiting", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
+				production := pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "hubot"}}}
+				gitHub := gitHubWithCI().
+					answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, build, waitingLint).
+					answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				requireNoDeliveryToWork(t, dataFolder)
+
+				postRun(t, board, "delivery-2", "workflow_run_in_progress.json", createdAt)
+
+				inProgress := recordedCI(createdAt)
+				inProgress.Status = "in_progress"
+				inProgress.Jobs = []pipeline.Job{build, waitingLint}
+				inProgress.Approvals = []pipeline.Approval{production}
+				requireRuns(t, dataFolder, []pipeline.Run{inProgress})
+				require.Len(t, requestsOf(gitHub, "/pending_deployments"), 1)
+			})
+		})
+
+		t.Run("an error of the store at the read of whether a new run waits for its approvals to be read makes the worker try the delivery again after 1 second, and the try after the store works again reads the approvals", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				waitingLint := pipeline.Job{ID: 86200951, Name: "lint", Status: "waiting", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)}
+				production := pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "hubot"}}}
+				gitHub := gitHubWithCI().
+					answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, build, waitingLint).
+					answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production)
+				board := boardWithCommit(t, dataFolder, gitHub, log)
+				operator := asOperator(t, dataFolder)
+				execute(t, operator, `ALTER TABLE approvals RENAME TO approvals_aside`)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+				run(t, board)
+
+				require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+				require.Equal(t, "1s", waitsAfterErrors(log)[0])
+				execute(t, operator, `ALTER TABLE approvals_aside RENAME TO approvals`)
+				requireNoDeliveryToWork(t, dataFolder)
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{build, waitingLint}
+				requested.Approvals = []pipeline.Approval{production}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
 			})
 		})
 
@@ -3457,6 +3820,37 @@ func TestWorker(t *testing.T) {
 
 				for _, stream := range streams {
 					requireUpdateWithin(t, stream, postedAt, time.Second)
+				}
+			})
+		})
+
+		t.Run("after the worker keeps a job that starts to wait for approval, each stream of the repository gets an update before the read of the approvals, and another after the keep of the approvals", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "hubot"}}})
+				held := &holdingGitHub{gitHub: gitHub, held: "/pending_deployments", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				viewer := signIn(t, board, "a1b2c3")
+				streams := []*streamRecorder{openStream(board, paymentsUpdates, viewer), openStream(board, paymentsUpdates, viewer)}
+				defer closeStreams(t, streams)
+				waitOneSecondAfterTheFirstUpdate(t, streams...)
+				postedAt := time.Now()
+
+				postJobWith(t, board, "delivery-2", "workflow_job_queued.json", map[string]any{"status": "waiting"})
+
+				within(t, held.arrived)
+				for _, stream := range streams {
+					requireUpdateWithin(t, stream, postedAt, time.Second)
+				}
+				time.Sleep(1100 * time.Millisecond)
+				releasedAt := time.Now()
+				close(held.release)
+				for _, stream := range streams {
+					requireUpdateWithin(t, stream, releasedAt, time.Second)
 				}
 			})
 		})
