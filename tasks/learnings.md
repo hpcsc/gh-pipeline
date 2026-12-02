@@ -550,11 +550,10 @@
 
 ## A board with webhooks reads the tries of its webhook at start, and the fake GitHub keeps those requests apart
 - Type: convention
-- Recorded: 2026-11-27
-- Observed: task 1 — run-a-board-with-no-public-address-app-with-its-webhook-off
-- Learning: Each server test of a board with webhooks and a private key that parses gets a GET of /app/hook/deliveries from the redeliverer at start; a board with Config.Poll starts no redeliverer and asks for no try. fakeGitHub.requests() and timesLeftOfRequests() leave out every request under /app/hook/, which webhookRequests() and timesLeftOfWebhookRequests() give, and neither the release hold of the fake nor contextIgnoringGitHub holds them.
-- Apply when: Writing a test of internal/server that reads fakeGitHub.requests() or webhookRequests(), holds requests of the fake, adds a job that calls GitHub at start, or starts a board in the poll mode
-
+- Recorded: 2026-12-02
+- Observed: task 1 — rate-limit-check
+- Learning: Each server test of a board with webhooks and a private key that parses gets a GET of /app/hook/deliveries from the redeliverer at start; a board with Config.Poll starts no redeliverer and asks for no try. fakeGitHub.requests() and timesLeftOfRequests() leave out every request under /app/hook/, which webhookRequests() and timesLeftOfWebhookRequests() give, and neither the release hold of the fake nor contextIgnoringGitHub holds them. requests() also leaves out each GET /rate_limit, which rateLimitReads() gives with its time and its authorization, because every board reads the rate limit after each minute with no other read; the release hold still holds those reads. The request of that job for an installation token stays in requests().
+- Apply when: Writing a test of internal/server that reads fakeGitHub.requests(), webhookRequests() or rateLimitReads(), holds requests of the fake, adds a job that calls GitHub at start or after a wait, or starts a board in the poll mode
 ## The webhook secret is not one of the credentials of the GitHub App
 - Type: convention
 - Recorded: 2026-11-27
