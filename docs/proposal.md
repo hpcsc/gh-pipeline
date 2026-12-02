@@ -91,6 +91,8 @@ a link that gh-pipeline derives.
   board.
 - **G6:** The board shows which commit is live in each environment, and how many commits it is behind the branch
   that it was deployed from.
+- **G7:** The board shows the newest state on each open page, and tells when its data is old. An operator can check
+  that the board works.
 
 ## Non-Goals
 

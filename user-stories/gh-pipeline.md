@@ -24,17 +24,17 @@ The stories follow the plan in the proposal:
 | Phase | Stories |
 | --- | --- |
 | The CLI | US-001 to US-006, US-015, US-016, US-020 |
-| The board | US-007 to US-012, US-017 to US-019 |
-| The environments view | US-013, US-014 |
+| The board | US-007 to US-012, US-017 to US-019, US-021 to US-025, US-028 to US-030 |
+| The environments view | US-013, US-014, US-026, US-027 |
 
 The `pipeline` package of phase 1 has no user of its own, so it is part of the first CLI stories.
 [docs/prototype/board.html](../docs/prototype/board.html) shows the board views that the board stories describe.
 
 ## Goals
 
-The goals are G1 to G6 in [the proposal](../docs/proposal.md). They ask for the full pipeline in one place, the rule
-behind each link, and the wait and run times. They also ask for no configuration file, an easy install, and the live
-commit of each environment.
+The goals are G1 to G7 in [the proposal](../docs/proposal.md). They ask for the full pipeline in one place, the rule
+behind each link, and the wait and run times. They also ask for no configuration file, an easy install, the live
+commit of each environment, and a board that tells when its data is old.
 
 ## Delivery Order
 
@@ -60,6 +60,16 @@ flowchart LR
     R["US-018<br/>Branch selector"]
     M["US-013<br/>Live commit per environment"]
     N["US-014<br/>Live commit per matrix value"]
+    AB["US-028<br/>Age of the data"]
+    AC["US-029<br/>Health of the board"]
+    Z["US-026<br/>Commits to ship"]
+    W["US-023<br/>Wait for an approval"]
+    X["US-024<br/>Wait for a concurrency group"]
+    Y["US-025<br/>Step that failed"]
+    V["US-022<br/>Open any commit"]
+    AA["US-027<br/>Deploy history"]
+    U["US-021<br/>State in the browser tab"]
+    AD["US-030<br/>Many tabs"]
 
     A --> B
     A --> O
@@ -83,19 +93,32 @@ flowchart LR
     H --> T
     H --> M
     M --> N
+    Q --> AB
+    AB --> AC
+    M --> Z
+    J --> W
+    K --> W
+    W --> X
+    J --> Y
+    H --> V
+    M --> AA
+    I --> U
+    I --> AD
 
     classDef critical fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#1f2937
-    class A,B,H,I,Q,S critical
+    class A,B,H,I,Q,AB,AC critical
 ```
 
-18 of the other 19 stories wait for US-001, because they show the runs that it lists. Nine stories wait for US-008,
-the graph: eight on the board, and US-020, which puts the jobs of the CLI in the same order as the graph. So US-008
-is the story to start first after the CLI. US-007, the board server, has no prerequisite, so it can start at the
-same time as the CLI.
+28 of the other 29 stories wait for US-001, because they show the runs that it lists. 19 stories wait for US-008,
+the graph: 18 on the board, and US-020, which puts the jobs of the CLI in the same order as the graph. So US-008 is
+the story to start first after the CLI. US-007, the board server, has no prerequisite, so it can start at the same
+time as the CLI.
 
-The critical path is six stories long: US-001, US-002, US-008, live updates, the poll mode and the local mode. The
-chain of the environments view is one story shorter: after US-008, it adds the live commit of each environment and
-of each matrix value.
+The critical path is seven stories long: US-001, US-002, US-008, live updates, the poll mode, the age of the data
+and the health of the board. Two chains are one story shorter: the local mode after the poll mode, and the two waits
+of US-023 and US-024 after the details panel. The chains of the environments view are two stories shorter: after
+US-008, they add the live commit of each environment, then the live commit of each matrix value, the commits to ship
+or the deploy history.
 
 ## User Stories
 
@@ -546,16 +569,242 @@ that deploys to one environment therefore writes three records, one for each wor
 
 **Depends on:** US-013
 
+### US-028: See how old the data on the board is
+
+**Goals:** G7
+
+**Description:** As a developer, I want the page to tell me when the board cannot read from GitHub, so that I do not
+take old data for the newest state.
+
+**Acceptance Criteria:**
+- [ ] When the reads of the board from GitHub fail, the page of each repository and its environments page show a
+  note. The note says that the board cannot reach GitHub, and it gives the time of the last successful read, for
+  example "The board cannot reach GitHub. The data is from 14:05."
+- [ ] The note shows within 2 minutes after the reads start to fail. It goes away with no reload after the next
+  successful read.
+- [ ] When a rate limit stops the reads, the note says so, and it gives the time when the reads start again.
+- [ ] The note is different from the note that the browser lost the connection to the board. So a viewer can tell
+  which connection failed: from the browser to the board, or from the board to GitHub.
+- [ ] The runs and the jobs on the page keep the state of the last successful read. The board does not show them as
+  failed or as gone.
+
+**Context:** A failed read from GitHub writes only a line to the log of the server, and the page keeps the old data
+with no note. So in the local mode, a machine with no internet shows an old pipeline, and nothing on the page tells
+the viewer that it is old. A viewer sees a note only when the browser loses the connection to the board, or when
+GitHub refuses the token.
+
+**Depends on:** US-017
+
+### US-029: Check the health of the board
+
+**Goals:** G7
+
+**Description:** As an operator, I want an address that tells whether the board works, and numbers about its reads
+from GitHub, so that I know that the board stopped before my team sees old data.
+
+**Acceptance Criteria:**
+- [ ] A health address answers `200` when the board works. It answers `503` when the store fails, or when no read
+  from GitHub succeeded in the last 10 minutes. The body of the answer names the check that failed.
+- [ ] A metrics address gives, for each rate limit that the board uses, the API calls left and the time when the
+  limit resets.
+- [ ] The metrics also give the time since the last successful read from GitHub, the number of reads that failed,
+  and the number of webhook deliveries that failed.
+- [ ] Both addresses answer with no sign-in. They show no repository name, no token and no data of a commit, so a
+  board with a public address gives away nothing about its repositories.
+- [ ] A check of the health address, or a read of the metrics, makes no call to GitHub.
+
+**Context:** An operator now learns that the board stopped only when a person of the team sees old data. The log has
+a line for each failed read, but a log line alerts nobody. All the repositories of one installation of the App share
+one rate limit, so one busy repository can stop the reads of the others.
+
+**Depends on:** US-028
+
+### US-026: See the commits that an environment does not have yet
+
+**Goals:** G6
+
+**Description:** As an on-call engineer, I want the list of the commits between the live commit of an environment and
+the head of its branch, so that I know what the next deploy brings.
+
+**Acceptance Criteria:**
+- [ ] On the environments page, a selected "N commits behind" opens the list of those N commits, the newest first.
+  Each commit shows its short SHA, its subject, its author, and the pull request that merged it when there is one.
+- [ ] Each commit of the list links to its page on the board.
+- [ ] A viewer can choose two rows, for example `staging` and `production`, and see the commits that the live commit
+  of the first row has and the live commit of the second row does not have. When the second row has commits that the
+  first row does not have, the page lists them too, under their own heading.
+- [ ] A list of more than 100 commits shows the 100 newest, the total count, and a link to the comparison on GitHub.
+- [ ] The list changes with no reload when a deploy changes the live commit of a row, or when a push changes the head
+  of the branch.
+
+**Context:** Each row of the environments page shows how many commits it is behind its branch, but not which
+commits. Before a deploy to production, the on-call engineer must know which changes the deploy brings, and whom to
+ask when the deploy fails.
+
+**Depends on:** US-013
+
+### US-023: See which approval a run waits for
+
+**Goals:** G3
+
+**Description:** As a developer, I want to see when a job waits for the approval of an environment, and who can
+approve it, so that I know whom to ask.
+
+**Acceptance Criteria:**
+- [ ] A job that waits for the approval of an environment shows "Waits for approval" on the graph, not "Queued".
+- [ ] The details of the job name the environment, and the people and the teams that can approve the deploy. They
+  link to the run on GitHub, where a reviewer approves it.
+- [ ] After a reviewer approves or rejects the deploy, the job shows its new state with no reload. The details give
+  the name of the reviewer, the time, and the comment of the reviewer.
+- [ ] The timeline shows the wait for an approval apart from the wait for a runner.
+
+**Context:** A job that names an environment with required reviewers waits until a reviewer approves the deploy. The
+board now gives such a job the state of a job that waits for a runner. GitHub records who can approve a deploy and
+who approved it. An approval from the board is a non-goal: the board only shows it.
+
+**Depends on:** US-010, US-011
+
+### US-024: See which run holds the concurrency group that a run waits for
+
+**Goals:** G3
+
+**Description:** As a workflow maintainer, I want to see which run holds the concurrency group that a run waits for,
+so that I know why a deploy does not start.
+
+**Acceptance Criteria:**
+- [ ] A run that waits for its concurrency group shows "Waits for <group>" on the graph, for example "Waits for
+  deploy-production".
+- [ ] The details of the run link to the run that holds the group, also when that run belongs to another commit or
+  another branch.
+- [ ] A job with its own concurrency group shows its wait in the same way.
+- [ ] A run that GitHub cancelled because a newer run of the group replaced it shows "Replaced by a newer run", and
+  links to that run.
+- [ ] When the board cannot find the name of the group, or the run that holds it, the run shows "Waits for a
+  concurrency group" with no link. The details say what the board cannot find.
+
+**Context:** A workflow or a job can name a `concurrency` group. GitHub then runs one run of the group at a time,
+and keeps at most one other run in the state `pending`. A newer run cancels the run in the state `pending`. GitHub
+does not record which run holds the group. The name of the group comes from the `concurrency` key of the workflow
+file, and the key can hold expressions, for example `deploy-${{ github.ref }}`. This story comes after US-023 for two
+reasons. GitHub gives the data of an approval directly, and the data of this story has a risk. Also, this story shows
+its wait in the same places as US-023.
+
+**Depends on:** US-023
+
+### US-025: See the step that failed and its errors
+
+**Goals:** G1
+
+**Description:** As a developer, I want to see the step that failed and its error messages on the board, so that I
+know the cause of a failure before I open the log on GitHub.
+
+**Acceptance Criteria:**
+- [ ] The details of a failed job name the step that failed.
+- [ ] The details list the error annotations of the job: the message, and the file and the line when the annotation
+  names them. They show at most 10 annotations, and the count of the others.
+- [ ] The step and each annotation link to their place on GitHub.
+- [ ] A job that failed before its first step, or that GitHub cancelled, says so in place of a step name.
+
+**Context:** To see why a job failed, a reader now opens the run on GitHub, then the job, then the log. GitHub gives
+the steps of each job with the result of each step, and the error annotations that a step writes, for example with
+`::error::`. These are not logs: the board still links to GitHub for the log, as the non-goals say.
+
+**Depends on:** US-010
+
+### US-022: Open any commit by its SHA, pull request or tag
+
+**Goals:** G1
+
+**Description:** As a developer, I want to open the pipeline of any commit by its SHA, its pull request or a tag, so
+that I can follow a commit that is not in the list.
+
+**Acceptance Criteria:**
+- [ ] A box on the page of a repository takes a full or short SHA, a pull request number such as `#482`, or a tag.
+  It opens the page of the commit.
+- [ ] A pull request opens the same commit as in the CLI: the newest head commit of an open pull request, and the
+  commit that the merge put on the base branch of a merged pull request.
+- [ ] A commit that the store does not hold opens too. The board reads the commit and its runs from GitHub, and the
+  page shows a note until the read ends.
+- [ ] An input that matches no commit gives a message that names the input, and the page stays as it was. A short
+  SHA that matches more than one commit asks for more characters.
+
+**Context:** The board lists the last 50 commits of a branch and the open pull requests. For a commit that the store
+does not hold, the page of the commit says "The board holds no commit with this SHA in this repository." The CLI
+already takes a SHA, a tag or a pull request.
+
+**Depends on:** US-008
+
+### US-027: See the deploy history of an environment
+
+**Goals:** G6
+
+**Description:** As an on-call engineer, I want the list of the deploys of an environment, so that I know which
+commit was live before the last deploy, and can roll back to it.
+
+**Acceptance Criteria:**
+- [ ] A selected row of the environments page opens the deploy history of the row. Each deploy shows its time, the
+  short SHA and the subject of its commit, its result, and the run that made it.
+- [ ] The newest deploy is first. The history marks the live deploy, and the deploy that was live before it.
+- [ ] Each commit links to its page on the board, and each run links to the run on the page of its commit.
+- [ ] The history gives the date of its oldest deploy, so a reader knows how far back it goes.
+- [ ] The history changes with no reload when a deploy of the row starts or ends.
+
+**Context:** The store keeps the 100 newest deployments of each environment, but the environments page shows only
+the live one. To roll back, an on-call engineer needs the commit that was live before the last deploy.
+
+**Depends on:** US-013
+
+### US-021: See the state of a commit in the browser tab
+
+**Goals:** G1
+
+**Description:** As a developer, I want the browser tab of a commit to show the state of its pipeline, so that I see
+when the pipeline ends while I work in another tab.
+
+**Acceptance Criteria:**
+- [ ] The title of the page of a commit starts with the state of its pipeline, then the short SHA and the name of
+  the repository, for example `✓ 3f2a1c9 · payments`. The state uses the marks of the CLI, for example ✓ when the
+  pipeline passed, ✗ when it failed, and ● when a run is in progress.
+- [ ] The icon of the tab shows the same state in color.
+- [ ] The title and the icon change with no reload, at the same time as the graph.
+- [ ] A page with no selected commit keeps the title and the icon of the board.
+
+**Context:** A developer who merged a change keeps the board open in a tab, and works in another tab. Of the whole
+page, only the tab stays in sight. This is not an alert: the board sends no notification.
+
+**Depends on:** US-009
+
+### US-030: Open many tabs of the board
+
+**Goals:** G7
+
+**Description:** As a developer, I want to open many tabs of the board at the same time, so that I follow more than
+one repository or commit.
+
+**Acceptance Criteria:**
+- [ ] A viewer can open 20 tabs of the board in one browser, on the pages of different repositories and commits.
+  Each tab loads, and each tab changes with no reload.
+- [ ] This also works on the plain HTTP address of the local mode, with no proxy and no certificate.
+- [ ] A tab in the background shows the newest state, with no reload, when the viewer brings it to the front.
+
+**Context:** Over plain HTTP, a browser opens at most about 6 connections at the same time to one address. Each open
+page of the board keeps one connection for its updates. So with 6 pages of the board open, the next page does not
+load until the viewer closes one. A board behind a proxy that uses HTTP/2 does not have this limit, but the local
+mode has no proxy.
+
+**Depends on:** US-009
+
 ## Non-Goals
 
 - A hosted board. The proposal plans it only when people ask for one.
 - An environments command in the CLI. The environments view is on the board only.
 - A stream of one JSON document for each refresh of `--watch`. A later version can add it when people ask for it.
-- Any action on GitHub: no start, cancel or re-run of a run.
+- Any action on GitHub: no start, cancel or re-run of a run, and no approval of a deploy.
 - A board for a team that reads with the token of one person. A board that more than one person uses needs the
   GitHub App.
-- Logs. The board and the CLI link to GitHub for them.
-- Alerts, and charts of trends over many weeks.
+- Logs. The board and the CLI link to GitHub for them. The error annotations of US-025 are not logs.
+- Alerts, and charts of trends over many weeks. US-029 gives numbers to the tools of an operator, and the board
+  itself sends no alert.
 - CI systems other than GitHub Actions.
 
 ## Open Questions
@@ -564,3 +813,8 @@ that deploys to one environment therefore writes three records, one for each wor
   local mode also find repositories from the token, for example each repository of an organization?
 - US-019 keeps the board within half of the rate limit of the token for 5 active repositories. Is 5 the right number
   for one developer?
+- US-028 and US-029: a board with webhooks reads from GitHub mostly when a delivery arrives. With no delivery for an
+  hour, the board cannot tell a quiet repository from a lost connection. Must the board then read from GitHub only
+  to check the connection?
+- US-029: which format must the metrics use, for example the text format of Prometheus?
+- US-023 and US-025 change only the board. Must the CLI also show the wait for an approval and the step that failed?
