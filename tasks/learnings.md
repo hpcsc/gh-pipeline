@@ -1455,3 +1455,10 @@
 - Observed: task 2,3 — check-the-health-of-the-board
 - Learning: A handler type of internal/server does not read its own path: only Server reads it, to add the route in each constructor and to free the path in needsSignIn. So a path constant in the file of the handler is a second component of that file, and audit round 1 of operator-addresses raised healthPath and metricsPath in health.go and metrics.go under architecture-principles 7 (low, quality); they moved to the const block of server.go.
 - Apply when: Adding a route of internal/server whose path a rule of Server also reads, such as a path with no sign-in, or planning the files of such a handler in a design.yaml
+
+## A text of a job from its status and a part from a record that a later read keeps must agree while the record is missing
+- Type: recurring-finding
+- Recorded: 2026-12-02
+- Observed: task 3,4 — us-023-approval-wait
+- Learning: The breakdown of approval-wait gave a job with the status waiting the text 'Waits for approval' from its status alone, but drew its approval part only when the run held its approval record, which the keeper reads later and the backfill never reads. The audit found the page saying 'Waits for approval' beside 'waited 5m 00s for a runner'; the fix lets the status decide both, with Run.ApprovalWaitTimeOf and Run.RunnerWaitTimeOf treating a waiting job as waiting for approval also with no approval.
+- Apply when: Decomposing a story of gh-pipeline that shows a state of a job or a run in one page part from a GitHub status and in another part from a record that a separate read keeps, such as approvals, deployments or check runs; write a criterion for the time before the record is read
