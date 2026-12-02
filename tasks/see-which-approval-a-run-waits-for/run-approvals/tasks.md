@@ -302,19 +302,19 @@ backfill.
 while the job waits, or the review once a reviewer answered, with a link to the run on GitHub.
 
 **Acceptance Criteria:**
-- [ ] The details of a box whose job has the approval of its environment show the environment, and a link to the run
+- [x] The details of a box whose job has the approval of its environment show the environment, and a link to the run
   on GitHub, where a reviewer approves the deploy.
-- [ ] While the job has not completed and its approval has no review, the approval shows "Waits for approval" and who
+- [x] While the job has not completed and its approval has no review, the approval shows "Waits for approval" and who
   can approve it: each person by login, then each team by name, in the order of GitHub. An approval with no reviewer
   says that GitHub names no reviewer that the board can read.
-- [ ] An approval with a review shows "Approved by" or "Rejected by" with the login of the reviewer, the time of the
+- [x] An approval with a review shows "Approved by" or "Rejected by" with the login of the reviewer, the time of the
   review as a time of the board, in the time zone of the viewer, and the comment. A review with no comment shows no
   comment, and a review with no time shows no time.
-- [ ] A completed job whose approval has no review shows that its wait ended with no review.
-- [ ] A box of more than one job shows each approval of its jobs once, in the order of the jobs: two jobs of one
+- [x] A completed job whose approval has no review shows that its wait ended with no review.
+- [x] A box of more than one job shows each approval of its jobs once, in the order of the jobs: two jobs of one
   environment show it once. A box whose jobs have no approval shows no approval.
-- [ ] Each environment, login, team name and comment from GitHub shows as text, never as markup.
-- [ ] The approval stands in the details, which each update swaps, so a review that the board keeps after the page
+- [x] Each environment, login, team name and comment from GitHub shows as text, never as markup.
+- [x] The approval stands in the details, which each update swaps, so a review that the board keeps after the page
   loaded shows at the next update.
 
 **Affected Files/Modules:**

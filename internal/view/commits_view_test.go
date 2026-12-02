@@ -4292,6 +4292,242 @@ jobs:
 
 			require.Equal(t, []string{"[success] call-deploy / netlify-deploy ↗ – production – – 0s"}, jobRowsOf(partOf(t, page.Body.String(), "details")))
 		})
+
+		t.Run("approval", func(t *testing.T) {
+			productionFile := github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}}
+			keepDeployWith := func(t *testing.T, opened *store.Store, status, conclusion string, approvals ...pipeline.Approval) {
+				deploy := runOf(30433701, "Deploy", "push", status, conclusion)
+				deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", started, started
+				deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "deploy", Status: status, Conclusion: conclusion, CreatedAt: started, StartedAt: started}}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, productionFile))
+				require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, approvals))
+			}
+			reviewedAt := time.Date(2026, 11, 20, 9, 20, 41, 0, time.UTC)
+
+			shown := []struct {
+				name       string
+				status     string
+				conclusion string
+				approval   pipeline.Approval
+				text       string
+			}{
+				{
+					name:   "an approval with no review of a job that has not completed shows that the job waits for approval and who can approve it, each person by login, then each team by name, in the order of GitHub",
+					status: "waiting",
+					approval: pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{
+						{Name: "octocat"}, {Name: "Release Managers", Team: true}, {Name: "hubot"}, {Name: "SRE", Team: true},
+					}},
+					text: "Approval of production Waits for approval. Can approve: octocat, hubot, the team Release Managers, the team SRE. Open the run on GitHub ↗",
+				},
+				{
+					name:     "an approval that only teams can give names each team",
+					status:   "waiting",
+					approval: pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "Release Managers", Team: true}, {Name: "SRE", Team: true}}},
+					text:     "Approval of production Waits for approval. Can approve: the team Release Managers, the team SRE. Open the run on GitHub ↗",
+				},
+				{
+					name:     "an approval with no reviewer says that GitHub names no reviewer that the board can read",
+					status:   "waiting",
+					approval: pipeline.Approval{Environment: "production"},
+					text:     "Approval of production Waits for approval. GitHub names no reviewer that the board can read. Open the run on GitHub ↗",
+				},
+				{
+					name:   "an approved review shows Approved by with the login of the reviewer, the time of the review as a time of the board and the comment",
+					status: "in_progress",
+					approval: pipeline.Approval{
+						Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}},
+						Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", Comment: "Ship it", ReviewedAt: reviewedAt},
+					},
+					text: "Approval of production Approved by hubot at 2026-11-20 09:20 UTC : Ship it Open the run on GitHub ↗",
+				},
+				{
+					name:       "a rejected review with no comment and no time shows Rejected by with the login of the reviewer, and no comment and no time",
+					status:     "completed",
+					conclusion: "failure",
+					approval:   pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: false, ReviewedBy: "hubot"}},
+					text:       "Approval of production Rejected by hubot Open the run on GitHub ↗",
+				},
+				{
+					name:   "a job that waits while its approval holds the review of an earlier wait of its environment shows that it waits, and who can approve it",
+					status: "waiting",
+					approval: pipeline.Approval{
+						Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "mona"}},
+						Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", Comment: "Ship it", ReviewedAt: reviewedAt},
+					},
+					text: "Approval of production Waits for approval. Can approve: mona. Open the run on GitHub ↗",
+				},
+				{
+					name:     "a job that left its wait while its approval has no review shows that its wait ended with no review",
+					status:   "in_progress",
+					approval: pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}},
+					text:     "Approval of production The wait ended with no review. Open the run on GitHub ↗",
+				},
+				{
+					name:       "a completed job whose approval has no review shows that its wait ended with no review",
+					status:     "completed",
+					conclusion: "cancelled",
+					approval:   pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}},
+					text:       "Approval of production The wait ended with no review. Open the run on GitHub ↗",
+				},
+			}
+			for _, box := range shown {
+				t.Run(box.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					keepDeployWith(t, storeIn(t, dataFolder), box.status, box.conclusion, box.approval)
+
+					page := get(pages, commitPath+"/jobs/86201101")
+
+					approvals := approvalsOf(partOf(t, page.Body.String(), "details"))
+					require.Equal(t, box.text, textOf(approvals))
+					require.Equal(t, []string{"Open the run on GitHub ↗ → https://github.com/octo-org/payments/actions/runs/30433701"}, linksOf(approvals))
+				})
+			}
+
+			t.Run("the time of a review is a time of the board, which the page shows in the time zone of the viewer", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				keepDeployWith(t, storeIn(t, dataFolder), "in_progress", "", pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", ReviewedAt: reviewedAt}})
+
+				page := get(pages, commitPath+"/jobs/86201101")
+
+				require.Equal(t, []shownTime{{datetime: "2026-11-20T09:20:41Z", text: "2026-11-20 09:20 UTC"}}, shownTimesOf(approvalsOf(partOf(t, page.Body.String(), "details"))))
+			})
+
+			t.Run("a review that the board keeps after the page loaded shows in the details that the next update swaps", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepDeployWith(t, opened, "waiting", "", pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}})
+				loaded := get(pages, commitPath+"/jobs/86201101").Body.String()
+				_, err := opened.KeepJob(context.Background(), 30433701, 1, pipeline.Job{ID: 86201101, Name: "deploy", Status: "in_progress", CreatedAt: started, StartedAt: reviewedAt.Add(2 * time.Second)})
+				require.NoError(t, err)
+				require.NoError(t, opened.KeepApprovals(context.Background(), 30433701, 1, []pipeline.Approval{
+					{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", Comment: "Ship it", ReviewedAt: reviewedAt}},
+				}))
+
+				follow := followOf(t, loaded)
+				fetched := get(pages, follow.fetch).Body.String()
+
+				require.Contains(t, strings.Split(follow.parts, ","), "#details")
+				require.Equal(t, "Approval of production Approved by octocat at 2026-11-20 09:20 UTC : Ship it Open the run on GitHub ↗", textOf(approvalsOf(partOf(t, fetched, "details"))))
+			})
+
+			t.Run("a box of more than one job shows each approval of its jobs once, in the order of the jobs, and two jobs of one environment show it once", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				deploy := runOf(30433701, "Deploy", "push", "waiting", "")
+				deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", started, started
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201101, Name: "deploy (staging)", Status: "waiting", CreatedAt: started, StartedAt: started},
+					{ID: 86201102, Name: "deploy (production)", Status: "waiting", CreatedAt: started, StartedAt: started},
+					{ID: 86201103, Name: "deploy (Staging)", Status: "waiting", CreatedAt: started, StartedAt: started},
+				}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+					".github/workflows/deploy.yml": {BlobSHA: "3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    strategy:\n      matrix:\n        env: [staging, production, Staging]\n    environment: ${{ matrix.env }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+				}))
+				var deployments []pipeline.Deployment
+				for i, environment := range []string{"staging", "production", "Staging"} {
+					deployment := deployed(int64(1801+i), environment, retry.SHA, "waiting")
+					deployment.JobID = int64(86201101 + i)
+					deployments = append(deployments, deployment)
+				}
+				keepDeployments(t, opened, deployments...)
+				require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+					{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}},
+					{Environment: "staging", Reviewers: []pipeline.Reviewer{{Name: "hubot"}}},
+				}))
+
+				page := get(pages, commitPath+"/jobs/86201101")
+
+				require.Equal(t, "Approval of staging Waits for approval. Can approve: hubot. Open the run on GitHub ↗ Approval of production Waits for approval. Can approve: octocat. Open the run on GitHub ↗", textOf(approvalsOf(partOf(t, page.Body.String(), "details"))))
+			})
+
+			for _, box := range []struct {
+				name string
+				jobs []pipeline.Job
+			}{
+				{
+					name: "a box whose later job of an environment waits, while an earlier job of that environment ended after a review, shows that the environment waits and who can approve it",
+					jobs: []pipeline.Job{
+						{ID: 86201101, Name: "deploy (1)", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started.Add(2 * time.Minute), EndedAt: started.Add(4 * time.Minute)},
+						{ID: 86201102, Name: "deploy (2)", Status: "waiting", CreatedAt: started.Add(4 * time.Minute), StartedAt: started.Add(4 * time.Minute)},
+					},
+				},
+				{
+					name: "a box whose first job of an environment waits, while a later job of that environment is queued, shows that the environment waits and who can approve it",
+					jobs: []pipeline.Job{
+						{ID: 86201101, Name: "deploy (1)", Status: "waiting", CreatedAt: started.Add(4 * time.Minute), StartedAt: started.Add(4 * time.Minute)},
+						{ID: 86201102, Name: "deploy (2)", Status: "queued", CreatedAt: started.Add(4 * time.Minute), StartedAt: started.Add(4 * time.Minute)},
+					},
+				},
+			} {
+				t.Run(box.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					deploy := runOf(30433701, "Deploy", "push", "waiting", "")
+					deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", started, started
+					deploy.Jobs = box.jobs
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+						".github/workflows/deploy.yml": {BlobSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    strategy:\n      max-parallel: 1\n      matrix:\n        shard: [1, 2]\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+					}))
+					require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+						{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", Comment: "Ship it", ReviewedAt: reviewedAt}},
+					}))
+					require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+						{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "mona"}}},
+					}))
+
+					page := get(pages, commitPath+"/jobs/86201101")
+
+					require.Equal(t, "Approval of production Waits for approval. Can approve: mona. Open the run on GitHub ↗", textOf(approvalsOf(partOf(t, page.Body.String(), "details"))))
+				})
+			}
+
+			t.Run("a box whose jobs have no approval shows no approval", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepRetry(t, opened)
+				require.NoError(t, opened.KeepApprovals(context.Background(), 30433702, 1, []pipeline.Approval{{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}}))
+
+				page := get(pages, commitPath+"/jobs/86201102")
+
+				details := partOf(t, page.Body.String(), "details")
+				require.Contains(t, textOf(details), "deploy")
+				require.Empty(t, approvalsOf(details))
+			})
+
+			t.Run("each environment, login, team name and comment of an approval shows as text, never as markup", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				deploy := runOf(30433701, "Deploy", "push", "waiting", "")
+				deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201101, Name: "deploy", Status: "waiting", CreatedAt: started, StartedAt: started},
+					{ID: 86201102, Name: "release", Status: "in_progress", CreatedAt: started, StartedAt: started},
+				}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+					".github/workflows/deploy.yml": {BlobSHA: "4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    environment: \"<u>prod</u>\"\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n  release:\n    environment: \"<s>live</s>\"\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./release\n"},
+				}))
+				require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+					{Environment: "<u>prod</u>", Reviewers: []pipeline.Reviewer{{Name: "<b>octocat</b>"}, {Name: "<i>Release</i>", Team: true}}},
+					{Environment: "<s>live</s>", Review: &pipeline.Review{Approved: true, ReviewedBy: "<em>hubot</em>", Comment: "<script>alert(1)</script>"}},
+				}))
+
+				deployDetails := partOf(t, get(pages, commitPath+"/jobs/86201101").Body.String(), "details")
+				releaseDetails := partOf(t, get(pages, commitPath+"/jobs/86201102").Body.String(), "details")
+
+				require.Equal(t, "Approval of <u>prod</u> Waits for approval. Can approve: <b>octocat</b>, the team <i>Release</i>. Open the run on GitHub ↗", textOf(approvalsOf(deployDetails)))
+				require.Equal(t, "Approval of <s>live</s> Approved by <em>hubot</em>: <script>alert(1)</script> Open the run on GitHub ↗", textOf(approvalsOf(releaseDetails)))
+				for _, markup := range []string{"<u>prod</u>", "<b>octocat</b>", "<i>Release</i>", "<s>live</s>", "<em>hubot</em>", "<script>alert(1)</script>"} {
+					require.NotContains(t, deployDetails+releaseDetails, markup)
+				}
+			})
+		})
 	})
 
 	t.Run("updates", func(t *testing.T) {
@@ -4864,6 +5100,10 @@ func jobRowsOf(details string) []string {
 		rows = append(rows, textOf(row[1]))
 	}
 	return rows
+}
+
+func approvalsOf(details string) string {
+	return regexp.MustCompile(`(?s)<dl class="approvals">.*?</dl>`).FindString(details)
 }
 
 func linksOf(part string) []string {

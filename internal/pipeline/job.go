@@ -52,6 +52,10 @@ func (j Job) Skipped() bool {
 	return j.Conclusion == "skipped"
 }
 
+func (j Job) WaitsForApproval() bool {
+	return j.Status == "waiting"
+}
+
 func (j Job) EnvironmentWithMatrixValues() (Environment, bool) {
 	if j.Environment == "" {
 		return Environment{}, false

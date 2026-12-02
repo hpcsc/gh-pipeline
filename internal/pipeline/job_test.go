@@ -128,6 +128,20 @@ func TestJob(t *testing.T) {
 		})
 	})
 
+	t.Run("waits for approval", func(t *testing.T) {
+		t.Run("a job with the status waiting waits for approval", func(t *testing.T) {
+			require.True(t, pipeline.Job{Name: "deploy", Status: "waiting", Environment: "production"}.WaitsForApproval())
+		})
+
+		t.Run("a job with another status does not wait for approval", func(t *testing.T) {
+			for _, status := range []string{"queued", "in_progress", "completed", "pending", "requested"} {
+				t.Run(status, func(t *testing.T) {
+					require.False(t, pipeline.Job{Name: "deploy", Status: status, Environment: "production"}.WaitsForApproval())
+				})
+			}
+		})
+	})
+
 	t.Run("environment with matrix values", func(t *testing.T) {
 		t.Run("a deploy job of a matrix gives its environment with its matrix values, named with the matrix values after a dot", func(t *testing.T) {
 			job := pipeline.Job{Name: "Deploy invoices, eu", Environment: "workers", MatrixValues: "invoices, eu"}
