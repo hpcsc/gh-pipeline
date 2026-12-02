@@ -30,14 +30,11 @@ func (j Job) WaitTime(now time.Time) (time.Duration, bool) {
 	if j.Skipped() || j.CreatedAt.IsZero() {
 		return 0, false
 	}
-	waitEnd := now
-	if j.started() {
-		waitEnd = j.StartedAt
-	}
-	if waitEnd.Before(j.CreatedAt) {
+	end := j.waitEnd(now)
+	if end.Before(j.CreatedAt) {
 		return 0, false
 	}
-	return waitEnd.Sub(j.CreatedAt), true
+	return end.Sub(j.CreatedAt), true
 }
 
 func (j Job) State() State {
@@ -54,6 +51,62 @@ func (j Job) Skipped() bool {
 
 func (j Job) WaitsForApproval() bool {
 	return j.Status == "waiting"
+}
+
+func (j Job) EndedWithNoApproval(approval Approval) bool {
+	return j.Status == "completed" && !j.Skipped() && !j.CreatedAt.IsZero() && !j.StartedAt.After(j.CreatedAt) && !approval.approved()
+}
+
+func (j Job) ApprovalWaitTime(approval Approval, now time.Time) (time.Duration, bool) {
+	if j.Skipped() || j.CreatedAt.IsZero() {
+		return 0, false
+	}
+	end, ended := j.approvalEnd(approval, now)
+	if !ended || end.Before(j.CreatedAt) {
+		return 0, false
+	}
+	return end.Sub(j.CreatedAt), true
+}
+
+func (j Job) RunnerWaitTime(approval Approval, now time.Time) (time.Duration, bool) {
+	if j.WaitsForApproval() || j.EndedWithNoApproval(approval) {
+		return 0, false
+	}
+	approvalWait, waited := j.ApprovalWaitTime(approval, now)
+	if !waited {
+		return j.WaitTime(now)
+	}
+	runnerWait := j.waitEnd(now).Sub(j.CreatedAt.Add(approvalWait))
+	if runnerWait < 0 {
+		return 0, false
+	}
+	return runnerWait, true
+}
+
+func (j Job) approvalEnd(approval Approval, now time.Time) (time.Time, bool) {
+	switch {
+	case j.WaitsForApproval():
+		return now, true
+	case j.EndedWithNoApproval(approval):
+		return j.EndedAt, true
+	case !approval.approved() || approval.Review.ReviewedAt.IsZero():
+		return time.Time{}, false
+	case !j.started():
+		return approval.Review.ReviewedAt, true
+	case !j.StartedAt.After(j.CreatedAt):
+		return time.Time{}, false
+	case approval.Review.ReviewedAt.After(j.StartedAt):
+		return j.StartedAt, true
+	default:
+		return approval.Review.ReviewedAt, true
+	}
+}
+
+func (j Job) waitEnd(now time.Time) time.Time {
+	if j.started() {
+		return j.StartedAt
+	}
+	return now
 }
 
 func (j Job) EnvironmentWithMatrixValues() (Environment, bool) {

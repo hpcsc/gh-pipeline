@@ -88,19 +88,20 @@ Story acceptance criteria that this change covers:
 waited for approval, and how long it then waited for a runner, from the job and the approval of its environment.
 
 **Acceptance Criteria:**
-- [ ] A job with the status `waiting` waits for approval; a job with any other status does not.
-- [ ] A job ended with no approval when it completed, its start is not after its creation, and its approval has a
+- [x] A job with the status `waiting` waits for approval; a job with any other status does not. `Job.WaitsForApproval`
+  on main gives this rule, with its tests, and the new methods use it.
+- [x] A job ended with no approval when it completed, its start is not after its creation, and its approval has a
   rejected review or no review. A job whose approval has an approving review, a job that has not completed, and a job
   that started after its creation did not.
-- [ ] The wait for approval goes from the creation of the job: to the time given while the job waits for approval; to
+- [x] The wait for approval goes from the creation of the job: to the time given while the job waits for approval; to
   the time of an approving review; or to the end of the job when it ended with no approval. It never goes past the
   start of a job that started after its creation.
-- [ ] An approving review with no time, a review before the creation of the job, a skipped job and a job with no
+- [x] An approving review with no time, a review before the creation of the job, a skipped job and a job with no
   creation time give no wait for approval.
-- [ ] The wait for a runner after an approval goes from the end of the wait for approval to the start of the job, or to
+- [x] The wait for a runner after an approval goes from the end of the wait for approval to the start of the job, or to
   the time given while the job is queued. A job that waits for approval or ended with no approval has none, and a job
   with no wait for approval has the wait that `Job.WaitTime` gives.
-- [ ] `Job.WaitTime` and `Job.RunTime` give what they gave before, so `gh pipeline` still counts the wait for approval
+- [x] `Job.WaitTime` and `Job.RunTime` give what they gave before, so `gh pipeline` still counts the wait for approval
   in the wait of a job.
 
 **Affected Files/Modules:**

@@ -5,8 +5,7 @@ design: planned
 # directly, and the tests of the page check what holds for each time of the page, so no test waits on the clock and
 # the design names no clock.
 #
-# The signatures of the new methods of pipeline.Job:
-# - WaitsForApproval() bool
+# The signatures of the new methods of pipeline.Job (Job.WaitsForApproval() bool exists on main):
 # - EndedWithNoApproval(approval Approval) bool
 # - ApprovalWaitTime(approval Approval, now time.Time) (time.Duration, bool)
 # - RunnerWaitTime(approval Approval, now time.Time) (time.Duration, bool)
@@ -25,7 +24,7 @@ types:
       - the wait for a runner after an approval goes from the end of the wait for approval to the start, or to the time given while the job is queued; a job with no wait for approval has the wait of WaitTime
       - WaitTime and RunTime do not change, so gh pipeline still counts the wait for approval in the wait of a job
     fields: []
-    methods: [WaitsForApproval, EndedWithNoApproval, ApprovalWaitTime, RunnerWaitTime]
+    methods: [EndedWithNoApproval, ApprovalWaitTime, RunnerWaitTime]
   - name: JobBar
     package: internal/layout
     change: changed

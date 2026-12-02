@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give a job its wait for approval apart from its wait for a runner",
       "language": "Go",
       "testable": true,
@@ -37,7 +37,9 @@
         "internal/view/commits_view_test.go:3061-3092",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/view/commits_view.go",
         "internal/view/timeline.go",
@@ -58,7 +60,9 @@
         "internal/layout/timeline_test.go:219-260",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/layout/timeline.go",
         "internal/layout/timeline_test.go"
@@ -81,7 +85,10 @@
         "task:2",
         "task:3"
       ],
-      "depends_on": [2, 3],
+      "depends_on": [
+        2,
+        3
+      ],
       "affected_files": [
         "internal/view/timeline.go",
         "internal/view/job_details.go",
@@ -104,7 +111,9 @@
         "docs/server.md:1383-1455",
         "docs/design.md:452-500"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

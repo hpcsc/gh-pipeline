@@ -23,3 +23,7 @@ type Approval struct {
 func (a Approval) EnvironmentKey() string {
 	return Environment{Name: a.Environment}.nameKey()
 }
+
+func (a Approval) approved() bool {
+	return a.Review != nil && a.Review.Approved
+}
