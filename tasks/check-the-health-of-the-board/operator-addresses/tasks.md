@@ -112,15 +112,15 @@ Choices that the story leaves open, and that this change makes:
 newest successful read, or since the start of the board while no read succeeded.
 
 **Acceptance Criteria:**
-- [ ] Each read that the record sorts as a failure (no answer to a read that its caller did not cancel, also at the end
+- [x] Each read that the record sorts as a failure (no answer to a read that its caller did not cancel, also at the end
   of its timeout, or a status of 500 or above) adds one to the count of failures, also while a refusal of the rate
   limit holds and while the problem of the reads already shows.
-- [ ] A success, an answer that changes nothing (401, 403, 429 or another status from 400 to 499), a read that its
+- [x] A success, an answer that changes nothing (401, 403, 429 or another status from 400 to 499), a read that its
   caller cancels, and a refusal that `RecordRefusal` records add nothing to the count.
-- [ ] The count is 0 at the start of the board.
-- [ ] The time since the last successful read counts from the newest success. While no read succeeded since the start
+- [x] The count is 0 at the start of the board.
+- [x] The time since the last successful read counts from the newest success. While no read succeeded since the start
   of the board, it counts from the start. A failure and a refusal do not change it.
-- [ ] Neither number calls `changed`, and both are safe to read from another goroutine while reads go on.
+- [x] Neither number calls `changed`, and both are safe to read from another goroutine while reads go on.
 
 **Affected Files/Modules:**
 - `internal/github/reads.go` — the count of failures, and the two methods that give the count and the time since the

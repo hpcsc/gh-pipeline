@@ -17,6 +17,7 @@ type Reads struct {
 	lastSuccessAt time.Time
 	failing       bool
 	refusal       *RateLimitRefusal
+	failures      int
 }
 
 func NewReads(changed func()) *Reads {
@@ -64,6 +65,21 @@ func (r *Reads) LastReadAt() time.Time {
 	return r.lastReadAt
 }
 
+func (r *Reads) FailureCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.failures
+}
+
+func (r *Reads) TimeSinceLastSuccess() time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.lastSuccessAt.IsZero() {
+		return time.Since(r.boardStartedAt)
+	}
+	return time.Since(r.lastSuccessAt)
+}
+
 func (r *Reads) record(request *http.Request, response *http.Response, err error) {
 	if err != nil {
 		if !errors.Is(request.Context().Err(), context.Canceled) {
@@ -98,6 +114,7 @@ func (r *Reads) recordSuccess() {
 
 func (r *Reads) recordFailure() {
 	r.mu.Lock()
+	r.failures++
 	r.lastReadAt = time.Now()
 	refusalHolds := r.refusalHoldsAt(r.lastReadAt)
 	problemChanges := !refusalHolds && (r.refusal != nil || !r.failing)

@@ -259,6 +259,126 @@ func TestReads(t *testing.T) {
 		}
 	})
 
+	t.Run("failure count", func(t *testing.T) {
+		t.Run("the count is 0 at the start, and each failed read adds one, also during a problem", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				countAtStart := reads.FailureCount()
+
+				readAnswered(t, reads, http.StatusInternalServerError)
+				readWithNoAnswer(t, reads)
+				readAnswered(t, reads, http.StatusBadGateway)
+
+				require.Equal(t, []int{0, 3}, []int{countAtStart, reads.FailureCount()})
+			})
+		})
+
+		for _, read := range []struct {
+			name string
+			read func(t *testing.T, reads *github.Reads)
+		}{
+			{name: "an answer of 500", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusInternalServerError) }},
+			{name: "an answer of 502", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusBadGateway) }},
+			{name: "an answer of 503", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusServiceUnavailable) }},
+			{name: "an answer of 504", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusGatewayTimeout) }},
+			{name: "a read with no answer, from a failed connection,", read: readWithNoAnswer},
+			{name: "a read that ends at the timeout of its client", read: readTimedOut},
+		} {
+			t.Run(read.name+" adds one to the count", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					reads := github.NewReads(func() {})
+					readAnswered(t, reads, http.StatusOK)
+
+					read.read(t, reads)
+
+					require.Equal(t, 1, reads.FailureCount())
+				})
+			})
+		}
+
+		for _, read := range []struct {
+			name string
+			read func(t *testing.T, reads *github.Reads)
+		}{
+			{name: "an answer of 200", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusOK) }},
+			{name: "an answer of 304", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusNotModified) }},
+			{name: "an answer of 404", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusNotFound) }},
+			{name: "an answer of 422", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusUnprocessableEntity) }},
+			{name: "an answer of 400", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusBadRequest) }},
+			{name: "an answer of 401", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusUnauthorized) }},
+			{name: "an answer of 403", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusForbidden) }},
+			{name: "an answer of 429", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusTooManyRequests) }},
+			{name: "a read that its caller cancels", read: readCancelled},
+			{name: "a refusal of the rate limit", read: func(t *testing.T, reads *github.Reads) {
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(time.Hour)})
+			}},
+		} {
+			t.Run(read.name+" adds nothing to the count", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					reads := github.NewReads(func() {})
+					readWithNoAnswer(t, reads)
+
+					read.read(t, reads)
+
+					require.Equal(t, 1, reads.FailureCount())
+				})
+			})
+		}
+
+		t.Run("a failed read while a refusal of the rate limit holds adds one to the count", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(time.Hour)})
+				time.Sleep(30 * time.Minute)
+
+				readWithNoAnswer(t, reads)
+
+				require.Equal(t, 1, reads.FailureCount())
+			})
+		})
+
+	})
+
+	t.Run("time since last success", func(t *testing.T) {
+		t.Run("while no read succeeded, the time counts from the start of the board", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				time.Sleep(time.Minute)
+				readWithNoAnswer(t, reads)
+				time.Sleep(time.Minute)
+
+				require.Equal(t, 2*time.Minute, reads.TimeSinceLastSuccess())
+			})
+		})
+
+		t.Run("after successful reads, the time counts from the newest one", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				time.Sleep(time.Minute)
+				readAnswered(t, reads, http.StatusOK)
+				time.Sleep(time.Minute)
+				readAnswered(t, reads, http.StatusNotFound)
+				time.Sleep(3 * time.Minute)
+
+				require.Equal(t, 3*time.Minute, reads.TimeSinceLastSuccess())
+			})
+		})
+
+		t.Run("a failed read and a refusal of the rate limit do not change the time", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				time.Sleep(time.Minute)
+				readAnswered(t, reads, http.StatusOK)
+				time.Sleep(time.Minute)
+				readWithNoAnswer(t, reads)
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(time.Hour)})
+				time.Sleep(time.Minute)
+
+				require.Equal(t, 2*time.Minute, reads.TimeSinceLastSuccess())
+			})
+		})
+	})
+
 	t.Run("refusal", func(t *testing.T) {
 		t.Run("after a refusal of the rate limit, Problem gives the refusal, the time of the last successful read and the time of the start, and the record calls changed once", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -479,6 +599,21 @@ func TestReads(t *testing.T) {
 			})
 		})
 
+		t.Run("a read of the failure count and of the time since the last success does not call changed, during a problem or after it", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var changes int
+				reads := github.NewReads(func() { changes++ })
+				readWithNoAnswer(t, reads)
+				_, _ = reads.FailureCount(), reads.TimeSinceLastSuccess()
+				changesDuringProblem := changes
+				readAnswered(t, reads, http.StatusOK)
+
+				_, _ = reads.FailureCount(), reads.TimeSinceLastSuccess()
+
+				require.Equal(t, []int{1, 2}, []int{changesDuringProblem, changes})
+			})
+		})
+
 		t.Run("a further failed read during a problem and a further successful read with no problem do not call changed", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var changes int
@@ -576,6 +711,23 @@ func TestReads(t *testing.T) {
 				require.Equal(t, int32(2), changes.Load())
 			})
 		})
+
+		t.Run("failed reads from many goroutines at the same time each add one to the count, while other goroutines read both numbers", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				var goroutines sync.WaitGroup
+				for range 10 {
+					goroutines.Go(func() { readAnswered(t, reads, http.StatusInternalServerError) })
+					goroutines.Go(func() {
+						_ = reads.FailureCount()
+						_ = reads.TimeSinceLastSuccess()
+					})
+				}
+				goroutines.Wait()
+
+				require.Equal(t, 10, reads.FailureCount())
+			})
+		})
 	})
 }
 
@@ -588,6 +740,12 @@ func readAnswered(t *testing.T, reads *github.Reads, status int) {
 
 func readWithNoAnswer(t *testing.T, reads *github.Reads) {
 	_, err := (&http.Client{Transport: reads.Transport(failedConnection{})}).Get(atAPI + readPath)
+	require.Error(t, err)
+}
+
+func readTimedOut(t *testing.T, reads *github.Reads) {
+	client := &http.Client{Timeout: 10 * time.Second, Transport: reads.Transport(gitHubWithNoAnswer{})}
+	_, err := client.Get(atAPI + readPath)
 	require.Error(t, err)
 }
 

@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Count the failed reads of the board and give the time since its last successful read",
       "language": "Go",
       "testable": true,
@@ -43,7 +43,9 @@
         "internal/server/receiver_test.go:163-172",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/health.go",
         "internal/server/health_test.go",
@@ -66,7 +68,9 @@
         "internal/server/server_test.go:1544-1595",
         "internal/server/connection_checker_test.go:18-33"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/metrics.go",
         "internal/server/metrics_test.go",
@@ -89,7 +93,9 @@
         "internal/server/receiver_test.go:235-260",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/server/receiver.go",
         "internal/server/metrics.go",
@@ -113,7 +119,9 @@
         "docs/design.md:456-497",
         "docs/design.md:579-596"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"
