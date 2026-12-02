@@ -22,12 +22,13 @@ import (
 )
 
 const (
-	maxKeepRunsDays             = 36500
-	unusedShareOfAnInstallation = 0.2
-	unusedShareOfTheLocalMode   = 0.5
-	shutdownGrace               = 20 * time.Second
-	gitHubCallTimeout           = shutdownGrace / 2
-	contentPolicy               = "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+	maxKeepRunsDays           = 36500
+	unusedShareWithWebhooks   = 0.0
+	unusedShareOfThePollMode  = 0.2
+	unusedShareOfTheLocalMode = 0.5
+	shutdownGrace             = 20 * time.Second
+	gitHubCallTimeout         = shutdownGrace / 2
+	contentPolicy             = "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 
 var (
@@ -154,9 +155,13 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
+	unusedShare := unusedShareWithWebhooks
+	if config.Poll {
+		unusedShare = unusedShareOfThePollMode
+	}
 	loops := []*schedule.Loop{
 		schedule.New(time.Hour, newDeleter(config, s.store).deleteOld),
-		schedule.NewWithWaitFromWork(newConnectionChecker(config.Log, reads, newClients(recordingConfig, setup, gitHubCallTimeout), s.store).check),
+		schedule.NewWithWaitFromWork(newConnectionChecker(config.Log, reads, newClients(recordingConfig, setup, gitHubCallTimeout), s.store, unusedShare).check),
 	}
 	if config.Poll {
 		installationsClient := *config.HTTPClient
@@ -164,7 +169,7 @@ func newWithGitHubApp(config Config) (*Server, error) {
 		clients := newClients(recordingConfig, setup, gitHubCallTimeout)
 		loops = append(loops,
 			schedule.New(poll.InstallationsEvery, poll.NewInstallationPoller(config.Log, setup.gitHubApp, s.store, &installationsClient, backfiller.signal).Poll),
-			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.ended, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfAnInstallation).Poll),
+			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.ended, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfThePollMode).Poll),
 		)
 	} else {
 		loops = append(loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
@@ -217,7 +222,7 @@ func newInLocalMode(config Config) (*Server, error) {
 		backfiller.run,
 		schedule.New(time.Hour, newDeleter(config, s.store).deleteOld).Run,
 		schedule.NewWithWaitFromWork(poller.Poll).Run,
-		schedule.NewWithWaitFromWork(newConnectionChecker(config.Log, reads, newSessionClients(recordingConfig, session, rateLimitStop, gitHubCallTimeout), s.store).check).Run,
+		schedule.NewWithWaitFromWork(newConnectionChecker(config.Log, reads, newSessionClients(recordingConfig, session, rateLimitStop, gitHubCallTimeout), s.store, unusedShareOfTheLocalMode).check).Run,
 	}
 	return s, nil
 }

@@ -79,7 +79,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Record the stop that the read of the rate limit finds",
       "language": "Go",
       "testable": true,

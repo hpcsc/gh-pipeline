@@ -227,16 +227,16 @@ and stands beside `#token-problem` (`internal/view/templates/commits.html:15`); 
 reads has no calls left above the share that the board leaves unused: none with webhooks, one fifth in the poll mode.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, when the calls left of the token reach one half of its limit, the note says within 2 minutes
+- [x] In the local mode, when the calls left of the token reach one half of its limit, the note says within 2 minutes
   that a rate limit stops the reads until the reset, and an open page gets an update. After the reset, the next
   successful read ends the note, with an update.
-- [ ] In the poll mode, when the read gives calls left at or below one fifth of the limit of the installation, so that
+- [x] In the poll mode, when the read gives calls left at or below one fifth of the limit of the installation, so that
   the poll waits for the reset, the note says within 2 minutes that a rate limit stops the reads until the reset.
-- [ ] With webhooks, when the read gives no call left, the note says the same. With one call left or more, the read
+- [x] With webhooks, when the read gives no call left, the note says the same. With one call left or more, the read
   records no stop.
-- [ ] A read of the rate limit that GitHub answers with 404, as a GitHub Enterprise Server with no rate limit does,
+- [x] A read of the rate limit that GitHub answers with 404, as a GitHub Enterprise Server with no rate limit does,
   ends a problem and records no stop.
-- [ ] While the stop holds, a successful read of the backfill does not end the note.
+- [x] While the stop holds, a successful read of the backfill does not end the note.
 
 **Affected Files/Modules:**
 - `internal/server/connection_checker.go` — the stop from the refusal of the read and from the rate limit that it
