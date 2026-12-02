@@ -3455,7 +3455,107 @@ jobs:
 			require.Equal(t, []string{"CI: no wait part", "build: no wait part", "docs: no wait part", "test: 40.0–60.0, waited 2m 00s for a runner"}, waitPartsOf(timelineRowsOf(t, page.Body.String())))
 		})
 
-		t.Run("the wait part has a hatched pattern that no class of a state has, and a note under the timeline says that the hatched part is the wait for a runner and the solid part is the run time", func(t *testing.T) {
+		t.Run("the bar of a job with an approving review draws its approval part from its creation to the review, with the title waited, the wait for approval in the format of a run time and for approval, and then its wait part from the review to its start, whose title gives the wait for a runner after the approval", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started, started.Add(30*time.Second), started.Add(10*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "staging", Status: "completed", Conclusion: "success", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(2 * time.Minute), EndedAt: started.Add(3 * time.Minute)},
+				{ID: 86201102, Name: "production", Status: "completed", Conclusion: "success", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(4 * time.Minute), EndedAt: started.Add(5 * time.Minute)},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Content: "name: Deploy\non: push\njobs:\n  staging:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n  production:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}}))
+			require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+				{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", ReviewedAt: started.Add(3 * time.Minute)}},
+			}))
+
+			page := get(pages, "/repositories/octo-org/payments")
+
+			rows := timelineRowsOf(t, page.Body.String())
+			require.Equal(t, []string{"Deploy: no approval part", "staging: no approval part", "production: 10.0–30.0, waited 2m 00s for approval"}, approvalPartsOf(rows))
+			require.Equal(t, []string{"Deploy: no wait part", "staging: 10.0–20.0, waited 1m 00s for a runner", "production: 30.0–40.0, waited 1m 00s for a runner"}, waitPartsOf(rows))
+			require.Equal(t, []string{"Deploy: success 5.0–100.0", "staging: success 20.0–30.0", "production: success 40.0–50.0"}, runPartsOf(rows))
+		})
+
+		t.Run("the approval part of a job that waits for approval ends at the end of the axis, and the job has no wait part and no run part, also when the board read no approval for it", func(t *testing.T) {
+			for name, approvals := range map[string][]pipeline.Approval{
+				"approval":    {{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}},
+				"no approval": nil,
+			} {
+				t.Run(name, func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						dataFolder := t.TempDir()
+						pages := pagesOfPayments(t, dataFolder)
+						opened := storeIn(t, dataFolder)
+						now := time.Now()
+						deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+						deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", now.Add(-10*time.Minute), now.Add(-10*time.Minute)
+						deploy.Jobs = []pipeline.Job{
+							{ID: 86201101, Name: "staging", Status: "in_progress", CreatedAt: now.Add(-10 * time.Minute), StartedAt: now.Add(-9 * time.Minute)},
+							{ID: 86201102, Name: "production", Status: "waiting", CreatedAt: now.Add(-2 * time.Minute), StartedAt: now.Add(-2 * time.Minute)},
+						}
+						require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Content: "name: Deploy\non: push\njobs:\n  staging:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n  production:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}}))
+						require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, approvals))
+
+						page := get(pages, "/repositories/octo-org/payments")
+
+						rows := timelineRowsOf(t, page.Body.String())
+						require.Equal(t, []string{"Deploy: no approval part", "staging: no approval part", "production: 80.0–100.0, waited 2m 00s for approval"}, approvalPartsOf(rows))
+						require.Equal(t, []string{"Deploy: no wait part", "staging: 0.0–10.0, waited 1m 00s for a runner", "production: no wait part"}, waitPartsOf(rows))
+						require.Equal(t, []string{"Deploy: in-progress 0.0–100.0", "staging: in-progress 10.0–100.0", "production: no run part"}, runPartsOf(rows))
+					})
+				})
+			}
+		})
+
+		t.Run("a job that ended with no approval shows its approval part from its creation to its end, no wait part and no run part, and the word of its state at the right", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "cancelled")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started, started.Add(30*time.Second), started.Add(10*time.Minute)
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201102, Name: "production", Status: "completed", Conclusion: "cancelled", CreatedAt: started.Add(2 * time.Minute), StartedAt: started.Add(2 * time.Minute), EndedAt: started.Add(6 * time.Minute)},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Content: "name: Deploy\non: push\njobs:\n  staging:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n  production:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}}))
+			require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}}))
+
+			page := get(pages, "/repositories/octo-org/payments")
+
+			rows := timelineRowsOf(t, page.Body.String())
+			require.Equal(t, []string{"Deploy: no approval part", "production: 20.0–60.0, waited 4m 00s for approval"}, approvalPartsOf(rows))
+			require.Equal(t, []string{"Deploy: no wait part", "production: no wait part"}, waitPartsOf(rows))
+			require.Equal(t, []string{"Deploy: cancelled 5.0–100.0", "production: no run part"}, runPartsOf(rows))
+			require.Equal(t, "job: [cancelled] production cancelled", rowTextsOf(rows)[1])
+		})
+
+		t.Run("a review that the board keeps after the page loaded splits the bar of its job on the timeline that the next update swaps", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "completed", "success")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started, started.Add(30*time.Second), started.Add(10*time.Minute)
+			deploy.Jobs = []pipeline.Job{{ID: 86201102, Name: "production", Status: "waiting", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(time.Minute)}}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{deploy}, github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Content: "name: Deploy\non: push\njobs:\n  staging:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n  production:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}}))
+			require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}}))
+			loaded := get(pages, "/repositories/octo-org/payments").Body.String()
+			_, err := opened.KeepJob(context.Background(), deploy.ID, deploy.Attempt, pipeline.Job{ID: 86201102, Name: "production", Status: "completed", Conclusion: "success", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(7*time.Minute + 2*time.Second), EndedAt: started.Add(9 * time.Minute)})
+			require.NoError(t, err)
+			require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+				{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: started.Add(7 * time.Minute)}},
+			}))
+
+			follow := followOf(t, loaded)
+			fetched := get(pages, follow.fetch).Body.String()
+
+			require.Contains(t, strings.Split(follow.parts, ","), "#timeline")
+			rows := timelineRowsOf(t, fetched)
+			require.Equal(t, []string{"Deploy: no approval part", "production: 10.0–70.0, waited 6m 00s for approval"}, approvalPartsOf(rows))
+			require.Equal(t, []string{"Deploy: no wait part", "production: 70.0–70.3, waited 2s for a runner"}, waitPartsOf(rows))
+		})
+
+		t.Run("the wait part has a hatched pattern and the approval part a dotted pattern that no other part and no class of a state has, and a note under the timeline says that the dotted part is the wait for approval, the hatched part the wait for a runner and the solid part the run time", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			ci := runOf(30433701, "CI", "push", "completed", "success")
@@ -3468,11 +3568,14 @@ jobs:
 			body := page.Body.String()
 			styles := stylesheetOf(t, pages, body)
 			require.Regexp(t, `\.timeline \.wait-part \{[^}]*background: repeating-linear-gradient\(`, styles)
-			require.NotRegexp(t, `\.timeline \.run-part[^{]*\{[^}]*repeating-linear-gradient`, styles)
-			require.NotRegexp(t, `\.wait-part\.`, styles)
+			require.Regexp(t, `\.timeline \.approval-part \{[^}]*background: radial-gradient\(`, styles)
+			require.NotRegexp(t, `\.timeline \.approval-part[^{]*\{[^}]*repeating-linear-gradient`, styles)
+			require.NotRegexp(t, `\.timeline \.run-part[^{]*\{[^}]*(repeating-linear|radial)-gradient`, styles)
+			require.NotRegexp(t, `\.timeline \.wait-part[^{]*\{[^}]*radial-gradient`, styles)
+			require.NotRegexp(t, `\.(wait|approval)-part\.`, styles)
 			timeline := partOf(t, body, "timeline")
 			require.Contains(t, timeline, `<span class="wait-part" `)
-			require.True(t, strings.HasSuffix(textOf(timeline), "The hatched part of the bar of a job is the wait for a runner, and the solid part is the run time."), textOf(timeline))
+			require.True(t, strings.HasSuffix(textOf(timeline), "The dotted part of the bar of a job is the wait for approval, the hatched part the wait for a runner, and the solid part the run time."), textOf(timeline))
 		})
 
 		t.Run("above the graph, the controls Show have Graph on and Timeline off, each a radio button with its label", func(t *testing.T) {
@@ -4432,7 +4535,7 @@ jobs:
 				{
 					name:  "ended with no approval",
 					job:   pipeline.Job{ID: 86201101, Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: started, StartedAt: started, EndedAt: started.Add(41 * time.Minute)},
-					row:   "[cancelled] deploy ↗ – production " + started.UTC().Format("2006-01-02 15:04 UTC") + " 0s cancelled",
+					row:   "[cancelled] deploy ↗ – production " + started.UTC().Format("2006-01-02 15:04 UTC") + " – cancelled",
 					icons: map[string]string{"cancelled": "cancelled"},
 				},
 			} {
@@ -4453,6 +4556,23 @@ jobs:
 					require.Equal(t, box.icons, iconsByText(regexp.MustCompile(`(?s)<tbody>.*?</tbody>`).FindString(details)))
 				})
 			}
+		})
+
+		t.Run("a job that waits for approval shows – for its wait, also when the board read no approval for it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			deploy := runOf(30433701, "Deploy", "push", "waiting", "")
+			deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started
+			deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "deploy", Status: "waiting", CreatedAt: started, StartedAt: started}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := get(pages, commitPath+"/jobs/86201101")
+
+			details := partOf(t, page.Body.String(), "details")
+			require.Equal(t, []string{"[queued] deploy ↗ – production – – Waits for approval"}, jobRowsOf(details))
+			require.Empty(t, approvalsOf(details))
 		})
 
 		t.Run("approval", func(t *testing.T) {
@@ -4688,6 +4808,138 @@ jobs:
 				for _, markup := range []string{"<u>prod</u>", "<b>octocat</b>", "<i>Release</i>", "<s>live</s>", "<em>hubot</em>", "<script>alert(1)</script>"} {
 					require.NotContains(t, deployDetails+releaseDetails, markup)
 				}
+			})
+
+			t.Run("the wait of a job with a wait for approval is its wait for a runner after the approval, and the approval gives the wait for approval in the format of a run time", func(t *testing.T) {
+				for _, box := range []struct {
+					name     string
+					job      pipeline.Job
+					approval pipeline.Approval
+					row      string
+					wait     string
+				}{
+					{
+						name:     "approved",
+						job:      pipeline.Job{ID: 86201101, Name: "deploy", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started.Add(6*time.Minute + 25*time.Second), EndedAt: started.Add(9 * time.Minute)},
+						approval: pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", ReviewedAt: started.Add(6*time.Minute + 22*time.Second)}},
+						row:      "[success] deploy ↗ – production " + started.Add(6*time.Minute+25*time.Second).UTC().Format("2006-01-02 15:04 UTC") + " 3s 2m 35s",
+						wait:     "Wait for approval 6m 22s",
+					},
+					{
+						name:     "ended with no approval",
+						job:      pipeline.Job{ID: 86201101, Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: started, StartedAt: started, EndedAt: started.Add(41 * time.Minute)},
+						approval: pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}},
+						row:      "[cancelled] deploy ↗ – production " + started.UTC().Format("2006-01-02 15:04 UTC") + " – cancelled",
+						wait:     "Wait for approval 41m 00s",
+					},
+				} {
+					t.Run(box.name, func(t *testing.T) {
+						dataFolder := t.TempDir()
+						pages := pagesOfPayments(t, dataFolder)
+						opened := storeIn(t, dataFolder)
+						deploy := runOf(30433701, "Deploy", "push", box.job.Status, box.job.Conclusion)
+						deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started
+						deploy.Jobs = []pipeline.Job{box.job}
+						require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, productionFile))
+						require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{box.approval}))
+
+						page := get(pages, commitPath+"/jobs/86201101")
+
+						details := partOf(t, page.Body.String(), "details")
+						require.Equal(t, []string{box.row}, jobRowsOf(details))
+						require.Equal(t, []string{box.wait}, approvalWaitsOf(details))
+						require.Empty(t, countedDurationsOf(t, details))
+					})
+				}
+			})
+
+			t.Run("in a box where no job waits, the approval gives the wait for approval of the first job that has one", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				deploy := runOf(30433701, "Deploy", "push", "completed", "failure")
+				deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", started, started
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201101, Name: "deploy (1)", Status: "completed", Conclusion: "cancelled", CreatedAt: started, StartedAt: started, EndedAt: started.Add(7 * time.Minute)},
+					{ID: 86201102, Name: "deploy (2)", Status: "completed", Conclusion: "failure", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(6*time.Minute + 25*time.Second), EndedAt: started.Add(9 * time.Minute)},
+					{ID: 86201103, Name: "deploy (3)", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started.Add(6*time.Minute + 30*time.Second), EndedAt: started.Add(9 * time.Minute)},
+				}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+					".github/workflows/deploy.yml": {BlobSHA: "6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    strategy:\n      matrix:\n        shard: [1, 2, 3]\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+				}))
+				require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+					{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", ReviewedAt: started.Add(6*time.Minute + 22*time.Second)}},
+				}))
+
+				page := get(pages, commitPath+"/jobs/86201101")
+
+				require.Equal(t, []string{"Wait for approval 5m 22s"}, approvalWaitsOf(partOf(t, page.Body.String(), "details")))
+			})
+
+			t.Run("in a box where a job waits, the approval gives the wait for approval of that job, and none when that job has no creation time, also when a later job of the environment has a wait", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				deploy := runOf(30433701, "Deploy", "push", "waiting", "")
+				deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", started, started
+				deploy.Jobs = []pipeline.Job{
+					{ID: 86201101, Name: "deploy (1)", Status: "waiting"},
+					{ID: 86201102, Name: "deploy (2)", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started.Add(6*time.Minute + 25*time.Second), EndedAt: started.Add(9 * time.Minute)},
+				}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+					".github/workflows/deploy.yml": {BlobSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    strategy:\n      max-parallel: 1\n      matrix:\n        shard: [1, 2]\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+				}))
+				require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+					{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "mona"}}, Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", ReviewedAt: started.Add(6*time.Minute + 22*time.Second)}},
+				}))
+
+				page := get(pages, commitPath+"/jobs/86201101")
+
+				details := partOf(t, page.Body.String(), "details")
+				require.Equal(t, "Approval of production Waits for approval. Can approve: mona. Open the run on GitHub ↗", textOf(approvalsWithWaitsOf(details)))
+				require.Empty(t, approvalWaitsOf(details))
+			})
+
+			t.Run("an approval whose jobs give no wait for approval shows no wait for approval", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				keepDeployWith(t, storeIn(t, dataFolder), "in_progress", "", pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", ReviewedAt: reviewedAt}})
+
+				page := get(pages, commitPath+"/jobs/86201101")
+
+				details := partOf(t, page.Body.String(), "details")
+				require.Equal(t, "Approval of production Approved by hubot at 2026-11-20 09:20 UTC Open the run on GitHub ↗", textOf(approvalsWithWaitsOf(details)))
+				require.Empty(t, approvalWaitsOf(details))
+			})
+
+			t.Run("while a job waits for approval, it has no wait for a runner, and the wait for approval of its approval counts up, also when an earlier job of its environment in the box waited", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					now := time.Now()
+					deploy := runOf(30433701, "Deploy", "push", "waiting", "")
+					deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", now.Add(-10*time.Minute), now.Add(-10*time.Minute)
+					deploy.Jobs = []pipeline.Job{
+						{ID: 86201101, Name: "deploy (1)", Status: "completed", Conclusion: "success", CreatedAt: now.Add(-10 * time.Minute), StartedAt: now.Add(-7 * time.Minute), EndedAt: now.Add(-5 * time.Minute)},
+						{ID: 86201102, Name: "deploy (2)", Status: "waiting", CreatedAt: now.Add(-(6*time.Minute + 22*time.Second)), StartedAt: now.Add(-(6*time.Minute + 22*time.Second))},
+					}
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+						".github/workflows/deploy.yml": {BlobSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    strategy:\n      max-parallel: 1\n      matrix:\n        shard: [1, 2]\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+					}))
+					require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{
+						{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "mona"}}, Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", ReviewedAt: now.Add(-8 * time.Minute)}},
+					}))
+
+					page := get(pages, commitPath+"/jobs/86201101")
+
+					details := partOf(t, page.Body.String(), "details")
+					rows := jobRowsOf(details)
+					require.Len(t, rows, 2)
+					require.Equal(t, "[queued] deploy (2) ↗ 2 production – – Waits for approval", rows[1])
+					require.Equal(t, []string{"Wait for approval 6m 22s"}, approvalWaitsOf(details))
+					require.Equal(t, []countedDuration{{seconds: 382, text: "6m 22s"}}, countedDurationsOf(t, approvalsWithWaitsOf(details)))
+				})
 			})
 		})
 	})
@@ -5264,8 +5516,22 @@ func jobRowsOf(details string) []string {
 	return rows
 }
 
+var approvalWait = regexp.MustCompile(`(?s)<dt>Wait for approval</dt>\s*<dd>.*?</dd>`)
+
 func approvalsOf(details string) string {
+	return approvalWait.ReplaceAllString(approvalsWithWaitsOf(details), "")
+}
+
+func approvalsWithWaitsOf(details string) string {
 	return regexp.MustCompile(`(?s)<dl class="approvals">.*?</dl>`).FindString(details)
+}
+
+func approvalWaitsOf(details string) []string {
+	var waits []string
+	for _, wait := range approvalWait.FindAllString(approvalsWithWaitsOf(details), -1) {
+		waits = append(waits, textOf(wait))
+	}
+	return waits
 }
 
 func linksOf(part string) []string {
@@ -5531,13 +5797,14 @@ func drawingOf(t *testing.T, graph string) drawing {
 }
 
 type timelineRow struct {
-	kind        string
-	title       string
-	name        string
-	text        string
-	waitPart    *timelinePart
-	runPart     *timelinePart
-	reachedChip *timelineChip
+	kind         string
+	title        string
+	name         string
+	text         string
+	approvalPart *timelinePart
+	waitPart     *timelinePart
+	runPart      *timelinePart
+	reachedChip  *timelineChip
 }
 
 type timelinePart struct {
@@ -5560,6 +5827,9 @@ func timelineRowsOf(t *testing.T, page string) []timelineRow {
 		shown := timelineRow{kind: row[1], title: html.UnescapeString(row[2]), text: textOf(row[3])}
 		if name := regexp.MustCompile(`<span class="name"><span [^>]*><svg [^>]*><use [^>]*/></svg></span> ([^<]*)</span>`).FindStringSubmatch(row[3]); name != nil {
 			shown.name = html.UnescapeString(name[1])
+		}
+		if part := regexp.MustCompile(`<span class="approval-part" style="left: ([0-9.]+)%; width: ([0-9.]+)%" title="([^"]*)"></span>`).FindStringSubmatch(row[3]); part != nil {
+			shown.approvalPart = &timelinePart{left: percentIn(t, part[1]), width: percentIn(t, part[2]), title: html.UnescapeString(part[3])}
 		}
 		if part := regexp.MustCompile(`<span class="wait-part" style="left: ([0-9.]+)%; width: ([0-9.]+)%" title="([^"]*)"></span>`).FindStringSubmatch(row[3]); part != nil {
 			shown.waitPart = &timelinePart{left: percentIn(t, part[1]), width: percentIn(t, part[2]), title: html.UnescapeString(part[3])}
@@ -5603,6 +5873,18 @@ func runPartsOf(rows []timelineRow) []string {
 			continue
 		}
 		parts = append(parts, fmt.Sprintf("%s: %s %.1f–%.1f", row.title, row.runPart.class, row.runPart.left, row.runPart.left+row.runPart.width))
+	}
+	return parts
+}
+
+func approvalPartsOf(rows []timelineRow) []string {
+	var parts []string
+	for _, row := range rows {
+		if row.approvalPart == nil {
+			parts = append(parts, row.title+": no approval part")
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s: %.1f–%.1f, %s", row.title, row.approvalPart.left, row.approvalPart.left+row.approvalPart.width, row.approvalPart.title))
 	}
 	return parts
 }

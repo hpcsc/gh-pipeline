@@ -62,25 +62,28 @@ func newShownRunBar(bar layout.RunBar, now time.Time) shownRunBar {
 }
 
 type shownJobBar struct {
-	Name        string
-	State       shownState
-	WaitPart    *shownBarPart
-	RunPart     *shownBarPart
-	ReachedChip *shownReachedChip
-	RunTime     shownDuration
+	Name         string
+	State        shownState
+	ApprovalPart *shownBarPart
+	WaitPart     *shownBarPart
+	RunPart      *shownBarPart
+	ReachedChip  *shownReachedChip
+	RunTime      shownDuration
 }
 
 func newShownJobBar(bar layout.JobBar, run pipeline.Run, now time.Time) shownJobBar {
-	wait, _ := bar.Job.WaitTime(now)
+	approvalWait, _ := run.ApprovalWaitTimeOf(bar.Job, now)
+	runnerWait, _ := run.RunnerWaitTimeOf(bar.Job, now)
 	runTime, _ := bar.Job.RunTime(now)
-	shown := shownJobBar{
-		Name:        bar.Job.Name,
-		WaitPart:    newShownBarPart(bar.WaitPart, "waited "+text.Duration(wait)+" for a runner"),
-		RunPart:     newShownBarPart(bar.RunPart, "run time "+text.Duration(runTime)),
-		ReachedChip: newShownReachedChip(bar),
+	return shownJobBar{
+		Name:         bar.Job.Name,
+		State:        newShownJobState(bar.Job),
+		ApprovalPart: newShownBarPart(bar.ApprovalPart, "waited "+text.Duration(approvalWait)+" for approval"),
+		WaitPart:     newShownBarPart(bar.WaitPart, "waited "+text.Duration(runnerWait)+" for a runner"),
+		RunPart:      newShownBarPart(bar.RunPart, "run time "+text.Duration(runTime)),
+		ReachedChip:  newShownReachedChip(bar),
+		RunTime:      newShownJobRunTime(bar.Job, run, now),
 	}
-	shown.State, shown.RunTime = newShownJobState(bar.Job, run, now)
-	return shown
 }
 
 type shownReachedChip struct {

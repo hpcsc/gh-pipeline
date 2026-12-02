@@ -53,11 +53,11 @@ func (j Job) WaitsForApproval() bool {
 	return j.Status == "waiting"
 }
 
-func (j Job) EndedWithNoApproval(approval Approval) bool {
+func (j Job) endedWithNoApproval(approval Approval) bool {
 	return j.Status == "completed" && !j.Skipped() && !j.CreatedAt.IsZero() && !j.StartedAt.After(j.CreatedAt) && !approval.approved()
 }
 
-func (j Job) ApprovalWaitTime(approval Approval, now time.Time) (time.Duration, bool) {
+func (j Job) approvalWaitTime(approval Approval, now time.Time) (time.Duration, bool) {
 	if j.Skipped() || j.CreatedAt.IsZero() {
 		return 0, false
 	}
@@ -68,11 +68,11 @@ func (j Job) ApprovalWaitTime(approval Approval, now time.Time) (time.Duration, 
 	return end.Sub(j.CreatedAt), true
 }
 
-func (j Job) RunnerWaitTime(approval Approval, now time.Time) (time.Duration, bool) {
-	if j.WaitsForApproval() || j.EndedWithNoApproval(approval) {
+func (j Job) runnerWaitTime(approval Approval, now time.Time) (time.Duration, bool) {
+	if j.WaitsForApproval() || j.endedWithNoApproval(approval) {
 		return 0, false
 	}
-	approvalWait, waited := j.ApprovalWaitTime(approval, now)
+	approvalWait, waited := j.approvalWaitTime(approval, now)
 	if !waited {
 		return j.WaitTime(now)
 	}
@@ -87,7 +87,7 @@ func (j Job) approvalEnd(approval Approval, now time.Time) (time.Time, bool) {
 	switch {
 	case j.WaitsForApproval():
 		return now, true
-	case j.EndedWithNoApproval(approval):
+	case j.endedWithNoApproval(approval):
 		return j.EndedAt, true
 	case !approval.approved() || approval.Review.ReviewedAt.IsZero():
 		return time.Time{}, false

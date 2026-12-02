@@ -334,6 +334,377 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("ended with no approval", func(t *testing.T) {
+		created := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+		ended := created.Add(41 * time.Minute)
+
+		t.Run("a completed job that did not start after its creation, whose approval has a rejected review or no review, ended with no approval", func(t *testing.T) {
+			approvals := map[string]pipeline.Approval{
+				"rejected review": {Environment: "production", Review: &pipeline.Review{ReviewedBy: "octocat", ReviewedAt: ended}},
+				"no review":       {Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}},
+			}
+			for name, approval := range approvals {
+				t.Run(name, func(t *testing.T) {
+					job := pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: ended, Environment: "production"}
+
+					require.True(t, runWith(job, approval).JobEndedWithNoApproval(job))
+				})
+			}
+		})
+
+		t.Run("a completed job whose run holds no approval of its environment did not end with no approval", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: ended, Environment: "production"}
+
+			require.False(t, runWith(job, pipeline.Approval{Environment: "staging"}).JobEndedWithNoApproval(job))
+		})
+
+		t.Run("a completed job whose approval has an approving review did not end with no approval", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: ended, Environment: "production"}
+			approval := pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: created.Add(time.Minute)}}
+
+			require.False(t, runWith(job, approval).JobEndedWithNoApproval(job))
+		})
+
+		t.Run("a job that has not completed did not end with no approval", func(t *testing.T) {
+			approval := pipeline.Approval{Environment: "production"}
+			for _, status := range []string{"waiting", "queued", "in_progress"} {
+				t.Run(status, func(t *testing.T) {
+					job := pipeline.Job{Name: "deploy", Status: status, CreatedAt: created, StartedAt: created, Environment: "production"}
+
+					require.False(t, runWith(job, approval).JobEndedWithNoApproval(job))
+				})
+			}
+		})
+
+		t.Run("a completed job that started after its creation did not end with no approval", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "failure", CreatedAt: created, StartedAt: created.Add(time.Second), EndedAt: ended, Environment: "production"}
+
+			require.False(t, runWith(job, pipeline.Approval{Environment: "production"}).JobEndedWithNoApproval(job))
+		})
+
+		t.Run("a skipped job, and a job with no creation time, did not end with no approval", func(t *testing.T) {
+			jobs := map[string]pipeline.Job{
+				"skipped":          {Name: "deploy", Status: "completed", Conclusion: "skipped", CreatedAt: created, StartedAt: created, EndedAt: created, Environment: "production"},
+				"no creation time": {Name: "deploy", Status: "completed", Conclusion: "cancelled", EndedAt: ended, Environment: "production"},
+			}
+			for name, job := range jobs {
+				t.Run(name, func(t *testing.T) {
+					require.False(t, runWith(job, pipeline.Approval{Environment: "production"}).JobEndedWithNoApproval(job))
+				})
+			}
+		})
+	})
+
+	t.Run("wait for approval", func(t *testing.T) {
+		created := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+		reviewed := created.Add(382 * time.Second)
+		start := reviewed.Add(3 * time.Second)
+		end := start.Add(169 * time.Second)
+		now := end.Add(time.Hour)
+		approved := pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: reviewed}}
+
+		t.Run("a job that waits for approval waits from its creation to the time that the caller gives, also when its approval has an approving review", func(t *testing.T) {
+			approvals := map[string]pipeline.Approval{
+				"no review":        {Environment: "production"},
+				"approving review": approved,
+			}
+			for name, approval := range approvals {
+				t.Run(name, func(t *testing.T) {
+					job := pipeline.Job{Name: "deploy", Status: "waiting", CreatedAt: created, StartedAt: created, Environment: "production"}
+
+					wait, ok := runWith(job, approval).ApprovalWaitTimeOf(job, created.Add(95*time.Second))
+
+					require.True(t, ok)
+					require.Equal(t, 95*time.Second, wait)
+				})
+			}
+		})
+
+		t.Run("a job that does not wait for approval, whose run holds no approval of its environment, has no wait for approval", func(t *testing.T) {
+			jobs := map[string]pipeline.Job{
+				"queued":                    {Name: "deploy", Status: "queued", CreatedAt: created, StartedAt: created, Environment: "production"},
+				"cancelled at its creation": {Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: end, Environment: "production"},
+			}
+			for name, job := range jobs {
+				t.Run(name, func(t *testing.T) {
+					wait, ok := runWith(job, pipeline.Approval{Environment: "staging"}).ApprovalWaitTimeOf(job, now)
+
+					require.False(t, ok)
+					require.Zero(t, wait)
+				})
+			}
+		})
+
+		t.Run("a job that waits for approval waits from its creation to the time that the caller gives, also when its run holds no approval of its environment", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "waiting", CreatedAt: created, StartedAt: created, Environment: "production"}
+
+			wait, ok := runWith(job, pipeline.Approval{Environment: "staging"}).ApprovalWaitTimeOf(job, created.Add(95*time.Second))
+
+			require.True(t, ok)
+			require.Equal(t, 95*time.Second, wait)
+		})
+
+		t.Run("a job that waits for approval, at the time of its creation, waited 0s for approval", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "waiting", CreatedAt: created, StartedAt: created, Environment: "production"}
+
+			wait, ok := runWith(job, pipeline.Approval{Environment: "production"}).ApprovalWaitTimeOf(job, created)
+
+			require.True(t, ok)
+			require.Equal(t, time.Duration(0), wait)
+		})
+
+		t.Run("a job with an approving review waits for approval from its creation to the time of the review", func(t *testing.T) {
+			jobs := []pipeline.Job{
+				{Name: "deploy", Status: "queued", CreatedAt: created, StartedAt: created, Environment: "production"},
+				{Name: "deploy", Status: "in_progress", CreatedAt: created, StartedAt: start, Environment: "production"},
+				{Name: "deploy", Status: "completed", Conclusion: "success", CreatedAt: created, StartedAt: start, EndedAt: end, Environment: "production"},
+			}
+			for _, job := range jobs {
+				t.Run(job.Status, func(t *testing.T) {
+					wait, ok := runWith(job, approved).ApprovalWaitTimeOf(job, now)
+
+					require.True(t, ok)
+					require.Equal(t, 382*time.Second, wait)
+				})
+			}
+		})
+
+		t.Run("a job that ended with no approval waits for approval from its creation to its end", func(t *testing.T) {
+			approvals := map[string]pipeline.Approval{
+				"rejected review": {Environment: "production", Review: &pipeline.Review{ReviewedBy: "octocat", ReviewedAt: reviewed}},
+				"no review":       {Environment: "production"},
+			}
+			for name, approval := range approvals {
+				t.Run(name, func(t *testing.T) {
+					job := pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: end, Environment: "production"}
+
+					wait, ok := runWith(job, approval).ApprovalWaitTimeOf(job, now)
+
+					require.True(t, ok)
+					require.Equal(t, end.Sub(created), wait)
+				})
+			}
+		})
+
+		t.Run("the wait for approval never goes past the start of a job that started after its creation", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "success", CreatedAt: created, StartedAt: reviewed.Add(-2 * time.Second), EndedAt: end, Environment: "production"}
+
+			wait, ok := runWith(job, approved).ApprovalWaitTimeOf(job, now)
+
+			require.True(t, ok)
+			require.Equal(t, 380*time.Second, wait)
+		})
+
+		t.Run("these jobs give no wait for approval, each for the cause that its name gives", func(t *testing.T) {
+			jobs := map[string]struct {
+				job      pipeline.Job
+				approval pipeline.Approval
+				now      time.Time
+			}{
+				"an approving review with no time": {
+					job:      pipeline.Job{Name: "deploy", Status: "in_progress", CreatedAt: created, StartedAt: start, Environment: "production"},
+					approval: pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat"}},
+					now:      now,
+				},
+				"a review before the creation of the job": {
+					job:      pipeline.Job{Name: "deploy", Status: "in_progress", CreatedAt: created, StartedAt: start, Environment: "production"},
+					approval: pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: created.Add(-time.Second)}},
+					now:      now,
+				},
+				"a job that is queued with no review": {
+					job:      pipeline.Job{Name: "deploy", Status: "queued", CreatedAt: created, StartedAt: created, Environment: "production"},
+					approval: pipeline.Approval{Environment: "production"},
+					now:      now,
+				},
+				"a job in progress with a rejected review": {
+					job:      pipeline.Job{Name: "deploy", Status: "in_progress", CreatedAt: created, StartedAt: start, Environment: "production"},
+					approval: pipeline.Approval{Environment: "production", Review: &pipeline.Review{ReviewedBy: "octocat", ReviewedAt: reviewed}},
+					now:      now,
+				},
+				"a job that started at its creation with an approving review": {
+					job:      pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: end, Environment: "production"},
+					approval: approved,
+					now:      now,
+				},
+				"a skipped job": {
+					job:      pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "skipped", CreatedAt: created, StartedAt: start, EndedAt: start, Environment: "production"},
+					approval: approved,
+					now:      now,
+				},
+				"a job with no creation time": {
+					job:      pipeline.Job{Name: "deploy", Status: "waiting", Environment: "production"},
+					approval: pipeline.Approval{Environment: "production"},
+					now:      now,
+				},
+				"a job that waits, at a time before its creation": {
+					job:      pipeline.Job{Name: "deploy", Status: "waiting", CreatedAt: created, StartedAt: created, Environment: "production"},
+					approval: pipeline.Approval{Environment: "production"},
+					now:      created.Add(-time.Second),
+				},
+			}
+			for name, given := range jobs {
+				t.Run(name, func(t *testing.T) {
+					wait, ok := runWith(given.job, given.approval).ApprovalWaitTimeOf(given.job, given.now)
+
+					require.False(t, ok)
+					require.Zero(t, wait)
+				})
+			}
+		})
+	})
+
+	t.Run("wait for a runner", func(t *testing.T) {
+		created := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+		reviewed := created.Add(382 * time.Second)
+		start := reviewed.Add(3 * time.Second)
+		end := start.Add(169 * time.Second)
+		approved := pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: reviewed}}
+
+		t.Run("a job with an approving review waits for a runner from the review to its start", func(t *testing.T) {
+			jobs := []pipeline.Job{
+				{Name: "deploy", Status: "in_progress", CreatedAt: created, StartedAt: start, Environment: "production"},
+				{Name: "deploy", Status: "completed", Conclusion: "success", CreatedAt: created, StartedAt: start, EndedAt: end, Environment: "production"},
+			}
+			for _, job := range jobs {
+				t.Run(job.Status, func(t *testing.T) {
+					runnerWait, ok := runWith(job, approved).RunnerWaitTimeOf(job, end.Add(time.Hour))
+
+					require.True(t, ok)
+					require.Equal(t, 3*time.Second, runnerWait)
+				})
+			}
+		})
+
+		t.Run("a queued job with an approving review waits for a runner from the review to the time that the caller gives", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "queued", CreatedAt: created, StartedAt: created, Environment: "production"}
+
+			runnerWait, ok := runWith(job, approved).RunnerWaitTimeOf(job, reviewed.Add(11*time.Second))
+
+			require.True(t, ok)
+			require.Equal(t, 11*time.Second, runnerWait)
+		})
+
+		t.Run("a job that waits for approval, and a job that ended with no approval, have no wait for a runner", func(t *testing.T) {
+			jobs := map[string]pipeline.Job{
+				"waits for approval":                     {Name: "deploy", Status: "waiting", CreatedAt: created, StartedAt: created, Environment: "production"},
+				"ended with no approval":                 {Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: end, Environment: "production"},
+				"ended with no approval at its creation": {Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: created, Environment: "production"},
+			}
+			for name, job := range jobs {
+				t.Run(name, func(t *testing.T) {
+					wait, ok := runWith(job, pipeline.Approval{Environment: "production"}).RunnerWaitTimeOf(job, end.Add(time.Hour))
+
+					require.False(t, ok)
+					require.Zero(t, wait)
+				})
+			}
+		})
+
+		t.Run("a skipped job, and a job with no creation time, have no wait for a runner", func(t *testing.T) {
+			jobs := map[string]pipeline.Job{
+				"skipped":          {Name: "deploy", Status: "completed", Conclusion: "skipped", CreatedAt: created, StartedAt: start, EndedAt: start, Environment: "production"},
+				"no creation time": {Name: "deploy", Status: "in_progress", StartedAt: start, Environment: "production"},
+			}
+			for name, job := range jobs {
+				t.Run(name, func(t *testing.T) {
+					_, ok := runWith(job, pipeline.Approval{Environment: "production"}).RunnerWaitTimeOf(job, end.Add(time.Hour))
+
+					require.False(t, ok)
+				})
+			}
+		})
+
+		t.Run("a job that started at the time of its review waited 0s for a runner", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "in_progress", CreatedAt: created, StartedAt: reviewed, Environment: "production"}
+
+			runnerWait, ok := runWith(job, approved).RunnerWaitTimeOf(job, end)
+
+			require.True(t, ok)
+			require.Equal(t, time.Duration(0), runnerWait)
+		})
+
+		t.Run("a job with no wait for approval waits for a runner from its creation, as its wait does", func(t *testing.T) {
+			jobs := map[string]struct {
+				job      pipeline.Job
+				approval pipeline.Approval
+				wait     time.Duration
+			}{
+				"a queued job whose approval has no review": {
+					job:      pipeline.Job{Name: "deploy", Status: "queued", CreatedAt: created, StartedAt: created, Environment: "production"},
+					approval: pipeline.Approval{Environment: "production"},
+					wait:     445 * time.Second,
+				},
+				"a job whose approving review has no time": {
+					job:      pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "success", CreatedAt: created, StartedAt: start, EndedAt: end, Environment: "production"},
+					approval: pipeline.Approval{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat"}},
+					wait:     385 * time.Second,
+				},
+			}
+			for name, given := range jobs {
+				t.Run(name, func(t *testing.T) {
+					runnerWait, ok := runWith(given.job, given.approval).RunnerWaitTimeOf(given.job, start.Add(time.Minute))
+
+					require.True(t, ok)
+					require.Equal(t, given.wait, runnerWait)
+				})
+			}
+		})
+
+		t.Run("a queued job whose review is after the time that the caller gives has no wait for a runner", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "queued", CreatedAt: created, StartedAt: created, Environment: "production"}
+
+			runnerWait, ok := runWith(job, approved).RunnerWaitTimeOf(job, reviewed.Add(-time.Second))
+
+			require.False(t, ok)
+			require.Zero(t, runnerWait)
+		})
+
+		t.Run("a job takes the approval of its environment, with no regard to case, for its wait for a runner", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "success", CreatedAt: created, StartedAt: created.Add(385 * time.Second), EndedAt: created.Add(10 * time.Minute), Environment: "production"}
+			run := pipeline.Run{ID: 30433701, Jobs: []pipeline.Job{job}, Approvals: []pipeline.Approval{
+				{Environment: "Production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", ReviewedAt: created.Add(382 * time.Second)}},
+			}}
+
+			wait, ok := run.RunnerWaitTimeOf(job, created.Add(time.Hour))
+
+			require.True(t, ok)
+			require.Equal(t, 3*time.Second, wait)
+		})
+
+		t.Run("a job with no approval of its environment in its run waits for a runner from its creation, also a job cancelled at its creation", func(t *testing.T) {
+			jobs := map[string]struct {
+				job  pipeline.Job
+				wait time.Duration
+			}{
+				"started after its creation": {
+					job:  pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "success", CreatedAt: created, StartedAt: created.Add(385 * time.Second), EndedAt: created.Add(10 * time.Minute), Environment: "production"},
+					wait: 385 * time.Second,
+				},
+				"cancelled at its creation": {
+					job:  pipeline.Job{Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: created, StartedAt: created, EndedAt: created.Add(10 * time.Minute), Environment: "production"},
+					wait: 0,
+				},
+			}
+			for name, given := range jobs {
+				t.Run(name, func(t *testing.T) {
+					wait, ok := runWith(given.job, pipeline.Approval{Environment: "staging", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}).RunnerWaitTimeOf(given.job, created.Add(time.Hour))
+
+					require.True(t, ok)
+					require.Equal(t, given.wait, wait)
+				})
+			}
+		})
+
+		t.Run("a job that waits for approval has no wait for a runner, also when its run holds no approval of its environment", func(t *testing.T) {
+			job := pipeline.Job{Name: "deploy", Status: "waiting", CreatedAt: created, StartedAt: created, Environment: "production"}
+
+			wait, ok := runWith(job, pipeline.Approval{Environment: "staging", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}).RunnerWaitTimeOf(job, created.Add(385*time.Second))
+
+			require.False(t, ok)
+			require.Zero(t, wait)
+		})
+	})
+
 	t.Run("job groups", func(t *testing.T) {
 		t.Run("the jobs of one YAML key are one group in the order of the run, and each job with no YAML key is a group of its own, also two with one name", func(t *testing.T) {
 			test := &pipeline.YAMLJob{Key: "test", Name: "test"}
@@ -406,4 +777,8 @@ func TestRun(t *testing.T) {
 
 func keyedJob(id int64, yamlKey string, needs ...string) pipeline.Job {
 	return pipeline.Job{ID: id, Name: yamlKey, YAMLJob: &pipeline.YAMLJob{Key: yamlKey, Name: yamlKey, Needs: needs}}
+}
+
+func runWith(job pipeline.Job, approvals ...pipeline.Approval) pipeline.Run {
+	return pipeline.Run{ID: 30433701, Jobs: []pipeline.Job{job}, Approvals: approvals}
 }

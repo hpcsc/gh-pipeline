@@ -70,7 +70,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Draw the wait for approval apart from the wait for a runner on the timeline and in the details",
       "language": "Go",
       "testable": true,

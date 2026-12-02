@@ -201,7 +201,7 @@ span.run { display: inline-flex; vertical-align: middle; }
 
 .timeline-frame { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
 .timeline { min-width: 760px; font-size: 0.82rem; }
-.timeline .row { display: grid; grid-template-columns: 260px minmax(0, 1fr) 72px; align-items: center; min-height: 26px; border-top: 1px solid var(--sunk); }
+.timeline .row { display: grid; grid-template-columns: 260px minmax(0, 1fr) 150px; align-items: center; min-height: 26px; border-top: 1px solid var(--sunk); }
 .timeline .row > * { padding: 0 10px; }
 .timeline .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline .run-row .name { font-weight: 600; padding-top: 6px; }
@@ -211,9 +211,10 @@ span.run { display: inline-flex; vertical-align: middle; }
 .timeline .time { color: var(--muted); font-family: var(--font-mono); font-size: 0.75rem; text-align: right; white-space: nowrap; }
 .timeline .bar { position: relative; align-self: stretch; padding: 0; margin: 0 10px; }
 .timeline .tick { position: absolute; top: 50%; transform: translate(-50%, -50%); white-space: nowrap; font-family: var(--font-mono); }
-.timeline .run-part, .timeline .wait-part { position: absolute; top: 50%; height: 12px; transform: translateY(-50%); min-width: 2px; border-radius: 3px; }
+.timeline .run-part, .timeline .wait-part, .timeline .approval-part { position: absolute; top: 50%; height: 12px; transform: translateY(-50%); min-width: 2px; border-radius: 3px; }
 .timeline .run-row .run-part { height: 6px; opacity: 0.55; }
 .timeline .wait-part { background: repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 6px); border: 1px solid var(--line); }
+.timeline .approval-part { background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 0 / 5px 5px; border: 1px dashed var(--muted); }
 .timeline .run-part.success { background: var(--ok); }
 .timeline .run-part.failure { background: var(--fail); }
 .timeline .run-part.in-progress, .timeline .run-part.queued { background: var(--run); }

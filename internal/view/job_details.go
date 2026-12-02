@@ -47,37 +47,38 @@ func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, 
 		jobsOfEnvironment[approval.EnvironmentKey()] = append(jobsOfEnvironment[approval.EnvironmentKey()], job)
 	}
 	for _, approval := range approvals {
-		details.Approvals = append(details.Approvals, newShownApproval(approval, jobsOfEnvironment[approval.EnvironmentKey()], run))
+		details.Approvals = append(details.Approvals, newShownApproval(approval, jobsOfEnvironment[approval.EnvironmentKey()], run, now))
 	}
 	return details
 }
 
 type jobRow struct {
-	Name         string
-	State        shownState
-	MatrixValues string
-	Environment  string
-	StartedAt    *shownTime
-	WaitTime     *shownDuration
-	RunTime      shownDuration
-	Address      string
+	Name           string
+	State          shownState
+	MatrixValues   string
+	Environment    string
+	StartedAt      *shownTime
+	RunnerWaitTime *shownDuration
+	RunTime        shownDuration
+	Address        string
 }
 
 func newJobRow(job pipeline.Job, run pipeline.Run, now time.Time) jobRow {
 	row := jobRow{
 		Name:         job.Name,
+		State:        newShownJobState(job),
 		MatrixValues: job.MatrixValues,
 		Environment:  job.Environment,
+		RunTime:      newShownJobRunTime(job, run, now),
 		Address:      run.JobURL(job),
 	}
-	row.State, row.RunTime = newShownJobState(job, run, now)
 	if _, started := job.RunTime(now); started && !job.Skipped() && !job.StartedAt.IsZero() {
 		startedAt := newShownTime(job.StartedAt)
 		row.StartedAt = &startedAt
 	}
-	if wait, waited := job.WaitTime(now); waited {
+	if wait, waited := run.RunnerWaitTimeOf(job, now); waited {
 		waitTime := newShownDuration(text.Duration(wait), wait, job.State() == pipeline.Queued)
-		row.WaitTime = &waitTime
+		row.RunnerWaitTime = &waitTime
 	}
 	return row
 }
@@ -97,10 +98,11 @@ type shownApproval struct {
 	Teams             []string
 	Review            *shownReview
 	EndedWithNoReview bool
+	ApprovalWaitTime  *shownDuration
 }
 
-func newShownApproval(approval pipeline.Approval, jobs []pipeline.Job, run pipeline.Run) shownApproval {
-	shown := shownApproval{Environment: approval.Environment, Address: run.URL}
+func newShownApproval(approval pipeline.Approval, jobs []pipeline.Job, run pipeline.Run, now time.Time) shownApproval {
+	shown := shownApproval{Environment: approval.Environment, Address: run.URL, ApprovalWaitTime: newShownApprovalWaitTime(jobs, run, now)}
 	switch {
 	case slices.ContainsFunc(jobs, pipeline.Job.WaitsForApproval):
 		shown.Waits = true
@@ -122,4 +124,17 @@ func newShownApproval(approval pipeline.Approval, jobs []pipeline.Job, run pipel
 		shown.EndedWithNoReview = true
 	}
 	return shown
+}
+
+func newShownApprovalWaitTime(jobs []pipeline.Job, run pipeline.Run, now time.Time) *shownDuration {
+	if waiting := slices.IndexFunc(jobs, pipeline.Job.WaitsForApproval); waiting >= 0 {
+		jobs = jobs[waiting : waiting+1]
+	}
+	for _, job := range jobs {
+		if wait, waited := run.ApprovalWaitTimeOf(job, now); waited {
+			waitTime := newShownDuration(text.Duration(wait), wait, job.WaitsForApproval())
+			return &waitTime
+		}
+	}
+	return nil
 }

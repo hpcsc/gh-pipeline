@@ -209,14 +209,14 @@ starts and ends.
 the details give the wait for a runner after the approval and the wait for approval of each approval.
 
 **Acceptance Criteria:**
-- [ ] The bar of a job draws its approval part before its wait part, with a look that neither the wait part nor any
+- [x] The bar of a job draws its approval part before its wait part, with a look that neither the wait part nor any
   state has, and the title "waited" with the wait for approval in the format of a run time and "for approval".
-- [ ] The title of the wait part after an approval gives the wait for a runner after the approval.
-- [ ] The note under the timeline says which part is the wait for approval, which part the wait for a runner, and which
+- [x] The title of the wait part after an approval gives the wait for a runner after the approval.
+- [x] The note under the timeline says which part is the wait for approval, which part the wait for a runner, and which
   part the run time.
-- [ ] In the details, the wait of a job with a wait for approval is its wait for a runner after the approval, and the
+- [x] In the details, the wait of a job with a wait for approval is its wait for a runner after the approval, and the
   approval gives its wait for approval in the format of a run time, which counts up while the job waits.
-- [ ] The timeline and the details are parts that each update swaps, so a review that the board keeps after the page
+- [x] The timeline and the details are parts that each update swaps, so a review that the board keeps after the page
   loaded shows its split at the next update.
 
 **Affected Files/Modules:**

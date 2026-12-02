@@ -147,3 +147,24 @@ func (r Run) ApprovalOf(job Job) (Approval, bool) {
 	}
 	return Approval{}, false
 }
+
+func (r Run) JobEndedWithNoApproval(job Job) bool {
+	approval, found := r.ApprovalOf(job)
+	return found && job.endedWithNoApproval(approval)
+}
+
+func (r Run) ApprovalWaitTimeOf(job Job, now time.Time) (time.Duration, bool) {
+	approval, found := r.ApprovalOf(job)
+	if !found && !job.WaitsForApproval() {
+		return 0, false
+	}
+	return job.approvalWaitTime(approval, now)
+}
+
+func (r Run) RunnerWaitTimeOf(job Job, now time.Time) (time.Duration, bool) {
+	approval, found := r.ApprovalOf(job)
+	if !found && !job.WaitsForApproval() {
+		return job.WaitTime(now)
+	}
+	return job.runnerWaitTime(approval, now)
+}

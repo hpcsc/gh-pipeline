@@ -261,17 +261,24 @@ func TestTimeline(t *testing.T) {
 			require.Equal(t, &layout.BarPart{From: 0.4, To: 0.5}, job.RunPart)
 		})
 
-		t.Run("the approval part of a job that waits for approval goes from its creation to the time given, at the end of the axis, and the job has no wait part and no run part", func(t *testing.T) {
-			deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "push", Status: "waiting", CreatedAt: pushed,
-				Jobs:      []pipeline.Job{{ID: 131, Name: "production", Status: "waiting", CreatedAt: pushed.Add(8 * time.Minute), StartedAt: pushed.Add(8 * time.Minute), Environment: "production"}},
-				Approvals: []pipeline.Approval{{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}}}
+		t.Run("the approval part of a job that waits for approval goes from its creation to the time given, at the end of the axis, and the job has no wait part and no run part, also when its run holds no approval of its environment", func(t *testing.T) {
+			for name, approvals := range map[string][]pipeline.Approval{
+				"approval":    {{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}},
+				"no approval": nil,
+			} {
+				t.Run(name, func(t *testing.T) {
+					deploy := pipeline.Run{ID: 13, WorkflowName: "Deploy", Event: "push", Status: "waiting", CreatedAt: pushed,
+						Jobs:      []pipeline.Job{{ID: 131, Name: "production", Status: "waiting", CreatedAt: pushed.Add(8 * time.Minute), StartedAt: pushed.Add(8 * time.Minute), Environment: "production"}},
+						Approvals: approvals}
 
-			timeline := layout.PlaceOnTimeline(pipeline.New(commit, []pipeline.Run{deploy}, nil), pushed.Add(10*time.Minute))
+					timeline := layout.PlaceOnTimeline(pipeline.New(commit, []pipeline.Run{deploy}, nil), pushed.Add(10*time.Minute))
 
-			job := timeline.RunBars[0].JobBars[0]
-			require.Equal(t, &layout.BarPart{From: 0.8, To: 1}, job.ApprovalPart)
-			require.Nil(t, job.WaitPart)
-			require.Nil(t, job.RunPart)
+					job := timeline.RunBars[0].JobBars[0]
+					require.Equal(t, &layout.BarPart{From: 0.8, To: 1}, job.ApprovalPart)
+					require.Nil(t, job.WaitPart)
+					require.Nil(t, job.RunPart)
+				})
+			}
 		})
 
 		t.Run("a job that ended with no approval has an approval part from its creation to its end, and no wait part and no run part", func(t *testing.T) {

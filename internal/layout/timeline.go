@@ -91,18 +91,14 @@ func (t Timeline) runBarOf(run pipeline.Run, now time.Time) RunBar {
 func (t Timeline) jobBarOf(job pipeline.Job, run pipeline.Run, now time.Time) JobBar {
 	bar := JobBar{Job: job}
 	waitStart := job.CreatedAt
-	wait, _ := job.WaitTime(now)
-	if approval, found := run.ApprovalOf(job); found {
-		if approvalWait, waited := job.ApprovalWaitTime(approval, now); waited {
-			waitStart = job.CreatedAt.Add(approvalWait)
-			bar.ApprovalPart = t.partOf(job.CreatedAt, waitStart)
-			if job.EndedWithNoApproval(approval) {
-				return bar
-			}
+	if approvalWait, waited := run.ApprovalWaitTimeOf(job, now); waited {
+		waitStart = job.CreatedAt.Add(approvalWait)
+		bar.ApprovalPart = t.partOf(job.CreatedAt, waitStart)
+		if run.JobEndedWithNoApproval(job) {
+			return bar
 		}
-		wait, _ = job.RunnerWaitTime(approval, now)
 	}
-	if wait > 0 {
+	if wait, _ := run.RunnerWaitTimeOf(job, now); wait > 0 {
 		bar.WaitPart = t.partOf(waitStart, waitStart.Add(wait))
 	}
 	if runTime, ok := job.RunTime(now); ok && !job.Skipped() {
