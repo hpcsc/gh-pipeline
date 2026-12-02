@@ -151,22 +151,22 @@ succeeded in the last 10 minutes, and `503` when either part fails, with a plain
 what failed. The address needs no sign-in, before and after the setup, and makes no call to GitHub.
 
 **Acceptance Criteria:**
-- [ ] A board whose store works and whose newest successful read is less than 10 minutes old answers `200`, with a
+- [x] A board whose store works and whose newest successful read is less than 10 minutes old answers `200`, with a
   `text/plain` body that gives the store and GitHub each as ok.
-- [ ] A store whose read of the repositories fails, for example after its table of repositories was renamed, makes
+- [x] A store whose read of the repositories fails, for example after its table of repositories was renamed, makes
   the answer `503`, and the body names the store as the part that failed.
-- [ ] When more than 10 minutes passed since the newest successful read, and the store holds a repository, the answer
+- [x] When more than 10 minutes passed since the newest successful read, and the store holds a repository, the answer
   is `503`, and the body names GitHub and the 10 minutes. While no read succeeded since the start of the board, the 10
   minutes count from the start, so the first 10 minutes after a start pass.
-- [ ] After GitHub answers again, the next successful read, for example the read of the rate limit a minute later,
+- [x] After GitHub answers again, the next successful read, for example the read of the rate limit a minute later,
   makes the answer `200` again.
-- [ ] A board whose store holds no repository, before the end of the setup or with no installation, passes the part of
+- [x] A board whose store holds no repository, before the end of the setup or with no installation, passes the part of
   GitHub at any time. When the read of the store fails, the part of GitHub judges by the time alone.
-- [ ] With a GitHub App, a `GET /health` with no sign-in gets the answer, before the setup ends and after it, and does
+- [x] With a GitHub App, a `GET /health` with no sign-in gets the answer, before the setup ends and after it, and does
   not go to `/signin`. A path that only starts with `/health` still needs a sign-in. In the local mode, `/health`
   answers at a loopback host, and 403 at another host, as each path of the local mode does.
-- [ ] The body holds no repository name, no token, no data of a commit and no text of an error.
-- [ ] The answer makes no call to GitHub: the requests, the reads of the rate limit and the webhook requests of the fake
+- [x] The body holds no repository name, no token, no data of a commit and no text of an error.
+- [x] The answer makes no call to GitHub: the requests, the reads of the rate limit and the webhook requests of the fake
   GitHub do not grow. The health address writes no log line.
 
 **Affected Files/Modules:**

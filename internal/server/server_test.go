@@ -865,6 +865,8 @@ func TestServer(t *testing.T) {
 			{path: "/setup/done?code=a1b2c3&state=QFA2NQIOXTOMHCLSBCVKNXKYVO", location: "https://board.example.com/signin?page=%2Fsetup%2Fdone"},
 			{path: "/repositories/octo-org/payments", location: "https://board.example.com/signin?page=%2Frepositories%2Focto-org%2Fpayments"},
 			{path: "/scripts", location: "https://board.example.com/signin?page=%2Fscripts"},
+			{path: "/healthz", location: "https://board.example.com/signin?page=%2Fhealthz"},
+			{path: "/health/store", location: "https://board.example.com/signin?page=%2Fhealth%2Fstore"},
 		}
 		for _, page := range pages {
 			t.Run("after the setup, a GET of "+page.path+" with no sign-in goes to /signin, which keeps the path of the page", func(t *testing.T) {
@@ -927,6 +929,22 @@ func TestServer(t *testing.T) {
 
 				require.Equal(t, http.StatusOK, response.Code)
 				require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+			})
+		}
+
+		for name, board := range map[string]func(t *testing.T) *server.Server{
+			"before the setup ends": func(t *testing.T) *server.Server {
+				board, err := newBoard(t, config(t.TempDir(), "https://board.example.com"))
+				require.NoError(t, err)
+				return board
+			},
+			"after the setup": func(t *testing.T) *server.Server { return boardAfterSetupAt(t, "https://board.example.com") },
+		} {
+			t.Run(name+", a GET of /health with no sign-in gets the answer of the board and does not go to /signin", func(t *testing.T) {
+				response := get(board(t), "/health")
+
+				require.Equal(t, http.StatusOK, response.Code)
+				require.Equal(t, "store: ok\ngithub: ok\n", response.Body.String())
 			})
 		}
 
@@ -1212,6 +1230,7 @@ func TestServer(t *testing.T) {
 						"/repositories/octo-org/payments/updates",
 						scriptPathOfTheBoard(t, "board.js"),
 						"/setup",
+						"/health",
 					}
 
 					for _, path := range paths {
