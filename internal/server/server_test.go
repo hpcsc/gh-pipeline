@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net"
@@ -15,8 +16,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1247,6 +1250,266 @@ func TestServer(t *testing.T) {
 			require.Equal(t, map[string]int{"board.example.com": http.StatusOK, "10.0.0.7:8080": http.StatusOK, "127.0.0.1:8080": http.StatusOK}, codes)
 		})
 	})
+
+	t.Run("failed reads", func(t *testing.T) {
+		const paymentsPath = "/repositories/octo-org/payments"
+		noteAtTheStart := readProblemNote{text: "The board cannot reach GitHub. The data is from 2000-01-01 00:00 UTC.", datetime: "2000-01-01T00:00:00Z"}
+
+		t.Run("in the local mode, an open page of a repository gets an update within 2 minutes after GitHub stops answering, its stream stays open, and the page of the repository and its environments page show the note with the time of the last successful read", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := gitHubThatStops(gitHubOfLocalPayments())
+				board := localBoardOfLogin(t, t.TempDir(), gitHub, &ghLogin{token: tokenOfTheSession}, &runningLog{})
+				run(t, board)
+				synctest.Wait()
+				stream := openStream(board, atLoopback+paymentsPath+"/updates", nil)
+				defer stream.close(t)
+				synctest.Wait()
+				eventsBefore := len(stream.events())
+
+				gitHub.stopAnswering()
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+
+				require.Equal(t, eventsBefore+1, len(stream.events()))
+				require.False(t, stream.ended())
+				for _, path := range []string{paymentsPath, paymentsPath + "/environments"} {
+					require.Equal(t, noteAtTheStart, readProblemNoteOf(t, get(board, atLoopback+path).Body.String()), path)
+				}
+			})
+		})
+
+		t.Run("in the local mode, after GitHub answers again, the next pass of the poll ends the note: an open page gets an update, and the page that it fetches has the note hidden", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := gitHubThatStops(gitHubOfLocalPayments())
+				board := localBoardOfLogin(t, t.TempDir(), gitHub, &ghLogin{token: tokenOfTheSession}, &runningLog{})
+				run(t, board)
+				synctest.Wait()
+				stream := openStream(board, atLoopback+paymentsPath+"/updates", nil)
+				defer stream.close(t)
+				gitHub.stopAnswering()
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+				eventsDuringProblem := len(stream.events())
+				noteDuringProblem := readProblemNoteOf(t, get(board, atLoopback+paymentsPath).Body.String())
+
+				gitHub.answerAgain()
+				time.Sleep(time.Minute)
+				synctest.Wait()
+
+				require.False(t, noteDuringProblem.hidden)
+				require.Equal(t, eventsDuringProblem+1, len(stream.events()))
+				require.Equal(t, readProblemNote{hidden: true}, readProblemNoteOf(t, get(board, atLoopback+paymentsPath).Body.String()))
+			})
+		})
+
+		t.Run("in the poll mode, an open page of a repository gets an update when the reads of the poll start to fail, and another when they succeed again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubThatStops(gitHubOfPayments().
+					answerNewestCommit(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA).
+					answerPolledPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"open-1"`).
+					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`).
+					answerRunsInProgress(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"in-progress-1"`).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg))
+				board := pollingBoard(t, dataFolder, &http.Client{Transport: gitHub}, io.Discard)
+				holdCommit(t, dataFolder)
+				viewer := signIn(t, board, "a1b2c3")
+				run(t, board)
+				synctest.Wait()
+				stream := openStream(board, paymentsPath+"/updates", viewer)
+				defer stream.close(t)
+				synctest.Wait()
+				eventsBefore := len(stream.events())
+
+				gitHub.stopAnswering()
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+				eventsDuringProblem := len(stream.events())
+				noteDuringProblem := readProblemNoteOf(t, getAs(board, paymentsPath, viewer).Body.String())
+				gitHub.answerAgain()
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+
+				require.Equal(t, eventsBefore+1, eventsDuringProblem)
+				require.False(t, noteDuringProblem.hidden)
+				require.Equal(t, eventsBefore+2, len(stream.events()))
+				require.False(t, stream.ended())
+			})
+		})
+
+		t.Run("a further failed read of the poll while the note shows sends no further update", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gitHub := gitHubThatStops(gitHubOfLocalPayments())
+				board := localBoardOfLogin(t, t.TempDir(), gitHub, &ghLogin{token: tokenOfTheSession}, &runningLog{})
+				run(t, board)
+				synctest.Wait()
+				stream := openStream(board, atLoopback+paymentsPath+"/updates", nil)
+				defer stream.close(t)
+				gitHub.stopAnswering()
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+				eventsAtTheNote := len(stream.events())
+
+				time.Sleep(10 * time.Minute)
+				synctest.Wait()
+
+				require.Equal(t, eventsAtTheNote, len(stream.events()))
+				require.Equal(t, noteAtTheStart, readProblemNoteOf(t, get(board, atLoopback+paymentsPath).Body.String()))
+			})
+		})
+
+		t.Run("passes of the poll whose reads succeed, with no note, send no update", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				board := localBoardOfLogin(t, t.TempDir(), gitHubOfLocalPayments(), &ghLogin{token: tokenOfTheSession}, &runningLog{})
+				run(t, board)
+				synctest.Wait()
+				stream := openStream(board, atLoopback+paymentsPath+"/updates", nil)
+				defer stream.close(t)
+				synctest.Wait()
+				eventsBefore := len(stream.events())
+
+				time.Sleep(10 * time.Minute)
+				synctest.Wait()
+
+				require.Equal(t, eventsBefore, len(stream.events()))
+				require.Equal(t, readProblemNote{hidden: true}, readProblemNoteOf(t, get(board, atLoopback+paymentsPath).Body.String()))
+			})
+		})
+
+		t.Run("while the reads of the poll fail, the page of a commit shows its run and its job in progress, as the store held them, no run as failed, and the store holds each run and job that it held", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
+				ci := ciRunAt(30433642, time.Now().Add(-time.Minute))
+				ci.Status, ci.Conclusion, ci.EndedAt = "in_progress", "", time.Time{}
+				ci.Jobs = []pipeline.Job{{ID: 86201101, Name: "build", Status: "in_progress", StartedAt: ci.StartedAt}}
+				require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments, []pipeline.Run{ci}, nil))
+				require.NoError(t, opened.MarkBackfilled(context.Background(), paymentsOfOctoOrg.ID, nil))
+				held := runsIn(t, opened, paymentsOfOctoOrg, addRetryToPayments.SHA)
+				gitHub := gitHubThatStops(gitHubOfLocalPayments())
+				gitHub.stopAnswering()
+				board := localBackfillingBoard(t, dataFolder, gitHub, "github.com", &runningLog{}, paymentsOfOctoOrg)
+
+				run(t, board)
+				time.Sleep(3 * time.Minute)
+				synctest.Wait()
+
+				page := get(board, atLoopback+paymentsPath+"/commits/"+addRetryToPayments.SHA).Body.String()
+				require.False(t, readProblemNoteOf(t, page).hidden)
+				require.Contains(t, textOf(partOf(t, page, "commit-header")), "in progress")
+				require.NotContains(t, textOf(partOf(t, page, "commits")), "failure")
+				require.NotContains(t, textOf(partOf(t, page, "commit-header")), "failure")
+				require.Equal(t, held, runsIn(t, opened, paymentsOfOctoOrg, addRetryToPayments.SHA))
+			})
+		})
+
+		t.Run("in the poll mode, a pass of the poll whose reads GitHub answers with 500 shows the note", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := pollingBoard(t, dataFolder, &http.Client{Transport: gitHubWithServerErrors{gitHub: gitHubOfPayments(), pathPrefixes: []string{"/repos/", "/rate_limit"}}}, io.Discard)
+				holdCommit(t, dataFolder)
+				viewer := signIn(t, board, "a1b2c3")
+
+				run(t, board)
+				synctest.Wait()
+
+				require.Equal(t, readProblemNote{text: "The board cannot reach GitHub. The data is from 2000-01-01 00:00 UTC.", datetime: "2000-01-01T00:00:00Z"}, readProblemNoteOf(t, getAs(board, paymentsPath, viewer).Body.String()))
+			})
+		})
+
+		t.Run("while GitHub answers 401 to the token of gh, the page shows the message of the token problem and no note of failed reads", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const loggedOut = "gho_4Wd8LkPq2Zx7RtYc9VbN3mHs5JfGa1EoU6iT"
+				board := localBoardOfLogin(t, t.TempDir(), refusingGitHub(gitHubOfLocalPayments(), loggedOut), &ghLogin{token: loggedOut}, &runningLog{})
+
+				run(t, board)
+				time.Sleep(2 * time.Minute)
+				synctest.Wait()
+
+				page := get(board, atLoopback+paymentsPath).Body.String()
+				require.Contains(t, textOf(partOf(t, page, "token-problem")), "GitHub refuses the token that gh holds for github.com")
+				require.Equal(t, readProblemNote{hidden: true}, readProblemNoteOf(t, page))
+			})
+		})
+	})
+}
+
+type readProblemNote struct {
+	hidden   bool
+	text     string
+	datetime string
+}
+
+func readProblemNoteOf(t *testing.T, page string) readProblemNote {
+	part := partOf(t, page, "read-problem")
+	note := readProblemNote{
+		hidden: regexp.MustCompile(` hidden[ >]`).MatchString(regexp.MustCompile(`^<[^>]*>`).FindString(part)),
+		text:   strings.Join(strings.Fields(html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(part, ""))), " "),
+	}
+	if datetime := regexp.MustCompile(`<time datetime="([^"]*)"`).FindStringSubmatch(part); datetime != nil {
+		note.datetime = datetime[1]
+	}
+	return note
+}
+
+type gitHubThatStopsAnswering struct {
+	gitHub http.RoundTripper
+
+	mu      sync.Mutex
+	silence chan struct{}
+}
+
+func gitHubThatStops(gitHub http.RoundTripper) *gitHubThatStopsAnswering {
+	return &gitHubThatStopsAnswering{gitHub: gitHub}
+}
+
+func (g *gitHubThatStopsAnswering) stopAnswering() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.silence = make(chan struct{})
+}
+
+func (g *gitHubThatStopsAnswering) answerAgain() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	close(g.silence)
+	g.silence = nil
+}
+
+func (g *gitHubThatStopsAnswering) RoundTrip(r *http.Request) (*http.Response, error) {
+	g.mu.Lock()
+	silence := g.silence
+	g.mu.Unlock()
+	if silence != nil {
+		select {
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		case <-silence:
+		}
+	}
+	return g.gitHub.RoundTrip(r)
+}
+
+type gitHubWithServerErrors struct {
+	gitHub       http.RoundTripper
+	pathPrefixes []string
+}
+
+func (g gitHubWithServerErrors) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !slices.ContainsFunc(g.pathPrefixes, func(prefix string) bool { return strings.HasPrefix(r.URL.Path, prefix) }) {
+		return g.gitHub.RoundTrip(r)
+	}
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
+	recorder := httptest.NewRecorder()
+	recorder.Header().Set("Content-Type", "application/json; charset=utf-8")
+	recorder.WriteHeader(http.StatusInternalServerError)
+	_, _ = recorder.WriteString(`{"message":"Server Error","status":"500"}`)
+	response := recorder.Result()
+	response.Request = r
+	return response, nil
 }
 
 var noRedirects = &http.Client{

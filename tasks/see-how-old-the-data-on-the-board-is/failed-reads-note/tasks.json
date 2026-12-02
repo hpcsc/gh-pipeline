@@ -56,7 +56,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Show the note when a read of the poll fails, with an update to each open page",
       "language": "Go",
       "testable": true,

@@ -211,18 +211,18 @@ clients of the poll in the poll mode and in the local mode. Each start and each 
 each open page of each repository, so the note shows and goes with no reload.
 
 **Acceptance Criteria:**
-- [ ] In the local mode, while GitHub gives no answer, the page of a repository and its environments page show the
+- [x] In the local mode, while GitHub gives no answer, the page of a repository and its environments page show the
   note after the next pass of the poll, with the time of the last successful read, and an open page of each repository
   gets an update within 2 minutes after GitHub stops answering. Its stream stays open.
-- [ ] After GitHub answers again, the next pass of the poll ends the note: an open page gets an update, and the page
+- [x] After GitHub answers again, the next pass of the poll ends the note: an open page gets an update, and the page
   that it fetches has the note hidden.
-- [ ] A further failed read while the note shows sends no further update, and a successful read with no note sends
+- [x] A further failed read while the note shows sends no further update, and a successful read with no note sends
   none.
-- [ ] While the reads of the poll fail, the page of a commit shows its runs and jobs at the state of the last
+- [x] While the reads of the poll fail, the page of a commit shows its runs and jobs at the state of the last
   successful read: a run in progress stays in progress, no run shows as failed, and the store holds each run and job
   that it held.
-- [ ] In the poll mode, a pass of the poll whose reads GitHub answers with 500 shows the note.
-- [ ] While GitHub answers 401 to the token of `gh`, the page shows the message of the token problem and no note of
+- [x] In the poll mode, a pass of the poll whose reads GitHub answers with 500 shows the note.
+- [x] While GitHub answers 401 to the token of `gh`, the page shows the message of the token problem and no note of
   failed reads.
 
 **Affected Files/Modules:**
