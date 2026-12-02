@@ -96,6 +96,63 @@ func TestEnvironmentsView(t *testing.T) {
 			require.Contains(t, textOf(page.Body.String()), "octocat Sign out")
 			require.Equal(t, []string{"https://board.example.com/signout"}, formAddresses(page.Body.String()))
 		})
+
+		t.Run("with a problem of the reads from GitHub, the page shows the note that the board cannot reach GitHub, with the time of the last successful read, and the deployments that the store holds", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			installRepositories(t, storeIn(t, dataFolder), payments)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
+			pages := newPages(t, dataFolder, viewersOf(payments), withReadProblem(github.ReadProblem{
+				LastSuccessAt:  time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC),
+				BoardStartedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC),
+			}))
+
+			page := get(pages, environmentsPath)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, readProblemNote{
+				text:  "The board cannot reach GitHub. The data is from 2026-12-02 14:05 UTC.",
+				times: []shownTime{{datetime: "2026-12-02T14:05:00Z", text: "2026-12-02 14:05 UTC"}},
+			}, readProblemNoteOf(t, page.Body.String()))
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC main")
+		})
+
+		t.Run("with a problem and no successful read since the start of the board, the note gives the time of the start of the board", func(t *testing.T) {
+			pages := newPages(t, t.TempDir(), viewersOf(payments), withReadProblem(github.ReadProblem{BoardStartedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)}))
+
+			page := get(pages, environmentsPath)
+
+			require.Equal(t, readProblemNote{
+				text:  "The board cannot reach GitHub. The data is from before the start of the board at 2026-12-02 09:00 UTC.",
+				times: []shownTime{{datetime: "2026-12-02T09:00:00Z", text: "2026-12-02 09:00 UTC"}},
+			}, readProblemNoteOf(t, page.Body.String()))
+		})
+
+		noProblem := map[string]func(*view.Config){
+			"with no problem of the reads": func(config *view.Config) {
+				config.ReadProblem = func() (github.ReadProblem, bool) { return github.ReadProblem{}, false }
+			},
+			"with a config that gives no problem of the reads": func(config *view.Config) { config.ReadProblem = nil },
+		}
+		for name, change := range noProblem {
+			t.Run(name+", the page holds the note empty and hidden, so that an update can show it", func(t *testing.T) {
+				pages := newPages(t, t.TempDir(), viewersOf(payments), change)
+
+				page := get(pages, environmentsPath)
+
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Equal(t, readProblemNote{hidden: true}, readProblemNoteOf(t, page.Body.String()))
+			})
+		}
+
+		t.Run("a page with a message shows the note too", func(t *testing.T) {
+			pages := newPages(t, t.TempDir(), viewersOf(payments), withReadProblem(github.ReadProblem{LastSuccessAt: time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC)}))
+
+			page := get(pages, "/repositories/octo-org/nosuch/environments")
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.Contains(t, page.Body.String(), "The board has no repository with this name that you can read")
+			require.Equal(t, "The board cannot reach GitHub. The data is from 2026-12-02 14:05 UTC.", readProblemNoteOf(t, page.Body.String()).text)
+		})
 	})
 
 	t.Run("rows", func(t *testing.T) {
@@ -478,17 +535,17 @@ func TestEnvironmentsView(t *testing.T) {
 	})
 
 	t.Run("updates", func(t *testing.T) {
-		t.Run("the page follows the updates of its repository, and on each update fetches its own path, in place of a fetch in progress, and swaps the token problem of gh, the environments and the follow, which the fetched page holds once each", func(t *testing.T) {
+		t.Run("the page follows the updates of its repository, and on each update fetches its own path, in place of a fetch in progress, and swaps the token problem of gh, the note of failed reads from GitHub, the environments and the follow, which the fetched page holds once each", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
 
 			page := get(pages, environmentsPath).Body.String()
 
-			require.Equal(t, follow{extension: "sse", stream: "/repositories/octo-org/payments/updates", fetch: environmentsPath, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#environments,#follow"}, followOf(t, page))
+			require.Equal(t, follow{extension: "sse", stream: "/repositories/octo-org/payments/updates", fetch: environmentsPath, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#read-problem,#environments,#follow"}, followOf(t, page))
 			fetched := get(pages, followOf(t, page).fetch)
 			require.Equal(t, http.StatusOK, fetched.Code)
-			for _, part := range []string{"token-problem", "environments", "follow"} {
+			for _, part := range []string{"token-problem", "read-problem", "environments", "follow"} {
 				require.Equal(t, 1, strings.Count(page, `id="`+part+`"`), part)
 				require.Equal(t, 1, strings.Count(fetched.Body.String(), `id="`+part+`"`), part)
 			}

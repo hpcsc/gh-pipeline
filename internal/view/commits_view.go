@@ -60,6 +60,7 @@ func newCommitsView(config Config, assets *assets) *commitsView {
 func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		Viewer              ViewerHeader
+		ReadProblem         *shownReadProblem
 		Scripts             []string
 		Tab                 string
 		FullName            string
@@ -76,9 +77,10 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		OpenPullRequests    []pullRequestRow
 		Selected            *selectedCommit
 	}{
-		Viewer:  v.viewers.HeaderOf(r),
-		Scripts: []string{v.assets.pathOf("htmx.min.js"), v.assets.pathOf("htmx-ext-sse.min.js"), v.assets.pathOf("board.js")},
-		Tab:     "commits",
+		Viewer:      v.viewers.HeaderOf(r),
+		ReadProblem: newShownReadProblem(v.config.ReadProblem),
+		Scripts:     []string{v.assets.pathOf("htmx.min.js"), v.assets.pathOf("htmx-ext-sse.min.js"), v.assets.pathOf("board.js")},
+		Tab:         "commits",
 	}
 
 	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)

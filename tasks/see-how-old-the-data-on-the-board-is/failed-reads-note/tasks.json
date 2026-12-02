@@ -25,7 +25,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Show the note of failed reads on each page of a repository",
       "language": "Go",
       "testable": true,

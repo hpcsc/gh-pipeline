@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/view"
@@ -104,6 +105,17 @@ func TestRepositoriesView(t *testing.T) {
 			require.Contains(t, page.Body.String(), "octocat")
 			require.Equal(t, []string{"https://board.example.com/signout"}, formAddresses(page.Body.String()))
 			require.Contains(t, page.Body.String(), "Sign out")
+		})
+
+		t.Run("the list shows no note of failed reads from GitHub, also with a problem of the reads, because it follows no updates", func(t *testing.T) {
+			pages := newPages(t, t.TempDir(), viewersOf(payments), withReadProblem(github.ReadProblem{LastSuccessAt: time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC)}))
+
+			page := get(pages, "/")
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Contains(t, page.Body.String(), "octo-org/payments")
+			require.NotContains(t, page.Body.String(), "read-problem")
+			require.NotContains(t, page.Body.String(), "cannot reach GitHub")
 		})
 	})
 }

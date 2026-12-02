@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
@@ -33,6 +34,7 @@ type Config struct {
 	OldestRunToKeep      func(now time.Time) time.Time
 	MarkBranchToBackfill func(ctx context.Context, repositoryID int64, branch string) error
 	InstallAddress       func() string
+	ReadProblem          func() (github.ReadProblem, bool)
 }
 
 func (c Config) policyWithScripts() string {

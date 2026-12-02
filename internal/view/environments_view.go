@@ -39,6 +39,7 @@ func newEnvironmentsView(config Config, assets *assets, commitsView *commitsView
 func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		Viewer              ViewerHeader
+		ReadProblem         *shownReadProblem
 		Scripts             []string
 		Tab                 string
 		FullName            string
@@ -49,9 +50,10 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		Message             string
 		Environments        []environmentRow
 	}{
-		Viewer:  v.viewers.HeaderOf(r),
-		Scripts: []string{v.assets.pathOf("htmx.min.js"), v.assets.pathOf("htmx-ext-sse.min.js"), v.assets.pathOf("board.js")},
-		Tab:     "environments",
+		Viewer:      v.viewers.HeaderOf(r),
+		ReadProblem: newShownReadProblem(v.config.ReadProblem),
+		Scripts:     []string{v.assets.pathOf("htmx.min.js"), v.assets.pathOf("htmx-ext-sse.min.js"), v.assets.pathOf("board.js")},
+		Tab:         "environments",
 	}
 
 	repositories, message, answered := v.viewers.ListOrAskToSignIn(w, r)

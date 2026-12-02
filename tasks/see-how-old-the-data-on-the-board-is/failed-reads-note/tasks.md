@@ -155,21 +155,21 @@ note.
 from `view.Config.ReadProblem` above their data, and the follow line of each swaps the note on each update.
 
 **Acceptance Criteria:**
-- [ ] With a problem whose last successful read is at 2026-12-02 14:05 UTC, the page of a repository, the page of a
+- [x] With a problem whose last successful read is at 2026-12-02 14:05 UTC, the page of a repository, the page of a
   commit and the environments page show the note "The board cannot reach GitHub. The data is from 2026-12-02 14:05
   UTC.", with the time in a `time` element whose `datetime` is the time of the last successful read.
-- [ ] With a problem and no successful read since the start of the board, the note says "The board cannot reach
+- [x] With a problem and no successful read since the start of the board, the note says "The board cannot reach
   GitHub. The data is from before the start of the board at <time>.", with the time of the start in a `time` element.
-- [ ] With no problem, and with a `view.Config` that has no `ReadProblem`, each of those pages holds the part of the
+- [x] With no problem, and with a `view.Config` that has no `ReadProblem`, each of those pages holds the part of the
   note, empty and hidden, so that an update can show it.
-- [ ] The follow line of the page of a repository, of the page of a commit and of the environments page selects the
+- [x] The follow line of the page of a repository, of the page of a commit and of the environments page selects the
   part of the note out of band, beside the message of a token problem.
-- [ ] The note has its own id, apart from the note of a lost connection, and its words name GitHub. The note of a lost
+- [x] The note has its own id, apart from the note of a lost connection, and its words name GitHub. The note of a lost
   connection keeps its words and stays hidden.
-- [ ] A page with a message, for example the page of a commit that the store does not hold, shows the note too, as it
+- [x] A page with a message, for example the page of a commit that the store does not hold, shows the note too, as it
   shows the message of a token problem.
-- [ ] `/` shows no note.
-- [ ] With a problem, the runs and the jobs on the page of a commit show the state that the store holds, and no other
+- [x] `/` shows no note.
+- [x] With a problem, the runs and the jobs on the page of a commit show the state that the store holds, and no other
   part of the page changes.
 
 **Affected Files/Modules:**

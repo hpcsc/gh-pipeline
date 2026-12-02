@@ -200,6 +200,92 @@ func TestCommitsView(t *testing.T) {
 				require.Contains(t, bar, `<a class="tab" href="https://board.example.com/repositories/octo-org/payments/environments">Environments</a>`)
 			})
 		}
+
+		for _, path := range []string{"/repositories/octo-org/payments", "/repositories/octo-org/payments/commits/" + addRetry.SHA} {
+			t.Run("with a problem of the reads from GitHub, the page "+path+" shows the note that the board cannot reach GitHub, with the time of the last successful read", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				installRepositories(t, storeIn(t, dataFolder), payments)
+				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+				pages := newPages(t, dataFolder, viewersOf(payments), withReadProblem(github.ReadProblem{
+					LastSuccessAt:  time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC),
+					BoardStartedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC),
+				}))
+
+				page := get(pages, path)
+
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Equal(t, readProblemNote{
+					text:  "The board cannot reach GitHub. The data is from 2026-12-02 14:05 UTC.",
+					times: []shownTime{{datetime: "2026-12-02T14:05:00Z", text: "2026-12-02 14:05 UTC"}},
+				}, readProblemNoteOf(t, page.Body.String()))
+			})
+		}
+
+		t.Run("with a problem and no successful read since the start of the board, the note gives the time of the start of the board", func(t *testing.T) {
+			pages := newPages(t, t.TempDir(), viewersOf(payments), withReadProblem(github.ReadProblem{BoardStartedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)}))
+
+			page := get(pages, "/repositories/octo-org/payments")
+
+			require.Equal(t, readProblemNote{
+				text:  "The board cannot reach GitHub. The data is from before the start of the board at 2026-12-02 09:00 UTC.",
+				times: []shownTime{{datetime: "2026-12-02T09:00:00Z", text: "2026-12-02 09:00 UTC"}},
+			}, readProblemNoteOf(t, page.Body.String()))
+		})
+
+		noProblem := map[string]func(*view.Config){
+			"with no problem of the reads": func(config *view.Config) {
+				config.ReadProblem = func() (github.ReadProblem, bool) { return github.ReadProblem{}, false }
+			},
+			"with a config that gives no problem of the reads": func(config *view.Config) { config.ReadProblem = nil },
+		}
+		for name, change := range noProblem {
+			t.Run(name+", the page holds the note empty and hidden, so that an update can show it", func(t *testing.T) {
+				pages := newPages(t, t.TempDir(), viewersOf(payments), change)
+
+				page := get(pages, "/repositories/octo-org/payments")
+
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Equal(t, readProblemNote{hidden: true}, readProblemNoteOf(t, page.Body.String()))
+			})
+		}
+
+		t.Run("a page with a message shows the note too, as it shows the token problem of gh", func(t *testing.T) {
+			viewers := viewersOf(payments)
+			viewers.header = view.ViewerHeader{TokenProblem: "gh holds no token for github.com: run gh auth login --hostname github.com"}
+			pages := newPages(t, t.TempDir(), viewers, withReadProblem(github.ReadProblem{LastSuccessAt: time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC)}))
+
+			page := get(pages, "/repositories/octo-org/payments/commits/"+addRetry.SHA)
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.Contains(t, page.Body.String(), "The board holds no commit with this SHA in this repository.")
+			require.Contains(t, textOf(partOf(t, page.Body.String(), "token-problem")), "gh holds no token for github.com")
+			require.Equal(t, "The board cannot reach GitHub. The data is from 2026-12-02 14:05 UTC.", readProblemNoteOf(t, page.Body.String()).text)
+		})
+
+		t.Run("with a problem, the page of a commit shows its runs and jobs at the state that the store holds, and differs from the page with no problem only in the note", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			installRepositories(t, storeIn(t, dataFolder), payments)
+			ci := runOf(30433701, "CI", "push", "completed", "failure")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = addRetry.CommittedAt, addRetry.CommittedAt.Add(5*time.Second), addRetry.CommittedAt.Add(6*time.Minute)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: ci.StartedAt, EndedAt: addRetry.CommittedAt.Add(3 * time.Minute)},
+				{ID: 86201102, Name: "test", Status: "completed", Conclusion: "failure", StartedAt: ci.StartedAt, EndedAt: ci.EndedAt},
+			}
+			deploy := runOf(30433702, "Deploy", "push", "completed", "skipped")
+			deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = addRetry.CommittedAt.Add(10*time.Second), addRetry.CommittedAt.Add(15*time.Second), addRetry.CommittedAt.Add(20*time.Second)
+			deploy.Jobs = []pipeline.Job{{ID: 86201103, Name: "production", Status: "completed", Conclusion: "skipped", StartedAt: deploy.StartedAt, EndedAt: deploy.EndedAt}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci, deploy}, nil))
+			withProblem := newPages(t, dataFolder, viewersOf(payments), withReadProblem(github.ReadProblem{LastSuccessAt: time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC)}))
+			withNoProblem := newPages(t, dataFolder, viewersOf(payments))
+
+			shown := get(withProblem, "/repositories/octo-org/payments/commits/"+addRetry.SHA+"/runs/30433701").Body.String()
+			usual := get(withNoProblem, "/repositories/octo-org/payments/commits/"+addRetry.SHA+"/runs/30433701").Body.String()
+
+			requireInOrder(t, textOf(partOf(t, shown, "details")), "[failure] CI", "failure")
+			requireInOrder(t, textOf(partOf(t, shown, "graph")), "build", "test", "production")
+			require.Contains(t, textOf(partOf(t, shown, "commit-header")), "2 Runs 3 Jobs")
+			require.Equal(t, strings.Replace(usual, partOf(t, usual, "read-problem"), "", 1), strings.Replace(shown, partOf(t, shown, "read-problem"), "", 1))
+		})
 	})
 
 	t.Run("pushes", func(t *testing.T) {
@@ -736,7 +822,7 @@ func TestCommitsView(t *testing.T) {
 			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
 			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, branches))
 		}
-		parts := []string{"token-problem", "commits", "commit-header", "graph", "timeline", "details", "other-runs", "follow"}
+		parts := []string{"token-problem", "read-problem", "commits", "commit-header", "graph", "timeline", "details", "other-runs", "follow"}
 
 		t.Run("the selector names the shown branch and lists the default branch first, then each branch with a run in the 30 days before the page, the newest run first, each a link to the page of the repository with that branch", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -4180,17 +4266,17 @@ jobs:
 
 	t.Run("updates", func(t *testing.T) {
 		const paymentsPath = "/repositories/octo-org/payments"
-		parts := []string{"token-problem", "commits", "commit-header", "graph", "timeline", "details", "other-runs", "follow"}
+		parts := []string{"token-problem", "read-problem", "commits", "commit-header", "graph", "timeline", "details", "other-runs", "follow"}
 		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
 
-		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit, in place of a fetch in progress, and swaps the token problem of gh, the list, the header, the graph, the timeline, the details, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
+		t.Run("the page of a commit follows the updates of its repository, and on each update fetches the page of that commit, in place of a fetch in progress, and swaps the token problem of gh, the note of failed reads from GitHub, the list, the header, the graph, the timeline, the details, the other runs and the follow, which the fetched page holds once each", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "in_progress", "")}, nil))
 
 			page := get(pages, paymentsPath+"/commits/"+addRetry.SHA).Body.String()
 
-			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#commits,#commit-header,#graph,#timeline,#details,#other-runs,#follow"}, followOf(t, page))
+			require.Equal(t, follow{extension: "sse", stream: paymentsPath + "/updates", fetch: paymentsPath + "/commits/" + addRetry.SHA, trigger: "sse:update", sync: "this:replace", swap: "none", parts: "#token-problem,#read-problem,#commits,#commit-header,#graph,#timeline,#details,#other-runs,#follow"}, followOf(t, page))
 			fetched := get(pages, followOf(t, page).fetch)
 			require.Equal(t, http.StatusOK, fetched.Code)
 			for _, part := range parts {
@@ -4384,6 +4470,44 @@ jobs:
 			require.Equal(t, "The board lost the connection to this page and connects again. If this note stays, reload the page.", note[1])
 		})
 
+		t.Run("with a problem of the reads, the note of a lost connection keeps its words and stays hidden, and the note of failed reads names GitHub under its own id", func(t *testing.T) {
+			pages := newPages(t, t.TempDir(), viewersOf(payments), withReadProblem(github.ReadProblem{LastSuccessAt: time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC)}))
+
+			page := get(pages, paymentsPath).Body.String()
+
+			lost := regexp.MustCompile(`<p id="connection-lost"[^>]*>([^<]*)</p>`).FindStringSubmatch(page)
+			require.Len(t, lost, 2)
+			require.Contains(t, lost[0], " hidden")
+			require.Equal(t, "The board lost the connection to this page and connects again. If this note stays, reload the page.", lost[1])
+			require.False(t, readProblemNoteOf(t, page).hidden)
+			require.Contains(t, readProblemNoteOf(t, page).text, "GitHub")
+		})
+
+		t.Run("a fetch after a problem of the reads starts shows the note, and a fetch after it ends hides it", func(t *testing.T) {
+			var problem *github.ReadProblem
+			pages := newPages(t, t.TempDir(), viewersOf(payments), func(config *view.Config) {
+				config.ReadProblem = func() (github.ReadProblem, bool) {
+					if problem == nil {
+						return github.ReadProblem{}, false
+					}
+					return *problem, true
+				}
+			})
+			page := get(pages, paymentsPath).Body.String()
+
+			problem = &github.ReadProblem{LastSuccessAt: time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC)}
+			duringProblem := get(pages, followOf(t, page).fetch).Body.String()
+			problem = nil
+			afterProblem := get(pages, followOf(t, page).fetch).Body.String()
+
+			require.True(t, readProblemNoteOf(t, page).hidden)
+			require.Equal(t, readProblemNote{
+				text:  "The board cannot reach GitHub. The data is from 2026-12-02 14:05 UTC.",
+				times: []shownTime{{datetime: "2026-12-02T14:05:00Z", text: "2026-12-02 14:05 UTC"}},
+			}, readProblemNoteOf(t, duringProblem))
+			require.Equal(t, readProblemNote{hidden: true}, readProblemNoteOf(t, afterProblem))
+		})
+
 		t.Run("a page with a message follows no updates", func(t *testing.T) {
 			pages := pagesOfPayments(t, t.TempDir())
 
@@ -4468,6 +4592,25 @@ func partOf(t *testing.T, page, id string) string {
 	}
 	require.Fail(t, "the part "+id+" does not end")
 	return ""
+}
+
+type readProblemNote struct {
+	hidden bool
+	text   string
+	times  []shownTime
+}
+
+func readProblemNoteOf(t *testing.T, page string) readProblemNote {
+	part := partOf(t, page, "read-problem")
+	openTag := regexp.MustCompile(`^<[^>]*>`).FindString(part)
+	words := strings.Fields(html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(part, "")))
+	return readProblemNote{hidden: regexp.MustCompile(` hidden[ >]`).MatchString(openTag), text: strings.Join(words, " "), times: shownTimesOf(part)}
+}
+
+func withReadProblem(problem github.ReadProblem) func(*view.Config) {
+	return func(config *view.Config) {
+		config.ReadProblem = func() (github.ReadProblem, bool) { return problem, true }
+	}
 }
 
 type countedDuration struct {
