@@ -1428,7 +1428,7 @@ func TestServer(t *testing.T) {
 				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
 				requireNoDeliveryToWork(t, dataFolder)
 				lastSuccessAt := time.Now()
-				time.Sleep(5 * time.Minute)
+				time.Sleep(30 * time.Second)
 				gitHub.
 					answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
 					answer("POST https://api.github.com/app/installations/52817394/access_tokens signed by the App", http.StatusForbidden, `{"message":"This installation has been suspended","status":"403"}`)

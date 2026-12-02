@@ -13,12 +13,14 @@ type Reads struct {
 	boardStartedAt time.Time
 
 	mu            sync.Mutex
+	lastReadAt    time.Time
 	lastSuccessAt time.Time
 	failing       bool
 }
 
 func NewReads(changed func()) *Reads {
-	return &Reads{changed: changed, boardStartedAt: time.Now()}
+	startedAt := time.Now()
+	return &Reads{changed: changed, boardStartedAt: startedAt, lastReadAt: startedAt}
 }
 
 func (r *Reads) Transport(base http.RoundTripper) http.RoundTripper {
@@ -35,6 +37,12 @@ func (r *Reads) Problem() (ReadProblem, bool) {
 		return ReadProblem{}, false
 	}
 	return ReadProblem{LastSuccessAt: r.lastSuccessAt, BoardStartedAt: r.boardStartedAt}, true
+}
+
+func (r *Reads) LastReadAt() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastReadAt
 }
 
 func (r *Reads) record(request *http.Request, response *http.Response, err error) {
@@ -56,6 +64,7 @@ func (r *Reads) record(request *http.Request, response *http.Response, err error
 func (r *Reads) recordSuccess() {
 	r.mu.Lock()
 	r.lastSuccessAt = time.Now()
+	r.lastReadAt = r.lastSuccessAt
 	problemEnds := r.failing
 	r.failing = false
 	r.mu.Unlock()
@@ -66,6 +75,7 @@ func (r *Reads) recordSuccess() {
 
 func (r *Reads) recordFailure() {
 	r.mu.Lock()
+	r.lastReadAt = time.Now()
 	problemStarts := !r.failing
 	r.failing = true
 	r.mu.Unlock()

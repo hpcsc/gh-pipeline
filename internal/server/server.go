@@ -154,7 +154,10 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
 	s.routes.HandleFunc("GET /setup/done", setup.complete)
-	loops := []*schedule.Loop{schedule.New(time.Hour, newDeleter(config, s.store).deleteOld)}
+	loops := []*schedule.Loop{
+		schedule.New(time.Hour, newDeleter(config, s.store).deleteOld),
+		schedule.NewWithWaitFromWork(newConnectionChecker(config.Log, reads, newClients(recordingConfig, setup, gitHubCallTimeout), s.store).check),
+	}
 	if config.Poll {
 		installationsClient := *config.HTTPClient
 		installationsClient.Timeout = gitHubCallTimeout
@@ -214,6 +217,7 @@ func newInLocalMode(config Config) (*Server, error) {
 		backfiller.run,
 		schedule.New(time.Hour, newDeleter(config, s.store).deleteOld).Run,
 		schedule.NewWithWaitFromWork(poller.Poll).Run,
+		schedule.NewWithWaitFromWork(newConnectionChecker(config.Log, reads, newSessionClients(recordingConfig, session, rateLimitStop, gitHubCallTimeout), s.store).check).Run,
 	}
 	return s, nil
 }

@@ -95,21 +95,21 @@ failed, counted from the start, with the client of the first repository of the s
 record. So the note of failed reads shows and goes also when the board makes no other read.
 
 **Acceptance Criteria:**
-- [ ] `Reads.LastReadAt` gives the time of the newest read that succeeded or failed, and the time of the start before
+- [x] `Reads.LastReadAt` gives the time of the newest read that succeeded or failed, and the time of the start before
   the first one.
-- [ ] With webhooks and no delivery, a board whose GitHub stops answering shows the note on the page of a repository and
+- [x] With webhooks and no delivery, a board whose GitHub stops answering shows the note on the page of a repository and
   on its environments page within 2 minutes, and an open page gets an update.
-- [ ] With webhooks and no delivery, after GitHub answers again, the note goes within 2 minutes with no reload: an open
+- [x] With webhooks and no delivery, after GitHub answers again, the note goes within 2 minutes with no reload: an open
   page gets an update, and the page that it fetches has the note hidden.
-- [ ] The first read of the job comes one minute after the start, and each next one a minute after the newest read that
+- [x] The first read of the job comes one minute after the start, and each next one a minute after the newest read that
   succeeded or failed. A board whose poll reads every 15 seconds makes no read of the job.
-- [ ] The job reads with an installation token of the App, or with the token of `gh` in the local mode. A board with no
+- [x] The job reads with an installation token of the App, or with the token of `gh` in the local mode. A board with no
   repository in the store, or whose setup of the App has not ended, reads nothing.
-- [ ] A store error at the read of the repositories writes a log line, and the job tries again a minute later.
-- [ ] While GitHub answers 401 to the token, or `gh` holds no token, the page shows the message of the token problem and
+- [x] A store error at the read of the repositories writes a log line, and the job tries again a minute later.
+- [x] While GitHub answers 401 to the token, or `gh` holds no token, the page shows the message of the token problem and
   no note of failed reads.
-- [ ] A stop of the board during a read of the job ends it with no note and no log line.
-- [ ] The fake GitHub of `internal/server` keeps each read of the rate limit apart from `requests()`, as it keeps the
+- [x] A stop of the board during a read of the job ends it with no note and no log line.
+- [x] The fake GitHub of `internal/server` keeps each read of the rate limit apart from `requests()`, as it keeps the
   requests to the webhook, so a test that lists each request of a board that idles a minute or more does not list the
   reads of the job.
 

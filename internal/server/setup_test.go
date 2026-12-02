@@ -926,6 +926,11 @@ type installationOfTheApp struct {
 	repositories []github.Repository
 }
 
+type rateLimitRead struct {
+	at            time.Time
+	authorization string
+}
+
 type fakeGitHub struct {
 	arrived chan struct{}
 	release chan struct{}
@@ -937,6 +942,7 @@ type fakeGitHub struct {
 	timesLeft          []time.Duration
 	toWebhook          []string
 	timesLeftOfWebhook []time.Duration
+	toRateLimit        []rateLimitRead
 }
 
 func newFakeGitHub() *fakeGitHub {
@@ -1250,6 +1256,12 @@ func (f *fakeGitHub) webhookRequests() []string {
 	return f.toWebhook
 }
 
+func (f *fakeGitHub) rateLimitReads() []rateLimitRead {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.toRateLimit
+}
+
 func (f *fakeGitHub) timesLeftOfWebhookRequests() []time.Duration {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1269,11 +1281,16 @@ func (f *fakeGitHub) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	// every board with an App asks for the tries at start, and the tests of the worker, the backfill and the deletion must not see or hold that request
 	forTheWebhook := strings.HasPrefix(r.URL.Path, "/app/hook/")
+	// every board reads the rate limit after each minute with no other read, and a test that lists the requests of a board must not see those reads
+	forTheRateLimit := r.URL.Path == "/rate_limit"
 	f.mu.Lock()
-	if forTheWebhook {
+	switch {
+	case forTheWebhook:
 		f.toWebhook = append(f.toWebhook, r.Method+" "+r.URL.String())
 		f.timesLeftOfWebhook = append(f.timesLeftOfWebhook, timeLeft)
-	} else {
+	case forTheRateLimit:
+		f.toRateLimit = append(f.toRateLimit, rateLimitRead{at: time.Now(), authorization: r.Header.Get("Authorization")})
+	default:
 		f.received = append(f.received, r.Method+" "+r.URL.String())
 		f.timesLeft = append(f.timesLeft, timeLeft)
 	}

@@ -198,6 +198,67 @@ func TestReads(t *testing.T) {
 		}
 	})
 
+	t.Run("last read", func(t *testing.T) {
+		t.Run("before the first read, the time of the last read is the time of the start", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				startedAt := time.Now()
+				reads := github.NewReads(func() {})
+				time.Sleep(time.Minute)
+
+				require.Equal(t, startedAt, reads.LastReadAt())
+			})
+		})
+
+		t.Run("a successful read and then a failed read each give their time as the time of the last read", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				time.Sleep(time.Minute)
+				readAnswered(t, reads, http.StatusOK)
+				successAt := time.Now()
+				lastReadAfterSuccess := reads.LastReadAt()
+				time.Sleep(time.Minute)
+				readWithNoAnswer(t, reads)
+				failureAt := time.Now()
+
+				require.Equal(t, []time.Time{successAt, failureAt}, []time.Time{lastReadAfterSuccess, reads.LastReadAt()})
+			})
+		})
+
+		t.Run("a failed read during a problem gives its time as the time of the last read", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				readWithNoAnswer(t, reads)
+				time.Sleep(time.Minute)
+				readAnswered(t, reads, http.StatusBadGateway)
+
+				require.Equal(t, time.Now(), reads.LastReadAt())
+			})
+		})
+
+		for _, read := range []struct {
+			name string
+			read func(t *testing.T, reads *github.Reads)
+		}{
+			{name: "an answer of 401", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusUnauthorized) }},
+			{name: "an answer of 403", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusForbidden) }},
+			{name: "an answer of 429", read: func(t *testing.T, reads *github.Reads) { readAnswered(t, reads, http.StatusTooManyRequests) }},
+			{name: "a read that its caller cancels", read: readCancelled},
+		} {
+			t.Run(read.name+" keeps the time of the last read", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					reads := github.NewReads(func() {})
+					readAnswered(t, reads, http.StatusOK)
+					successAt := time.Now()
+					time.Sleep(time.Minute)
+
+					read.read(t, reads)
+
+					require.Equal(t, successAt, reads.LastReadAt())
+				})
+			})
+		}
+	})
+
 	t.Run("changed", func(t *testing.T) {
 		t.Run("the record calls changed once when a problem starts and once when it ends, and changed reads the new state", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
