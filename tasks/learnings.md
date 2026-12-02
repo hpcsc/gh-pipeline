@@ -1462,3 +1462,10 @@
 - Observed: task 3,4 — us-023-approval-wait
 - Learning: The breakdown of approval-wait gave a job with the status waiting the text 'Waits for approval' from its status alone, but drew its approval part only when the run held its approval record, which the keeper reads later and the backfill never reads. The audit found the page saying 'Waits for approval' beside 'waited 5m 00s for a runner'; the fix lets the status decide both, with Run.ApprovalWaitTimeOf and Run.RunnerWaitTimeOf treating a waiting job as waiting for approval also with no approval.
 - Apply when: Decomposing a story of gh-pipeline that shows a state of a job or a run in one page part from a GitHub status and in another part from a record that a separate read keeps, such as approvals, deployments or check runs; write a criterion for the time before the record is read
+
+## A rule of internal/pipeline over a job and a record of its run is a method of Run that takes the job
+- Type: convention
+- Recorded: 2026-12-02
+- Observed: task 4 — us-023-approval-wait
+- Learning: The planned design of approval-wait put EndedWithNoApproval, ApprovalWaitTime and RunnerWaitTime on pipeline.Job with an Approval argument, so every caller in internal/layout and internal/view looked the approval up with Run.ApprovalOf and repeated the branch for no approval, and one caller skipped it. The design check moved all three to pipeline.Run (JobEndedWithNoApproval, ApprovalWaitTimeOf, RunnerWaitTimeOf), beside ApprovalOf and JobURL, and the Job methods became unexported.
+- Apply when: Planning or naming in a design.yaml a rule of internal/pipeline that needs a job and a record that its run holds, such as the approval of its environment, its deployment or its upstream run
