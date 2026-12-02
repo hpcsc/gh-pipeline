@@ -638,10 +638,10 @@ func TestEnvironmentsView(t *testing.T) {
 			require.Equal(t, http.StatusOK, page.Code)
 			environments := partOf(t, page.Body.String(), "environments")
 			require.Contains(t, textOf(environments), "production 9e8d7c6 2026-11-20 09:36 UTC release/1.2 3 commits behind –")
-			require.Equal(t, "production: 3 commits behind release/1.2 Close the list Commit Subject Author "+
-				"c4d5e6f Log each declined card Grace Hopper "+
-				"b3c4d5e Read the card scheme from the token Mona Lisa "+
-				"3f2a1c9 Add a retry to the payment client Ada Lovelace", textOf(partOf(t, environments, "commits-behind")))
+			require.Equal(t, "production: 3 commits behind release/1.2 Close the list Commit Subject Author Pull request "+
+				"c4d5e6f Log each declined card Grace Hopper – "+
+				"b3c4d5e Read the card scheme from the token Mona Lisa – "+
+				"3f2a1c9 Add a retry to the payment client Ada Lovelace –", textOf(partOf(t, environments, "commits-behind")))
 		})
 
 		t.Run("the heading of a row 1 commit behind names 1 commit", func(t *testing.T) {
@@ -689,7 +689,56 @@ func TestEnvironmentsView(t *testing.T) {
 			list := get(pages, strings.TrimPrefix(listOfInvoices, "https://board.example.com"))
 
 			require.Contains(t, linkAddresses(partOf(t, page.Body.String(), "environments")), listOfInvoices)
-			require.Equal(t, "workers · invoices: 1 commit behind main Close the list Commit Subject Author c4d5e6f Log each declined card Grace Hopper", textOf(partOf(t, list.Body.String(), "commits-behind")))
+			require.Equal(t, "workers · invoices: 1 commit behind main Close the list Commit Subject Author Pull request c4d5e6f Log each declined card Grace Hopper –", textOf(partOf(t, list.Body.String(), "commits-behind")))
+		})
+
+		t.Run("a commit of the list that is the merge commit of a merged pull request of the store shows # and the number of that pull request, which links to its address with its title as the title of the link", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "main"))
+			keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme, addRetry}})
+			require.NoError(t, storeIn(t, dataFolder).KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{
+				{Number: 61, Title: "Log the declined cards", URL: "https://github.com/octo-org/payments/pull/61", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: logDeclined.SHA},
+				{Number: 57, Title: "Retry the payment client", URL: "https://github.com/octo-org/payments/pull/57", HeadSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", MergeCommitSHA: addRetry.SHA},
+			}))
+
+			page := get(pages, listOfProduction)
+
+			list := partOf(t, page.Body.String(), "commits-behind")
+			require.Equal(t, "production: 3 commits behind main Close the list Commit Subject Author Pull request "+
+				"c4d5e6f Log each declined card Grace Hopper #61 "+
+				"b3c4d5e Read the card scheme from the token Mona Lisa – "+
+				"3f2a1c9 Add a retry to the payment client Ada Lovelace #57", textOf(list))
+			var pullRequestLinks [][]string
+			for _, link := range regexp.MustCompile(`<a href="([^"]*)" title="([^"]*)">#`).FindAllStringSubmatch(list, -1) {
+				pullRequestLinks = append(pullRequestLinks, link[1:])
+			}
+			require.Equal(t, [][]string{
+				{"https://github.com/octo-org/payments/pull/61", "Log the declined cards"},
+				{"https://github.com/octo-org/payments/pull/57", "Retry the payment client"},
+			}, pullRequestLinks)
+		})
+
+		t.Run("a commit of the list that is the head commit of an open pull request, or the head commit of a merged pull request with another merge commit, or that no pull request of the store merged, shows no pull request", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "main"))
+			keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme, addRetry}})
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pipeline.PullRequest{Number: 62, Title: "Read the card scheme", URL: "https://github.com/octo-org/payments/pull/62", HeadSHA: readScheme.SHA}, readScheme, nil, nil))
+			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{
+				{Number: 57, Title: "Retry the payment client", URL: "https://github.com/octo-org/payments/pull/57", HeadSHA: addRetry.SHA, MergeCommitSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"},
+			}))
+
+			page := get(pages, listOfProduction)
+
+			list := partOf(t, page.Body.String(), "commits-behind")
+			require.Equal(t, "production: 3 commits behind main Close the list Commit Subject Author Pull request "+
+				"c4d5e6f Log each declined card Grace Hopper – "+
+				"b3c4d5e Read the card scheme from the token Mona Lisa – "+
+				"3f2a1c9 Add a retry to the payment client Ada Lovelace –", textOf(list))
+			require.NotContains(t, linkAddresses(list), "https://github.com/octo-org/payments/pull/62")
+			require.NotContains(t, linkAddresses(list), "https://github.com/octo-org/payments/pull/57")
 		})
 
 		noList := []struct {
@@ -777,6 +826,9 @@ func TestEnvironmentsView(t *testing.T) {
 			"the newest commits behind": func(t *testing.T, dataFolder string) {
 				execute(t, asOperator(t, dataFolder), `ALTER TABLE newest_commits_behind RENAME TO newest_commits_behind_aside`)
 			},
+			"the pull requests": func(t *testing.T, dataFolder string) {
+				execute(t, asOperator(t, dataFolder), `ALTER TABLE pull_requests RENAME TO pull_requests_aside`)
+			},
 			"a commit of the list": func(t *testing.T, dataFolder string) {
 				require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
 				execute(t, asOperator(t, dataFolder), `UPDATE commits SET committed_at = 'the morning of the commit'`)
@@ -852,7 +904,7 @@ func TestEnvironmentsView(t *testing.T) {
 
 			fetched := get(pages, followOf(t, page).fetch).Body.String()
 
-			require.Equal(t, "production: 2 commits behind main Close the list Commit Subject Author c4d5e6f Log each declined card Grace Hopper b3c4d5e Read the card scheme from the token Mona Lisa", textOf(partOf(t, fetched, "commits-behind")))
+			require.Equal(t, "production: 2 commits behind main Close the list Commit Subject Author Pull request c4d5e6f Log each declined card Grace Hopper – b3c4d5e Read the card scheme from the token Mona Lisa –", textOf(partOf(t, fetched, "commits-behind")))
 		})
 
 		t.Run("a fetch after a deploy of a new live commit of the row shows the list of the new live commit once the board read its commits behind", func(t *testing.T) {
@@ -869,7 +921,7 @@ func TestEnvironmentsView(t *testing.T) {
 
 			fetched := get(pages, followOf(t, page).fetch).Body.String()
 
-			require.Equal(t, "production: 1 commit behind main Close the list Commit Subject Author c4d5e6f Log each declined card Grace Hopper", textOf(partOf(t, fetched, "commits-behind")))
+			require.Equal(t, "production: 1 commit behind main Close the list Commit Subject Author Pull request c4d5e6f Log each declined card Grace Hopper –", textOf(partOf(t, fetched, "commits-behind")))
 		})
 
 		t.Run("a page with a message follows no updates", func(t *testing.T) {

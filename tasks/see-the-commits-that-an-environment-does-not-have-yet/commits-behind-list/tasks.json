@@ -88,7 +88,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Name the pull request that merged each commit of the list",
       "language": "Go",
       "testable": true,

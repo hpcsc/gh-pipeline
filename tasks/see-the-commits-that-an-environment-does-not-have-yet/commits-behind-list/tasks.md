@@ -282,11 +282,11 @@ value opens by the name of a row of the environments rule, whose live deployment
 number of that pull request, which links to the pull request on GitHub.
 
 **Acceptance Criteria:**
-- [ ] A commit that is the merge commit of a merged pull request of the store shows `#` and its number, which links to
+- [x] A commit that is the merge commit of a merged pull request of the store shows `#` and its number, which links to
   the address of the pull request that the store holds, with the title of the pull request as the title of the link.
-- [ ] A commit that is the head commit of an open pull request, and a commit that no pull request of the store merged,
+- [x] A commit that is the head commit of an open pull request, and a commit that no pull request of the store merged,
   show no pull request.
-- [ ] A store that cannot read the pull requests shows a message, answers 500, and writes the error to the log with the
+- [x] A store that cannot read the pull requests shows a message, answers 500, and writes the error to the log with the
   repository.
 
 **Affected Files/Modules:**

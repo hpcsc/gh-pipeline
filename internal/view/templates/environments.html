@@ -39,9 +39,9 @@
 {{else}}<h3>{{.RowName}}: {{.List.Count}} {{if eq .List.Count 1}}commit{{else}}commits{{end}} behind <span class="branch">{{.Branch}}</span></h3>
 <p><a href="{{$.EnvironmentsAddress}}">Close the list</a></p>
 <div class="table-box"><table class="envs">
-<thead><tr><th scope="col">Commit</th><th scope="col">Subject</th><th scope="col">Author</th></tr></thead>
+<thead><tr><th scope="col">Commit</th><th scope="col">Subject</th><th scope="col">Author</th><th scope="col">Pull request</th></tr></thead>
 <tbody>
-{{range .List.Commits}}<tr><td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a></td><td>{{.Subject}}</td><td>{{.Author}}</td></tr>
+{{range .List.Commits}}<tr><td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a></td><td>{{.Subject}}</td><td>{{.Author}}</td><td>{{if .PullRequestNumber}}<a href="{{.PullRequestAddress}}" title="{{.PullRequestTitle}}">#{{.PullRequestNumber}}</a>{{else}}<span class="none">–</span>{{end}}</td></tr>
 {{end}}</tbody>
 </table></div>
 {{end}}</div>

@@ -165,6 +165,17 @@ func (v *environmentsView) commitsBehindOf(ctx context.Context, repository githu
 	if err != nil {
 		return nil, err
 	}
+	pullRequests, err := v.store.PullRequests(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	mergedBy := map[string]pipeline.PullRequest{}
+	for _, pullRequest := range pullRequests {
+		if pullRequest.Merged() {
+			mergedBy[pullRequest.MergeCommitSHA] = pullRequest
+		}
+	}
+
 	shown.Branch = live.Ref
 	shown.List.Count = behind.Count
 	for _, commit := range newest {
@@ -172,7 +183,11 @@ func (v *environmentsView) commitsBehindOf(ctx context.Context, repository githu
 		if err != nil {
 			return nil, err
 		}
-		shown.List.Commits = append(shown.List.Commits, shownCommit{ShortSHA: commit.ShortSHA(), Address: address, Subject: commit.Subject, Author: commit.Author})
+		listed := shownCommit{ShortSHA: commit.ShortSHA(), Address: address, Subject: commit.Subject, Author: commit.Author}
+		if pullRequest, merged := mergedBy[commit.SHA]; merged {
+			listed.PullRequestNumber, listed.PullRequestAddress, listed.PullRequestTitle = pullRequest.Number, pullRequest.URL, pullRequest.Title
+		}
+		shown.List.Commits = append(shown.List.Commits, listed)
 	}
 	return shown, nil
 }
@@ -244,8 +259,11 @@ type shownCommitList struct {
 }
 
 type shownCommit struct {
-	ShortSHA string
-	Address  string
-	Subject  string
-	Author   string
+	ShortSHA           string
+	Address            string
+	Subject            string
+	Author             string
+	PullRequestNumber  int
+	PullRequestAddress string
+	PullRequestTitle   string
 }
