@@ -1483,3 +1483,10 @@
 - Observed: task 4 — us-023-approval-wait
 - Learning: Each row of the timeline is its own grid with grid-template-columns 260px minmax(0, 1fr) <fixed>, so the right column cannot grow to its text and keep the bars aligned. At 72px it cut 'Waits for approval' and 'cancelled', and only a headless Chrome screenshot showed it; approval-wait widened it to 150px, about 18 characters of the mono font.
 - Apply when: Adding or changing a status, a word or a duration that the right column of the timeline of internal/view shows, such as a new state of a job or a run
+
+## sed on this machine is GNU sed, so sed -i '' reads '' as a file
+- Type: constraint
+- Recorded: 2026-12-02
+- Observed: task 4 — us-023-approval-wait
+- Learning: The sed on the PATH of the runs is /opt/homebrew/bin/gsed. sed -i '' 's/a/b/' file prints "can't read s/a/b/: No such file or directory" and leaves the file as it was; in approval-wait the screenshot after such an edit still showed the old stylesheet. Use sed -i 's/a/b/' file, or edit with Python or the Edit tool.
+- Apply when: Editing a file in place with sed in a run of gh-pipeline, such as a value in board.css, a template or a Go file
