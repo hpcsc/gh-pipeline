@@ -147,7 +147,8 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	s.routes.HandleFunc("POST /signout", s.signIns.signOut)
 	s.updates = view.NewUpdates(s.signIns)
 	reads := github.NewReads(s.updates.SendToAll)
-	backfiller := newBackfiller(config, setup.ended, newClients(config, setup, backfillCallTimeout), s.store, s.updates)
+	recordingConfig := config.withReadsRecordedBy(reads)
+	backfiller := newBackfiller(config, setup.ended, newClients(recordingConfig, setup, backfillCallTimeout), s.store, s.updates)
 	s.handleViews(s.signIns, publicAddress, "github.com", setup.installAddress, backfiller, reads.Problem)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
@@ -157,7 +158,7 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	if config.Poll {
 		installationsClient := *config.HTTPClient
 		installationsClient.Timeout = gitHubCallTimeout
-		clients := newClients(config.withReadsRecordedBy(reads), setup, gitHubCallTimeout)
+		clients := newClients(recordingConfig, setup, gitHubCallTimeout)
 		loops = append(loops,
 			schedule.New(poll.InstallationsEvery, poll.NewInstallationPoller(config.Log, setup.gitHubApp, s.store, &installationsClient, backfiller.signal).Poll),
 			schedule.NewWithWaitFromWork(poll.NewRepositoryPoller(config.Log, setup.ended, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfAnInstallation).Poll),
@@ -165,7 +166,7 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	} else {
 		loops = append(loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
 	}
-	worker := newWorker(config, setup, s.store, backfiller, s.updates)
+	worker := newWorker(recordingConfig, setup, s.store, backfiller, s.updates)
 	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, worker, config.Log).receive)
 	s.jobs = []func(context.Context){worker.run, backfiller.run}
 	for _, loop := range loops {
@@ -202,11 +203,12 @@ func newInLocalMode(config Config) (*Server, error) {
 	viewer := newLocalViewer(config.Repositories, session)
 	s.updates = view.NewUpdates(viewer)
 	reads := github.NewReads(s.updates.SendToAll)
+	recordingConfig := config.withReadsRecordedBy(reads)
 	alwaysReady := func() bool { return true }
 	rateLimitStop := github.NewRateLimitStop(unusedShareOfTheLocalMode)
-	backfiller = newBackfiller(config, alwaysReady, newSessionClients(config, session, rateLimitStop, backfillCallTimeout), s.store, s.updates)
+	backfiller = newBackfiller(config, alwaysReady, newSessionClients(recordingConfig, session, rateLimitStop, backfillCallTimeout), s.store, s.updates)
 	s.handleViews(viewer, &url.URL{Path: "/"}, config.Host, nil, backfiller, reads.Problem)
-	clients := newSessionClients(config.withReadsRecordedBy(reads), session, rateLimitStop, gitHubCallTimeout)
+	clients := newSessionClients(recordingConfig, session, rateLimitStop, gitHubCallTimeout)
 	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfTheLocalMode)
 	s.jobs = []func(context.Context){
 		backfiller.run,

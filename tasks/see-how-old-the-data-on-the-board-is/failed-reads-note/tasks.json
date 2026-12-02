@@ -81,7 +81,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Record the reads of the backfill and the worker",
       "language": "Go",
       "testable": true,

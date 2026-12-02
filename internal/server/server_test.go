@@ -1418,6 +1418,87 @@ func TestServer(t *testing.T) {
 			})
 		})
 
+		t.Run("with webhooks, a read of the jobs of a new attempt of a run that GitHub answers with 500 shows the note, and a later successful read of the worker ends it", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments()
+				board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+				viewer := signIn(t, board, "a1b2c3")
+				createdAt := time.Now().Add(-time.Hour)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				requireNoDeliveryToWork(t, dataFolder)
+				lastSuccessAt := time.Now()
+				time.Sleep(5 * time.Minute)
+				gitHub.
+					answer(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+					answer("POST https://api.github.com/app/installations/52817394/access_tokens signed by the App", http.StatusForbidden, `{"message":"This installation has been suspended","status":"403"}`)
+				postRunWith(t, board, "delivery-2", "workflow_run_requested.json", map[string]any{"created_at": createdAt.UTC().Format(time.RFC3339), "run_attempt": 2})
+				requireNoDeliveryToWork(t, dataFolder)
+				synctest.Wait()
+				noteAfterFailedRead := readProblemNoteOf(t, getAs(board, paymentsPath, viewer).Body.String())
+
+				gitHub.answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642)
+				postRunWith(t, board, "delivery-3", "workflow_run_requested.json", map[string]any{"created_at": createdAt.UTC().Format(time.RFC3339), "run_attempt": 3})
+				requireNoDeliveryToWork(t, dataFolder)
+				synctest.Wait()
+
+				require.Equal(t, readProblemNote{text: "The board cannot reach GitHub. The data is from 2000-01-01 00:00 UTC.", datetime: lastSuccessAt.UTC().Format(time.RFC3339)}, noteAfterFailedRead)
+				require.Equal(t, readProblemNote{hidden: true}, readProblemNoteOf(t, getAs(board, paymentsPath, viewer).Body.String()))
+			})
+		})
+
+		t.Run("with a GitHub App, a backfill whose read GitHub answers with 500 shows the note", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().answer("GET https://api.github.com/repos/octo-org/payments Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), io.Discard, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				viewer := signIn(t, board, "a1b2c3")
+
+				run(t, board)
+				synctest.Wait()
+
+				require.Equal(t, noteAtTheStart, readProblemNoteOf(t, getAs(board, paymentsPath, viewer).Body.String()))
+			})
+		})
+
+		t.Run("in the local mode, a backfill whose read GitHub answers with 500 shows the note, while the poll waits for its first answer", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				require.NoError(t, storeIn(t, dataFolder).ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
+				gitHub := gitHubOfLocalPayments().answer("GET https://api.github.com/repos/octo-org/payments Bearer "+tokenOfTheSession, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				pollWaits := &holdingGitHub{gitHub: gitHub, held: "/commits/HEAD", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := localBackfillingBoard(t, dataFolder, pollWaits, "github.com", &runningLog{}, paymentsOfOctoOrg)
+
+				run(t, board)
+				within(t, pollWaits.arrived)
+				synctest.Wait()
+
+				require.Equal(t, readProblemNote{
+					text:     "The board cannot reach GitHub. The data is from before the start of the board at 2000-01-01 00:00 UTC.",
+					datetime: "2000-01-01T00:00:00Z",
+				}, readProblemNoteOf(t, get(board, atLoopback+paymentsPath).Body.String()))
+			})
+		})
+
+		t.Run("reads of the list of the repositories of a viewer and of the tries of the webhook that GitHub answers with 500 show no note, also on the page after the failed read of the list, because the record holds only the reads of the data of the repositories", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubWithServerErrors{gitHub: gitHubOfPayments(), pathPrefixes: []string{"/user/installations", "/app/hook/"}}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: gitHub}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				viewer := signIn(t, board, "a1b2c3")
+				run(t, board)
+				synctest.Wait()
+				getAs(board, paymentsPath, viewer)
+
+				page := getAs(board, paymentsPath, viewer)
+				require.Equal(t, http.StatusBadGateway, page.Code)
+				require.Contains(t, page.Body.String(), "The board cannot read your repositories from GitHub")
+				require.Equal(t, readProblemNote{hidden: true}, readProblemNoteOf(t, page.Body.String()))
+			})
+		})
+
 		t.Run("while GitHub answers 401 to the token of gh, the page shows the message of the token problem and no note of failed reads", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				const loggedOut = "gho_4Wd8LkPq2Zx7RtYc9VbN3mHs5JfGa1EoU6iT"

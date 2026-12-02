@@ -257,12 +257,12 @@ unchanged.
 the record too, so a failed read of either shows the note, and a successful one ends it.
 
 **Acceptance Criteria:**
-- [ ] With webhooks, a read of the worker that GitHub answers with 500, for example of the jobs of a new run, shows the
+- [x] With webhooks, a read of the worker that GitHub answers with 500, for example of the jobs of a new run, shows the
   note on the page of the repository. A later successful read of the worker ends it.
-- [ ] A backfill whose read GitHub answers with 500 shows the note, in the local mode and with a GitHub App.
-- [ ] A read of the setup, of the sign-in, of the list of the repositories of a viewer, of the installations in the poll
+- [x] A backfill whose read GitHub answers with 500 shows the note, in the local mode and with a GitHub App.
+- [x] A read of the setup, of the sign-in, of the list of the repositories of a viewer, of the installations in the poll
   mode or of the redelivery that fails shows no note. A test names one of them.
-- [ ] A backfill of a branch that a refusal of GitHub stops still sends no update of its own: its test
+- [x] A backfill of a branch that a refusal of GitHub stops still sends no update of its own: its test
   (`internal/server/backfiller_test.go:2703-2735`) tells the update of the note apart from an update of the backfill, or
   uses a refusal that changes no note.
 

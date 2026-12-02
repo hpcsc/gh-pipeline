@@ -2705,7 +2705,7 @@ func TestBackfiller(t *testing.T) {
 				dataFolder := t.TempDir()
 				log := &runningLog{}
 				gitHub := gitHubOfTheRelease().
-					answer("GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha="+releaseCut.SHA+"&per_page=100 Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+					answer("GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha="+releaseCut.SHA+"&per_page=100 Bearer "+tokenOfOctoOrg, http.StatusForbidden, `{"message":"Resource not accessible by integration","status":"403"}`)
 				held := &holdingGitHub{gitHub: gitHub, held: "head_sha=" + releaseCut.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
 				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
 				backfilledRepositories(t, dataFolder, paymentsOfOctoOrg)
@@ -2717,7 +2717,7 @@ func TestBackfiller(t *testing.T) {
 				waitOneSecondAfterTheFirstUpdate(t, stream)
 				releasedAt := time.Now()
 				close(held.release)
-				requireLogged(t, log, `level=WARN msg="the backfill of a branch stopped, and starts again within an hour" repository=octo-org/payments branch=release/1.2 commits=1 runs=1 error="github.com answered 500: Server Error"`+"\n")
+				requireLogged(t, log, `level=WARN msg="the backfill of a branch stopped, and starts again within an hour" repository=octo-org/payments branch=release/1.2 commits=1 runs=1 error="github.com answered 403: Resource not accessible by integration"`+"\n")
 				time.Sleep(1500 * time.Millisecond)
 				require.Empty(t, updatesAfter(stream, releasedAt))
 				opened := storeIn(t, dataFolder)
