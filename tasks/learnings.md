@@ -1476,3 +1476,10 @@
 - Observed: task 4 — us-023-approval-wait
 - Learning: In approval-wait the design check of task 4 asked to move methods that tasks 1 to 3 had added and called. clerk fixup mark --onto <the task 4 commit> put the whole move, its tests and the new callers into that one commit, so the commits of tasks 1 to 3 kept their old names and each commit still built and vetted alone; a fold of each hunk into the commit that first wrote the line would have broken the later commits or conflicted in the replay.
 - Apply when: Folding a design-check or audit fix in gh-pipeline that renames, moves or unexports a name that earlier task commits add and call, with clerk fixup mark
+
+## The right column of the timeline has a fixed width, so a new text there needs a look in a browser
+- Type: constraint
+- Recorded: 2026-12-02
+- Observed: task 4 — us-023-approval-wait
+- Learning: Each row of the timeline is its own grid with grid-template-columns 260px minmax(0, 1fr) <fixed>, so the right column cannot grow to its text and keep the bars aligned. At 72px it cut 'Waits for approval' and 'cancelled', and only a headless Chrome screenshot showed it; approval-wait widened it to 150px, about 18 characters of the mono font.
+- Apply when: Adding or changing a status, a word or a duration that the right column of the timeline of internal/view shows, such as a new state of a job or a run
