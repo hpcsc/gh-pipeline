@@ -1407,3 +1407,10 @@
 - Observed: task 4 — us-028-failed-reads-note
 - Learning: commitsView.show and environmentsView.show compute the note of failed reads and the header of the viewer when the request starts, and read the list of the viewer from GitHub after that. A test that checks the first page after a failed read of the list cannot see what that read did to a message of the whole board; the audit raised such a test as one that cannot fail. Request the page a second time, or open a stream before the read, and check the second page.
 - Apply when: Writing a test of internal/server that a read which a page itself makes, such as the list of the repositories of a viewer, does or does not change a message or a note of the whole board
+
+## A new job of internal/server that reads GitHub after a wait also reads in the tests of internal/poll, which run the whole board
+- Type: pattern
+- Recorded: 2026-12-02
+- Observed: task 1 — rate-limit-check
+- Learning: The tests of internal/poll run the whole board (pollingBoardWithCommit, localPollingBoardWithCommit), so a job of internal/server that reads GitHub after a wait reads in them too. In rate-limit-check, the read of GET /rate_limit after each minute with no other read broke two tests of repository_poller_test.go that timed the passes by the reads of the rate limit while the poll waited more than a minute, and one test of the note in server_test.go whose idle of 5 minutes now held a successful read; the breakdown named neither file. Time the passes by the first read of each pass (the newest commit), and keep the idle of a test under a minute when it must see the reads of one job only.
+- Apply when: Decomposing or building a job of internal/server that reads GitHub on a timer or after an idle, such as the connection check, a repair or a poll; put internal/poll/repository_poller_test.go and the server tests that idle a minute or more or count a request (timesOf, requestsOf, requests()) in the affected files
