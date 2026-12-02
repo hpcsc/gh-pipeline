@@ -4318,9 +4318,9 @@ func storeIn(t *testing.T, dataFolder string) *store.Store {
 }
 
 func newestCommitsBehindIn(t *testing.T, opened *store.Store, repository github.Repository, deploymentID int64) []pipeline.Commit {
-	newest, err := opened.NewestCommitsBehind(context.Background(), repository.ID, deploymentID)
+	behind, err := opened.CommitsBehind(context.Background(), repository.ID, deploymentID)
 	require.NoError(t, err)
-	return newest
+	return behind.NewestCommits
 }
 
 func partOf(t *testing.T, page, id string) string {

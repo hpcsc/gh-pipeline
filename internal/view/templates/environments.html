@@ -44,7 +44,8 @@
 {{range .List.Commits}}<tr><td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a></td><td>{{.Subject}}</td><td>{{.Author}}</td><td>{{if .PullRequestNumber}}<a href="{{.PullRequestAddress}}" title="{{.PullRequestTitle}}">#{{.PullRequestNumber}}</a>{{else}}<span class="none">–</span>{{end}}</td></tr>
 {{end}}</tbody>
 </table></div>
-{{end}}</div>
+{{if .List.CompareAddress}}<p>The list shows the {{len .List.Commits}} newest of the {{.List.Count}} commits behind. <a href="{{.List.CompareAddress}}">See the comparison on GitHub</a></p>
+{{end}}{{end}}</div>
 {{end}}</section>
 </div>
 {{end}}</main>

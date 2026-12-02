@@ -7,7 +7,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"slices"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -118,8 +117,8 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 			if behind, found := live.CommitsBehindBranch(); found {
 				row.Live.Behind = v.wordsOf(behind)
 				row.Live.UpToDate = behind.UpToDate()
-				if behind.OnBranch && !behind.UpToDate() {
-					row.Live.BehindAddress = chosen.behindAddressOf(row.Name)
+				if v.listsCommitsOf(behind) {
+					row.Live.BehindAddress = chosen.listAddressOf(row.Name)
 				}
 			}
 		}
@@ -137,34 +136,34 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 }
 
 func (v *environmentsView) commitsBehindOf(ctx context.Context, repository github.Repository, environments []pipeline.Environment, chosen chosenRows) (*shownCommitsBehind, error) {
-	if !chosen.namesBehind() {
+	if !chosen.opensList() {
 		return nil, nil
 	}
 
 	shown := &shownCommitsBehind{RowName: chosen.listedRowName}
 	noList := fmt.Sprintf("The board holds no list of commits behind for %s.", chosen.listedRowName)
-	named := slices.IndexFunc(environments, func(environment pipeline.Environment) bool {
-		return environment.NameWithMatrixValues() == chosen.listedRowName
-	})
-	if named < 0 || environments[named].Live == nil {
+	live := chosen.listedLiveOf(environments)
+	if live == nil {
 		shown.Message = noList
 		return shown, nil
 	}
-	live := environments[named].Live
-	behind, found := live.CommitsBehindBranch()
-	switch {
-	case !found, !behind.OnBranch:
+	if _, found := live.CommitsBehindBranch(); !found {
 		shown.Message = noList
 		return shown, nil
-	case behind.UpToDate():
-		shown.Message = fmt.Sprintf("%s has each commit of %s.", chosen.listedRowName, live.Ref)
-		return shown, nil
 	}
-
-	newest, err := v.store.NewestCommitsBehind(ctx, repository.ID, live.ID)
+	behind, err := v.store.CommitsBehind(ctx, repository.ID, live.ID)
 	if err != nil {
 		return nil, err
 	}
+	switch {
+	case behind.UpToDate():
+		shown.Message = fmt.Sprintf("%s has each commit of %s.", chosen.listedRowName, live.Ref)
+		return shown, nil
+	case !v.listsCommitsOf(behind):
+		shown.Message = noList
+		return shown, nil
+	}
+
 	pullRequests, err := v.store.PullRequests(ctx, repository.ID)
 	if err != nil {
 		return nil, err
@@ -178,7 +177,7 @@ func (v *environmentsView) commitsBehindOf(ctx context.Context, repository githu
 
 	shown.Branch = live.Ref
 	shown.List.Count = behind.Count
-	for _, commit := range newest {
+	for _, commit := range behind.NewestCommits {
 		address, err := v.addressOfCommit(ctx, repository, commit.SHA)
 		if err != nil {
 			return nil, err
@@ -188,6 +187,9 @@ func (v *environmentsView) commitsBehindOf(ctx context.Context, repository githu
 			listed.PullRequestNumber, listed.PullRequestAddress, listed.PullRequestTitle = pullRequest.Number, pullRequest.URL, pullRequest.Title
 		}
 		shown.List.Commits = append(shown.List.Commits, listed)
+	}
+	if shown.List.Count > len(shown.List.Commits) {
+		shown.List.CompareAddress = v.addressOfComparison(repository, live.SHA, live.Ref)
 	}
 	return shown, nil
 }
@@ -202,6 +204,14 @@ func (v *environmentsView) addressOfCommit(ctx context.Context, repository githu
 	}
 
 	return (&url.URL{Scheme: "https", Host: v.config.GitHubHost}).JoinPath(repository.Owner, repository.Name, "commit", sha).String(), nil
+}
+
+func (v *environmentsView) listsCommitsOf(behind pipeline.CommitsBehind) bool {
+	return behind.OnBranch && !behind.UpToDate()
+}
+
+func (v *environmentsView) addressOfComparison(repository github.Repository, base, head string) string {
+	return (&url.URL{Scheme: "https", Host: v.config.GitHubHost, Path: "/" + repository.Owner + "/" + repository.Name + "/compare/" + base + "..." + head}).String()
 }
 
 func (v *environmentsView) wordsOf(behind pipeline.CommitsBehind) string {
@@ -254,8 +264,9 @@ type shownCommitsBehind struct {
 }
 
 type shownCommitList struct {
-	Count   int
-	Commits []shownCommit
+	Count          int
+	Commits        []shownCommit
+	CompareAddress string
 }
 
 type shownCommit struct {

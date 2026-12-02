@@ -111,7 +111,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Show the count and a link to GitHub for a list of more than 100 commits",
       "language": "Go",
       "testable": true,

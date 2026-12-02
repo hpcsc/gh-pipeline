@@ -1315,33 +1315,41 @@ func (s *Store) KeepCommitsBehind(ctx context.Context, repositoryID, deploymentI
 	return nil
 }
 
-func (s *Store) NewestCommitsBehind(ctx context.Context, repositoryID, deploymentID int64) ([]pipeline.Commit, error) {
-	newest, err := s.newestCommitsBehind(ctx, repositoryID, deploymentID)
+func (s *Store) CommitsBehind(ctx context.Context, repositoryID, deploymentID int64) (pipeline.CommitsBehind, error) {
+	behind, err := s.commitsBehind(ctx, repositoryID, deploymentID)
 	if err != nil {
-		return nil, fmt.Errorf("the server cannot read the newest commits behind of the deployment %d of the repository %d: %w", deploymentID, repositoryID, err)
+		return pipeline.CommitsBehind{}, fmt.Errorf("the server cannot read the commits behind of the deployment %d of the repository %d: %w", deploymentID, repositoryID, err)
 	}
-	return newest, nil
+	return behind, nil
 }
 
-func (s *Store) newestCommitsBehind(ctx context.Context, repositoryID, deploymentID int64) ([]pipeline.Commit, error) {
+func (s *Store) commitsBehind(ctx context.Context, repositoryID, deploymentID int64) (pipeline.CommitsBehind, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT sha, subject, author FROM newest_commits_behind WHERE repository_id = ? AND deployment_id = ? ORDER BY position`,
+		`SELECT deployments.commits_behind, deployments.on_branch, newest_commits_behind.sha, newest_commits_behind.subject, newest_commits_behind.author
+			FROM deployments LEFT JOIN newest_commits_behind ON newest_commits_behind.repository_id = deployments.repository_id AND newest_commits_behind.deployment_id = deployments.id
+			WHERE deployments.repository_id = ? AND deployments.id = ? AND deployments.commits_behind IS NOT NULL
+			ORDER BY newest_commits_behind.position`,
 		repositoryID, deploymentID,
 	)
 	if err != nil {
-		return nil, err
+		return pipeline.CommitsBehind{}, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	var newest []pipeline.Commit
+	var behind pipeline.CommitsBehind
 	for rows.Next() {
-		var commit pipeline.Commit
-		if err := rows.Scan(&commit.SHA, &commit.Subject, &commit.Author); err != nil {
-			return nil, err
+		var sha, subject, author sql.NullString
+		if err := rows.Scan(&behind.Count, &behind.OnBranch, &sha, &subject, &author); err != nil {
+			return pipeline.CommitsBehind{}, err
 		}
-		newest = append(newest, commit)
+		if sha.Valid {
+			behind.NewestCommits = append(behind.NewestCommits, pipeline.Commit{SHA: sha.String, Subject: subject.String, Author: author.String})
+		}
 	}
-	return newest, rows.Err()
+	if err := rows.Err(); err != nil {
+		return pipeline.CommitsBehind{}, err
+	}
+	return behind, nil
 }
 
 func (s *Store) Deployments(ctx context.Context, repositoryID int64) ([]pipeline.Deployment, error) {

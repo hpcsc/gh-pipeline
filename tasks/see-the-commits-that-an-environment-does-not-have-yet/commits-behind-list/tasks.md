@@ -317,11 +317,11 @@ number of that pull request, which links to the pull request on GitHub.
 the 100 newest of the count of the row, and links to the comparison of its live commit with its branch on GitHub.
 
 **Acceptance Criteria:**
-- [ ] A row 101 or more commits behind shows the 100 newest commits, the sentence that they are the 100 newest of the
+- [x] A row 101 or more commits behind shows the 100 newest commits, the sentence that they are the 100 newest of the
   count of the row, which is the number of its chip, and a link to the compare of the live commit with the branch on
   github.com, or in the local mode on the host of GitHub that the pages get.
-- [ ] A branch whose name holds a slash keeps it in the address of the comparison.
-- [ ] A row 100 or fewer commits behind shows no such sentence and no link to the comparison.
+- [x] A branch whose name holds a slash keeps it in the address of the comparison.
+- [x] A row 100 or fewer commits behind shows no such sentence and no link to the comparison.
 
 **Affected Files/Modules:**
 - `internal/view/environments_view.go` — the count and the address of the comparison

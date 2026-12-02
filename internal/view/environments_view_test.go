@@ -4,6 +4,7 @@ package view_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -30,6 +31,23 @@ func TestEnvironmentsView(t *testing.T) {
 		require.NoError(t, storeIn(t, dataFolder).KeepDeployments(context.Background(), repository.ID, deployments))
 	}
 	morning := time.Date(2026, 11, 20, 9, 36, 12, 0, time.UTC)
+	logDeclined := pipeline.Commit{SHA: "c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3", Subject: "Log each declined card", Author: "Grace Hopper"}
+	readScheme := pipeline.Commit{SHA: "b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2", Subject: "Read the card scheme from the token", Author: "Mona Lisa"}
+	liveOn := func(id int64, environment, branch string) pipeline.Deployment {
+		live := deployed(id, environment, releaseFix, "success", morning)
+		live.Ref = branch
+		return live
+	}
+	keepCommitsBehind := func(t *testing.T, dataFolder string, repository github.Repository, deploymentID int64, behind pipeline.CommitsBehind) {
+		require.NoError(t, storeIn(t, dataFolder).KeepCommitsBehind(context.Background(), repository.ID, deploymentID, behind))
+	}
+	hundredNewest := func() []pipeline.Commit {
+		var newest []pipeline.Commit
+		for n := 300; n > 200; n-- {
+			newest = append(newest, pipeline.Commit{SHA: fmt.Sprintf("%040x", n), Subject: fmt.Sprintf("Change %d", n), Author: "Grace Hopper"})
+		}
+		return newest
+	}
 
 	t.Run("open", func(t *testing.T) {
 		t.Run("a viewer whose list holds the repository gets the environments page of the repository, which names it", func(t *testing.T) {
@@ -314,17 +332,12 @@ func TestEnvironmentsView(t *testing.T) {
 		t.Run("each row names the branch of its live deployment, with Up to date, 1 commit behind, N commits behind or Not on the branch, and with no count when the board read none", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
-			ofBranch := func(id int64, environment, branch string) pipeline.Deployment {
-				live := deployed(id, environment, releaseFix, "success", morning)
-				live.Ref = branch
-				return live
-			}
 			keepDeployments(t, dataFolder, payments,
-				ofBranch(1805, "eu", "main"),
-				ofBranch(1804, "qa", "release/1.2"),
-				ofBranch(1803, "staging", "trunk"),
-				ofBranch(1802, "uat", "hotfix/refund"),
-				ofBranch(1801, "us", "main"),
+				liveOn(1805, "eu", "main"),
+				liveOn(1804, "qa", "release/1.2"),
+				liveOn(1803, "staging", "trunk"),
+				liveOn(1802, "uat", "hotfix/refund"),
+				liveOn(1801, "us", "main"),
 			)
 			opened := storeIn(t, dataFolder)
 			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1805, pipeline.CommitsBehind{Count: 0, OnBranch: true}))
@@ -522,22 +535,16 @@ func TestEnvironmentsView(t *testing.T) {
 		t.Run("the count 1 commit behind or N commits behind of a row links to the environments page with the query value behind that names the row, and Up to date and Not on the branch are not links", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
-			ofBranch := func(id int64, environment, branch string) pipeline.Deployment {
-				live := deployed(id, environment, releaseFix, "success", morning)
-				live.Ref = branch
-				return live
-			}
 			keepDeployments(t, dataFolder, payments,
-				ofBranch(1805, "eu", "main"),
-				ofBranch(1804, "qa", "release/1.2"),
-				ofBranch(1803, "staging", "trunk"),
-				ofBranch(1802, "uat", "hotfix/refund"),
+				liveOn(1805, "eu", "main"),
+				liveOn(1804, "qa", "release/1.2"),
+				liveOn(1803, "staging", "trunk"),
+				liveOn(1802, "uat", "hotfix/refund"),
 			)
-			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1805, pipeline.CommitsBehind{Count: 0, OnBranch: true}))
-			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1804, pipeline.CommitsBehind{Count: 1, OnBranch: true}))
-			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1803, pipeline.CommitsBehind{Count: 12, OnBranch: true}))
-			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1802, pipeline.CommitsBehind{Count: 2, OnBranch: false}))
+			keepCommitsBehind(t, dataFolder, payments, 1805, pipeline.CommitsBehind{Count: 0, OnBranch: true})
+			keepCommitsBehind(t, dataFolder, payments, 1804, pipeline.CommitsBehind{Count: 1, OnBranch: true})
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 12, OnBranch: true})
+			keepCommitsBehind(t, dataFolder, payments, 1802, pipeline.CommitsBehind{Count: 2, OnBranch: false})
 
 			page := get(pages, environmentsPath)
 
@@ -598,8 +605,7 @@ func TestEnvironmentsView(t *testing.T) {
 		t.Run("the count of a row and its list link to paths from the root of the board, and a commit of the list that the store does not hold links to the commit on the host of GitHub that the pages get", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := localPagesWithDeployments(t, dataFolder, "ghe.example.com")
-			logDeclined := pipeline.Commit{SHA: "c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3", Subject: "Log each declined card", Author: "Grace Hopper"}
-			require.NoError(t, storeIn(t, dataFolder).KeepCommitsBehind(context.Background(), paymentsOfOctoOrg.ID, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, addRetry}}))
+			keepCommitsBehind(t, dataFolder, paymentsOfOctoOrg, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, addRetry}})
 
 			page := get(pages, environmentsPath)
 			list := get(pages, environmentsPath+"?behind=production")
@@ -611,27 +617,27 @@ func TestEnvironmentsView(t *testing.T) {
 				"/repositories/octo-org/payments/commits/" + addRetry.SHA,
 			}, linkAddresses(partOf(t, list.Body.String(), "commits-behind")))
 		})
+
+		t.Run("the comparison of a list of more than 100 commits links to the host of GitHub that the pages get", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := localPagesWithDeployments(t, dataFolder, "ghe.example.com")
+			keepCommitsBehind(t, dataFolder, paymentsOfOctoOrg, 1803, pipeline.CommitsBehind{Count: 250, OnBranch: true, NewestCommits: hundredNewest()})
+
+			page := get(pages, environmentsPath+"?behind=production")
+
+			require.Contains(t, linkAddresses(partOf(t, page.Body.String(), "commits-behind")), "https://ghe.example.com/octo-org/payments/compare/"+releaseFix+"...main")
+		})
 	})
 
 	t.Run("commits behind", func(t *testing.T) {
 		const listOfProduction = environmentsPath + "?behind=production"
-		logDeclined := pipeline.Commit{SHA: "c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3", Subject: "Log each declined card", Author: "Grace Hopper"}
-		readScheme := pipeline.Commit{SHA: "b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2", Subject: "Read the card scheme from the token", Author: "Mona Lisa"}
-		liveOn := func(id int64, environment, branch string) pipeline.Deployment {
-			live := deployed(id, environment, releaseFix, "success", morning)
-			live.Ref = branch
-			return live
-		}
-		keepCommitsBehind := func(t *testing.T, dataFolder string, deploymentID int64, behind pipeline.CommitsBehind) {
-			require.NoError(t, storeIn(t, dataFolder).KeepCommitsBehind(context.Background(), payments.ID, deploymentID, behind))
-		}
 
 		t.Run("the page whose address names a row with commits behind shows, in the part of the environments, the newest commits behind of its live deployment newest first, each with its short SHA, its subject and its author, under a heading that names the row, the count and the branch, and not the commits behind of another row", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "release/1.2"), liveOn(1802, "staging", "main"))
-			keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme, addRetry}})
-			keepCommitsBehind(t, dataFolder, 1802, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{refundRetryHead}})
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme, addRetry}})
+			keepCommitsBehind(t, dataFolder, payments, 1802, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{refundRetryHead}})
 
 			page := get(pages, listOfProduction)
 
@@ -648,7 +654,7 @@ func TestEnvironmentsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "main"))
-			keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
 
 			page := get(pages, listOfProduction)
 
@@ -660,7 +666,7 @@ func TestEnvironmentsView(t *testing.T) {
 			pages := pagesOfPayments(t, dataFolder)
 			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
 			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "main"))
-			keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, addRetry}})
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, addRetry}})
 
 			page := get(pages, listOfProduction)
 
@@ -681,8 +687,8 @@ func TestEnvironmentsView(t *testing.T) {
 			)
 			keepDeployJob(t, opened, payments, 1802, "Deploy invoices to workers")
 			keepDeployJob(t, opened, payments, 1801, "Deploy emails to workers")
-			keepCommitsBehind(t, dataFolder, 1802, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
-			keepCommitsBehind(t, dataFolder, 1801, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme}})
+			keepCommitsBehind(t, dataFolder, payments, 1802, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
+			keepCommitsBehind(t, dataFolder, payments, 1801, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme}})
 			listOfInvoices := "https://board.example.com/repositories/octo-org/payments/environments?behind=workers+%C2%B7+invoices"
 
 			page := get(pages, environmentsPath)
@@ -696,7 +702,7 @@ func TestEnvironmentsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "main"))
-			keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme, addRetry}})
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme, addRetry}})
 			require.NoError(t, storeIn(t, dataFolder).KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{
 				{Number: 61, Title: "Log the declined cards", URL: "https://github.com/octo-org/payments/pull/61", HeadSHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", MergeCommitSHA: logDeclined.SHA},
 				{Number: 57, Title: "Retry the payment client", URL: "https://github.com/octo-org/payments/pull/57", HeadSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", MergeCommitSHA: addRetry.SHA},
@@ -723,7 +729,7 @@ func TestEnvironmentsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "main"))
-			keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme, addRetry}})
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme, addRetry}})
 			opened := storeIn(t, dataFolder)
 			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, pipeline.PullRequest{Number: 62, Title: "Read the card scheme", URL: "https://github.com/octo-org/payments/pull/62", HeadSHA: readScheme.SHA}, readScheme, nil, nil))
 			require.NoError(t, opened.KeepMergedPullRequests(context.Background(), payments.ID, []pipeline.PullRequest{
@@ -739,6 +745,43 @@ func TestEnvironmentsView(t *testing.T) {
 				"3f2a1c9 Add a retry to the payment client Ada Lovelace –", textOf(list))
 			require.NotContains(t, linkAddresses(list), "https://github.com/octo-org/payments/pull/62")
 			require.NotContains(t, linkAddresses(list), "https://github.com/octo-org/payments/pull/57")
+		})
+
+		t.Run("a row 101 or more commits behind shows the 100 newest commits, says that they are the 100 newest of the count of the row, and links to the comparison of its live commit with its branch on github.com, with the slash of the branch kept", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "release/1.2"))
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 101, OnBranch: true, NewestCommits: hundredNewest()})
+
+			page := get(pages, listOfProduction)
+
+			environments := partOf(t, page.Body.String(), "environments")
+			list := partOf(t, environments, "commits-behind")
+			require.Contains(t, textOf(environments), "production 9e8d7c6 2026-11-20 09:36 UTC release/1.2 101 commits behind –")
+			requireInOrder(t, textOf(list), "Change 300", "Change 201", "The list shows the 100 newest of the 101 commits behind. See the comparison on GitHub")
+			links := []string{"https://board.example.com/repositories/octo-org/payments/environments"}
+			for _, commit := range hundredNewest() {
+				links = append(links, "https://github.com/octo-org/payments/commit/"+commit.SHA)
+			}
+			links = append(links, "https://github.com/octo-org/payments/compare/"+releaseFix+"...release/1.2")
+			require.Equal(t, links, linkAddresses(list))
+		})
+
+		t.Run("a row 100 commits behind shows its 100 commits with no sentence about the newest and no link to the comparison", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "release/1.2"))
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 100, OnBranch: true, NewestCommits: hundredNewest()})
+
+			page := get(pages, listOfProduction)
+
+			list := partOf(t, page.Body.String(), "commits-behind")
+			links := []string{"https://board.example.com/repositories/octo-org/payments/environments"}
+			for _, commit := range hundredNewest() {
+				links = append(links, "https://github.com/octo-org/payments/commit/"+commit.SHA)
+			}
+			require.Equal(t, links, linkAddresses(list))
+			require.NotContains(t, textOf(list), "The list shows")
 		})
 
 		noList := []struct {
@@ -766,7 +809,7 @@ func TestEnvironmentsView(t *testing.T) {
 				behind: "production",
 				keep: func(t *testing.T, dataFolder string) {
 					keepDeployments(t, dataFolder, payments, liveOn(1804, "production", "refs/tags/v1.2.0"))
-					keepCommitsBehind(t, dataFolder, 1804, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
+					keepCommitsBehind(t, dataFolder, payments, 1804, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
 				},
 				text: "The board holds no list of commits behind for production.",
 			},
@@ -780,7 +823,7 @@ func TestEnvironmentsView(t *testing.T) {
 				name:   "a row whose live commit is not on its branch, also when the store holds commits behind for it",
 				behind: "production",
 				keep: func(t *testing.T, dataFolder string) {
-					keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 1, OnBranch: false, NewestCommits: []pipeline.Commit{logDeclined}})
+					keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 1, OnBranch: false, NewestCommits: []pipeline.Commit{logDeclined}})
 				},
 				text: "The board holds no list of commits behind for production.",
 			},
@@ -788,7 +831,7 @@ func TestEnvironmentsView(t *testing.T) {
 				name:   "a row that is up to date",
 				behind: "production",
 				keep: func(t *testing.T, dataFolder string) {
-					keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 0, OnBranch: true})
+					keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 0, OnBranch: true})
 				},
 				text: "production has each commit of release/1.2.",
 			},
@@ -813,7 +856,7 @@ func TestEnvironmentsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
 			keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "main"))
-			keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
 
 			page := get(pages, environmentsPath)
 
@@ -839,7 +882,7 @@ func TestEnvironmentsView(t *testing.T) {
 				dataFolder := t.TempDir()
 				pages := pagesOfPayments(t, dataFolder)
 				keepDeployments(t, dataFolder, payments, liveOn(1803, "production", "main"))
-				keepCommitsBehind(t, dataFolder, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, addRetry}})
+				keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, addRetry}})
 				fail(t, dataFolder)
 
 				page := get(pages, listOfProduction)
@@ -894,13 +937,10 @@ func TestEnvironmentsView(t *testing.T) {
 		t.Run("a fetch after a push to the branch shows the newest commits behind that the store holds after the push", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
-			readScheme := pipeline.Commit{SHA: "b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2", Subject: "Read the card scheme from the token", Author: "Mona Lisa"}
-			logDeclined := pipeline.Commit{SHA: "c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3", Subject: "Log each declined card", Author: "Grace Hopper"}
 			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
-			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1803, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{readScheme}}))
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{readScheme}})
 			page := get(pages, environmentsPath+"?behind=production").Body.String()
-			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme}}))
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme}})
 
 			fetched := get(pages, followOf(t, page).fetch).Body.String()
 
@@ -910,14 +950,11 @@ func TestEnvironmentsView(t *testing.T) {
 		t.Run("a fetch after a deploy of a new live commit of the row shows the list of the new live commit once the board read its commits behind", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
-			readScheme := pipeline.Commit{SHA: "b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2", Subject: "Read the card scheme from the token", Author: "Mona Lisa"}
-			logDeclined := pipeline.Commit{SHA: "c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3", Subject: "Log each declined card", Author: "Grace Hopper"}
 			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
-			opened := storeIn(t, dataFolder)
-			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme}}))
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme}})
 			page := get(pages, environmentsPath+"?behind=production").Body.String()
 			keepDeployments(t, dataFolder, payments, deployed(1804, "production", addRetry.SHA, "success", morning.Add(time.Hour)))
-			require.NoError(t, opened.KeepCommitsBehind(context.Background(), payments.ID, 1804, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}}))
+			keepCommitsBehind(t, dataFolder, payments, 1804, pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined}})
 
 			fetched := get(pages, followOf(t, page).fetch).Body.String()
 
