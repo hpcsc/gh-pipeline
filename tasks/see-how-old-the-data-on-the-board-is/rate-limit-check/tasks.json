@@ -32,7 +32,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Stop the reads in the record until the time of a refusal of the rate limit",
       "language": "Go",
       "testable": true,

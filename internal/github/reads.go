@@ -16,6 +16,7 @@ type Reads struct {
 	lastReadAt    time.Time
 	lastSuccessAt time.Time
 	failing       bool
+	refusal       *RateLimitRefusal
 }
 
 func NewReads(changed func()) *Reads {
@@ -33,10 +34,28 @@ func (r *Reads) Transport(base http.RoundTripper) http.RoundTripper {
 func (r *Reads) Problem() (ReadProblem, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.failing {
+	if !r.failing && r.refusal == nil {
 		return ReadProblem{}, false
 	}
-	return ReadProblem{LastSuccessAt: r.lastSuccessAt, BoardStartedAt: r.boardStartedAt}, true
+	problem := ReadProblem{LastSuccessAt: r.lastSuccessAt, BoardStartedAt: r.boardStartedAt}
+	if r.refusal != nil {
+		refusal := *r.refusal
+		problem.Refusal = &refusal
+	}
+	return problem, true
+}
+
+func (r *Reads) RecordRefusal(refusal *RateLimitRefusal) {
+	r.mu.Lock()
+	refusalStarts := time.Now().Before(refusal.Until) && (r.refusal == nil || refusal.Until.After(r.refusal.Until))
+	if refusalStarts {
+		kept := *refusal
+		r.refusal = &kept
+	}
+	r.mu.Unlock()
+	if refusalStarts {
+		r.changed()
+	}
 }
 
 func (r *Reads) LastReadAt() time.Time {
@@ -65,8 +84,12 @@ func (r *Reads) recordSuccess() {
 	r.mu.Lock()
 	r.lastSuccessAt = time.Now()
 	r.lastReadAt = r.lastSuccessAt
-	problemEnds := r.failing
+	refusalHolds := r.refusalHoldsAt(r.lastReadAt)
+	problemEnds := !refusalHolds && (r.failing || r.refusal != nil)
 	r.failing = false
+	if !refusalHolds {
+		r.refusal = nil
+	}
 	r.mu.Unlock()
 	if problemEnds {
 		r.changed()
@@ -76,17 +99,26 @@ func (r *Reads) recordSuccess() {
 func (r *Reads) recordFailure() {
 	r.mu.Lock()
 	r.lastReadAt = time.Now()
-	problemStarts := !r.failing
+	refusalHolds := r.refusalHoldsAt(r.lastReadAt)
+	problemChanges := !refusalHolds && (r.refusal != nil || !r.failing)
 	r.failing = true
+	if !refusalHolds {
+		r.refusal = nil
+	}
 	r.mu.Unlock()
-	if problemStarts {
+	if problemChanges {
 		r.changed()
 	}
+}
+
+func (r *Reads) refusalHoldsAt(at time.Time) bool {
+	return r.refusal != nil && at.Before(r.refusal.Until)
 }
 
 type ReadProblem struct {
 	LastSuccessAt  time.Time
 	BoardStartedAt time.Time
+	Refusal        *RateLimitRefusal
 }
 
 type readsTransport struct {

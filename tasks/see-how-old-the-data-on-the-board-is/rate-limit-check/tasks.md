@@ -150,15 +150,15 @@ board already sends to the same API host.
 until its time, also through successful reads before that time.
 
 **Acceptance Criteria:**
-- [ ] After a refusal until 15:00, `Problem` gives a problem with the refusal and the time of the last successful read,
+- [x] After a refusal until 15:00, `Problem` gives a problem with the refusal and the time of the last successful read,
   and the record calls `changed` once.
-- [ ] A successful read before 15:00 moves the time of the last successful read, and does not end the stop.
-- [ ] The first successful read at or after 15:00 ends the stop, and the record calls `changed` once.
-- [ ] A failed read during the stop keeps the stop. A failed read after 15:00 gives the problem with no refusal, and the
+- [x] A successful read before 15:00 moves the time of the last successful read, and does not end the stop.
+- [x] The first successful read at or after 15:00 ends the stop, and the record calls `changed` once.
+- [x] A failed read during the stop keeps the stop. A failed read after 15:00 gives the problem with no refusal, and the
   record calls `changed` once.
-- [ ] A refusal with a later time replaces the stop, and the record calls `changed` once. The same refusal again, or a
+- [x] A refusal with a later time replaces the stop, and the record calls `changed` once. The same refusal again, or a
   refusal whose time has passed, changes nothing.
-- [ ] A problem with no refusal keeps the rules that it had.
+- [x] A problem with no refusal keeps the rules that it had.
 
 **Affected Files/Modules:**
 - `internal/github/reads.go` — `Refused`, and the refusal of `ReadProblem`.

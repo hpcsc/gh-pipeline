@@ -259,6 +259,209 @@ func TestReads(t *testing.T) {
 		}
 	})
 
+	t.Run("refusal", func(t *testing.T) {
+		t.Run("after a refusal of the rate limit, Problem gives the refusal, the time of the last successful read and the time of the start, and the record calls changed once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				startedAt := time.Now()
+				var changes int
+				reads := github.NewReads(func() { changes++ })
+				readAnswered(t, reads, http.StatusOK)
+				time.Sleep(time.Minute)
+				until := time.Now().Add(time.Hour)
+
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: until})
+
+				problem, found := reads.Problem()
+				require.True(t, found)
+				require.Equal(t, github.ReadProblem{LastSuccessAt: startedAt, BoardStartedAt: startedAt, Refusal: &github.RateLimitRefusal{Until: until}}, problem)
+				require.Equal(t, 1, changes)
+			})
+		})
+
+		t.Run("a successful read before the time of the refusal moves the time of the last successful read, keeps the refusal and does not call changed", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var changes int
+				reads := github.NewReads(func() { changes++ })
+				until := time.Now().Add(time.Hour)
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: until})
+				time.Sleep(59 * time.Minute)
+
+				readAnswered(t, reads, http.StatusOK)
+
+				problem, found := reads.Problem()
+				require.True(t, found)
+				require.Equal(t, &github.RateLimitRefusal{Until: until}, problem.Refusal)
+				require.Equal(t, time.Now(), problem.LastSuccessAt)
+				require.Equal(t, 1, changes)
+			})
+		})
+
+		t.Run("after the time of the refusal, the refusal holds until the next read", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reads := github.NewReads(func() {})
+				until := time.Now().Add(time.Hour)
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: until})
+
+				time.Sleep(2 * time.Hour)
+
+				problem, found := reads.Problem()
+				require.True(t, found)
+				require.Equal(t, &github.RateLimitRefusal{Until: until}, problem.Refusal)
+			})
+		})
+
+		for _, after := range []time.Duration{0, time.Minute} {
+			t.Run(fmt.Sprintf("the first successful read %s after the time of the refusal ends the refusal, and the record calls changed once", after), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					var changes int
+					reads := github.NewReads(func() { changes++ })
+					reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(time.Hour)})
+					time.Sleep(time.Hour + after)
+
+					readAnswered(t, reads, http.StatusOK)
+
+					_, found := reads.Problem()
+					require.False(t, found)
+					require.Equal(t, 2, changes)
+				})
+			})
+		}
+
+		t.Run("a failed read while the refusal holds keeps the refusal and does not call changed, and the next successful read after the time of the refusal ends the problem", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var changes int
+				reads := github.NewReads(func() { changes++ })
+				until := time.Now().Add(time.Hour)
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: until})
+				time.Sleep(30 * time.Minute)
+				readWithNoAnswer(t, reads)
+				problemAfterFailure, _ := reads.Problem()
+				changesAfterFailure := changes
+				time.Sleep(time.Hour)
+
+				readAnswered(t, reads, http.StatusOK)
+
+				_, found := reads.Problem()
+				require.Equal(t, &github.RateLimitRefusal{Until: until}, problemAfterFailure.Refusal)
+				require.Equal(t, 1, changesAfterFailure)
+				require.False(t, found)
+				require.Equal(t, 2, changes)
+			})
+		})
+
+		t.Run("a failed read after the time of the refusal gives the problem with no refusal, and the record calls changed once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				startedAt := time.Now()
+				var changes int
+				reads := github.NewReads(func() { changes++ })
+				readAnswered(t, reads, http.StatusOK)
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(time.Hour)})
+				time.Sleep(time.Hour)
+
+				readWithNoAnswer(t, reads)
+
+				problem, found := reads.Problem()
+				require.True(t, found)
+				require.Equal(t, github.ReadProblem{LastSuccessAt: startedAt, BoardStartedAt: startedAt}, problem)
+				require.Equal(t, 2, changes)
+			})
+		})
+
+		t.Run("after a failed read while the refusal holds, a failed read after the time of the refusal gives the problem with no refusal, and the record calls changed once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var changes int
+				reads := github.NewReads(func() { changes++ })
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(time.Hour)})
+				time.Sleep(30 * time.Minute)
+				readWithNoAnswer(t, reads)
+				time.Sleep(30 * time.Minute)
+
+				readWithNoAnswer(t, reads)
+
+				problem, found := reads.Problem()
+				require.True(t, found)
+				require.Nil(t, problem.Refusal)
+				require.Equal(t, 2, changes)
+			})
+		})
+
+		t.Run("a refusal with a later time replaces the refusal that holds, and the record calls changed once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var changes int
+				reads := github.NewReads(func() { changes++ })
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(time.Hour)})
+				later := time.Now().Add(2 * time.Hour)
+
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: later})
+
+				problem, _ := reads.Problem()
+				require.Equal(t, &github.RateLimitRefusal{Until: later}, problem.Refusal)
+				require.Equal(t, 2, changes)
+			})
+		})
+
+		t.Run("a refusal during a problem with no refusal gives the refusal, and the record calls changed once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var changes int
+				reads := github.NewReads(func() { changes++ })
+				readWithNoAnswer(t, reads)
+				until := time.Now().Add(time.Hour)
+
+				reads.RecordRefusal(&github.RateLimitRefusal{Until: until})
+
+				problem, _ := reads.Problem()
+				require.Equal(t, &github.RateLimitRefusal{Until: until}, problem.Refusal)
+				require.Equal(t, 2, changes)
+			})
+		})
+
+		for _, refusal := range []struct {
+			name  string
+			until time.Duration
+		}{
+			{name: "the same refusal again", until: time.Hour},
+			{name: "a refusal with an earlier time", until: 30 * time.Minute},
+			{name: "a refusal whose time has passed", until: -time.Minute},
+			{name: "a refusal whose time is now", until: 0},
+		} {
+			t.Run(refusal.name+" while a refusal holds changes nothing", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					var changes int
+					reads := github.NewReads(func() { changes++ })
+					until := time.Now().Add(time.Hour)
+					reads.RecordRefusal(&github.RateLimitRefusal{Until: until})
+
+					reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(refusal.until)})
+
+					problem, _ := reads.Problem()
+					require.Equal(t, &github.RateLimitRefusal{Until: until}, problem.Refusal)
+					require.Equal(t, 1, changes)
+				})
+			})
+		}
+
+		for _, refusal := range []struct {
+			name  string
+			until time.Duration
+		}{
+			{name: "a refusal whose time has passed", until: -time.Minute},
+			{name: "a refusal whose time is now", until: 0},
+		} {
+			t.Run(refusal.name+" with no problem gives no problem and does not call changed", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					var changes int
+					reads := github.NewReads(func() { changes++ })
+
+					reads.RecordRefusal(&github.RateLimitRefusal{Until: time.Now().Add(refusal.until)})
+
+					_, found := reads.Problem()
+					require.False(t, found)
+					require.Equal(t, 0, changes)
+				})
+			})
+		}
+	})
+
 	t.Run("changed", func(t *testing.T) {
 		t.Run("the record calls changed once when a problem starts and once when it ends, and changed reads the new state", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
