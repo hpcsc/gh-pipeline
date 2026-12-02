@@ -183,13 +183,13 @@ installation inside `ForRepository`, which the four builders of clients share.
 give `gh_pipeline_rate_limit_remaining` and `gh_pipeline_rate_limit_reset_timestamp_seconds` with no label.
 
 **Acceptance Criteria:**
-- [ ] `RateLimitStop` gives nothing before its first answer with the headers, and then the rate limit of its newest
+- [x] `RateLimitStop` gives nothing before its first answer with the headers, and then the rate limit of its newest
   such answer; a 401 does not change it.
-- [ ] After an answer with the headers to a read of the backfill, the poll or the connection check, the metrics of the
+- [x] After an answer with the headers to a read of the backfill, the poll or the connection check, the metrics of the
   local mode give its calls left and its reset in Unix seconds, each line a gauge with its `# HELP` and `# TYPE` lines
   and no label.
-- [ ] A read that the stop at one half refuses sends no request and does not change the lines.
-- [ ] The lines name no host, no repository and no token, and the read of the metrics makes no call to GitHub.
+- [x] A read that the stop at one half refuses sends no request and does not change the lines.
+- [x] The lines name no host, no repository and no token, and the read of the metrics makes no call to GitHub.
 
 **Affected Files/Modules:**
 - `internal/github/rate_limit_stop.go` — the method that gives the newest rate limit

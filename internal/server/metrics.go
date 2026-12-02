@@ -12,13 +12,18 @@ import (
 )
 
 type metrics struct {
-	reads      *github.Reads
-	receiver   *receiver
-	rateLimits *github.RateLimits
+	reads         *github.Reads
+	receiver      *receiver
+	rateLimits    *github.RateLimits
+	rateLimitStop *github.RateLimitStop
 }
 
-func newMetrics(reads *github.Reads, receiver *receiver, rateLimits *github.RateLimits) *metrics {
+func newMetricsWithGitHubApp(reads *github.Reads, receiver *receiver, rateLimits *github.RateLimits) *metrics {
 	return &metrics{reads: reads, receiver: receiver, rateLimits: rateLimits}
+}
+
+func newMetricsInLocalMode(reads *github.Reads, rateLimitStop *github.RateLimitStop) *metrics {
+	return &metrics{reads: reads, rateLimitStop: rateLimitStop}
 }
 
 func (m *metrics) answer(w http.ResponseWriter, _ *http.Request) {
@@ -35,14 +40,34 @@ func (m *metrics) answer(w http.ResponseWriter, _ *http.Request) {
 			m.receiver.failedDeliveryCount())
 	}
 	if m.rateLimits != nil {
-		newest := m.rateLimits.Newest()
-		m.writeEachInstallation(w, "gh_pipeline_rate_limit_remaining",
-			"The calls that the rate limit of each installation has left until its reset, from the newest answer of GitHub.",
-			newest, func(rateLimit github.RateLimit) int { return rateLimit.Remaining })
-		m.writeEachInstallation(w, "gh_pipeline_rate_limit_reset_timestamp_seconds",
-			"The time when the rate limit of each installation resets, in Unix seconds, from the newest answer of GitHub.",
-			newest, func(rateLimit github.RateLimit) int { return int(rateLimit.Reset.Unix()) })
+		m.writeRateLimitsOfInstallations(w)
 	}
+	if m.rateLimitStop != nil {
+		m.writeRateLimitOfToken(w)
+	}
+}
+
+func (m *metrics) writeRateLimitsOfInstallations(w io.Writer) {
+	newest := m.rateLimits.Newest()
+	m.writeEachInstallation(w, "gh_pipeline_rate_limit_remaining",
+		"The calls that the rate limit of each installation has left until its reset, from the newest answer of GitHub.",
+		newest, func(rateLimit github.RateLimit) int { return rateLimit.Remaining })
+	m.writeEachInstallation(w, "gh_pipeline_rate_limit_reset_timestamp_seconds",
+		"The time when the rate limit of each installation resets, in Unix seconds, from the newest answer of GitHub.",
+		newest, func(rateLimit github.RateLimit) int { return int(rateLimit.Reset.Unix()) })
+}
+
+func (m *metrics) writeRateLimitOfToken(w io.Writer) {
+	rateLimit, found := m.rateLimitStop.Newest()
+	if !found {
+		return
+	}
+	m.write(w, "gh_pipeline_rate_limit_remaining", "gauge",
+		"The calls that the rate limit of the token of gh has left until its reset, from the newest answer of GitHub.",
+		rateLimit.Remaining)
+	m.write(w, "gh_pipeline_rate_limit_reset_timestamp_seconds", "gauge",
+		"The time when the rate limit of the token of gh resets, in Unix seconds, from the newest answer of GitHub.",
+		int(rateLimit.Reset.Unix()))
 }
 
 func (m *metrics) write(w io.Writer, name, kind, help string, value int) {

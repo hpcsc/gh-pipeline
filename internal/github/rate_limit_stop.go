@@ -9,8 +9,8 @@ import (
 type RateLimitStop struct {
 	unusedShare float64
 
-	mu   sync.Mutex
-	last RateLimit
+	mu     sync.Mutex
+	newest *RateLimit
 }
 
 func NewRateLimitStop(unusedShare float64) *RateLimitStop {
@@ -24,13 +24,25 @@ func (s *RateLimitStop) Transport(base http.RoundTripper) http.RoundTripper {
 	return rateLimitStopTransport{base: base, stop: s}
 }
 
+func (s *RateLimitStop) Newest() (RateLimit, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.newest == nil {
+		return RateLimit{}, false
+	}
+	return *s.newest, true
+}
+
 func (s *RateLimitStop) refusal(now time.Time) *RateLimitRefusal {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.last.Refusal(s.unusedShare, now)
+	if s.newest == nil {
+		return nil
+	}
+	return s.newest.Refusal(s.unusedShare, now)
 }
 
-func (s *RateLimitStop) read(response *http.Response) {
+func (s *RateLimitStop) record(response *http.Response) {
 	rateLimit, found := rateLimitOf(response)
 	if !found {
 		return
@@ -38,7 +50,7 @@ func (s *RateLimitStop) read(response *http.Response) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.last = rateLimit
+	s.newest = &rateLimit
 }
 
 type rateLimitStopTransport struct {
@@ -58,7 +70,7 @@ func (t rateLimitStopTransport) RoundTrip(r *http.Request) (*http.Response, erro
 
 	response, err := t.base.RoundTrip(r)
 	if err == nil {
-		t.stop.read(response)
+		t.stop.record(response)
 	}
 	return response, err
 }

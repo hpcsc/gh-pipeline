@@ -1014,8 +1014,13 @@ func (f *fakeGitHub) answerInstallationToken(installationID int64, token string)
 }
 
 func (f *fakeGitHub) answerRateLimit(token string, limit, remaining int, reset time.Time) *fakeGitHub {
-	core := map[string]any{"limit": limit, "used": limit - remaining, "remaining": remaining, "reset": reset.Unix(), "resource": "core"}
-	return f.answer(rateLimitRequest+" Bearer "+token, http.StatusOK, mustJSON(map[string]any{"resources": map[string]any{"core": core}, "rate": core}))
+	return f.answer(rateLimitRequest+" Bearer "+token, http.StatusOK, rateLimitJSON(limit, remaining, reset))
+}
+
+func (f *fakeGitHub) answerRateLimitWithHeader(token string, limit, remaining int, reset time.Time) *fakeGitHub {
+	return f.answerWithHeader(rateLimitRequest+" Bearer "+token, http.StatusOK, rateLimitJSON(limit, remaining, reset), http.Header{
+		"X-Ratelimit-Limit": {strconv.Itoa(limit)}, "X-Ratelimit-Remaining": {strconv.Itoa(remaining)}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)},
+	})
 }
 
 func (f *fakeGitHub) answerDefaultBranch(repository github.Repository, token, branch string) *fakeGitHub {
@@ -1395,6 +1400,11 @@ func (f *fakeGitHub) key(r *http.Request) string {
 		return key + " code=" + form.Get("code")
 	}
 	return key
+}
+
+func rateLimitJSON(limit, remaining int, reset time.Time) string {
+	core := map[string]any{"limit": limit, "used": limit - remaining, "remaining": remaining, "reset": reset.Unix(), "resource": "core"}
+	return mustJSON(map[string]any{"resources": map[string]any{"core": core}, "rate": core})
 }
 
 func mustJSON(value any) string {

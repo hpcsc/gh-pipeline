@@ -202,6 +202,51 @@ func TestRateLimitStop(t *testing.T) {
 		})
 	})
 
+	t.Run("newest", func(t *testing.T) {
+		reset := time.Unix(1764757200, 0)
+
+		t.Run("the stop gives no rate limit before its first answer with the headers of the rate limit", func(t *testing.T) {
+			rateLimitStop := github.NewRateLimitStop(0.5)
+			requireAnswered(t, clientThrough(rateLimitStop, newGitHubOfOneToken().answer("/repos/octo-org/payments", http.StatusOK, nil)), "/repos/octo-org/payments")
+
+			_, found := rateLimitStop.Newest()
+
+			require.False(t, found)
+		})
+
+		t.Run("the stop gives the limit, the calls left and the reset of its newest answer with the headers of the rate limit", func(t *testing.T) {
+			rateLimitStop := github.NewRateLimitStop(0.5)
+			gitHub := newGitHubOfOneToken().
+				answer("/repos/octo-org/payments", http.StatusOK, rateLimitHeader(5000, 4990, reset)).
+				answer("/repos/octo-org/payments/commits", http.StatusOK, rateLimitHeader(5000, 4980, reset)).
+				answer("/repos/octo-org/payments/pulls", http.StatusOK, nil)
+			client := clientThrough(rateLimitStop, gitHub)
+			for _, path := range []string{"/repos/octo-org/payments", "/repos/octo-org/payments/commits", "/repos/octo-org/payments/pulls"} {
+				requireAnswered(t, client, path)
+			}
+
+			newest, found := rateLimitStop.Newest()
+
+			require.True(t, found)
+			require.Equal(t, github.RateLimit{Limit: 5000, Remaining: 4980, Reset: reset}, newest)
+		})
+
+		t.Run("an answer of 401 does not change the rate limit that the stop gives", func(t *testing.T) {
+			rateLimitStop := github.NewRateLimitStop(0.5)
+			gitHub := newGitHubOfOneToken().
+				answer("/repos/octo-org/payments", http.StatusOK, rateLimitHeader(5000, 4990, reset)).
+				answer("/repos/octo-org/payments/commits", http.StatusUnauthorized, rateLimitHeader(60, 0, reset.Add(time.Hour)))
+			client := clientThrough(rateLimitStop, gitHub)
+			requireAnswered(t, client, "/repos/octo-org/payments")
+			requireAnsweredWith(t, client, "/repos/octo-org/payments/commits", http.StatusUnauthorized)
+
+			newest, found := rateLimitStop.Newest()
+
+			require.True(t, found)
+			require.Equal(t, github.RateLimit{Limit: 5000, Remaining: 4990, Reset: reset}, newest)
+		})
+	})
+
 	t.Run("clients", func(t *testing.T) {
 		t.Run("two clients that share one stop of the rate limit stop together, also after they read at the same time", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

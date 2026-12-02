@@ -183,7 +183,7 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	worker := newWorker(recordingConfig, newClients(recordingConfig, setup, rateLimits, gitHubCallTimeout), s.store, backfiller, s.updates)
 	receiver := newReceiver(setup, s.store, worker, config.Log)
 	s.routes.HandleFunc("POST /webhooks", receiver.receive)
-	s.routes.HandleFunc(metricsRoute, newMetrics(reads, receiver, rateLimits).answer)
+	s.routes.HandleFunc(metricsRoute, newMetricsWithGitHubApp(reads, receiver, rateLimits).answer)
 	s.jobs = []func(context.Context){worker.run, backfiller.run}
 	for _, loop := range loops {
 		s.jobs = append(s.jobs, loop.Run)
@@ -225,7 +225,7 @@ func newInLocalMode(config Config) (*Server, error) {
 	backfiller = newBackfiller(config, alwaysReady, newSessionClients(recordingConfig, session, rateLimitStop, backfillCallTimeout), s.store, s.updates)
 	s.handleViews(viewer, &url.URL{Path: "/"}, config.Host, nil, backfiller, reads.Problem)
 	s.routes.HandleFunc(healthRoute, newHealth(s.store, reads).answer)
-	s.routes.HandleFunc(metricsRoute, newMetrics(reads, nil, nil).answer)
+	s.routes.HandleFunc(metricsRoute, newMetricsInLocalMode(reads, rateLimitStop).answer)
 	clients := newSessionClients(recordingConfig, session, rateLimitStop, gitHubCallTimeout)
 	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfTheLocalMode)
 	s.jobs = []func(context.Context){

@@ -57,7 +57,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Give the calls left and the reset of the token of gh at GET /metrics in the local mode",
       "language": "Go",
       "testable": true,
