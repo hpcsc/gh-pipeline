@@ -106,7 +106,8 @@ gh-pipeline serve octo-org/payments octo-org/ledger
 - No page needs a sign-in. The board has no setup page, no sign-in, no sign-out and no receiver of webhooks:
   `/setup`, `/signin`, `/signin/done`, `/signout` and `/webhooks` answer 404.
 - The health address `/health` and the metrics address `/metrics` answer as with a public address, with no line of
-  failed deliveries in the metrics, as [Check the Health of the Board](#check-the-health-of-the-board) tells.
+  failed deliveries in the metrics, and with the lines of the rate limit of the token of `gh` with no label, as
+  [Check the Health of the Board](#check-the-health-of-the-board) tells.
 - The board shows the repositories that the start names, as
   [The Repositories on the Board](#the-repositories-on-the-board) tells.
 - The start reads each repository once from GitHub. After the start, the board backfills each repository and polls it,
@@ -232,9 +233,11 @@ A GitHub Enterprise Server with no rate limit answers `GET /rate_limit` with an 
 cannot read the rate limit of the token, and waits 15 seconds between two passes, as
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells.
 
-No page shows the calls left or the wait of the poll: the log does. While the stop holds, the pages show the note of a
-refusal of the rate limit with the time of the reset, because the stop also refuses the read of the rate limit that the
-board makes after each minute with no other read, as [The Note of Failed Reads](#the-note-of-failed-reads) tells.
+No page shows the calls left or the wait of the poll: the log does, and the metrics address gives the calls left and
+the time of the reset, as [The Metrics Address](#the-metrics-address) tells. While the stop holds, the pages show the
+note of a refusal of the rate limit with the time of the reset, because the stop also refuses the read of the rate
+limit that the board makes after each minute with no other read, as [The Note of Failed Reads](#the-note-of-failed-reads)
+tells.
 
 #### The Token of the Local Mode
 
@@ -3233,6 +3236,8 @@ and the jobs of the board already log each error of the store, as the read of th
 | `gh_pipeline_time_since_last_successful_read_seconds` | gauge | The whole seconds since the newest successful read from GitHub, or since the start of the board while no read succeeded. |
 | `gh_pipeline_failed_reads_total` | counter | The reads from GitHub that failed since the start of the board. |
 | `gh_pipeline_failed_webhook_deliveries_total` | counter | With a GitHub App, the requests to `/webhooks` after the end of the setup that the board did not answer with 202, since the start of the board. The local mode has no such line. |
+| `gh_pipeline_rate_limit_remaining` | gauge | The calls that a rate limit of the board has left until its reset, from the newest answer of GitHub. With a GitHub App, one line for each installation, with the label `installation`. In the local mode, one line for the token of `gh`, with no label. |
+| `gh_pipeline_rate_limit_reset_timestamp_seconds` | gauge | The time when that rate limit resets, in Unix seconds, from the newest answer of GitHub. One line for each line of the calls left, with the same label. |
 
 - A successful read and a failed read are those of [The Note of Failed Reads](#the-note-of-failed-reads). A failed
   read is a read with no answer, also at the end of the timeout of the read, or a status of 500 or above. A failed
@@ -3251,7 +3256,32 @@ and the jobs of the board already log each error of the store, as the read of th
   delivery either.
 - The board keeps the numbers in its memory, so each counter starts at 0 at each start of the board.
 
-An answer of a board with a GitHub App:
+The lines of a rate limit give the rate limits that the board reads the data of its repositories with:
+
+- With a GitHub App, each installation of the App has its own rate limit, because all the repositories of one
+  installation share one limit. In the local mode, the board has one rate limit, the one of the token that `gh` holds
+  for the host.
+- The board learns each number from the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers
+  of the answers of GitHub to the reads that it makes anyway: the reads of the backfill, the worker, the poll, and the
+  read of the rate limit after each minute with no other read. A read of the metrics makes no call to GitHub, and the
+  board makes no read to learn a rate limit.
+- The App as itself, the read of the installations and the user token of each viewer give no line: the list of the
+  installations of the App, the list of the repositories of each installation in the poll mode, the request for an
+  installation token, the tries of the webhook, the sign-in and the list of the repositories of a viewer.
+- A rate limit shows from its first answer with the headers. A rate limit that no answer gave since the start has no
+  line, so after a start, the metrics give no line of a rate limit until the board reads from GitHub.
+- A rate limit keeps the numbers of its newest answer until the next start of the board, also after its reset. A time
+  of the reset in the past means that no answer came for that rate limit since the reset.
+- An answer of 401 gives no numbers, because GitHub gives the answer of a refused token the rate limit of a request with
+  no token. A GitHub Enterprise Server with no rate limit sends no such header, so it gives no line. The headers give
+  the primary rate limit only, so no line gives the secondary rate limit of GitHub.
+- In the local mode, a read that the stop at one half of the rate limit refuses sends no request and gets no answer, so
+  the lines keep the numbers of the newest answer until the reset, as
+  [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells.
+- The label `installation` holds the ID of an installation, a number that names no account and no repository. The
+  lines are in the order of the IDs.
+
+An answer of a board with a GitHub App of two installations:
 
 ```
 # HELP gh_pipeline_time_since_last_successful_read_seconds The whole seconds since the newest successful read from GitHub, or since the start of the board while no read succeeded.
@@ -3263,6 +3293,31 @@ gh_pipeline_failed_reads_total 3
 # HELP gh_pipeline_failed_webhook_deliveries_total The requests to /webhooks after the end of the setup that the board did not answer with 202, since the start of the board.
 # TYPE gh_pipeline_failed_webhook_deliveries_total counter
 gh_pipeline_failed_webhook_deliveries_total 1
+# HELP gh_pipeline_rate_limit_remaining The calls that the rate limit of each installation has left until its reset, from the newest answer of GitHub.
+# TYPE gh_pipeline_rate_limit_remaining gauge
+gh_pipeline_rate_limit_remaining{installation="52817394"} 4880
+gh_pipeline_rate_limit_remaining{installation="61029384"} 4990
+# HELP gh_pipeline_rate_limit_reset_timestamp_seconds The time when the rate limit of each installation resets, in Unix seconds, from the newest answer of GitHub.
+# TYPE gh_pipeline_rate_limit_reset_timestamp_seconds gauge
+gh_pipeline_rate_limit_reset_timestamp_seconds{installation="52817394"} 1795586400
+gh_pipeline_rate_limit_reset_timestamp_seconds{installation="61029384"} 1795587300
+```
+
+An answer of a board in the local mode:
+
+```
+# HELP gh_pipeline_time_since_last_successful_read_seconds The whole seconds since the newest successful read from GitHub, or since the start of the board while no read succeeded.
+# TYPE gh_pipeline_time_since_last_successful_read_seconds gauge
+gh_pipeline_time_since_last_successful_read_seconds 12
+# HELP gh_pipeline_failed_reads_total The reads from GitHub that failed since the start of the board.
+# TYPE gh_pipeline_failed_reads_total counter
+gh_pipeline_failed_reads_total 0
+# HELP gh_pipeline_rate_limit_remaining The calls that the rate limit of the token of gh has left until its reset, from the newest answer of GitHub.
+# TYPE gh_pipeline_rate_limit_remaining gauge
+gh_pipeline_rate_limit_remaining 3120
+# HELP gh_pipeline_rate_limit_reset_timestamp_seconds The time when the rate limit of the token of gh resets, in Unix seconds, from the newest answer of GitHub.
+# TYPE gh_pipeline_rate_limit_reset_timestamp_seconds gauge
+gh_pipeline_rate_limit_reset_timestamp_seconds 1795586400
 ```
 
 A scrape config of Prometheus for a board with a public address:
@@ -3282,12 +3337,14 @@ listen address, for example `127.0.0.1:8080`, with `scheme: http`.
 
 - Both addresses need no sign-in, before and after the setup, so a tool of an operator reads them with no account.
   Only the two exact paths are free of the sign-in, as [Sign In to the Board](#sign-in-to-the-board) tells.
-- Neither address shows a repository name, a token, a delivery ID or data of a commit. So a board with a public
-  address gives away nothing about its repositories: a reader learns only whether the board works and the numbers
-  above.
+- Neither address shows a repository name, an account, a host, a token, a delivery ID or data of a commit. A line of a
+  rate limit names an installation by its ID only. So a board with a public address gives away nothing about its
+  repositories: a reader learns only whether the board works and the numbers above, which tell how many installations
+  the board reads with and how many calls each has left.
 - Neither address makes a call to GitHub. Each answer comes from the memory of the board, and the health address also
-  reads the repositories of the store. So a probe every few seconds uses no call of a rate limit, and a slow GitHub
-  does not make a probe wait.
+  reads the repositories of the store. The numbers of a rate limit come from the answers to the reads that the board
+  makes anyway. So a probe every few seconds uses no call of a rate limit, and a slow GitHub does not make a probe
+  wait.
 - In the local mode, both addresses answer only at the loopback address, as every path of the local mode does. A
   request with another host gets 403.
 

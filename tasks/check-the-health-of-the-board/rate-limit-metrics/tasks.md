@@ -223,16 +223,16 @@ and task 2 gives the lines of a rate limit.
 the numbers come from.
 
 **Acceptance Criteria:**
-- [ ] The part of `docs/server.md` on the metrics lists the two lines of a rate limit, with an example for a board with
+- [x] The part of `docs/server.md` on the metrics lists the two lines of a rate limit, with an example for a board with
   a GitHub App and one for the local mode, and adds them to each sentence or table that lists the lines of the metrics.
-- [ ] It says which reads give the numbers (the reads of the data, also the read of the rate limit after each minute
+- [x] It says which reads give the numbers (the reads of the data, also the read of the rate limit after each minute
   with no other read), that the App as itself and the user tokens of the viewers give none, that a rate limit shows
   from its first answer and keeps its newest answer until the next start, that a GitHub Enterprise Server with no rate
   limit gives no line, and that the label names the ID of an installation and no account.
-- [ ] `docs/design.md`, in its subsection on the health and the metrics, tells where the record of the rate limits sits
+- [x] `docs/design.md`, in its subsection on the health and the metrics, tells where the record of the rate limits sits
   (under the transport of the installation token, beside the record of the reads), why it skips the requests under
   `/app/` and the answers of 401, and that the local mode reads its stop.
-- [ ] No sentence of the docs still says that the metrics give no rate limit.
+- [x] No sentence of the docs still says that the metrics give no rate limit.
 
 **Affected Files/Modules:**
 - `docs/server.md` — the part on the metrics

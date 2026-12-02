@@ -509,6 +509,23 @@ sends an update to each open page of each repository, as the message of a proble
   deliveries of the `receiver`. The receiver counts each request after the end of the setup that it does not answer
   with 202, with an atomic counter that the metrics read from another goroutine. The local mode has no receiver, so
   its metrics have no line of failed deliveries.
+- `metrics` also writes the calls left and the reset of each rate limit that the board reads the data of its
+  repositories with. With a GitHub App, `github.RateLimits` keeps the newest rate limit of each installation.
+  `clients.ForRepository` puts the transport of that record for the installation of the repository under the transport
+  of the installation token, and over the transport of the record of the reads. So the record sees each answer of the
+  backfill, the worker, the poll and `connectionChecker`, with the installation of the client, and the four builders of
+  clients share it. The transport reads the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`
+  headers of each answer by the one rule that `RateLimitStop` also uses, and reads no request header and no body.
+- ghinstallation sends its request for an installation token through the same transport, to
+  `/app/installations/{id}/access_tokens`, signed by the key of the App and not with the token of the installation.
+  So the record skips each request under `/app/`. It also skips each answer of 401, as the stop of the local mode does,
+  because GitHub gives the answer of a refused token the rate limit of a request with no token.
+- The local mode has one token, and its stop at one half of the rate limit already reads the headers of each answer of
+  that token. So `metrics` reads `RateLimitStop.Newest`, and its lines have no label.
+- Both records keep the newest answer in the memory of the board until the next start, also after the reset, and make
+  no call to learn a rate limit. So a rate limit that no answer gave has no line. The App as itself, the read of the
+  installations and the user token of each viewer read outside these transports, and give no line. The label names an
+  installation by its ID only.
 - The record counts a failure under the lock of its times. Neither number calls `changed`, so a read of the metrics or
   of the health sends no update to a page.
 - Neither address makes a call to GitHub. A probe comes every few seconds, and a call at each probe would use the rate
@@ -610,9 +627,10 @@ each wait, and `layout` places the parts.
 - The receiver refuses a webhook with no valid signature.
 - The private key and the webhook secret stay in a file with mode `0600`, not in the database.
 - With a GitHub App, every page needs a signed-in viewer who can read the repository. `/health` and `/metrics` need no
-  sign-in, before and after the setup, and only these two exact paths. They show whether the board works and the
-  numbers of its reads and its failed deliveries, with no repository name, no token, no delivery ID and no data of a
-  commit, and they make no call to GitHub.
+  sign-in, before and after the setup, and only these two exact paths. They show whether the board works, the
+  numbers of its reads and its failed deliveries, and the calls left and the reset of each rate limit that it reads
+  with, with no repository name, no account, no token, no delivery ID and no data of a commit. A line of a rate limit
+  names an installation by its ID only. They make no call to GitHub.
 - In local mode, the token of the `gh` session can often also write. The server uses it only to read, and keeps it
   only in its memory: it writes it to no file, no page and no log line. It adds the token only to a request over
   https for the API of the host of the token, so a request that GitHub sends on to another host, or to http, carries
