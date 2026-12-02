@@ -1,0 +1,87 @@
+design: planned
+# Time: this change adds no wait, no timer and no new read of the clock. The new methods of Job take the time of the
+# page as an argument, as Job.WaitTime does, and layout.PlaceOnTimeline takes it as before. commitsView.show reads
+# time.Now once for each page, as it does today. The tests of internal/pipeline and internal/layout give the time
+# directly, and the tests of the page check what holds for each time of the page, so no test waits on the clock and
+# the design names no clock.
+#
+# The signatures of the new methods of pipeline.Job:
+# - WaitsForApproval() bool
+# - EndedWithNoApproval(approval Approval) bool
+# - ApprovalWaitTime(approval Approval, now time.Time) (time.Duration, bool)
+# - RunnerWaitTime(approval Approval, now time.Time) (time.Duration, bool)
+#
+# The board makes the text "Waits for approval" and the state word of a job in one helper of internal/view, beside
+# newShownJobRunTime, because text.JobRunTimeOrStatus belongs to gh pipeline too and keeps its text.
+types:
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of a run, with its times, its YAML job and its environment
+    owns:
+      - a job with the status waiting waits for approval
+      - a job ended with no approval when it completed, its start is not after its creation, and its approval has a rejected review or no review
+      - the wait for approval goes from the creation of the job to the time given while it waits, to the time of an approving review, or to the end of a job that ended with no approval, and never past the start of a job that started after its creation
+      - the wait for a runner after an approval goes from the end of the wait for approval to the start, or to the time given while the job is queued; a job with no wait for approval has the wait of WaitTime
+      - WaitTime and RunTime do not change, so gh pipeline still counts the wait for approval in the wait of a job
+    fields: []
+    methods: [WaitsForApproval, EndedWithNoApproval, ApprovalWaitTime, RunnerWaitTime]
+  - name: JobBar
+    package: internal/layout
+    change: changed
+    does: the bar of one job on the axis, in up to three parts
+    owns:
+      - the approval part goes from the creation of the job to the end of its wait for approval, and the wait part starts where it ends
+      - a job that ended with no approval has the approval part to its end, and no wait part and no run part
+      - a job with no wait for approval has no approval part, and its wait part and run part as before
+    fields: [ApprovalPart]
+    methods: []
+  - name: shownJobBox
+    package: internal/view
+    change: changed
+    does: the template data of the box of one or more jobs of one YAML key
+    owns:
+      - a job that waits for approval shows Waits for approval in place of its status, and the state word waits for approval
+      - a job that ended with no approval shows the word of its state in place of a run time
+    fields: []
+    methods: []
+  - name: shownJobBar
+    package: internal/view
+    change: changed
+    does: the template data of the row of one job on the timeline
+    owns:
+      - the title of the approval part reads waited, the wait for approval in the format of a run time, and for approval
+      - the title of the wait part after an approval gives the wait for a runner after the approval
+    fields: [ApprovalPart]
+    methods: []
+  - name: jobRow
+    package: internal/view
+    change: changed
+    does: the template data of the row of one job in the details of a box of jobs
+    owns:
+      - the wait of a job with a wait for approval is its wait for a runner after the approval
+    fields: [WaitTime]
+    methods: []
+  - name: shownApproval
+    package: internal/view
+    change: changed
+    does: the template data of one approval in the details of a box of jobs
+    owns:
+      - the wait for approval is in the format of a run time, and counts up while the job waits
+    fields: [WaitTime]
+    methods: []
+functions: []
+words:
+  - concept: the time from the creation of a job to the end of its wait for the approval of its environment
+    word: wait for approval
+    not: [approval wait, gate time, review wait, hold]
+  - concept: the time from the end of the wait for approval, or from the creation of a job, to its start
+    word: wait for a runner
+    not: [queue time, runner wait, idle time]
+  - concept: the part of the bar of a job from its creation to the end of its wait for approval
+    word: approval part
+    not: [gate part, review part, hold part, blocked part]
+  - concept: a job that completed in its wait for approval, with no approving review
+    word: ended with no approval
+    not: [rejected job, unapproved, timed out]
+dependencies: []

@@ -1,0 +1,132 @@
+design: planned
+# Time: no type of this design waits or sets a timer, and none reads the clock. The time of a review comes from GitHub,
+# from the creation time of a status of a deployment. The tests of internal/server run the board in testing/synctest,
+# as each test of TestWorker does, so no test waits on the real clock and the design names no clock.
+#
+# The details reuse these types of internal/view as they are when this change starts: shownTime for the time of a
+# review, and jobBoxDetails for the details of a box of jobs. The approvals of the details refer only to each other, so
+# they stand in job_details.go beside jobBoxDetails, which holds them.
+#
+# The signatures of the new and changed methods that other packages call:
+# - (*github.Client).Approvals(ctx, runID int64, sha string) ([]pipeline.Approval, error)
+# - (*store.Store).KeepApprovals(ctx, runID int64, runAttempt int, approvals []pipeline.Approval) error
+# - (*store.Store).KeepJob(ctx, runID int64, runAttempt int, job pipeline.Job) (store.KeptJob, error)
+# - (*store.Store).ApprovalsToRead(ctx, runID int64) (bool, error)
+# - (pipeline.Run).ApprovalOf(job pipeline.Job) (pipeline.Approval, bool)
+types:
+  - name: Approval
+    package: internal/pipeline
+    change: new
+    does: the approval of one environment in one attempt of a run, with who can give it and the review once a reviewer answered
+    owns:
+      - an approval has no review while it waits, and one review after a reviewer approved or rejected the deploy
+    fields: [Environment, Reviewers, Review]
+    methods: []
+  - name: Reviewer
+    package: internal/pipeline
+    change: new
+    does: one person or one team that can approve the deploy to an environment
+    owns:
+      - a person is named by its login, and a team by its name
+    fields: [Name, Team]
+    methods: []
+  - name: Review
+    package: internal/pipeline
+    change: new
+    does: the answer of a reviewer to an approval
+    owns:
+      - a review approved or rejected the deploy, and has the login of its reviewer, its comment, and its time when the board found one
+    fields: [Approved, Reviewer, Comment, At]
+    methods: []
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one run of a workflow with its jobs and its approvals
+    owns:
+      - a job takes the approval of its run whose environment is the environment of the job, with no regard to case
+      - a job with no environment takes no approval
+    fields: [Approvals]
+    methods: [ApprovalOf]
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads a repository from the REST API of GitHub
+    owns:
+      - the approvals of a run are one for each environment that the pending list or a review names, the pending list first
+      - an environment of the pending list takes no review; another environment takes the first review that names it
+      - the time of a review is the creation time of the first status after the last waiting status of the deployment of its environment on the commit of the run whose statuses name a job of that run
+      - at most 10 environments get the time of their review in one read, in the order of the reviews
+    fields: []
+    methods: [Approvals]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the table approvals holds one row for each attempt of a run and environment, with no regard to case, and leaves with its run
+      - a keep of approvals replaces the row of each environment that it names, keeps the rows that it does not name, and keeps the held reviewers for a review that gives none
+      - a newer attempt of a run removes the approvals of the earlier attempt
+      - an attempt of a run waits for its approvals to be read when it holds a job in the status waiting and no approval with no review
+      - the keep of a job tells to read the approvals of its run when the attempt waits for its approvals to be read after the keep, or when the keep moved the job out of the status waiting while the attempt has an approval with no review
+      - KeepRun keeps its signature
+      - the tables of the version after the one on main when this change starts are the first with the approvals, so a store of an earlier version drops and creates the tables of the backfill
+    fields: []
+    methods: [KeepApprovals, KeepJob, ApprovalsToRead, Runs]
+  - name: KeptJob
+    package: internal/store
+    change: new
+    does: what the keep of one job tells its caller
+    owns:
+      - the repository and the commit of the run of the job are known only when the store holds that run
+    fields: [RepositoryID, HeadSHA, RunHeld, ApprovalsToRead]
+    methods: []
+  - name: keeper
+    package: internal/server
+    change: changed
+    does: keeps the changes that the worker and the poll read, and reads from GitHub what a change needs
+    owns:
+      - after a keep of a job that tells to read the approvals of its run, and after the keep of a new run or attempt whose run the store says waits for its approvals to be read, the keeper reads them, keeps them, and sends an update to the repository
+      - a refused read of the approvals is logged with the repository, the run and the cause, keeps the job, and marks no backfill
+    fields: []
+    methods: [KeepJob, KeepRun]
+  - name: jobBoxDetails
+    package: internal/view
+    change: changed
+    does: the template data of the details of the selected box of jobs
+    owns:
+      - each approval of the jobs of the box shows once, in the order of the jobs
+    fields: [Approvals]
+    methods: []
+  - name: shownApproval
+    package: internal/view
+    change: new
+    does: the template data of one approval in the details of a box of jobs
+    owns:
+      - an approval waits while its job has not completed and it has no review; a completed job with no review ended its wait with no review
+      - the people come before the teams, each in the order of GitHub
+      - the address is the run on GitHub, where a reviewer approves the deploy
+    fields: [Environment, Address, Waits, People, Teams, Review, EndedWithNoReview]
+    methods: []
+  - name: shownReview
+    package: internal/view
+    change: new
+    does: the template data of the review of one approval
+    owns:
+      - the time of a review is a time of the board, and a review with no time shows none
+    fields: [Approved, Reviewer, At, Comment]
+    methods: []
+functions: []
+words:
+  - concept: what a job waits for before it can deploy to an environment that needs a reviewer, in one attempt of a run
+    word: approval
+    not: [deployment review, pending deployment, gate, protection]
+  - concept: a person or a team that can approve the deploy to an environment, and the person who answered
+    word: reviewer
+    not: [approver, required reviewer]
+  - concept: the answer of a reviewer to an approval, approved or rejected, with a comment
+    word: review
+    not: [decision, verdict, response]
+  - concept: the time at which a reviewer answered an approval
+    word: the time of the review
+    not: [approved at, decided at, gate time]
+dependencies: []

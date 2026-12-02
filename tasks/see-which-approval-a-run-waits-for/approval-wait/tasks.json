@@ -1,0 +1,115 @@
+{
+  "story": "The page of a commit shows the wait of a job for approval apart from its wait for a runner",
+  "story_id": "gh-pipeline/US-023",
+  "tasks_file": "tasks/see-which-approval-a-run-waits-for/approval-wait/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give a job its wait for approval apart from its wait for a runner",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/job.go:18-53",
+        "internal/pipeline/job_test.go:48-112"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/job.go",
+        "internal/pipeline/job_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Show Waits for approval in place of the status of a job that waits for one",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/commits_view.go:489-496",
+        "internal/view/commits_view.go:522-530",
+        "internal/view/commits_view.go:725-760",
+        "internal/view/commits_view_test.go:2096-2118",
+        "internal/view/commits_view_test.go:3061-3092",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/view/commits_view.go",
+        "internal/view/timeline.go",
+        "internal/view/job_details.go",
+        "internal/view/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Place the wait for approval of each job on the timeline",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/layout/timeline.go:79-109",
+        "internal/layout/timeline_test.go:219-260",
+        "task:1"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/layout/timeline.go",
+        "internal/layout/timeline_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Draw the wait for approval apart from the wait for a runner on the timeline and in the details",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/timeline.go:64-117",
+        "internal/view/templates/commits.html:80-81",
+        "internal/view/assets/board.css:214-216",
+        "internal/view/commits_view_test.go:3160-3239",
+        "internal/view/commits_view_test.go:4078-4141",
+        "task:2",
+        "task:3"
+      ],
+      "depends_on": [2, 3],
+      "affected_files": [
+        "internal/view/timeline.go",
+        "internal/view/job_details.go",
+        "internal/view/templates/commits.html",
+        "internal/view/assets/board.css",
+        "internal/view/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the page shows the wait for approval",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1192-1240",
+        "docs/server.md:1328-1382",
+        "docs/server.md:1383-1455",
+        "docs/design.md:452-500"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-which-approval-a-run-waits-for/approval-wait/design.yaml"
+}
