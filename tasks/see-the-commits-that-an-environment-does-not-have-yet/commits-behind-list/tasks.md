@@ -117,17 +117,17 @@ the ref holds the commit for the status `identical` or `ahead`. The fakes of the
 count of the board stays as it was.
 
 **Acceptance Criteria:**
-- [ ] A compare with the status `ahead` gives the count `ahead_by`, on the branch, and the commits of the answer newest
+- [x] A compare with the status `ahead` gives the count `ahead_by`, on the branch, and the commits of the answer newest
   first, each with its SHA, the first line of its message as its subject, and the name of its author.
-- [ ] An answer that lists more than 100 commits gives its 100 newest commits, newest first, and the count `ahead_by`,
+- [x] An answer that lists more than 100 commits gives its 100 newest commits, newest first, and the count `ahead_by`,
   also when `ahead_by` is above the 250 commits that GitHub lists.
-- [ ] The status `identical` gives the count 0, on the branch, and no commit.
-- [ ] The status `diverged` gives the count `ahead_by` and its commits, not on the branch; the status `behind` gives the
+- [x] The status `identical` gives the count 0, on the branch, and no commit.
+- [x] The status `diverged` gives the count `ahead_by` and its commits, not on the branch; the status `behind` gives the
   count 0, not on the branch, and no commit.
-- [ ] A 404 still gives no commit, not on the branch, and no error; a branch whose name holds a slash is still compared as
+- [x] A 404 still gives no commit, not on the branch, and no error; a branch whose name holds a slash is still compared as
   one branch; a refusal for the rate limit still gives a `RateLimitRefusal`.
-- [ ] The read is one request: the compare with no page size.
-- [ ] `commitsBehindRequest` in `internal/server/setup_test.go`, the compare requests of
+- [x] The read is one request: the compare with no page size.
+- [x] `commitsBehindRequest` in `internal/server/setup_test.go`, the compare requests of
   `internal/server/backfiller_test.go`, `answerCommitsBehind` in `internal/poll/fake_github_test.go` and the compare
   request of `internal/poll/repository_poller_test.go` name the new request, and every test of `internal/server` and
   `internal/poll` passes with no other change.

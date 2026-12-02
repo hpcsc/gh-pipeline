@@ -1686,9 +1686,9 @@ func TestClient(t *testing.T) {
 
 	t.Run("commits behind", func(t *testing.T) {
 		const deployed = "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c"
-		compareURL := "https://api.github.com/repos/octo-org/payments/compare/" + deployed + "...trunk?per_page=1"
+		compareURL := "https://api.github.com/repos/octo-org/payments/compare/" + deployed + "...trunk"
 
-		t.Run("a branch whose newest commit is the commit gives a count of 0 on the branch, from a compare that asks for one commit", func(t *testing.T) {
+		t.Run("a branch whose newest commit is the commit gives a count of 0 on the branch and no commit", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, "compare_identical.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
 			require.NoError(t, err)
@@ -1697,32 +1697,75 @@ func TestClient(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, pipeline.CommitsBehind{Count: 0, OnBranch: true}, behind)
-			require.Equal(t, []string{compareURL}, gitHub.requests)
 		})
 
-		t.Run("a branch ahead of the commit gives the count of commits that the branch holds after it, on the branch", func(t *testing.T) {
-			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, "compare_ahead.json", nil)
+		t.Run("a branch ahead of the commit gives the count that GitHub gives, on the branch, and the commits of the answer newest first, each with the first line of its message as its subject and the name of its author, from one compare with no page size", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(compareURL, map[string]any{
+				"status":   "ahead",
+				"ahead_by": 3,
+				"commits": []any{
+					map[string]any{"sha": "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", "commit": map[string]any{"message": "Bump the Go version", "author": map[string]any{"name": "Ada Lovelace"}}},
+					map[string]any{"sha": "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "commit": map[string]any{"message": "Add a retry to the payment client\n\nThe payment client gave up after the first timeout.", "author": map[string]any{"name": "Grace Hopper"}}},
+					map[string]any{"sha": "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c", "commit": map[string]any{"message": "Fix a typo in the README", "author": map[string]any{"name": "Mona Lisa"}}},
+				},
+			}, nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
 			require.NoError(t, err)
 
 			behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
 
 			require.NoError(t, err)
-			require.Equal(t, pipeline.CommitsBehind{Count: 4, OnBranch: true}, behind)
+			require.Equal(t, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: []pipeline.Commit{
+				{SHA: "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c", Subject: "Fix a typo in the README", Author: "Mona Lisa"},
+				{SHA: "3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", Subject: "Add a retry to the payment client", Author: "Grace Hopper"},
+				{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Bump the Go version", Author: "Ada Lovelace"},
+			}}, behind)
+			require.Equal(t, []string{compareURL}, gitHub.requests)
 		})
 
-		for _, file := range []string{"compare_behind.json", "compare_diverged.json"} {
-			t.Run("a branch that does not hold the commit, as "+file+" shows, gives a commit that is not on the branch", func(t *testing.T) {
-				gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, file, nil)
-				client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
-				require.NoError(t, err)
+		t.Run("an answer that lists more than 100 commits gives its 100 newest, newest first, with the count that GitHub gives above the 250 commits that it lists", func(t *testing.T) {
+			sha := func(n int) string { return fmt.Sprintf("%040x", n) }
+			var newest250OldestFirst []map[string]any
+			for n := 51; n <= 300; n++ {
+				newest250OldestFirst = append(newest250OldestFirst, map[string]any{"sha": sha(n), "commit": map[string]any{"message": fmt.Sprintf("Change %d", n)}})
+			}
+			gitHub := newFakeGitHub(t).answerJSON(compareURL, map[string]any{"status": "ahead", "ahead_by": 300, "commits": newest250OldestFirst}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
 
-				behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+			behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
 
-				require.NoError(t, err)
-				require.Equal(t, pipeline.CommitsBehind{OnBranch: false}, behind)
-			})
-		}
+			require.NoError(t, err)
+			var newest100 []pipeline.Commit
+			for n := 300; n > 200; n-- {
+				newest100 = append(newest100, pipeline.Commit{SHA: sha(n), Subject: fmt.Sprintf("Change %d", n)})
+			}
+			require.Equal(t, pipeline.CommitsBehind{Count: 300, OnBranch: true, NewestCommits: newest100}, behind)
+		})
+
+		t.Run("a branch that diverged from the commit gives the count that GitHub gives and the commits of the answer, not on the branch", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, "compare_diverged.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.CommitsBehind{Count: 1, OnBranch: false, NewestCommits: []pipeline.Commit{
+				{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Bump the Go version"},
+			}}, behind)
+		})
+
+		t.Run("a branch behind the commit gives a count of 0, not on the branch, and no commit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(compareURL, http.StatusOK, "compare_behind.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			behind, err := client.CommitsBehind(context.Background(), deployed, "trunk")
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.CommitsBehind{Count: 0, OnBranch: false}, behind)
+		})
 
 		for _, file := range []string{"not_found.json", "compare_no_common_ancestor.json"} {
 			t.Run("a 404 of the compare, as "+file+" gives for a branch that GitHub does not hold or a commit with no common ancestor, gives a commit that is not on the branch and no error", func(t *testing.T) {
@@ -1738,15 +1781,15 @@ func TestClient(t *testing.T) {
 		}
 
 		t.Run("a branch whose name holds a slash is compared as one branch", func(t *testing.T) {
-			releaseURL := "https://api.github.com/repos/octo-org/payments/compare/" + deployed + "...release%2F1.2?per_page=1"
-			gitHub := newFakeGitHub(t).answer(releaseURL, http.StatusOK, "compare_ahead.json", nil)
+			releaseURL := "https://api.github.com/repos/octo-org/payments/compare/" + deployed + "...release%2F1.2"
+			gitHub := newFakeGitHub(t).answer(releaseURL, http.StatusOK, "compare_identical.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
 			require.NoError(t, err)
 
 			behind, err := client.CommitsBehind(context.Background(), deployed, "release/1.2")
 
 			require.NoError(t, err)
-			require.Equal(t, pipeline.CommitsBehind{Count: 4, OnBranch: true}, behind)
+			require.Equal(t, pipeline.CommitsBehind{Count: 0, OnBranch: true}, behind)
 			require.Equal(t, []string{releaseURL}, gitHub.requests)
 		})
 

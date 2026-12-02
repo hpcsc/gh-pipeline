@@ -1219,7 +1219,7 @@ func TestRepositoryPoller(t *testing.T) {
 			return "GET https://api.github.com/repos/octo-org/payments/commits/heads/" + branch
 		}
 		compareOfPayments := func(branch string) string {
-			return fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s?per_page=1", addRetryToPayments.SHA, url.QueryEscape(branch))
+			return fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/compare/%s...%s", addRetryToPayments.SHA, url.QueryEscape(branch))
 		}
 		keepBranchLine := `msg="the poll cannot read the commits behind of a live deployment of a branch whose newest commit changed from GitHub, keeps the commits behind before the change, and marks the repository to backfill"`
 		liveOn := func(id int64, environment, branch string, behind int) pipeline.Deployment {

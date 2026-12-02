@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the newest commits that a branch holds after a deployed commit",
       "language": "Go",
       "testable": true,
@@ -50,7 +50,9 @@
         "internal/server/worker_test.go:1670-1700",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go",
@@ -75,7 +77,9 @@
         "internal/view/environments_view_test.go:465-532",
         "internal/view/environments_view_test.go:567-604"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/view/environments_view.go",
         "internal/view/templates/environments.html",
@@ -96,7 +100,9 @@
         "internal/view/commits_view.go:341-343",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/view/environments_view.go",
         "internal/view/templates/environments.html",
@@ -115,7 +121,9 @@
         "internal/view/environments_view.go:125-135",
         "task:3"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/view/environments_view.go",
         "internal/view/templates/environments.html",
@@ -137,7 +145,12 @@
         "docs/design.md:39-66",
         "docs/design.md:408-447"
       ],
-      "depends_on": [2, 3, 4, 5],
+      "depends_on": [
+        2,
+        3,
+        4,
+        5
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

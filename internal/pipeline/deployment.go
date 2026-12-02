@@ -6,8 +6,9 @@ import (
 )
 
 type CommitsBehind struct {
-	Count    int
-	OnBranch bool
+	Count         int
+	OnBranch      bool
+	NewestCommits []Commit
 }
 
 func (b CommitsBehind) UpToDate() bool {

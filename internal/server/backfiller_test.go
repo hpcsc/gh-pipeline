@@ -728,7 +728,7 @@ func TestBackfiller(t *testing.T) {
 		deployFile := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
 		commitOfRelease := "GET https://api.github.com/repos/octo-org/payments/commits/" + releaseCommit.SHA + "?per_page=1"
 		runsOfRelease := "GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha=" + releaseCommit.SHA + "&per_page=100"
-		compareOfRelease := "GET https://api.github.com/repos/octo-org/payments/compare/" + releaseCommit.SHA + "...release%2F1.2?per_page=1"
+		compareOfRelease := "GET https://api.github.com/repos/octo-org/payments/compare/" + releaseCommit.SHA + "...release%2F1.2"
 		answerReleaseCommit := func(gitHub *fakeGitHub, runs ...pipeline.Run) *fakeGitHub {
 			gitHub.
 				answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCommit).
@@ -785,7 +785,7 @@ func TestBackfiller(t *testing.T) {
 				requests := gitHub.requests()
 				require.NotContains(t, requests, "GET https://api.github.com/repos/octo-org/payments/commits/"+addRetry.SHA+"?per_page=1")
 				require.Equal(t, 1, requestCount(gitHub, "GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha="+addRetry.SHA+"&per_page=100"))
-				require.Equal(t, 1, requestCount(gitHub, "GET https://api.github.com/repos/octo-org/payments/compare/"+addRetry.SHA+"...trunk?per_page=1"))
+				require.Equal(t, 1, requestCount(gitHub, "GET https://api.github.com/repos/octo-org/payments/compare/"+addRetry.SHA+"...trunk"))
 				require.Equal(t, withSubjectOfAddRetry(upToDate(live)), deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
 			})
 		})
@@ -834,7 +834,7 @@ func TestBackfiller(t *testing.T) {
 					_, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, releaseCommit.SHA)
 					require.NoError(t, err)
 					require.False(t, found)
-					live.Behind = &pipeline.CommitsBehind{OnBranch: false}
+					live.Behind = &pipeline.CommitsBehind{Count: 1, OnBranch: false}
 					require.Equal(t, []pipeline.Deployment{live}, deploymentsIn(t, opened, paymentsOfOctoOrg))
 					require.NotContains(t, gitHub.requests(), runsOfRelease)
 					require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
@@ -986,7 +986,7 @@ func TestBackfiller(t *testing.T) {
 
 				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=0 deployments=2`)
 				require.Equal(t, 1, requestCount(gitHub, compareOfRelease))
-				require.Equal(t, 1, requestCount(gitHub, "GET https://api.github.com/repos/octo-org/payments/compare/"+releaseCommit.SHA+"...trunk?per_page=1"))
+				require.Equal(t, 1, requestCount(gitHub, "GET https://api.github.com/repos/octo-org/payments/compare/"+releaseCommit.SHA+"...trunk"))
 				production.Subject, production.Behind = releaseCommit.Subject, &pipeline.CommitsBehind{Count: 2, OnBranch: true}
 				staging.Subject, staging.Behind = releaseCommit.Subject, &pipeline.CommitsBehind{Count: 7, OnBranch: true}
 				require.Equal(t, []pipeline.Deployment{production, staging}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))

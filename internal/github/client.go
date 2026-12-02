@@ -22,6 +22,8 @@ const (
 	maxFilteredRuns      = 1000
 	maxCallsAtOnce       = 8
 	maxReviewTimes       = 10
+
+	maxNewestCommitsBehind = 100
 )
 
 var (
@@ -175,8 +177,8 @@ func (c *Client) CommitsOfPush(ctx context.Context, before, after string) ([]pip
 }
 
 func (c *Client) CommitsBehind(ctx context.Context, sha, branch string) (pipeline.CommitsBehind, error) {
-	onlyOneCommit := &gogithub.ListOptions{PerPage: 1}
-	comparison, _, err := c.rest.Repositories.CompareCommits(ctx, c.owner, c.name, sha, branch, onlyOneCommit)
+	// without a page size, GitHub lists the newest 250 commits of a compare
+	comparison, _, err := c.rest.Repositories.CompareCommits(ctx, c.owner, c.name, sha, branch, nil)
 	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
 		// GitHub answers 404 for a branch that it does not hold, and when the commit and the branch have no common ancestor
 		return pipeline.CommitsBehind{OnBranch: false}, nil
@@ -185,12 +187,15 @@ func (c *Client) CommitsBehind(ctx context.Context, sha, branch string) (pipelin
 		return pipeline.CommitsBehind{}, c.explain(err)
 	}
 
-	switch comparison.GetStatus() {
-	case "identical", "ahead":
-		return pipeline.CommitsBehind{Count: comparison.GetAheadBy(), OnBranch: true}, nil
-	default:
-		return pipeline.CommitsBehind{OnBranch: false}, nil
+	behind := pipeline.CommitsBehind{Count: comparison.GetAheadBy(), OnBranch: comparison.GetStatus() == "identical" || comparison.GetStatus() == "ahead"}
+	for _, listed := range slices.Backward(comparison.Commits) {
+		if len(behind.NewestCommits) == maxNewestCommitsBehind {
+			break
+		}
+		commit := c.commit(listed)
+		behind.NewestCommits = append(behind.NewestCommits, pipeline.Commit{SHA: commit.SHA, Subject: commit.Subject, Author: commit.Author})
 	}
+	return behind, nil
 }
 
 func (c *Client) commitAlone(ctx context.Context, sha string) ([]pipeline.Commit, error) {
