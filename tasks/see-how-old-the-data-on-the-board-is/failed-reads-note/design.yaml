@@ -1,0 +1,67 @@
+design: planned
+# Time: no type of this design waits or sets a timer. Reads reads the clock of the process when it starts and at the
+# outcome of each read. The tests of internal/github run in testing/synctest, as rate_limit_stop_test.go does, and the
+# tests of internal/server run the board in testing/synctest on an in-memory listener, so no test waits on the real
+# clock.
+types:
+  - name: Reads
+    package: internal/github
+    change: new
+    does: records the outcome of each read of the board from GitHub that goes through its transport
+    owns:
+      - a read succeeds when GitHub answers with a status below 400, or with 404, 409 or 422
+      - a read fails when no answer comes, also at the end of the timeout of its client, or when GitHub answers with 500 or above
+      - an answer of 401, 403, 429 or another status from 400 to 499, and a read that its caller cancels, change nothing
+      - a problem starts at the first failed read after a successful read, or after the start with none, and ends at the next successful read; changed is called once at each start and once at each end, outside the lock
+      - the transport passes each request and each answer on unchanged, keeps no request and reads no body
+    fields: [changed, startedAt, lastSuccessAt, failing]
+    methods: [Transport, Problem]
+  - name: ReadProblem
+    package: internal/github
+    change: new
+    does: tells that the newest read of the board from GitHub failed, and from when the data of the board is
+    owns:
+      - LastSuccessAt is zero when no read succeeded since the start of the board
+    fields: [LastSuccessAt, StartedAt]
+    methods: []
+  - name: Config
+    package: internal/view
+    change: changed
+    does: what the pages of the board read and call
+    owns:
+      - a Config with no ReadProblem shows no note of failed reads
+    fields: [ReadProblem]
+    methods: []
+  - name: shownReadProblem
+    package: internal/view
+    change: new
+    does: the note of failed reads of GitHub on a page of a repository, for its template
+    owns:
+      - the note gives the time of the last successful read, or the time of the start of the board when no read succeeded since
+    fields: [DataFrom, BeforeStart]
+    methods: []
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board
+    owns:
+      - the reads of the backfill, the worker and the poll go through the transport of one Reads; the reads of the setup, the sign-in, the lists of the viewers, the installations and the redelivery do not
+      - each start and each end of a problem of the reads sends an update to each open page of each repository
+    fields: []
+    methods: []
+functions:
+  - NewReads(changed func()) *Reads
+words:
+  - concept: the record of the outcome of each read of the board from GitHub
+    word: Reads
+    not: [Health, Monitor, Tracker, ReadRecord]
+  - concept: the state in which the newest read of the board from GitHub failed
+    word: ReadProblem
+    not: [Outage, Staleness, Offline, ReadError, GitHubError]
+  - concept: the time of the newest read that succeeded
+    word: LastSuccessAt
+    not: [LastSeenAt, FreshAt, DataAge, StaleSince]
+  - concept: the part of a page that tells of a problem of the reads
+    word: read-problem
+    not: [github-banner, stale-note, offline-note]
+dependencies: []

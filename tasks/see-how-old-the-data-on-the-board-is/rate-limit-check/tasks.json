@@ -1,0 +1,120 @@
+{
+  "story": "The note follows a read of the rate limit of GitHub after each minute with no other read",
+  "story_id": "gh-pipeline/US-028",
+  "tasks_file": "tasks/see-how-old-the-data-on-the-board-is/rate-limit-check/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the rate limit of GitHub after each minute with no other read",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/deleter.go:12-40",
+        "internal/schedule/loop.go:13-21",
+        "internal/server/server.go:148-165",
+        "internal/server/server.go:196-206",
+        "internal/poll/repository_poller.go:184-206",
+        "internal/server/setup_test.go:1265-1280",
+        "internal/server/local_viewer_test.go:197-245"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/reads.go",
+        "internal/github/reads_test.go",
+        "internal/server/connection_checker.go",
+        "internal/server/connection_checker_test.go",
+        "internal/server/server.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Stop the reads in the record until the time of a refusal of the rate limit",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/rate_limit_stop.go:28-32",
+        "internal/github/rate_limit_refusal.go:12-15",
+        "internal/github/rate_limit_stop_test.go:23-41"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/github/reads.go",
+        "internal/github/reads_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Name the rate limit and the time when the reads start again in the note",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/commits_view.go:532-539",
+        "internal/view/templates/commits.html:15",
+        "internal/view/templates/environments.html:14",
+        "internal/view/view_test.go:94-125",
+        "internal/view/commits_view_test.go:4181-4200"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/view/view.go",
+        "internal/view/templates/commits.html",
+        "internal/view/templates/environments.html",
+        "internal/view/commits_view_test.go",
+        "internal/view/environments_view_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Record the stop that the read of the rate limit finds",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/github/rate_limit.go:24-33",
+        "internal/poll/repository_poller.go:184-206",
+        "internal/server/server.go:24-31",
+        "internal/server/setup_test.go:1010-1013"
+      ],
+      "depends_on": [1, 2, 3],
+      "affected_files": [
+        "internal/server/connection_checker.go",
+        "internal/server/connection_checker_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md about the read of the rate limit and the note of a stop",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:181-231",
+        "docs/server.md:2246-2322",
+        "docs/server.md:2604-2625",
+        "docs/design.md:312-365"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-how-old-the-data-on-the-board-is/rate-limit-check/design.yaml"
+}

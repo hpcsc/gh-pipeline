@@ -1,0 +1,58 @@
+design: planned
+# Time: connectionChecker waits one minute after the newest read of the board from GitHub, in a schedule.Loop whose wait
+# comes from its work (internal/schedule/loop.go:20). It reads GitHub through the HTTP client of the config, which the
+# tests of internal/server give a fake transport with no real network I/O, so those tests run the board in
+# testing/synctest on an in-memory listener and move the fake clock (learning "A test of internal/server runs the board
+# in testing/synctest, on an in-memory listener"). The design names no clock. Reads reads the clock of the process; its
+# tests run in testing/synctest.
+types:
+  - name: Reads
+    package: internal/github
+    change: changed
+    does: records the outcome of each read of the board from GitHub that goes through its transport
+    owns:
+      - a refusal of the rate limit stops the reads until its time; a successful read before that time moves the time of the last successful read and does not end the stop, and the first successful read at or after it does
+      - a failed read during a stop keeps the stop
+      - a refusal with a later time replaces the stop; the same refusal again, or one whose time has passed, changes nothing
+      - LastReadAt is the time of the newest read that succeeded or failed, or the time of the start before the first one
+    fields: [stop]
+    methods: [Refused, LastReadAt]
+  - name: ReadProblem
+    package: internal/github
+    change: changed
+    does: tells that the newest read of the board from GitHub failed, or that a rate limit stops the reads, and from when the data of the board is
+    owns:
+      - Refusal is nil when GitHub gives no answer, and holds the time when the reads start again when a rate limit stops them
+    fields: [Refusal]
+    methods: []
+  - name: connectionChecker
+    package: internal/server
+    change: new
+    does: reads the rate limit of GitHub after each minute in which the board made no other read
+    owns:
+      - the first read comes one minute after the start, and each next one a minute after the newest read that succeeded or failed
+      - it reads with a client of the first repository of the store, through the transport of the record; with no repository, or before the end of the setup of the App, it reads nothing
+      - a refusal of its read, or a rate limit with no calls left above the share that the board leaves unused, stops the reads until the reset
+      - a store error writes a log line, and the next try comes a minute later; a stop of the board ends a read with no log line
+    fields: [reads, clients, store, ready, unusedShare]
+    methods: [check]
+  - name: shownReadProblem
+    package: internal/view
+    change: changed
+    does: the note of failed reads of GitHub on a page of a repository, for its template
+    owns:
+      - with a refusal, the note gives the time when the reads start again
+    fields: [StartsAgainAt]
+    methods: []
+functions: []
+words:
+  - concept: the read of the rate limit that the board makes only to learn whether GitHub answers
+    word: check
+    not: [ping, probe, heartbeat, health check]
+  - concept: the connection from the board to GitHub, apart from the connection from the browser to the board
+    word: connection to GitHub
+    not: [link, uplink, upstream]
+  - concept: the time when a rate limit lets the reads of the board start again
+    word: StartsAgainAt
+    not: [ResetAt, RetryAt, ResumeAt]
+dependencies: []

@@ -1,0 +1,121 @@
+{
+  "story": "Each page of a repository shows a note while the reads of the board from GitHub fail",
+  "story_id": "gh-pipeline/US-028",
+  "tasks_file": "tasks/see-how-old-the-data-on-the-board-is/failed-reads-note/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Record the outcome of each read of the board from GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/rate_limit_stop.go:10-68",
+        "internal/github/session.go:87-111",
+        "internal/github/call_counter.go:8-23",
+        "internal/github/rate_limit_stop_test.go:23-60"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/reads.go",
+        "internal/github/reads_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Show the note of failed reads on each page of a repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/templates/commits.html:15-19",
+        "internal/view/templates/environments.html:14-18",
+        "internal/view/view.go:23-36",
+        "internal/view/commits_view.go:532-539",
+        "internal/view/view_test.go:94-125",
+        "internal/view/commits_view_test.go:4181-4200",
+        "internal/view/commits_view_test.go:4365-4385",
+        "internal/view/environments_view_test.go:480-495"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/view/view.go",
+        "internal/view/commits_view.go",
+        "internal/view/environments_view.go",
+        "internal/view/templates/commits.html",
+        "internal/view/templates/environments.html",
+        "internal/view/commits_view_test.go",
+        "internal/view/environments_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Show the note when a read of the poll fails, with an update to each open page",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/session_clients.go:20-25",
+        "internal/server/server.go:149-156",
+        "internal/server/server.go:189-206",
+        "internal/server/server.go:297-312",
+        "internal/server/local_viewer_test.go:156-245",
+        "internal/server/local_viewer_test.go:349-384"
+      ],
+      "depends_on": [1, 2],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/server_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Record the reads of the backfill and the worker",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:3",
+        "internal/server/server.go:142",
+        "internal/server/server.go:160",
+        "internal/server/worker_test.go:3751-3766",
+        "internal/server/backfiller_test.go:2703-2735"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/server/server.go",
+        "internal/server/server_test.go",
+        "internal/server/backfiller_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md that each page of a repository shows a note while the reads fail",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:232-291",
+        "docs/server.md:1024-1104",
+        "docs/server.md:1570-1581",
+        "docs/design.md:366-404"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-how-old-the-data-on-the-board-is/failed-reads-note/design.yaml"
+}
