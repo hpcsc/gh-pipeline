@@ -251,17 +251,17 @@ approval part follows them.
 **Behavior:** The docs say how the graph, the timeline and the details show a job that waits for approval.
 
 **Acceptance Criteria:**
-- [ ] "The Graph" of `docs/server.md` says that the box of a job that waits for approval shows "Waits for approval",
+- [x] "The Graph" of `docs/server.md` says that the box of a job that waits for approval shows "Waits for approval",
   that a job that ended with no approval shows its state in place of a run time, and that the box of a run keeps its
   status.
-- [ ] "The Timeline" describes the approval part before the wait part, its title, a job that waits, a job that ended
+- [x] "The Timeline" describes the approval part before the wait part, its title, a job that waits, a job that ended
   with no approval, a job whose approval gives no time, and the note; the sentence that the bar of a job has two parts
   no longer holds and changes.
-- [ ] "The Details of a Run or a Job" says that the wait of a job with an approval is its wait for a runner after the
+- [x] "The Details of a Run or a Job" says that the wait of a job with an approval is its wait for a runner after the
   approval, and that the approval gives the wait for approval.
-- [ ] The sentence of `docs/cli.md` that `gh pipeline` counts the wait for an approval in the wait of a job stays, and
+- [x] The sentence of `docs/cli.md` that `gh pipeline` counts the wait for an approval in the wait of a job stays, and
   `docs/server.md` says that the board shows it apart because it reads the approvals.
-- [ ] The paragraph of the timeline in "The Board" of `docs/design.md` names the approval part.
+- [x] The paragraph of the timeline in "The Board" of `docs/design.md` names the approval part.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Graph", "The Timeline" and "The Details of a Run or a Job"

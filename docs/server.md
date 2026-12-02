@@ -1089,9 +1089,9 @@ update. The environments page fetches its own address and changes its own parts,
   controls. The scroll of the timeline stays too, because an update does not change its frame. Each update draws the
   bars and the axis of the timeline again, as [The Timeline](#the-timeline) tells.
 - The branch selector stays as it is, open or closed, because an update does not change it.
-- The run time of each run and job in progress, and "Running for" in the header, count up each second from the time
-  of the page. The count adds to the seconds that the server gives, so a clock of the viewer that is wrong does not
-  change it.
+- The run time of each run and job in progress, "Running for" in the header, and in the details the wait of a queued
+  job and the wait for approval of a job that waits, count up each second from the time of the page. The count adds to
+  the seconds that the server gives, so a clock of the viewer that is wrong does not change it.
 - The time of the newest commit of each push, the time of each deploy and the start of the axis of the timeline that
   an update brings show in the time zone of the viewer, as at the load of the page.
 - An answer other than 200, for example after the sign-in ends, changes nothing on the page.
@@ -1370,8 +1370,8 @@ The graph shows:
   stands below the band of the commit, and the next manual run makes the next band. No two bands stand over each
   other, so a band of a manual run does not move the runs of the commit.
 - The box of a run shows the icon of its state, the name of its workflow and its run time. A run that has not started
-  shows its status, for example "queued" or "waiting", in place of a run time. In the box of a run with jobs, a rule
-  divides this head from the boxes of the jobs.
+  shows its status, for example "queued" or "waiting", in place of a run time, also a run that waits for an approval.
+  In the box of a run with jobs, a rule divides this head from the boxes of the jobs.
 - In the box of each run, the page puts the jobs in boxes by their YAML key and their `needs`. It finds the YAML key,
   the `needs` and the matrix values of each job in the workflow file that the store keeps for its run, with the rule
   of [The YAML Key of a Job](design.md#the-yaml-key-of-a-job). The jobs of one YAML key, for example the jobs of one
@@ -1381,10 +1381,21 @@ The graph shows:
   another, in the order of their first jobs in the run.
 - A run whose workflow file the store does not hold, or whose file is not YAML, shows each of its jobs in a box of
   its own in the first column. So does a job whose name matches no job of the file.
-- A box of one job shows the icon of its state, its name and its run time, or its status before it starts. A box of
-  more than one job shows the name of its job in the YAML with each `${{ … }}` taken out, or its key when that leaves
-  no name, the number of its jobs, and the icon of the state of each job, in rows in the order of the run. The title of each icon gives the name of the job and its matrix
-  values.
+- A box of one job shows the icon of its state, its name and its run time, or its status before it starts. Its title
+  gives the name of the job and the word of its state. A box of more than one job shows the name of its job in the YAML
+  with each `${{ … }}` taken out, or its key when that leaves no name, the number of its jobs, and the icon of the state
+  of each job, in rows in the order of the run. The title of each icon gives the name of the job, its matrix values and
+  the word of its state.
+- A job with the status `waiting` waits for approval. Its box shows "Waits for approval" in place of its status, with
+  the icon of a queued job, and the word of its state is "waits for approval" in the title of its box or its icon.
+  GitHub gives this status to a job that waits for any protection rule of its environment, also a wait timer or a rule
+  of a GitHub App, so such a job shows "Waits for approval" too. A job that waits for a runner, or for a concurrency
+  group, shows "queued".
+- A job that ended with no approval shows the word of its state, for example "cancelled", in place of a run time. Such
+  a job completed in its wait for approval: it is not skipped, its start is not after its creation, and the approval of
+  its environment has a rejected review or no review, as [The Details of a Run or a Job](#the-details-of-a-run-or-a-job)
+  tells. GitHub gives it a start at its creation, also when a newer run cancels it in its wait, so the time from its
+  start to its end is its wait and not a run time. A completed job with no approval shows its run time.
 - Each box of a run links to the details of its run, as
   [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. The link ↗ at the top right of the box opens
   the page of the run on GitHub, where the logs are. The box of one job, and the name and the count of a box of more
@@ -1505,13 +1516,30 @@ The timeline puts each run and job of the pipeline on one time axis:
   of a job.
 - The bar of a run goes from the start of the run to its end, in the color of its state, as the graph colors its
   icon. The bar of a run in progress goes to the end of the axis. A run that has not started has no bar.
-- The bar of a job has two parts. The wait part goes from the time that GitHub created the job to its start, hatched,
-  and its title gives the wait in the format of a run time, for example "waited 1m 05s for a runner". The run part
-  goes from the start of the job to its end, in the color of its state. The run part of a job in progress goes to the
-  end of the axis. A queued job shows only its wait part, which goes to the end of the axis. A skipped job shows no
-  part. A job that started at the time that GitHub created it shows no wait part, and neither does a job that GitHub
-  gave with no creation time. A note under the timeline says that the hatched part is the wait for a runner and the
-  solid part is the run time.
+- The bar of a job has up to three parts. The approval part goes from the time that GitHub created the job to the end
+  of its wait for approval, dotted, and its title gives that wait in the format of a run time, for example "waited
+  6m 22s for approval". The wait part goes from there to the start of the job, hatched, and its title gives the wait
+  for a runner, for example "waited 1m 05s for a runner". The run part goes from the start of the job to its end, in
+  the color of its state. The run part of a job in progress goes to the end of the axis. A queued job shows no run
+  part, and its wait part goes to the end of the axis. A skipped job shows no part. A job with no approval part whose
+  start is at the time that GitHub created it shows no wait part, and neither does a job that GitHub gave with no
+  creation time.
+- A job gets an approval part from the approval of its environment in its run, as
+  [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. Its wait for approval ends at the time of an
+  approving review, and never after the start of a job that started after its creation. A job that waits for approval
+  has an approval part to the end of the axis, and no wait part and no run part, also when the board read no approval
+  for it. A job that ended with no approval, as [The Graph](#the-graph) tells, has an approval part to its end, and no
+  wait part and no run part. Any other job with no approval, and a job whose approval gives no time of the end of its
+  wait, show their whole wait as a wait part: for example a job whose approving review has no time, or a review from
+  before the job was created. So a job that a newer run cancelled in its wait, with no approval that the board read,
+  shows its whole wait as a run part in the color of cancelled, because GitHub gives it a start at its creation. Two
+  jobs of one attempt that wait for one environment at different times share its approval and its review, as the
+  details tell, so the approval part of the earlier job can go to its start.
+- The board reads the approvals of each run, so it shows the wait for approval apart from the wait for a runner.
+  `gh pipeline` reads no approval, so it counts the wait for approval in the wait of a job, as
+  [The Pipeline of a Commit](cli.md#the-pipeline-of-a-commit) tells.
+- A note under the timeline says that the dotted part is the wait for approval, the hatched part the wait for a
+  runner, and the solid part the run time.
 - The title of a run part gives its run time, for example "run time 6m 30s".
 - The bar of each deploy job that ended with success has the chip "<environment> live" at the end of its run part,
   with the matrix values of the job after " · ", for example "production live" or "workers · invoices live". The job
@@ -1523,8 +1551,10 @@ The timeline puts each run and job of the pipeline on one time axis:
 - The chip stands after the end of the run part when the run part ends in the first half of the axis, and before the
   end when it ends later, so it stays inside the axis. A name too long for the room on that side is cut, with "…" at
   the end, and the title of the chip gives the whole text.
-- The column at the right shows the run time or the status of each row, as the boxes of the graph do. The run time of
-  a run or a job in progress counts up each second.
+- The column at the right shows the run time or the status of each row, as the boxes of the graph do: "Waits for
+  approval" for a job that waits for approval, and the word of its state for a job that ended with no approval. The
+  label of the icon of a job that waits for approval is "waits for approval". The run time of a run or a job in
+  progress counts up each second.
 - A name too long for its column is cut, with "…" at the end. The whole name shows as the title of the row.
 - The rows link to nothing: the graph and the details link each run and job to GitHub. The timeline shows no wait
   between two runs, no label of a link and no line between two rows. The controls "Zoom" apply to the graph only.
@@ -1581,12 +1611,15 @@ Then they show:
   for the line "Live after" of [The Header](#the-header). So a job of a reusable workflow whose environment comes from
   an input of its caller job shows no environment while the store does not hold its deployment.
 - In each row, the start of the job as a time of the board, its wait for a runner and its run time. The wait is the
-  time from the time that GitHub created the job to its start, in the format of a run time, as the timeline shows it.
-  A job that has not started, a skipped job, and a job that GitHub gave with no start time show "–" for the start. A
-  skipped job, a job that GitHub gave with no creation time, and a job that started before its creation show "–" for
-  the wait. The run time is the run time or the status of the job, as its box shows it. The wait of a queued job and
-  the run time of a job in progress count up each second. A table wider than the page scrolls sideways inside its
-  frame.
+  time from the end of the wait for approval of the job to its start, or from the time that GitHub created the job
+  when it has no wait for approval, in the format of a run time, as the wait part of the timeline shows it. A job that
+  has not started, a skipped job, and a job that GitHub gave with no start time show "–" for the start. A skipped job,
+  a job that GitHub gave with no creation time, a job that started before its creation, a job that waits for approval
+  and a job that ended with no approval show "–" for the wait. The run time is the run time or the status of the job,
+  as its box shows it: "Waits for approval" for a job that waits for approval, and the word of its state for a job
+  that ended with no approval. The label and the title of the icon of a job that waits for approval are "waits for
+  approval". The wait of a queued job and the run time of a job in progress count up each second. A table wider than
+  the page scrolls sideways inside its frame.
 - Under the rows, each approval of the jobs of the box, once, in the order of the jobs: two jobs of one environment
   show it once, as the approval of the job of that environment that waits, when one waits. A job takes the approval of its run whose environment is the environment of the job, with no regard to
   case. An approval names its environment, and links to the run on GitHub, where a reviewer approves the deploy. While
@@ -1596,6 +1629,11 @@ Then they show:
   board, and the comment of the reviewer. A review with no comment shows no comment, and a review with no time shows
   no time. A job that left its wait, whose approval has no review, shows that its wait ended with no review. A box
   whose jobs have no approval shows no approval.
+- Under each approval, "Wait for approval" with the wait for approval of a job of the box, in the format of a run time,
+  as the approval part of the timeline gives it: the wait of the first job of that environment that waits, and when no
+  job waits, the wait of the first job that has a wait for approval. While the job waits, the wait counts up each
+  second. An approval whose jobs give no wait for approval shows no wait, and so does an approval whose first waiting
+  job has no creation time, also when another job of the box has a wait.
 
 GitHub records no time of a review. The board takes it from the deployment that GitHub Actions writes for the waiting
 job: the time of the first status after the last `waiting` status of the newest deployment of the environment on the

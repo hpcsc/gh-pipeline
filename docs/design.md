@@ -564,8 +564,11 @@ repository. Open the file in a browser to try the views.
   two columns of boxes of jobs holds the label `from YAML`.
 
 `layout` also places the timeline. It puts every run and job of the commit on one time axis, and gives each part of a
-bar as a share of the axis, so the page draws the timeline at any width. The bar of a job has two parts: the wait for a
-runner, from `created_at` to `started_at`, and the run time, from `started_at` to `completed_at`.
+bar as a share of the axis, so the page draws the timeline at any width. The bar of a job has up to three parts: the
+approval part, the wait for approval, from `created_at` to the review of the approval of its environment, or to the end
+of a job that ended in that wait; the wait for a runner, from there to `started_at`; and the run time, from
+`started_at` to `completed_at`. A job with no approval part waits for a runner from `created_at`. `pipeline` gives
+each wait, and `layout` places the parts.
 
 ## The Stack
 
