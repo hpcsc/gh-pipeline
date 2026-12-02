@@ -1667,12 +1667,15 @@ func TestWorker(t *testing.T) {
 			return strings.TrimSuffix(commitsBehindRequest(paymentsOfOctoOrg, tokenOfOctoOrg, sha, branch), " Bearer "+tokenOfOctoOrg)
 		}
 
-		t.Run("after a push to the branch of a live deployment, the commits behind of each live deployment of that branch come from a new read of GitHub, the store keeps them, and the open pages of the repository get an update", func(t *testing.T) {
+		t.Run("after a push to the branch of a live deployment, the commits behind of each live deployment of that branch and their newest commits come from a new read of GitHub, the store keeps them, and the open pages of the repository get an update", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
+				pushedFix := pipeline.Commit{SHA: "f1e2d3c4b5a6f7e8d9c0b1a2f3e4d5c6b7a8f9e0", Subject: "Retry a declined card once more", Author: "Ada Lovelace"}
+				logFix := pipeline.Commit{SHA: "e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0", Subject: "Log the retry of a declined card", Author: "Grace Hopper"}
+				fixRelease := pipeline.Commit{SHA: releaseFix, Subject: "Fix the release of the payment retry", Author: "Mona Lisa"}
 				gitHub := gitHubOfPayments().
-					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, releaseFix, "release/1.2", "ahead", 2).
-					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCandidate, "release/1.2", "ahead", 3)
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, releaseFix, "release/1.2", "ahead", 2, pushedFix, logFix).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfOctoOrg, releaseCandidate, "release/1.2", "ahead", 3, pushedFix, logFix, fixRelease)
 				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
 				production := liveOn(1807, "production", releaseFix, "release/1.2", pipeline.CommitsBehind{Count: 0, OnBranch: true})
 				staging := liveOn(1806, "staging", releaseCandidate, "release/1.2", pipeline.CommitsBehind{Count: 1, OnBranch: true})
@@ -1694,6 +1697,13 @@ func TestWorker(t *testing.T) {
 					withBehind(staging, pipeline.CommitsBehind{Count: 3, OnBranch: true}),
 					development,
 				}, deploymentsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg))
+				require.Equal(t, map[int64][]pipeline.Commit{
+					production.ID: {pushedFix, logFix},
+					staging.ID:    {pushedFix, logFix, fixRelease},
+				}, map[int64][]pipeline.Commit{
+					production.ID: newestCommitsBehindIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, production.ID),
+					staging.ID:    newestCommitsBehindIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, staging.ID),
+				})
 				require.ElementsMatch(t, []string{compareOf(releaseFix, "release/1.2"), compareOf(releaseCandidate, "release/1.2")}, requestsOf(gitHub, "/compare/"))
 			})
 		})
@@ -4305,6 +4315,12 @@ func storeIn(t *testing.T, dataFolder string) *store.Store {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = opened.Close() })
 	return opened
+}
+
+func newestCommitsBehindIn(t *testing.T, opened *store.Store, repository github.Repository, deploymentID int64) []pipeline.Commit {
+	newest, err := opened.NewestCommitsBehind(context.Background(), repository.ID, deploymentID)
+	require.NoError(t, err)
+	return newest
 }
 
 func partOf(t *testing.T, page, id string) string {

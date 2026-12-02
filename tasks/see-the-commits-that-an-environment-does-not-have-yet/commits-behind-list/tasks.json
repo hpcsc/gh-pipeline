@@ -33,7 +33,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the newest commits behind of each live deployment",
       "language": "Go",
       "testable": true,

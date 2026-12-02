@@ -23,7 +23,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 10
+const version = 11
 
 const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NULL AND backfill_asked_at IS NULL`
 
@@ -43,7 +43,7 @@ const reviewSinceJobCreated = `EXISTS (SELECT 1 FROM approvals WHERE run_id = ru
 
 const approvalsToRead = `(` + waitingJob + `) != (` + pendingApproval + `)`
 
-var backfillTables = []string{"branch_commits", "branches", "deployments", "workflow_files", "pull_requests", "approvals", "jobs", "runs", "commits", "backfills"}
+var backfillTables = []string{"branch_commits", "branches", "newest_commits_behind", "deployments", "workflow_files", "pull_requests", "approvals", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -162,6 +162,16 @@ var schema = []string{
 	`CREATE INDEX IF NOT EXISTS deployments_of_environment ON deployments (repository_id, environment, id)`,
 	`CREATE INDEX IF NOT EXISTS deployments_of_commit ON deployments (repository_id, sha)`,
 	`CREATE INDEX IF NOT EXISTS deployments_of_run ON deployments (repository_id, run_id)`,
+	`CREATE TABLE IF NOT EXISTS newest_commits_behind (
+		repository_id INTEGER NOT NULL,
+		deployment_id INTEGER NOT NULL,
+		position INTEGER NOT NULL,
+		sha TEXT NOT NULL,
+		subject TEXT NOT NULL,
+		author TEXT NOT NULL,
+		PRIMARY KEY (repository_id, deployment_id, position),
+		FOREIGN KEY (repository_id, deployment_id) REFERENCES deployments (repository_id, id) ON DELETE CASCADE
+	)`,
 	`CREATE TABLE IF NOT EXISTS backfills (
 		repository_id INTEGER PRIMARY KEY REFERENCES repositories (id) ON DELETE CASCADE,
 		finished_at TEXT NOT NULL
@@ -1274,14 +1284,64 @@ func (s *Store) WorkflowFileOfRun(ctx context.Context, repositoryID, runID int64
 }
 
 func (s *Store) KeepCommitsBehind(ctx context.Context, repositoryID, deploymentID int64, behind pipeline.CommitsBehind) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE deployments SET commits_behind = ?, on_branch = ? WHERE repository_id = ? AND id = ?`,
-		behind.Count, behind.OnBranch, repositoryID, deploymentID,
-	)
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		counted, err := conn.ExecContext(ctx,
+			`UPDATE deployments SET commits_behind = ?, on_branch = ? WHERE repository_id = ? AND id = ?`,
+			behind.Count, behind.OnBranch, repositoryID, deploymentID,
+		)
+		if err != nil {
+			return err
+		}
+		if held, _ := counted.RowsAffected(); held == 0 {
+			return nil
+		}
+		if _, err := conn.ExecContext(ctx, `DELETE FROM newest_commits_behind WHERE repository_id = ? AND deployment_id = ?`, repositoryID, deploymentID); err != nil {
+			return err
+		}
+		for position, commit := range behind.NewestCommits {
+			_, err := conn.ExecContext(ctx,
+				`INSERT INTO newest_commits_behind (repository_id, deployment_id, position, sha, subject, author) VALUES (?, ?, ?, ?, ?, ?)`,
+				repositoryID, deploymentID, position, commit.SHA, commit.Subject, commit.Author,
+			)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("the server cannot keep the commits behind of the deployment %d of the repository %d: %w", deploymentID, repositoryID, err)
 	}
 	return nil
+}
+
+func (s *Store) NewestCommitsBehind(ctx context.Context, repositoryID, deploymentID int64) ([]pipeline.Commit, error) {
+	newest, err := s.newestCommitsBehind(ctx, repositoryID, deploymentID)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the newest commits behind of the deployment %d of the repository %d: %w", deploymentID, repositoryID, err)
+	}
+	return newest, nil
+}
+
+func (s *Store) newestCommitsBehind(ctx context.Context, repositoryID, deploymentID int64) ([]pipeline.Commit, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT sha, subject, author FROM newest_commits_behind WHERE repository_id = ? AND deployment_id = ? ORDER BY position`,
+		repositoryID, deploymentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var newest []pipeline.Commit
+	for rows.Next() {
+		var commit pipeline.Commit
+		if err := rows.Scan(&commit.SHA, &commit.Subject, &commit.Author); err != nil {
+			return nil, err
+		}
+		newest = append(newest, commit)
+	}
+	return newest, rows.Err()
 }
 
 func (s *Store) Deployments(ctx context.Context, repositoryID int64) ([]pipeline.Deployment, error) {

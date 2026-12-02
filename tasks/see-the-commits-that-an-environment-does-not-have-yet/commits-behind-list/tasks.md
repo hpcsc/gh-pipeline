@@ -170,22 +170,22 @@ table of version 11 of the tables, in place of the commits that it held for that
 and a backfill keep the list that their compare gave, because each passes the read to the keep.
 
 **Acceptance Criteria:**
-- [ ] The tables of version 11 hold the newest commits behind of each deployment: the SHA, the subject and the author of
+- [x] The tables of version 11 hold the newest commits behind of each deployment: the SHA, the subject and the author of
   each, in the order of the read. A store of version 10 or older drops and creates the tables of the backfill, the new
   table among them, and keeps its installations, repositories and deliveries.
-- [ ] `KeepCommitsBehind` keeps the count, whether the ref holds the commit, and the newest commits behind of the
+- [x] `KeepCommitsBehind` keeps the count, whether the ref holds the commit, and the newest commits behind of the
   deployment in one write, in place of the newest commits behind that the deployment held; a keep with no commit leaves
   the deployment none.
-- [ ] `NewestCommitsBehind` gives the newest commits behind of one deployment of a repository newest first, as kept; a
+- [x] `NewestCommitsBehind` gives the newest commits behind of one deployment of a repository newest first, as kept; a
   deployment with none, and a deployment that the store does not hold, give none.
-- [ ] A deployment that the store does not hold, or holds only for another repository, keeps nothing and gives no error,
+- [x] A deployment that the store does not hold, or holds only for another repository, keeps nothing and gives no error,
   and the check of the deployment runs inside the write lock: a deployment that another connection removes while the
   keep waits for the write lock keeps nothing.
-- [ ] The trim of the deployments of an environment and a repository that leaves the store take the newest commits
+- [x] The trim of the deployments of an environment and a repository that leaves the store take the newest commits
   behind of their deployments with them.
-- [ ] A keep that the store refuses gives an error that names the deployment and the repository, and the deployment
+- [x] A keep that the store refuses gives an error that names the deployment and the repository, and the deployment
   keeps the count and the newest commits behind that it held.
-- [ ] After a push to the branch of a live deployment, the store holds the newest commits behind that the new compare
+- [x] After a push to the branch of a live deployment, the store holds the newest commits behind that the new compare
   gave, and the open pages of the repository get an update.
 
 **Affected Files/Modules:**
