@@ -105,6 +105,8 @@ gh-pipeline serve octo-org/payments octo-org/ledger
 - An account with no cache folder stops the start, and the message says to give `--data` or to set `GH_PIPELINE_DATA`.
 - No page needs a sign-in. The board has no setup page, no sign-in, no sign-out and no receiver of webhooks:
   `/setup`, `/signin`, `/signin/done`, `/signout` and `/webhooks` answer 404.
+- The health address `/health` and the metrics address `/metrics` answer as with a public address, with no line of
+  failed deliveries in the metrics, as [Check the Health of the Board](#check-the-health-of-the-board) tells.
 - The board shows the repositories that the start names, as
   [The Repositories on the Board](#the-repositories-on-the-board) tells.
 - The start reads each repository once from GitHub. After the start, the board backfills each repository and polls it,
@@ -761,6 +763,9 @@ viewer. With a public address, these pages need no sign-in:
 - `/signin` and `/signin/done`, which sign a viewer in.
 - Before the setup ends, the setup pages. After the setup, the setup page needs a sign-in too.
 - The assets of the board, under `/assets/`, which hold no data, as [The Graph](#the-graph) tells.
+- `/health` and `/metrics`, before and after the setup, which give the tools of an operator the health and the numbers
+  of the board and no data of a repository, as [Check the Health of the Board](#check-the-health-of-the-board) tells.
+  Only these two exact paths are free: `/healthz` or `/metrics/reads`, for example, needs a sign-in.
 
 A viewer signs in in these steps:
 
@@ -3117,3 +3122,144 @@ level=INFO msg="the server deleted old runs and deliveries" runs=31 deliveries=4
 ```
 
 When the store cannot delete, the log tells the error, and the server tries again after an hour.
+
+## Check the Health of the Board
+
+The board answers two addresses for the tools of an operator, in each mode: `GET /health` says whether the board
+works, and `GET /metrics` gives the numbers of the board in the text format of Prometheus. Neither address needs a
+sign-in, and neither makes a call to GitHub.
+
+### The Health Address
+
+`GET /health` judges two parts of the board, the store and GitHub. It answers with a plain text body of one line for
+each part, and each line says `ok` or what failed. The answer is 200 when both parts work, and 503 when one of them
+fails:
+
+| Part | Works when | Fails when |
+| --- | --- | --- |
+| `store` | The board reads the repositories of its store. | The read of the repositories of the store fails. |
+| `github` | A read from GitHub succeeded in the last 10 minutes, or the store holds no repository. | More than 10 minutes passed since the newest successful read, and the store holds a repository. |
+
+- A successful read is a success of [The Note of Failed Reads](#the-note-of-failed-reads): a status below 400, or 404,
+  409 or 422, of the backfill, the worker, the poll, or the read of the rate limit after each minute with no other
+  read. So a board with webhooks and no delivery still gets a successful read each minute while GitHub answers.
+- While no read succeeded since the start of the board, the 10 minutes count from the start. So the part of GitHub
+  works for the first 10 minutes after a start.
+- A board whose store holds no repository reads nothing from GitHub: before the end of the setup, or with no
+  installation. Its part of GitHub works at any time.
+- When the read of the store fails, the board cannot tell whether the store holds a repository, so the part of GitHub
+  judges by the time alone.
+- A rate limit that stops the reads makes the board read nothing until the reset: the stop at one half of the rate
+  limit in the local mode, the wait of the poll mode while one fifth of the limit or less is left, as
+  [The Wait Between Two Passes](#the-wait-between-two-passes) tells, or a used-up limit with webhooks. With no other
+  successful read, the part of GitHub fails 10 minutes after the newest successful read, also while calls are left. The health address does not tell a failed read apart from a
+  refusal of the rate limit. The note of failed reads on the pages tells them apart.
+- The part of GitHub judges all the reads of the board together. With a GitHub App of more than one installation,
+  a successful read of one installation makes it work, also while the reads of another installation fail. The counter
+  of failed reads of the metrics counts those failures.
+- After GitHub answers again, the next successful read, for example the read of the rate limit a minute later, makes
+  the answer 200 again.
+
+The body when both parts work:
+
+```
+store: ok
+github: ok
+```
+
+The body when no read succeeded in the last 10 minutes:
+
+```
+store: ok
+github: no read from GitHub succeeded in the last 10 minutes
+```
+
+The body when the read of the store fails:
+
+```
+store: the board cannot read its store
+github: ok
+```
+
+The body holds no text of an error. The health address writes no log line, because a probe comes every few seconds,
+and the jobs of the board already log each error of the store, as the read of the rate limit does in
+[The Note of Failed Reads](#the-note-of-failed-reads).
+
+### The Metrics Address
+
+`GET /metrics` answers 200 in the text format of Prometheus, version 0.0.4, with the content type
+`text/plain; version=0.0.4; charset=utf-8`. Each line of a number follows its `# HELP` and `# TYPE` lines:
+
+| Line | Type | Value |
+| --- | --- | --- |
+| `gh_pipeline_time_since_last_successful_read_seconds` | gauge | The whole seconds since the newest successful read from GitHub, or since the start of the board while no read succeeded. |
+| `gh_pipeline_failed_reads_total` | counter | The reads from GitHub that failed since the start of the board. |
+| `gh_pipeline_failed_webhook_deliveries_total` | counter | With a GitHub App, the requests to `/webhooks` after the end of the setup that the board did not answer with 202, since the start of the board. The local mode has no such line. |
+
+- A successful read and a failed read are those of [The Note of Failed Reads](#the-note-of-failed-reads). A failed
+  read is a read with no answer, also at the end of the timeout of the read, or a status of 500 or above. A failed
+  read counts also while a rate limit stops the reads and while the note shows. An answer of 401, 403, 429 or another
+  status from 400 to 499, a read that the board cancels, and a refusal of the rate limit add nothing.
+- A failed delivery is a request to `POST /webhooks` that gets 401 for no valid signature, 413 for a payload above
+  25 MB, 400 for a signed request with no delivery ID or no event, or 500 when the store cannot keep the delivery, as
+  [The Signature](#the-signature) tells. GitHub records each of these as a failed delivery. A request with no valid
+  signature counts also when GitHub did not send it, so a wrong webhook secret shows in the counter. A delivery that
+  gets 202, also one whose ID the store already holds, adds nothing.
+- A request before the end of the setup adds nothing, because GitHub sends the ping of the creation of the App before
+  the board has the webhook secret, as [The Signature](#the-signature) tells.
+- A delivery that never reaches the board, for example while the board is down or while GitHub cannot reach it, is not
+  a failed delivery of the metrics: only GitHub knows of it. A board with webhooks asks GitHub to send it again, as
+  [The Signature](#the-signature) tells. A delivery that the board keeps and the worker later skips is not a failed
+  delivery either.
+- The board keeps the numbers in its memory, so each counter starts at 0 at each start of the board.
+
+An answer of a board with a GitHub App:
+
+```
+# HELP gh_pipeline_time_since_last_successful_read_seconds The whole seconds since the newest successful read from GitHub, or since the start of the board while no read succeeded.
+# TYPE gh_pipeline_time_since_last_successful_read_seconds gauge
+gh_pipeline_time_since_last_successful_read_seconds 42
+# HELP gh_pipeline_failed_reads_total The reads from GitHub that failed since the start of the board.
+# TYPE gh_pipeline_failed_reads_total counter
+gh_pipeline_failed_reads_total 3
+# HELP gh_pipeline_failed_webhook_deliveries_total The requests to /webhooks after the end of the setup that the board did not answer with 202, since the start of the board.
+# TYPE gh_pipeline_failed_webhook_deliveries_total counter
+gh_pipeline_failed_webhook_deliveries_total 1
+```
+
+A scrape config of Prometheus for a board with a public address:
+
+```yaml
+scrape_configs:
+  - job_name: gh-pipeline
+    scheme: https
+    static_configs:
+      - targets: ["board.example.com"]
+```
+
+Prometheus reads `/metrics` when the config gives no `metrics_path`. For a board in the local mode, the target is the
+listen address, for example `127.0.0.1:8080`, with `scheme: http`.
+
+### What the Two Addresses Show
+
+- Both addresses need no sign-in, before and after the setup, so a tool of an operator reads them with no account.
+  Only the two exact paths are free of the sign-in, as [Sign In to the Board](#sign-in-to-the-board) tells.
+- Neither address shows a repository name, a token, a delivery ID or data of a commit. So a board with a public
+  address gives away nothing about its repositories: a reader learns only whether the board works and the numbers
+  above.
+- Neither address makes a call to GitHub. Each answer comes from the memory of the board, and the health address also
+  reads the repositories of the store. So a probe every few seconds uses no call of a rate limit, and a slow GitHub
+  does not make a probe wait.
+- In the local mode, both addresses answer only at the loopback address, as every path of the local mode does. A
+  request with another host gets 403.
+
+With a public address, a proxy in front of the board can keep the two addresses from the internet, and the tools of
+the operator then read the listen address of the board from the private network. For example, with Caddy:
+
+```
+board.example.com {
+	@operator path /health /metrics
+	respond @operator 404
+	reverse_proxy 127.0.0.1:8080
+}
+```

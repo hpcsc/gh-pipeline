@@ -291,24 +291,24 @@ mode gives no such line.
 line of the metrics counts, and that neither address needs a sign-in or gives away data of a repository.
 
 **Acceptance Criteria:**
-- [ ] A new section of `docs/server.md`, after "Old Runs and Deliveries", tells of the health address: its two parts,
+- [x] A new section of `docs/server.md`, after "Old Runs and Deliveries", tells of the health address: its two parts,
   `200` and `503`, the 10 minutes and from when they count, that the read of the rate limit after each minute with no
   other read counts as a successful read, that a board with no repository passes the part of GitHub, that a refusal of
   the rate limit (the stop at one half of the local mode, or a used-up limit with a GitHub App) makes it `503` after 10
   minutes with no successful read, and an example of each body.
-- [ ] The same section tells of the metrics: the text format of Prometheus, each line with its type and an example
+- [x] The same section tells of the metrics: the text format of Prometheus, each line with its type and an example
   answer, that a failed read and a failed delivery count as the choices above say, that a delivery that
   never reaches the board is not counted, that each counter starts at 0 at each start, and that the local mode has no
   line of failed deliveries. It gives an example of a scrape config of Prometheus.
-- [ ] The section says that both addresses need no sign-in, show no repository name, no token and no data of a commit,
+- [x] The section says that both addresses need no sign-in, show no repository name, no token and no data of a commit,
   and make no call to GitHub, and that a proxy in front of the board can keep them from the internet.
-- [ ] "Sign In to the Board" lists `/health` and `/metrics` among the paths with no sign-in, and "The Local Mode" names
+- [x] "Sign In to the Board" lists `/health` and `/metrics` among the paths with no sign-in, and "The Local Mode" names
   them among the paths of the local mode. A search of `docs/server.md` for "no sign-in", "every page" and "answer 404"
   finds no other list of paths that leaves them out.
-- [ ] `docs/design.md` gets a subsection after "The Note of Failed Reads" that tells how the two addresses read the
+- [x] `docs/design.md` gets a subsection after "The Note of Failed Reads" that tells how the two addresses read the
   record of the reads, the store and the receiver, and why they make no call to GitHub. Its "Security" says that
   `/health` and `/metrics` need no sign-in and what they show.
-- [ ] No sentence of the docs names a line of a rate limit at the metrics address.
+- [x] No sentence of the docs names a line of a rate limit at the metrics address.
 
 **Affected Files/Modules:**
 - `docs/server.md` — the new section, "Sign In to the Board", "The Local Mode"

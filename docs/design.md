@@ -495,6 +495,28 @@ sends an update to each open page of each repository, as the message of a proble
   no data, do not move the time of the data in the note. With a GitHub App, the job reads the rate limit of the
   installation of the first repository only, so a used-up limit of another installation shows no note.
 
+### The Health and the Metrics
+
+- `health` answers `GET /health` and `metrics` answers `GET /metrics`, in each mode. `Server` adds both routes in each
+  constructor, and with a GitHub App `needsSignIn` frees the two exact paths from the sign-in. In the local mode,
+  `ServeHTTP` refuses a host that is not a loopback host before any route, as for every path.
+- `health` reads the repositories of the store with `Store.Repositories`, and `Reads.TimeSinceLastSuccess`: the time since
+  the newest success of the record, or since the start of the board while no read succeeded. The part of GitHub works
+  when that time is 10 minutes or less, or when the store reads and holds no repository, because such a board reads
+  nothing. The store runs in WAL mode, so the read does not wait for a write.
+- `metrics` writes the text format of Prometheus 0.0.4 with no new module: `Reads.TimeSinceLastSuccess` in whole seconds,
+  `Reads.FailureCount`, the failures of the record since the start, and with a GitHub App the count of failed
+  deliveries of the `receiver`. The receiver counts each request after the end of the setup that it does not answer
+  with 202, with an atomic counter that the metrics read from another goroutine. The local mode has no receiver, so
+  its metrics have no line of failed deliveries.
+- The record counts a failure under the lock of its times. Neither number calls `changed`, so a read of the metrics or
+  of the health sends no update to a page.
+- Neither address makes a call to GitHub. A probe comes every few seconds, and a call at each probe would use the rate
+  limit, would be a read that moves the time that the health address judges, and would make the probe wait for GitHub.
+  So each answer comes from the memory of the board, and the health address also reads the store once.
+- The numbers stay in the memory of the board, as the times of the record do, so each counter starts at 0 at each
+  start.
+
 ## The Board
 
 The server makes the pages as HTML with `html/template`, and sends the updates as server-sent events. The pages share
@@ -584,7 +606,10 @@ runner, from `created_at` to `started_at`, and the run time, from `started_at` t
   delivery again.
 - The receiver refuses a webhook with no valid signature.
 - The private key and the webhook secret stay in a file with mode `0600`, not in the database.
-- With a GitHub App, every page needs a signed-in viewer who can read the repository.
+- With a GitHub App, every page needs a signed-in viewer who can read the repository. `/health` and `/metrics` need no
+  sign-in, before and after the setup, and only these two exact paths. They show whether the board works and the
+  numbers of its reads and its failed deliveries, with no repository name, no token, no delivery ID and no data of a
+  commit, and they make no call to GitHub.
 - In local mode, the token of the `gh` session can often also write. The server uses it only to read, and keeps it
   only in its memory: it writes it to no file, no page and no log line. It adds the token only to a request over
   https for the API of the host of the token, so a request that GitHub sends on to another host, or to http, carries
