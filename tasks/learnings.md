@@ -1441,3 +1441,10 @@
 - Observed: task 5 — check-the-health-of-the-board
 - Learning: connectionChecker records a refusal when the calls left reach the share that the board leaves unused: none left with webhooks, one fifth in the poll mode, one half in the local mode (the stop of RateLimitStop). The breakdown of operator-addresses named only the local mode and a used-up limit with a GitHub App as the refusals that make /health answer 503, and audit round 1 reproduced a 503 in the poll mode with 900 of 5000 calls left (medium, runtime).
 - Apply when: Planning, documenting or testing a rule of gh-pipeline that a refusal of the rate limit changes, such as the health address of US-029, the note of failed reads, or a docs sentence or a criterion that lists when the reads stop; name the share of each of the three modes
+
+## A test that a path of internal/server answers 403 at another host or needs a sign-in extends the path lists of TestServer
+- Type: convention
+- Recorded: 2026-12-02
+- Observed: task 2,3 — check-the-health-of-the-board
+- Learning: Server.ServeHTTP refuses a host that is not a loopback host in the local mode, and needsSignIn decides the sign-in, before any route, so a handler test of either rule fails for the reason of the Server test. TestServer holds both rules as path lists: the 403 test of the group host, and the pages of the group sign-in rule. Audit round 1 of operator-addresses raised the 403 tests of TestHealth and TestMetrics as copies of the host test (low, quality).
+- Apply when: Writing tests for a new path or handler of internal/server, such as a page, an address for an operator or a stream, that must answer 403 at a host that is not a loopback host in the local mode, or must need or skip the sign-in with a GitHub App
