@@ -80,7 +80,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Count the failed webhook deliveries at GET /metrics",
       "language": "Go",
       "testable": true,

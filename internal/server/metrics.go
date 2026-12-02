@@ -10,11 +10,12 @@ import (
 )
 
 type metrics struct {
-	reads *github.Reads
+	reads    *github.Reads
+	receiver *receiver
 }
 
-func newMetrics(reads *github.Reads) *metrics {
-	return &metrics{reads: reads}
+func newMetrics(reads *github.Reads, receiver *receiver) *metrics {
+	return &metrics{reads: reads, receiver: receiver}
 }
 
 func (m *metrics) answer(w http.ResponseWriter, _ *http.Request) {
@@ -25,6 +26,11 @@ func (m *metrics) answer(w http.ResponseWriter, _ *http.Request) {
 	m.write(w, "gh_pipeline_failed_reads_total", "counter",
 		"The reads from GitHub that failed since the start of the board.",
 		m.reads.FailureCount())
+	if m.receiver != nil {
+		m.write(w, "gh_pipeline_failed_webhook_deliveries_total", "counter",
+			"The requests to /webhooks after the end of the setup that the board did not answer with 202, since the start of the board.",
+			m.receiver.failedDeliveryCount())
+	}
 }
 
 func (m *metrics) write(w io.Writer, name, kind, help string, value int) {

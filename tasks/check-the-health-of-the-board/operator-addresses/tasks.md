@@ -253,13 +253,13 @@ answer with 202 adds one to `gh_pipeline_failed_webhook_deliveries_total`, which
 mode gives no such line.
 
 **Acceptance Criteria:**
-- [ ] Each of these requests after the end of the setup adds one: no valid signature (401), a payload above 25 MB
+- [x] Each of these requests after the end of the setup adds one: no valid signature (401), a payload above 25 MB
   (413), a signed request with no delivery ID or no event (400), and a delivery that the store cannot keep (500).
-- [ ] A delivery that gets 202, also one whose ID the store already holds, adds nothing.
-- [ ] A request before the end of the setup adds nothing.
-- [ ] The line is a counter with its `# HELP` and `# TYPE` lines, 0 after a start, with webhooks and in the poll mode.
+- [x] A delivery that gets 202, also one whose ID the store already holds, adds nothing.
+- [x] A request before the end of the setup adds nothing.
+- [x] The line is a counter with its `# HELP` and `# TYPE` lines, 0 after a start, with webhooks and in the poll mode.
   The metrics of the local mode have no line of failed deliveries.
-- [ ] The line holds no delivery ID, and the read of the metrics makes no call to GitHub.
+- [x] The line holds no delivery ID, and the read of the metrics makes no call to GitHub.
 
 **Affected Files/Modules:**
 - `internal/server/receiver.go` — the count of failed deliveries, and the method that gives it

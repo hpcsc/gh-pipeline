@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
@@ -13,10 +14,11 @@ import (
 const gitHubMaxPayload = 25 << 20
 
 type receiver struct {
-	setup  *setup
-	store  *store.Store
-	worker *worker
-	log    *slog.Logger
+	setup            *setup
+	store            *store.Store
+	worker           *worker
+	log              *slog.Logger
+	failedDeliveries atomic.Int64
 }
 
 func newReceiver(setup *setup, store *store.Store, worker *worker, log *slog.Logger) *receiver {
@@ -35,18 +37,24 @@ func (rc *receiver) receive(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, gitHubMaxPayload)
 	delivery, err := github.ReadDelivery(r, app.WebhookSecret)
 	if err != nil {
+		rc.failedDeliveries.Add(1)
 		rc.log.Warn("the board refuses a request to /webhooks", "error", err)
 		rc.refuse(w, err)
 		return
 	}
 
 	if err := rc.store.KeepDelivery(r.Context(), delivery, receivedAt); err != nil {
+		rc.failedDeliveries.Add(1)
 		rc.log.Error("the board cannot keep a delivery", "error", err)
 		http.Error(w, "The server cannot keep the delivery.", http.StatusInternalServerError)
 		return
 	}
 	rc.worker.signal()
 	w.WriteHeader(http.StatusAccepted)
+}
+
+func (rc *receiver) failedDeliveryCount() int {
+	return int(rc.failedDeliveries.Load())
 }
 
 func (rc *receiver) refuse(w http.ResponseWriter, err error) {

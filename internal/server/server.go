@@ -156,7 +156,6 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	backfiller := newBackfiller(config, setup.ended, newClients(recordingConfig, setup, backfillCallTimeout), s.store, s.updates)
 	s.handleViews(s.signIns, publicAddress, "github.com", setup.installAddress, backfiller, reads.Problem)
 	s.routes.HandleFunc(healthRoute, newHealth(s.store, reads).answer)
-	s.routes.HandleFunc(metricsRoute, newMetrics(reads).answer)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
 	s.routes.HandleFunc("POST /setup/{value}", setup.sendManifest)
@@ -181,7 +180,9 @@ func newWithGitHubApp(config Config) (*Server, error) {
 		loops = append(loops, schedule.New(redeliveryEvery, newRedeliverer(config, setup, s.store).redeliverFailed))
 	}
 	worker := newWorker(recordingConfig, setup, s.store, backfiller, s.updates)
-	s.routes.HandleFunc("POST /webhooks", newReceiver(setup, s.store, worker, config.Log).receive)
+	receiver := newReceiver(setup, s.store, worker, config.Log)
+	s.routes.HandleFunc("POST /webhooks", receiver.receive)
+	s.routes.HandleFunc(metricsRoute, newMetrics(reads, receiver).answer)
 	s.jobs = []func(context.Context){worker.run, backfiller.run}
 	for _, loop := range loops {
 		s.jobs = append(s.jobs, loop.Run)
@@ -223,7 +224,7 @@ func newInLocalMode(config Config) (*Server, error) {
 	backfiller = newBackfiller(config, alwaysReady, newSessionClients(recordingConfig, session, rateLimitStop, backfillCallTimeout), s.store, s.updates)
 	s.handleViews(viewer, &url.URL{Path: "/"}, config.Host, nil, backfiller, reads.Problem)
 	s.routes.HandleFunc(healthRoute, newHealth(s.store, reads).answer)
-	s.routes.HandleFunc(metricsRoute, newMetrics(reads).answer)
+	s.routes.HandleFunc(metricsRoute, newMetrics(reads, nil).answer)
 	clients := newSessionClients(recordingConfig, session, rateLimitStop, gitHubCallTimeout)
 	poller := poll.NewRepositoryPoller(config.Log, alwaysReady, s.store, clients, newKeeper(config, clients, s.store, backfiller, s.updates), unusedShareOfTheLocalMode)
 	s.jobs = []func(context.Context){

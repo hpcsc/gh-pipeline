@@ -5,17 +5,20 @@ package server_test
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/server"
 	"github.com/stretchr/testify/require"
 )
 
 func TestMetrics(t *testing.T) {
 	t.Run("answer", func(t *testing.T) {
-		t.Run("the answer is 200 with the content type of the text format of Prometheus 0.0.4, and each line of a number follows its HELP and TYPE lines", func(t *testing.T) {
+		t.Run("the answer is 200 with the content type of the text format of Prometheus 0.0.4, each line of a number follows its HELP and TYPE lines, and the local mode gives no line of failed deliveries", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				board := localBoardOfLogin(t, t.TempDir(), gitHubOfLocalPayments(), &ghLogin{token: tokenOfTheSession}, io.Discard)
 				time.Sleep(42 * time.Second)
@@ -80,6 +83,101 @@ gh_pipeline_failed_reads_total 0
 
 				require.Equal(t, []string{"0", "3"}, []string{atStart, metricOf(t, get(board, "/metrics").Body.String(), "gh_pipeline_failed_reads_total")})
 			})
+		})
+	})
+
+	t.Run("failed deliveries", func(t *testing.T) {
+		const failedDeliveries = "gh_pipeline_failed_webhook_deliveries_total"
+		const anotherSecret = "5e1f0c7a9b3d2e4f6a8c0b1d3e5f7a9c2b4d6e8f"
+
+		for _, request := range []struct {
+			name string
+			code int
+			post func(t *testing.T, board *server.Server) *httptest.ResponseRecorder
+		}{
+			{name: "a request with no valid signature", code: http.StatusUnauthorized, post: func(t *testing.T, board *server.Server) *httptest.ResponseRecorder {
+				return postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "ping", pingPayload, signedWith(anotherSecret, pingPayload))
+			}},
+			{name: "a payload above 25 MB", code: http.StatusRequestEntityTooLarge, post: func(t *testing.T, board *server.Server) *httptest.ResponseRecorder {
+				payload := `{"zen":"` + strings.Repeat("a", 25<<20+1-len(`{"zen":""}`)) + `"}`
+				return postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "ping", payload, signedWith(webhookSecretOfTheApp, payload))
+			}},
+			{name: "a signed request with no delivery ID", code: http.StatusBadRequest, post: func(t *testing.T, board *server.Server) *httptest.ResponseRecorder {
+				return postDelivery(board, "", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload))
+			}},
+			{name: "a signed request with no event", code: http.StatusBadRequest, post: func(t *testing.T, board *server.Server) *httptest.ResponseRecorder {
+				return postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload))
+			}},
+			{name: "a delivery that the store cannot keep", code: http.StatusInternalServerError, post: func(t *testing.T, board *server.Server) *httptest.ResponseRecorder {
+				require.NoError(t, board.Close())
+				return postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload))
+			}},
+		} {
+			t.Run("after the setup, "+request.name+" adds one to the counter", func(t *testing.T) {
+				board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+
+				response := request.post(t, board)
+
+				require.Equal(t, request.code, response.Code)
+				require.Equal(t, "1", metricOf(t, get(board, "/metrics").Body.String(), failedDeliveries))
+			})
+		}
+
+		t.Run("each failed delivery adds one", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+
+			postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "ping", pingPayload, signedWith(anotherSecret, pingPayload))
+			postDelivery(board, "", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload))
+
+			require.Equal(t, "2", metricOf(t, get(board, "/metrics").Body.String(), failedDeliveries))
+		})
+
+		t.Run("a delivery that gets 202, also one whose ID the store already holds, adds nothing", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+
+			first := postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload))
+			again := postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload))
+
+			require.Equal(t, []int{http.StatusAccepted, http.StatusAccepted}, []int{first.Code, again.Code})
+			require.Equal(t, "0", metricOf(t, get(board, "/metrics").Body.String(), failedDeliveries))
+		})
+
+		t.Run("a request before the end of the setup adds nothing", func(t *testing.T) {
+			board, err := newBoard(t, config(t.TempDir(), "https://board.example.com"))
+			require.NoError(t, err)
+
+			response := postDelivery(board, "72d3162e-cc78-11e3-81ab-4c9367dc0958", "ping", pingPayload, signedWith(webhookSecretOfTheApp, pingPayload))
+
+			require.Equal(t, http.StatusUnauthorized, response.Code)
+			require.Equal(t, "0", metricOf(t, get(board, "/metrics").Body.String(), failedDeliveries))
+		})
+
+		for name, board := range map[string]func(t *testing.T) *server.Server{
+			"with webhooks": func(t *testing.T) *server.Server {
+				return boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+			},
+			"in the poll mode": func(t *testing.T) *server.Server {
+				return pollingBoard(t, t.TempDir(), newFakeGitHub().httpClient(), io.Discard)
+			},
+		} {
+			t.Run(name+", the answer gives the counter after its HELP and TYPE lines, 0 after a start", func(t *testing.T) {
+				body := get(board(t), "/metrics").Body.String()
+
+				require.Contains(t, body, `# HELP gh_pipeline_failed_webhook_deliveries_total The requests to /webhooks after the end of the setup that the board did not answer with 202, since the start of the board.
+# TYPE gh_pipeline_failed_webhook_deliveries_total counter
+gh_pipeline_failed_webhook_deliveries_total 0
+`)
+			})
+		}
+
+		t.Run("the line holds no delivery ID", func(t *testing.T) {
+			board := boardAfterSetupWith(t, t.TempDir(), newFakeGitHub(), io.Discard)
+			postDelivery(board, "9a1c2f40-cb5e-11f0-8d3a-6f1e2b7c4d10", "ping", pingPayload, signedWith(anotherSecret, pingPayload))
+
+			body := get(board, "/metrics").Body.String()
+
+			require.NotContains(t, body, "9a1c2f40-cb5e-11f0-8d3a-6f1e2b7c4d10")
+			require.Equal(t, "1", metricOf(t, body, failedDeliveries))
 		})
 	})
 
