@@ -26,7 +26,7 @@
   <th scope="row">{{.Name}}</th>
   {{with .Live}}<td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a>{{with .Subject}}<span class="subject">{{.}}</span>{{end}}</td>
   <td class="when"><time datetime="{{.DeployedAt.Datetime}}">{{.DeployedAt.Text}}</time></td>
-  <td><span class="branch">{{.Ref}}</span>{{if .Behind}} <span class="chip {{if .UpToDate}}live{{else}}warn{{end}}">{{.Behind}}</span>{{end}}</td>{{else}}<td class="none">No successful deploy found</td>
+  <td><span class="branch">{{.Ref}}</span>{{if .BehindAddress}} <a class="chip warn" href="{{.BehindAddress}}">{{.Behind}}</a>{{else if .Behind}} <span class="chip {{if .UpToDate}}live{{else}}warn{{end}}">{{.Behind}}</span>{{end}}</td>{{else}}<td class="none">No successful deploy found</td>
   <td class="none">–</td>
   <td class="none">–</td>{{end}}
   <td class="newer-deploy">{{with .Newer}}<span class="chip {{if .Failed}}bad{{else}}warn{{end}}">{{if .Failed}}Failed{{else}}In progress{{end}}</span> <a class="sha" href="{{.Address}}">{{.ShortSHA}}</a>{{else}}<span class="none">–</span>{{end}}</td>
@@ -34,6 +34,17 @@
 {{end}}</tbody>
 </table></div>
 {{else}}<p class="card">The board holds no deployment of this repository.</p>
+{{end}}{{with .CommitsBehind}}<div id="commits-behind" class="environments">
+{{if .Message}}<p class="card">{{.Message}} <a href="{{$.EnvironmentsAddress}}">Close the list</a></p>
+{{else}}<h3>{{.RowName}}: {{.List.Count}} {{if eq .List.Count 1}}commit{{else}}commits{{end}} behind <span class="branch">{{.Branch}}</span></h3>
+<p><a href="{{$.EnvironmentsAddress}}">Close the list</a></p>
+<div class="table-box"><table class="envs">
+<thead><tr><th scope="col">Commit</th><th scope="col">Subject</th><th scope="col">Author</th></tr></thead>
+<tbody>
+{{range .List.Commits}}<tr><td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a></td><td>{{.Subject}}</td><td>{{.Author}}</td></tr>
+{{end}}</tbody>
+</table></div>
+{{end}}</div>
 {{end}}</section>
 </div>
 {{end}}</main>

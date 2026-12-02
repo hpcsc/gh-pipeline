@@ -228,24 +228,24 @@ commit, and to the commit on GitHub when it does not. The updates keep the list 
 that the store holds for the live deployment of the row.
 
 **Acceptance Criteria:**
-- [ ] The count "1 commit behind" and "N commits behind" of a row is a link to the environments page with a query value
+- [x] The count "1 commit behind" and "N commits behind" of a row is a link to the environments page with a query value
   that names the row by the name that the page shows for it; "Up to date" and "Not on the branch" are not links.
-- [ ] The page whose address names a row with N commits behind shows the newest commits behind of its live deployment
+- [x] The page whose address names a row with N commits behind shows the newest commits behind of its live deployment
   newest first, each with its short SHA, its subject and its author, under a heading that names the row, its branch and
   the count, and a link to the page with no list.
-- [ ] The short SHA of a commit that the store holds links to the page of that commit on the board; the short SHA of a
+- [x] The short SHA of a commit that the store holds links to the page of that commit on the board; the short SHA of a
   commit that the store does not hold links to the commit on github.com, and in the local mode to the commit on the
   host of GitHub that the pages get.
-- [ ] A row of matrix values has its own list, and the address of its list names the environment and the matrix values
+- [x] A row of matrix values has its own list, and the address of its list names the environment and the matrix values
   as the row does.
-- [ ] The address that the updates fetch keeps the query value, so an update shows the list that the store holds after
+- [x] The address that the updates fetch keeps the query value, so an update shows the list that the store holds after
   a push to the branch, and the list of the new live commit of the row after the board read its count.
-- [ ] An address that names a row with no list says that the board holds no list of commits behind for it and names the
+- [x] An address that names a row with no list says that the board holds no list of commits behind for it and names the
   row: no row of that name, no live deployment, a ref that is not a branch, a count not read, or not on the branch. A
   row that is up to date says that it has each commit of its branch.
-- [ ] A store that cannot read the newest commits behind shows a message, answers 500, and writes the error to the log
+- [x] A store that cannot read the newest commits behind shows a message, answers 500, and writes the error to the log
   with the repository, as a store that cannot read the deployments does.
-- [ ] One type of `internal/view` holds the rows that the address of the environments page chooses, and gives the
+- [x] One type of `internal/view` holds the rows that the address of the environments page chooses, and gives the
   address that opens the list of a row and the address with no list.
 
 **Affected Files/Modules:**

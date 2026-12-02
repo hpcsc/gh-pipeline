@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -49,6 +50,7 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		ShownPath           string
 		Message             string
 		Environments        []environmentRow
+		CommitsBehind       *shownCommitsBehind
 	}{
 		Viewer:      v.viewers.HeaderOf(r),
 		ReadProblem: newShownReadProblem(v.config.ReadProblem),
@@ -74,32 +76,41 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	}
 	data.FullName = repository.FullName()
 	data.CommitsAddress = v.commitsView.addressOf(repository)
-	data.EnvironmentsAddress = v.commitsView.addressOf(repository, "environments")
+	chosen := chosenRows{pageAddress: v.commitsView.addressOf(repository, "environments"), listedRowName: r.URL.Query().Get("behind")}
+	data.EnvironmentsAddress = chosen.addressWithNoList()
 
-	rows, err := v.rowsOf(r.Context(), repository)
+	deployments, err := v.store.Deployments(r.Context(), repository.ID)
+	environments := pipeline.Environments(deployments)
+	var rows []environmentRow
+	if err == nil {
+		rows, err = v.rowsOf(r.Context(), repository, environments, chosen)
+	}
 	if err != nil {
 		v.config.Log.Error("the board cannot read the deployments of a repository", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the deployments of this repository from its store."
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
+	commitsBehind, err := v.commitsBehindOf(r.Context(), repository, environments, chosen)
+	if err != nil {
+		v.config.Log.Error("the board cannot read the newest commits behind of a repository", "repository", repository.FullName(), "error", err)
+		data.Message = "The board cannot read the commits behind of this environment from its store."
+		v.render(w, http.StatusInternalServerError, data)
+		return
+	}
 	data.FollowPath = v.commitsView.pathOf(repository, "updates")
-	data.ShownPath = v.commitsView.pathOf(repository, "environments")
+	data.ShownPath = v.commitsView.pathOf(repository, "environments") + chosen.query()
 	data.Environments = rows
+	data.CommitsBehind = commitsBehind
 	v.render(w, http.StatusOK, data)
 }
 
-func (v *environmentsView) rowsOf(ctx context.Context, repository github.Repository) ([]environmentRow, error) {
-	deployments, err := v.store.Deployments(ctx, repository.ID)
-	if err != nil {
-		return nil, err
-	}
-
+func (v *environmentsView) rowsOf(ctx context.Context, repository github.Repository, environments []pipeline.Environment, chosen chosenRows) ([]environmentRow, error) {
 	var rows []environmentRow
-	for _, environment := range pipeline.Environments(deployments) {
+	for _, environment := range environments {
 		row := environmentRow{Name: environment.NameWithMatrixValues()}
 		if live := environment.Live; live != nil {
-			address, err := v.addressOfDeployedCommit(ctx, repository, live.SHA)
+			address, err := v.addressOfCommit(ctx, repository, live.SHA)
 			if err != nil {
 				return nil, err
 			}
@@ -107,10 +118,13 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 			if behind, found := live.CommitsBehindBranch(); found {
 				row.Live.Behind = v.wordsOf(behind)
 				row.Live.UpToDate = behind.UpToDate()
+				if behind.OnBranch && !behind.UpToDate() {
+					row.Live.BehindAddress = chosen.behindAddressOf(row.Name)
+				}
 			}
 		}
 		if newer := environment.Newer; newer != nil {
-			address, err := v.addressOfDeployedCommit(ctx, repository, newer.SHA)
+			address, err := v.addressOfCommit(ctx, repository, newer.SHA)
 			if err != nil {
 				return nil, err
 			}
@@ -122,7 +136,48 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 	return rows, nil
 }
 
-func (v *environmentsView) addressOfDeployedCommit(ctx context.Context, repository github.Repository, sha string) (string, error) {
+func (v *environmentsView) commitsBehindOf(ctx context.Context, repository github.Repository, environments []pipeline.Environment, chosen chosenRows) (*shownCommitsBehind, error) {
+	if !chosen.namesBehind() {
+		return nil, nil
+	}
+
+	shown := &shownCommitsBehind{RowName: chosen.listedRowName}
+	noList := fmt.Sprintf("The board holds no list of commits behind for %s.", chosen.listedRowName)
+	named := slices.IndexFunc(environments, func(environment pipeline.Environment) bool {
+		return environment.NameWithMatrixValues() == chosen.listedRowName
+	})
+	if named < 0 || environments[named].Live == nil {
+		shown.Message = noList
+		return shown, nil
+	}
+	live := environments[named].Live
+	behind, found := live.CommitsBehindBranch()
+	switch {
+	case !found, !behind.OnBranch:
+		shown.Message = noList
+		return shown, nil
+	case behind.UpToDate():
+		shown.Message = fmt.Sprintf("%s has each commit of %s.", chosen.listedRowName, live.Ref)
+		return shown, nil
+	}
+
+	newest, err := v.store.NewestCommitsBehind(ctx, repository.ID, live.ID)
+	if err != nil {
+		return nil, err
+	}
+	shown.Branch = live.Ref
+	shown.List.Count = behind.Count
+	for _, commit := range newest {
+		address, err := v.addressOfCommit(ctx, repository, commit.SHA)
+		if err != nil {
+			return nil, err
+		}
+		shown.List.Commits = append(shown.List.Commits, shownCommit{ShortSHA: commit.ShortSHA(), Address: address, Subject: commit.Subject, Author: commit.Author})
+	}
+	return shown, nil
+}
+
+func (v *environmentsView) addressOfCommit(ctx context.Context, repository github.Repository, sha string) (string, error) {
 	_, held, err := v.store.Commit(ctx, repository.ID, sha)
 	if err != nil {
 		return "", err
@@ -160,17 +215,37 @@ type environmentRow struct {
 }
 
 type shownLiveCommit struct {
-	ShortSHA   string
-	Subject    string
-	Address    string
-	DeployedAt shownTime
-	Ref        string
-	Behind     string
-	UpToDate   bool
+	ShortSHA      string
+	Subject       string
+	Address       string
+	DeployedAt    shownTime
+	Ref           string
+	Behind        string
+	UpToDate      bool
+	BehindAddress string
 }
 
 type shownNewerDeployment struct {
 	ShortSHA string
 	Address  string
 	Failed   bool
+}
+
+type shownCommitsBehind struct {
+	RowName string
+	Branch  string
+	Message string
+	List    shownCommitList
+}
+
+type shownCommitList struct {
+	Count   int
+	Commits []shownCommit
+}
+
+type shownCommit struct {
+	ShortSHA string
+	Address  string
+	Subject  string
+	Author   string
 }

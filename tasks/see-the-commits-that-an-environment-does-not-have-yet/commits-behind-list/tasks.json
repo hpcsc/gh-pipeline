@@ -61,7 +61,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Open the list of the commits behind of a row from its count",
       "language": "Go",
       "testable": true,
