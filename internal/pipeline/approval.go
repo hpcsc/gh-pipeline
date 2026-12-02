@@ -20,6 +20,6 @@ type Approval struct {
 	Review      *Review
 }
 
-func (a Approval) environmentKey() string {
+func (a Approval) EnvironmentKey() string {
 	return Environment{Name: a.Environment}.nameKey()
 }

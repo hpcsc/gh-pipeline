@@ -144,21 +144,21 @@ reviewers, the reviews of the run, and the time of each review from the statuses
 It gives one approval for each environment that the pending list or a review names.
 
 **Acceptance Criteria:**
-- [ ] Each environment of the pending list gives an approval with its reviewers in the order of GitHub: a reviewer of
+- [x] Each environment of the pending list gives an approval with its reviewers in the order of GitHub: a reviewer of
   type `User` by its login, and a reviewer of type `Team` by its name, marked as a team. An environment with no reviewer
   gives an approval with no reviewer, and an empty list gives no approval.
-- [ ] Each review gives each environment that it names its review: approved for the state `approved` and rejected for
+- [x] Each review gives each environment that it names its review: approved for the state `approved` and rejected for
   `rejected`, the login of its user, and its comment, empty when GitHub gives none. An environment that two reviews name
   takes the review that GitHub lists first. An environment that the pending list names takes no review, also when an
   earlier review of the run names it.
-- [ ] The time of a review is the creation time of the first status after the last `waiting` status of the deployment
+- [x] The time of a review is the creation time of the first status after the last `waiting` status of the deployment
   of its environment on the commit of the run whose statuses name a job of that run, by the path rule of `jobIDOf`. An
   environment with no such deployment, or whose deployment has no status after `waiting`, gives its review no time.
-- [ ] At most 10 environments get the time of their review in one read, in the order of the reviews; the review of any
+- [x] At most 10 environments get the time of their review in one read, in the order of the reviews; the review of any
   other environment has no time.
-- [ ] A refusal of any of these reads gives the error that `explain` gives: a rate limit as a `RateLimitRefusal`, 401 as
+- [x] A refusal of any of these reads gives the error that `explain` gives: a rate limit as a `RateLimitRefusal`, 401 as
   `ErrTokenRefused`, 403 as `ErrForbidden`, and 404 as `ErrNotFound`.
-- [ ] A run with no pending environment and no review gives no approval, at a cost of 2 calls.
+- [x] A run with no pending environment and no review gives no approval, at a cost of 2 calls.
 
 **Affected Files/Modules:**
 - `internal/github/client.go` — the read of the approvals of a run, with the reviews through a request of the client

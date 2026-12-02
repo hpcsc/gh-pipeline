@@ -141,7 +141,7 @@ func (r Run) JobURL(job Job) string {
 func (r Run) ApprovalOf(job Job) (Approval, bool) {
 	environmentKey := Environment{Name: job.Environment}.nameKey()
 	for _, approval := range r.Approvals {
-		if approval.environmentKey() == environmentKey {
+		if approval.EnvironmentKey() == environmentKey {
 			return approval, true
 		}
 	}

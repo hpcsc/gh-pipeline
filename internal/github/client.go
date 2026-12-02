@@ -21,6 +21,7 @@ const (
 	maxReusableWorkflows = 20
 	maxFilteredRuns      = 1000
 	maxCallsAtOnce       = 8
+	maxReviewTimes       = 10
 )
 
 var (
@@ -639,6 +640,96 @@ func (c *Client) DeploymentStatusIfChanged(ctx context.Context, deployment pipel
 	return deploymentWithStatus(deployment, newestFirst[0]), true, response.Header.Get("ETag"), nil
 }
 
+func (c *Client) Approvals(ctx context.Context, runID int64, sha string) ([]pipeline.Approval, error) {
+	var pending []*gogithub.PendingDeployment
+	var reviews []struct {
+		State   string `json:"state"`
+		Comment string `json:"comment"`
+		User    struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		Environments []struct {
+			Name string `json:"name"`
+		} `json:"environments"`
+	}
+	reads, readsCtx := errgroup.WithContext(ctx)
+	reads.Go(func() error {
+		var err error
+		pending, _, err = c.rest.Actions.GetPendingDeployments(readsCtx, c.owner, c.name, runID)
+		if err != nil {
+			return c.explain(err)
+		}
+		return nil
+	})
+	reads.Go(func() error {
+		_, err := c.getIfChanged(readsCtx, fmt.Sprintf("repos/%v/%v/actions/runs/%d/approvals", c.owner, c.name, runID), "", &reviews)
+		return err
+	})
+	if err := reads.Wait(); err != nil {
+		return nil, err
+	}
+
+	var approvals []pipeline.Approval
+	named := map[string]bool{}
+	for _, deployment := range pending {
+		approval := pipelineApproval(deployment)
+		named[approval.EnvironmentKey()] = true
+		approvals = append(approvals, approval)
+	}
+	var reviewed []pipeline.Approval
+	for _, review := range reviews {
+		for _, environment := range review.Environments {
+			approval := pipeline.Approval{
+				Environment: environment.Name,
+				Review:      &pipeline.Review{Approved: review.State == "approved", ReviewedBy: review.User.Login, Comment: review.Comment},
+			}
+			if named[approval.EnvironmentKey()] {
+				continue
+			}
+			named[approval.EnvironmentKey()] = true
+			reviewed = append(reviewed, approval)
+		}
+	}
+
+	timeCalls, timeCtx := errgroup.WithContext(ctx)
+	timeCalls.SetLimit(maxCallsAtOnce)
+	for _, approval := range reviewed[:min(len(reviewed), maxReviewTimes)] {
+		timeCalls.Go(func() error {
+			var err error
+			approval.Review.ReviewedAt, err = c.reviewTime(timeCtx, runID, sha, approval.Environment)
+			return err
+		})
+	}
+	if err := timeCalls.Wait(); err != nil {
+		return nil, err
+	}
+
+	return append(approvals, reviewed...), nil
+}
+
+func (c *Client) reviewTime(ctx context.Context, runID int64, sha, environment string) (time.Time, error) {
+	onlyTheNewest := &gogithub.DeploymentsListOptions{SHA: sha, Environment: environment, ListOptions: gogithub.ListOptions{PerPage: 1}}
+	newest, _, err := c.rest.Repositories.ListDeployments(ctx, c.owner, c.name, onlyTheNewest)
+	if err != nil {
+		return time.Time{}, c.explain(err)
+	}
+	if len(newest) == 0 {
+		return time.Time{}, nil
+	}
+
+	newestFirst, _, err := c.rest.Repositories.ListDeploymentStatuses(ctx, c.owner, c.name, newest[0].GetID(), &gogithub.ListOptions{PerPage: 100})
+	if err != nil {
+		return time.Time{}, c.explain(err)
+	}
+	ofTheRun := slices.ContainsFunc(newestFirst, func(status *gogithub.DeploymentStatus) bool { return namesJobOfRun(status, runID) })
+	// GitHub gives a review no time, and the deployment of the waiting job gets its next status when the wait ends
+	lastWaiting := slices.IndexFunc(newestFirst, func(status *gogithub.DeploymentStatus) bool { return status.GetState() == "waiting" })
+	if !ofTheRun || lastWaiting < 1 {
+		return time.Time{}, nil
+	}
+	return newestFirst[lastWaiting-1].GetCreatedAt().Time, nil
+}
+
 func (c *Client) RateLimit(ctx context.Context) (RateLimit, error) {
 	limits, _, err := c.rest.RateLimit.Get(ctx)
 	if err != nil {
@@ -887,6 +978,19 @@ func pipelineDeployment(deployment *gogithub.Deployment) pipeline.Deployment {
 	}
 }
 
+func pipelineApproval(pending *gogithub.PendingDeployment) pipeline.Approval {
+	approval := pipeline.Approval{Environment: pending.GetEnvironment().GetName()}
+	for _, required := range pending.Reviewers {
+		if team, ok := required.Reviewer.(*gogithub.Team); ok {
+			approval.Reviewers = append(approval.Reviewers, pipeline.Reviewer{Name: team.GetName(), Team: true})
+			continue
+		}
+		user, _ := required.Reviewer.(*gogithub.User)
+		approval.Reviewers = append(approval.Reviewers, pipeline.Reviewer{Name: user.GetLogin()})
+	}
+	return approval
+}
+
 func deploymentWithStatus(deployment pipeline.Deployment, status *gogithub.DeploymentStatus) pipeline.Deployment {
 	deployment.Status = status.GetState()
 	deployment.StatusID = status.GetID()
@@ -895,26 +999,35 @@ func deploymentWithStatus(deployment pipeline.Deployment, status *gogithub.Deplo
 	return deployment
 }
 
-var jobPath = regexp.MustCompile(`^/[^/]+/[^/]+/actions/runs/[0-9]+/job/([0-9]+)$`)
+var jobPath = regexp.MustCompile(`^/[^/]+/[^/]+/actions/runs/([0-9]+)/job/([0-9]+)$`)
 
 func jobIDOf(status *gogithub.DeploymentStatus) int64 {
+	match := jobPathOf(status)
+	if match == nil {
+		return 0
+	}
+	jobID, err := strconv.ParseInt(match[2], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return jobID
+}
+
+func namesJobOfRun(status *gogithub.DeploymentStatus, runID int64) bool {
+	match := jobPathOf(status)
+	return match != nil && match[1] == strconv.FormatInt(runID, 10)
+}
+
+func jobPathOf(status *gogithub.DeploymentStatus) []string {
 	address := status.GetLogURL()
 	if address == "" {
 		address = status.GetTargetURL()
 	}
 	parsed, err := url.Parse(address)
 	if err != nil {
-		return 0
+		return nil
 	}
-	match := jobPath.FindStringSubmatch(parsed.Path)
-	if match == nil {
-		return 0
-	}
-	jobID, err := strconv.ParseInt(match[1], 10, 64)
-	if err != nil {
-		return 0
-	}
-	return jobID
+	return jobPath.FindStringSubmatch(parsed.Path)
 }
 
 func apiURLOf(host string) *url.URL {

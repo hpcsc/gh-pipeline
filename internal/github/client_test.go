@@ -3022,6 +3022,336 @@ func TestClient(t *testing.T) {
 		}
 	})
 
+	t.Run("approvals", func(t *testing.T) {
+		const sha = "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d"
+		pendingURL := "https://api.github.com/repos/octo-org/payments/actions/runs/30433650/pending_deployments"
+		reviewsURL := "https://api.github.com/repos/octo-org/payments/actions/runs/30433650/approvals"
+		deploymentsOf := func(environment string) string {
+			return "https://api.github.com/repos/octo-org/payments/deployments?environment=" + url.QueryEscape(environment) + "&per_page=1&sha=" + sha
+		}
+		statusesOf := func(deploymentID int) string {
+			return fmt.Sprintf("https://api.github.com/repos/octo-org/payments/deployments/%d/statuses?per_page=100", deploymentID)
+		}
+		status := func(state, createdAt string, runID, jobID int) map[string]any {
+			return map[string]any{
+				"state": state, "created_at": createdAt,
+				"log_url": fmt.Sprintf("https://github.com/octo-org/payments/actions/runs/%d/job/%d", runID, jobID),
+			}
+		}
+		review := func(state, login string, comment any, environments ...string) map[string]any {
+			var named []map[string]any
+			for _, environment := range environments {
+				named = append(named, map[string]any{"id": 161088068, "name": environment})
+			}
+			return map[string]any{"state": state, "comment": comment, "user": map[string]any{"login": login, "id": 583231}, "environments": named}
+		}
+		approvalsWith := func(t *testing.T, gitHub *fakeGitHub) ([]pipeline.Approval, *github.Client, error) {
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+			approvals, err := client.Approvals(context.Background(), 30433650, sha)
+			return approvals, client, err
+		}
+
+		t.Run("each environment of the pending list gives an approval with its reviewers in the order of GitHub, a person by login and a team by name, and an environment with no reviewer gives an approval with no reviewer", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answerJSON(pendingURL, []map[string]any{
+					{
+						"environment": map[string]any{"id": 161088068, "name": "production"}, "wait_timer": 0, "current_user_can_approve": false,
+						"reviewers": []map[string]any{
+							{"type": "User", "reviewer": map[string]any{"login": "hubot", "id": 583232}},
+							{"type": "Team", "reviewer": map[string]any{"id": 2214, "name": "Release Managers", "slug": "release-managers"}},
+							{"type": "User", "reviewer": map[string]any{"login": "octocat", "id": 583231}},
+						},
+					},
+					{"environment": map[string]any{"id": 161088069, "name": "staging"}, "wait_timer": 0, "reviewers": []map[string]any{}},
+				}, nil).
+				answerJSON(reviewsURL, []map[string]any{}, nil)
+
+			approvals, _, err := approvalsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Approval{
+				{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "hubot"}, {Name: "Release Managers", Team: true}, {Name: "octocat"}}},
+				{Environment: "staging"},
+			}, approvals)
+		})
+
+		t.Run("a run with no pending environment and no review gives no approval, at a cost of 2 calls", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(pendingURL, []map[string]any{}, nil).answerJSON(reviewsURL, []map[string]any{}, nil)
+
+			approvals, client, err := approvalsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Empty(t, approvals)
+			require.Equal(t, 2, client.CallsCountedSoFar())
+		})
+
+		t.Run("each review gives each environment that it names its review, approved or rejected, with the login of its user, its comment, empty when GitHub gives none, and the time of the first status after waiting of the deployment of the environment", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answerJSON(pendingURL, []map[string]any{}, nil).
+				answerJSON(reviewsURL, []map[string]any{
+					review("approved", "octocat", "Ship it", "production", "production-eu"),
+					review("rejected", "hubot", nil, "staging"),
+				}, nil).
+				answerJSON(deploymentsOf("production"), []map[string]any{{"id": 1803, "environment": "production", "sha": sha}}, nil).
+				answerJSON(statusesOf(1803), []map[string]any{
+					status("in_progress", "2026-11-20T09:38:27Z", 30433650, 86201103),
+					status("queued", "2026-11-20T09:38:25Z", 30433650, 86201103),
+					status("waiting", "2026-11-20T09:31:04Z", 30433650, 86201103),
+				}, nil).
+				answerJSON(deploymentsOf("production-eu"), []map[string]any{{"id": 1804, "environment": "production-eu", "sha": sha}}, nil).
+				answerJSON(statusesOf(1804), []map[string]any{
+					status("queued", "2026-11-20T09:38:26Z", 30433650, 86201104),
+					status("waiting", "2026-11-20T09:31:05Z", 30433650, 86201104),
+				}, nil).
+				answerJSON(deploymentsOf("staging"), []map[string]any{{"id": 1805, "environment": "staging", "sha": sha}}, nil).
+				answerJSON(statusesOf(1805), []map[string]any{
+					status("failure", "2026-11-20T09:35:40Z", 30433650, 86201105),
+					status("waiting", "2026-11-20T09:31:06Z", 30433650, 86201105),
+				}, nil)
+
+			approvals, client, err := approvalsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Approval{
+				{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", Comment: "Ship it", ReviewedAt: time.Date(2026, 11, 20, 9, 38, 25, 0, time.UTC)}},
+				{Environment: "production-eu", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", Comment: "Ship it", ReviewedAt: time.Date(2026, 11, 20, 9, 38, 26, 0, time.UTC)}},
+				{Environment: "staging", Review: &pipeline.Review{Approved: false, ReviewedBy: "hubot", ReviewedAt: time.Date(2026, 11, 20, 9, 35, 40, 0, time.UTC)}},
+			}, approvals)
+			require.Equal(t, 8, client.CallsCountedSoFar())
+		})
+
+		t.Run("an environment that two reviews name takes the review that GitHub lists first", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answerJSON(pendingURL, []map[string]any{}, nil).
+				answerJSON(reviewsURL, []map[string]any{
+					review("approved", "octocat", "The fix is in", "production"),
+					review("rejected", "hubot", "Not during the freeze", "production"),
+				}, nil).
+				answerJSON(deploymentsOf("production"), []map[string]any{{"id": 1803, "environment": "production", "sha": sha}}, nil).
+				answerJSON(statusesOf(1803), []map[string]any{
+					status("queued", "2026-11-20T09:38:25Z", 30433650, 86201103),
+					status("waiting", "2026-11-20T09:31:04Z", 30433650, 86201103),
+				}, nil)
+
+			approvals, _, err := approvalsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Approval{
+				{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", Comment: "The fix is in", ReviewedAt: time.Date(2026, 11, 20, 9, 38, 25, 0, time.UTC)}},
+			}, approvals)
+		})
+
+		t.Run("an environment of the pending list takes no review, also when an earlier review of the run names it with another case, and the pending environments come before the reviewed ones", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).
+				answerJSON(pendingURL, []map[string]any{
+					{"environment": map[string]any{"id": 161088068, "name": "Production"}, "reviewers": []map[string]any{
+						{"type": "User", "reviewer": map[string]any{"login": "octocat", "id": 583231}},
+					}},
+				}, nil).
+				answerJSON(reviewsURL, []map[string]any{
+					review("approved", "hubot", "Staging looks fine", "staging"),
+					review("rejected", "hubot", "Not during the freeze", "production"),
+				}, nil).
+				answerJSON(deploymentsOf("staging"), []map[string]any{}, nil)
+
+			approvals, _, err := approvalsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Approval{
+				{Environment: "Production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}},
+				{Environment: "staging", Review: &pipeline.Review{Approved: true, ReviewedBy: "hubot", Comment: "Staging looks fine"}},
+			}, approvals)
+		})
+
+		t.Run("time of a review", func(t *testing.T) {
+			for _, deployment := range []struct {
+				name     string
+				statuses []map[string]any
+				at       time.Time
+			}{
+				{
+					name: "the time of a review is the creation time of the first status after the last waiting status of the deployment",
+					statuses: []map[string]any{
+						{"state": "inactive", "created_at": "2026-11-20T11:02:00Z"},
+						status("success", "2026-11-20T09:45:10Z", 30433650, 86201190),
+						status("queued", "2026-11-20T09:38:25Z", 30433650, 86201190),
+						status("waiting", "2026-11-20T09:31:04Z", 30433650, 86201190),
+						status("error", "2026-11-20T09:20:00Z", 30433650, 86201103),
+						status("waiting", "2026-11-20T09:12:00Z", 30433650, 86201103),
+					},
+					at: time.Date(2026, 11, 20, 9, 38, 25, 0, time.UTC),
+				},
+				{
+					name: "a deployment whose statuses name a job of the run in target_url alone gives the time",
+					statuses: []map[string]any{
+						{"state": "queued", "created_at": "2026-11-20T09:38:25Z", "target_url": "https://github.com/octo-org/payments/actions/runs/30433650/job/86201103"},
+						{"state": "waiting", "created_at": "2026-11-20T09:31:04Z", "target_url": "https://github.com/octo-org/payments/actions/runs/30433650/job/86201103"},
+					},
+					at: time.Date(2026, 11, 20, 9, 38, 25, 0, time.UTC),
+				},
+				{
+					name: "a deployment whose newest status is waiting gives no time",
+					statuses: []map[string]any{
+						status("waiting", "2026-11-20T09:31:04Z", 30433650, 86201103),
+					},
+				},
+				{
+					name: "a deployment with no waiting status gives no time",
+					statuses: []map[string]any{
+						status("success", "2026-11-20T09:36:12Z", 30433650, 86201103),
+						status("in_progress", "2026-11-20T09:31:11Z", 30433650, 86201103),
+					},
+				},
+				{
+					name: "the newest deployment of the environment on the commit, whose statuses name a job of another run, gives no time",
+					statuses: []map[string]any{
+						status("queued", "2026-11-20T09:38:25Z", 30433702, 86201301),
+						status("waiting", "2026-11-20T09:31:04Z", 30433702, 86201301),
+					},
+				},
+			} {
+				t.Run(deployment.name, func(t *testing.T) {
+					gitHub := newFakeGitHub(t).
+						answerJSON(pendingURL, []map[string]any{}, nil).
+						answerJSON(reviewsURL, []map[string]any{review("approved", "octocat", "Ship it", "production")}, nil).
+						answerJSON(deploymentsOf("production"), []map[string]any{{"id": 1803, "environment": "production", "sha": sha}}, nil).
+						answerJSON(statusesOf(1803), deployment.statuses, nil)
+
+					approvals, _, err := approvalsWith(t, gitHub)
+
+					require.NoError(t, err)
+					require.Equal(t, []pipeline.Approval{
+						{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", Comment: "Ship it", ReviewedAt: deployment.at}},
+					}, approvals)
+				})
+			}
+
+			t.Run("an environment with no deployment on the commit of the run gives its review no time", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).
+					answerJSON(pendingURL, []map[string]any{}, nil).
+					answerJSON(reviewsURL, []map[string]any{review("approved", "octocat", "Ship it", "production")}, nil).
+					answerJSON(deploymentsOf("production"), []map[string]any{}, nil)
+
+				approvals, client, err := approvalsWith(t, gitHub)
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Approval{
+					{Environment: "production", Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", Comment: "Ship it"}},
+				}, approvals)
+				require.Equal(t, 3, client.CallsCountedSoFar())
+			})
+
+			t.Run("at most 10 environments get the time of their review in one read, in the order of the reviews, and the review of any other environment has no time", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answerJSON(pendingURL, []map[string]any{}, nil)
+				var reviews []map[string]any
+				var want []pipeline.Approval
+				for i := 1; i <= 11; i++ {
+					environment := fmt.Sprintf("region-%02d", i)
+					reviews = append(reviews, review("approved", "octocat", "Ship it", environment))
+					approval := pipeline.Approval{Environment: environment, Review: &pipeline.Review{Approved: true, ReviewedBy: "octocat", Comment: "Ship it"}}
+					if i <= 10 {
+						gitHub.answerJSON(deploymentsOf(environment), []map[string]any{{"id": 1800 + i, "environment": environment, "sha": sha}}, nil).
+							answerJSON(statusesOf(1800+i), []map[string]any{
+								status("queued", fmt.Sprintf("2026-11-20T09:38:%02dZ", i), 30433650, 86201100+i),
+								status("waiting", "2026-11-20T09:31:04Z", 30433650, 86201100+i),
+							}, nil)
+						approval.Review.ReviewedAt = time.Date(2026, 11, 20, 9, 38, i, 0, time.UTC)
+					}
+					want = append(want, approval)
+				}
+				gitHub.answerJSON(reviewsURL, reviews, nil)
+
+				approvals, client, err := approvalsWith(t, gitHub)
+
+				require.NoError(t, err)
+				require.Equal(t, want, approvals)
+				require.Equal(t, 22, client.CallsCountedSoFar())
+			})
+
+			t.Run("the client reads the deployments of at most 8 reviewed environments at the same time", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answerJSON(pendingURL, []map[string]any{}, nil)
+				var reviews []map[string]any
+				for i := 1; i <= 10; i++ {
+					environment := fmt.Sprintf("region-%02d", i)
+					reviews = append(reviews, review("approved", "octocat", "Ship it", environment))
+					gitHub.answerJSON(deploymentsOf(environment), []map[string]any{}, nil)
+				}
+				gitHub.answerJSON(reviewsURL, reviews, nil)
+				deploymentCalls := newCallsAtOnce(gitHub, "/deployments", 10, 200*time.Millisecond)
+				client, err := github.NewClient(&http.Client{Transport: deploymentCalls}, "github.com", "octo-org", "payments")
+				require.NoError(t, err)
+
+				_, err = client.Approvals(context.Background(), 30433650, sha)
+
+				require.NoError(t, err)
+				require.Equal(t, 8, deploymentCalls.mostAtOnce())
+			})
+		})
+
+		t.Run("refusals", func(t *testing.T) {
+			reads := []struct {
+				name string
+				url  string
+			}{
+				{name: "the pending list", url: pendingURL},
+				{name: "the reviews", url: reviewsURL},
+				{name: "the deployment of a reviewed environment", url: deploymentsOf("production")},
+				{name: "the statuses of that deployment", url: statusesOf(1803)},
+			}
+			refusals := []struct {
+				name   string
+				answer answer
+				check  func(t *testing.T, err error)
+			}{
+				{
+					name: "for the rate limit gives a RateLimitRefusal until the time of the reset that GitHub gives",
+					answer: answer{status: http.StatusForbidden, file: "rate_limit.json", header: http.Header{
+						"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"0"}, "X-Ratelimit-Reset": {"1795588200"},
+					}},
+					check: func(t *testing.T, err error) {
+						refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+						require.True(t, limited)
+						require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+					},
+				},
+				{
+					name: "of the token gives ErrTokenRefused", answer: answer{status: http.StatusUnauthorized, file: "bad_credentials.json"},
+					check: func(t *testing.T, err error) { require.ErrorIs(t, err, github.ErrTokenRefused) },
+				},
+				{
+					name:   "with a 403 that is not a rate limit gives ErrForbidden",
+					answer: answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource not accessible by integration"}`)},
+					check:  func(t *testing.T, err error) { require.ErrorIs(t, err, github.ErrForbidden) },
+				},
+				{
+					name: "with a 404 gives ErrNotFound", answer: answer{status: http.StatusNotFound, file: "not_found.json"},
+					check: func(t *testing.T, err error) { require.ErrorIs(t, err, github.ErrNotFound) },
+				},
+			}
+			for _, read := range reads {
+				for _, refusal := range refusals {
+					t.Run("a refusal of "+read.name+" "+refusal.name, func(t *testing.T) {
+						gitHub := newFakeGitHub(t).
+							answerJSON(pendingURL, []map[string]any{}, nil).
+							answerJSON(reviewsURL, []map[string]any{review("approved", "octocat", "Ship it", "production")}, nil).
+							answerJSON(deploymentsOf("production"), []map[string]any{{"id": 1803, "environment": "production", "sha": sha}}, nil).
+							answerJSON(statusesOf(1803), []map[string]any{
+								status("queued", "2026-11-20T09:38:25Z", 30433650, 86201103),
+								status("waiting", "2026-11-20T09:31:04Z", 30433650, 86201103),
+							}, nil)
+						gitHub.answers[read.url] = refusal.answer
+
+						approvals, _, err := approvalsWith(t, gitHub)
+
+						require.Empty(t, approvals)
+						refusal.check(t, err)
+					})
+				}
+			}
+		})
+	})
+
 	t.Run("reads with the answer before", func(t *testing.T) {
 		reads := []struct {
 			name             string
