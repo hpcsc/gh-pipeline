@@ -13,7 +13,7 @@
 {{template "bar" .}}
 <main class="page">
 <p id="token-problem" class="message" role="alert"{{if not .Viewer.TokenProblem}} hidden{{end}}>{{.Viewer.TokenProblem}}</p>
-<p id="read-problem" class="message" role="alert"{{if not .ReadProblem}} hidden{{end}}>{{with .ReadProblem}}The board cannot reach GitHub. The data is from {{if .BeforeStart}}before the start of the board at {{end}}<time datetime="{{.DataFrom.Datetime}}">{{.DataFrom.Text}}</time>.{{end}}</p>
+<p id="read-problem" class="message" role="alert"{{if not .ReadProblem}} hidden{{end}}>{{with .ReadProblem}}{{with .StartsAgainAt}}A rate limit stops the reads of the board from GitHub until <time datetime="{{.Datetime}}">{{.Text}}</time>.{{else}}The board cannot reach GitHub.{{end}} The data is from {{if .BeforeStart}}before the start of the board at {{end}}<time datetime="{{.DataFrom.Datetime}}">{{.DataFrom.Text}}</time>.{{end}}</p>
 {{if .Message}}<p class="message" role="alert">{{.Message}}</p>
 {{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page{{if .Viewer.Login}}: after a restart of the board, a reload signs you in again{{end}}.</p>
 <div hx-ext="sse" sse-connect="{{.FollowPath}}">

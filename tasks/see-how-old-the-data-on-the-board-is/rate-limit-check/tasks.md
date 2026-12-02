@@ -186,14 +186,14 @@ state here holds a stop through successful reads until its time.
 reads, and gives the time when they start again.
 
 **Acceptance Criteria:**
-- [ ] With a refusal until 2026-12-02 15:00 UTC and a last successful read at 2026-12-02 14:05 UTC, the page of a
+- [x] With a refusal until 2026-12-02 15:00 UTC and a last successful read at 2026-12-02 14:05 UTC, the page of a
   repository, the page of a commit and the environments page show "A rate limit stops the reads of the board from
   GitHub until 2026-12-02 15:00 UTC. The data is from 2026-12-02 14:05 UTC.", each time in a `time` element with its
   `datetime`.
-- [ ] With a refusal and no successful read since the start of the board, the note says "A rate limit stops the reads
+- [x] With a refusal and no successful read since the start of the board, the note says "A rate limit stops the reads
   of the board from GitHub until <time>. The data is from before the start of the board at <time>."
-- [ ] A problem with no refusal keeps the words "The board cannot reach GitHub."
-- [ ] The note of a stop is in the same part of the page as the note of failed reads, which each update swaps, apart
+- [x] A problem with no refusal keeps the words "The board cannot reach GitHub."
+- [x] The note of a stop is in the same part of the page as the note of failed reads, which each update swaps, apart
   from the note of a lost connection.
 
 **Affected Files/Modules:**

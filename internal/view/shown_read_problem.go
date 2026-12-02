@@ -3,8 +3,9 @@ package view
 import "github.com/hpcsc/gh-pipeline/internal/github"
 
 type shownReadProblem struct {
-	DataFrom    shownTime
-	BeforeStart bool
+	DataFrom      shownTime
+	BeforeStart   bool
+	StartsAgainAt *shownTime
 }
 
 func newShownReadProblem(readProblem func() (github.ReadProblem, bool)) *shownReadProblem {
@@ -15,8 +16,13 @@ func newShownReadProblem(readProblem func() (github.ReadProblem, bool)) *shownRe
 	if !found {
 		return nil
 	}
+	shown := &shownReadProblem{DataFrom: newShownTime(problem.LastSuccessAt)}
 	if problem.LastSuccessAt.IsZero() {
-		return &shownReadProblem{DataFrom: newShownTime(problem.BoardStartedAt), BeforeStart: true}
+		shown = &shownReadProblem{DataFrom: newShownTime(problem.BoardStartedAt), BeforeStart: true}
 	}
-	return &shownReadProblem{DataFrom: newShownTime(problem.LastSuccessAt)}
+	if problem.Refusal != nil {
+		startsAgainAt := newShownTime(problem.Refusal.Until)
+		shown.StartsAgainAt = &startsAgainAt
+	}
+	return shown
 }

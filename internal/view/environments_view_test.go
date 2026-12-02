@@ -127,6 +127,36 @@ func TestEnvironmentsView(t *testing.T) {
 			}, readProblemNoteOf(t, page.Body.String()))
 		})
 
+		t.Run("with a refusal of the rate limit, the page shows the note that a rate limit stops the reads until the time of the refusal, with the time of the last successful read", func(t *testing.T) {
+			pages := newPages(t, t.TempDir(), viewersOf(payments), withReadProblem(github.ReadProblem{
+				LastSuccessAt:  time.Date(2026, 12, 2, 14, 5, 0, 0, time.UTC),
+				BoardStartedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC),
+				Refusal:        &github.RateLimitRefusal{Until: time.Date(2026, 12, 2, 15, 0, 0, 0, time.UTC)},
+			}))
+
+			page := get(pages, environmentsPath)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, readProblemNote{
+				text:  "A rate limit stops the reads of the board from GitHub until 2026-12-02 15:00 UTC. The data is from 2026-12-02 14:05 UTC.",
+				times: []shownTime{{datetime: "2026-12-02T15:00:00Z", text: "2026-12-02 15:00 UTC"}, {datetime: "2026-12-02T14:05:00Z", text: "2026-12-02 14:05 UTC"}},
+			}, readProblemNoteOf(t, page.Body.String()))
+		})
+
+		t.Run("with a refusal of the rate limit and no successful read since the start of the board, the note of the refusal gives the time of the start of the board", func(t *testing.T) {
+			pages := newPages(t, t.TempDir(), viewersOf(payments), withReadProblem(github.ReadProblem{
+				BoardStartedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC),
+				Refusal:        &github.RateLimitRefusal{Until: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)},
+			}))
+
+			page := get(pages, environmentsPath)
+
+			require.Equal(t, readProblemNote{
+				text:  "A rate limit stops the reads of the board from GitHub until 2026-12-02 10:00 UTC. The data is from before the start of the board at 2026-12-02 09:00 UTC.",
+				times: []shownTime{{datetime: "2026-12-02T10:00:00Z", text: "2026-12-02 10:00 UTC"}, {datetime: "2026-12-02T09:00:00Z", text: "2026-12-02 09:00 UTC"}},
+			}, readProblemNoteOf(t, page.Body.String()))
+		})
+
 		noProblem := map[string]func(*view.Config){
 			"with no problem of the reads": func(config *view.Config) {
 				config.ReadProblem = func() (github.ReadProblem, bool) { return github.ReadProblem{}, false }

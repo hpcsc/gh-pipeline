@@ -53,7 +53,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Name the rate limit and the time when the reads start again in the note",
       "language": "Go",
       "testable": true,
