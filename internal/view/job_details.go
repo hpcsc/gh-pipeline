@@ -66,12 +66,11 @@ type jobRow struct {
 func newJobRow(job pipeline.Job, run pipeline.Run, now time.Time) jobRow {
 	row := jobRow{
 		Name:         job.Name,
-		State:        shownStates[job.State()],
 		MatrixValues: job.MatrixValues,
 		Environment:  job.Environment,
-		RunTime:      newShownJobRunTime(job, now),
 		Address:      run.JobURL(job),
 	}
+	row.State, row.RunTime = newShownJobState(job, run, now)
 	if _, started := job.RunTime(now); started && !job.Skipped() && !job.StartedAt.IsZero() {
 		startedAt := newShownTime(job.StartedAt)
 		row.StartedAt = &startedAt

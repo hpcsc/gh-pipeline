@@ -130,16 +130,16 @@ in place of the state word "queued", wherever the page shows the job. A job that
 in place of a run time.
 
 **Acceptance Criteria:**
-- [ ] The box of one job with the status `waiting` shows "Waits for approval" in place of its status, with the icon of a
+- [x] The box of one job with the status `waiting` shows "Waits for approval" in place of its status, with the icon of a
   queued job, and its title gives the name of the job and "waits for approval", not "queued".
-- [ ] In a box of more than one job, the title of the icon of such a job gives "waits for approval".
-- [ ] The row of such a job on the timeline and its row in the details show "Waits for approval" in the column of the
+- [x] In a box of more than one job, the title of the icon of such a job gives "waits for approval".
+- [x] The row of such a job on the timeline and its row in the details show "Waits for approval" in the column of the
   run time, and "waits for approval" as the label of their icons.
-- [ ] A job that ended with no approval shows the word of its state, for example "cancelled", in place of a run time in
+- [x] A job that ended with no approval shows the word of its state, for example "cancelled", in place of a run time in
   its box, its row of the timeline and its row of the details.
-- [ ] A queued job that does not wait for approval, the box of a run with the status `waiting`, and every other job show
+- [x] A queued job that does not wait for approval, the box of a run with the status `waiting`, and every other job show
   their status, their state word and their run time as before.
-- [ ] One helper of internal/view gives the text and the state word of a job for its box, its row of the timeline and
+- [x] One helper of internal/view gives the text and the state word of a job for its box, its row of the timeline and
   its row of the details.
 
 **Affected Files/Modules:**

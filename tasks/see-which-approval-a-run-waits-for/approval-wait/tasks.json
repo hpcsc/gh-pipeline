@@ -23,7 +23,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Show Waits for approval in place of the status of a job that waits for one",
       "language": "Go",
       "testable": true,

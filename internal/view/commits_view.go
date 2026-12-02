@@ -526,9 +526,17 @@ func newShownRunTime(run pipeline.Run, now time.Time) shownDuration {
 	return newShownDuration(text.RunTimeOrStatus(run, now), runTime, run.State() == pipeline.InProgress)
 }
 
-func newShownJobRunTime(job pipeline.Job, now time.Time) shownDuration {
+func newShownJobState(job pipeline.Job, run pipeline.Run, now time.Time) (shownState, shownDuration) {
+	state := shownStates[job.State()]
+	if job.WaitsForApproval() {
+		state.Text = "waits for approval"
+		return state, shownDuration{Text: "Waits for approval"}
+	}
+	if approval, found := run.ApprovalOf(job); found && job.EndedWithNoApproval(approval) {
+		return state, shownDuration{Text: state.Text}
+	}
 	runTime, _ := job.RunTime(now)
-	return newShownDuration(text.JobRunTimeOrStatus(job, now), runTime, job.State() == pipeline.InProgress)
+	return state, newShownDuration(text.JobRunTimeOrStatus(job, now), runTime, job.State() == pipeline.InProgress)
 }
 
 type shownTime struct {
@@ -739,8 +747,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, no
 		shown.Name = job.Name
 		shown.CutName = cut(job.Name, jobNameColumns)
 		shown.CutKeyLine = cut(shown.KeyLine, oneJobKeyLineColumns)
-		shown.State = shownStates[job.State()]
-		shown.RunTime = newShownJobRunTime(job, now)
+		shown.State, shown.RunTime = newShownJobState(job, run, now)
 		return shown
 	}
 
@@ -748,6 +755,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, no
 	shown.CutName = cut(shown.Name, yamlNameColumns)
 	shown.CutKeyLine = cut(shown.KeyLine, manyJobsKeyLineColumns)
 	for _, icon := range box.Icons {
+		state, _ := newShownJobState(icon.Job, run, now)
 		shown.Icons = append(shown.Icons, shownIcon{
 			X:            icon.X,
 			Y:            icon.Y,
@@ -755,7 +763,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, no
 			Height:       icon.Height,
 			Name:         icon.Job.Name,
 			MatrixValues: icon.Job.MatrixValues,
-			State:        shownStates[icon.Job.State()],
+			State:        state,
 			Address:      run.JobURL(icon.Job),
 		})
 	}
