@@ -1497,3 +1497,10 @@
 - Observed: check-the-health-of-the-board
 - Learning: In us-029-rate-limit-metrics, main took 14 Go files of another story during the build. The run rebased after the design check of its last task and before the suite step: no clerk finish was left to refuse the names of main, clerk step took the new merge base as facts.base, clerk audit run --base <new main> reviewed only this run's diff, clerk mutants --base <new main> --since-last-run closed clerk audit accept, and clerk land had nothing to replay. The run passed --base <new main> to clerk audit run, clerk fixup replay and clerk mutants.
 - Apply when: The orchestrator or git log says that main moved during the build of an implement run of gh-pipeline, above all with Go files, and the run has not started its audit; do not rebase between tasks, and do not leave the rebase to clerk land
+
+## A page part that shows a count and its list reads both in one store read
+- Type: recurring-finding
+- Recorded: 2026-12-03
+- Observed: task 3 — See the commits that an environment does not have yet
+- Learning: In commits-behind-list the environments page took the count of commits behind from Store.Deployments and the list from a second read, Store.NewestCommitsBehind; audit round 1 reproduced a KeepCommitsBehind between the two reads that gave a heading and a compare link from one write and a list from another (medium, runtime). The fix replaced the planned method with Store.CommitsBehind, one SELECT of the deployment LEFT JOIN its rows, which SQLite reads from one snapshot. Plan one store read for the values of a page part that one keep writes in one write.
+- Apply when: Planning or building a page part of gh-pipeline that shows values that one keep of store.Store writes together, such as a count and its list, a run and its jobs, or the comparison of two rows of row-comparison; write the one read in the store task and its design.yaml
