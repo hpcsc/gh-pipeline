@@ -1,0 +1,133 @@
+{
+  "story": "The graph names the concurrency group that a run or a job waits for",
+  "story_id": "gh-pipeline/US-024",
+  "tasks_file": "tasks/see-which-run-holds-the-concurrency-group-that-a-run-waits-for/group-names/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Name the concurrency group of a run from the key of its workflow file",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/workflow/workflow.go:31-53",
+        "internal/workflow/workflow.go:130-147",
+        "internal/workflow/workflow_test.go:398-540",
+        "internal/pipeline/approval.go:1-29"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/concurrency_group.go",
+        "internal/workflow/workflow.go",
+        "internal/workflow/expression.go",
+        "internal/workflow/workflow_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Evaluate the operators and the functions of a concurrency key",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/workflow/workflow.go:169-195",
+        "internal/workflow/workflow_test.go:364-383"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/workflow/expression.go",
+        "internal/workflow/workflow_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Name the concurrency group of a job from the key of its YAML job",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/workflow/workflow.go:60-63",
+        "internal/workflow/workflow.go:121-147",
+        "internal/workflow/workflow_test.go:420-450"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/workflow/workflow.go",
+        "internal/workflow/workflow_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Give each run and each job of a commit its concurrency group",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/workflow_file.go:23-63",
+        "internal/github/workflow_file_test.go:56-118"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/pipeline/run.go",
+        "internal/pipeline/job.go",
+        "internal/github/workflow_file.go",
+        "internal/github/workflow_file_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Show the concurrency group in the box of a run or a job that waits for it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/job.go:52-54",
+        "internal/pipeline/job_test.go:131-143",
+        "internal/view/commits_view.go:537-546",
+        "internal/view/commits_view.go:701-777",
+        "internal/view/commits_view_test.go:2234-2325",
+        "internal/view/commits_view_test.go:2367-2386"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go",
+        "internal/pipeline/job.go",
+        "internal/pipeline/job_test.go",
+        "internal/view/commits_view.go",
+        "internal/view/templates/commits.html",
+        "internal/view/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 6,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the graph names a concurrency group",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1404-1420",
+        "docs/design.md:168-186"
+      ],
+      "depends_on": [5],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-which-run-holds-the-concurrency-group-that-a-run-waits-for/group-names/design.yaml"
+}

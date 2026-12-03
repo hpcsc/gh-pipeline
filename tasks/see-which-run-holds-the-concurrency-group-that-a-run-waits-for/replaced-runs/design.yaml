@@ -1,0 +1,53 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. The rule of the replacement compares the times
+# that GitHub gave a run (its creation and its end), and the page asks the store for the runs created in the minute
+# before the end of a cancelled run; neither reads the time now.
+#
+# The details reuse the data of a wait for a concurrency group (shownConcurrencyGroup) and of a run of a group that
+# the details link to (shownGroupRun), as they are when this change starts.
+#
+# The signatures of the new methods that other packages call:
+# - (*store.Store).RunsCreatedBetween(ctx, repositoryID int64, from, to time.Time) ([]github.RunOfCommit, error)
+# - (pipeline.Run).ReplacementAmong(runs []pipeline.Run) (pipeline.Run, bool)
+types:
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one run of a workflow with its jobs, its approvals, its concurrency group and its head branch
+    owns:
+      - a run ended in its wait for its concurrency group when it completed cancelled with no job
+      - the replacement of such a run is the first other run by creation whose workflow-level group has the same name with no regard to case, created after the run, at or before its end, and at most one minute before its end
+      - a run with a job, a run that did not end cancelled, and a run whose group has no name have no replacement
+    fields: []
+    methods: [ReplacementAmong]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the runs created between two times are the runs of the repository on every commit whose creation is at or after the first time and at or before the second, at most 100, the oldest first
+      - each such run comes with its head SHA, its head branch, its jobs and the groups that the workflow file kept for it gives the run and its jobs
+    fields: []
+    methods: [RunsCreatedBetween]
+  - name: shownConcurrencyGroup
+    package: internal/view
+    change: changed
+    does: the template data of one wait for a concurrency group, or of its end by a newer run, in the details of a run or of a box of jobs
+    owns:
+      - a replaced run names its group and the newer run that replaced it
+    fields: [Replacement]
+    methods: []
+  - name: shownRunBox
+    package: internal/view
+    change: changed
+    does: the template data of the box of a run in the graph
+    owns:
+      - a replaced run shows Replaced by a newer run in place of its run time, cut to fit with its whole text in the title, and keeps the word of its state
+    fields: []
+    methods: []
+functions: []
+words:
+  - concept: the newer run of a concurrency group that made GitHub cancel a run in its wait
+    word: replacement
+    not: [successor, canceller, superseding run]
+dependencies: []

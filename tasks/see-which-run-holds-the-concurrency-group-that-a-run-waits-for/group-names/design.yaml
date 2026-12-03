@@ -1,0 +1,110 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. The evaluation of a key reads only the workflow
+# file and the fields of the run, so no test moves a clock for it.
+#
+# The page reuses these parts of internal/view as they are when this change starts: shownDuration for the text in
+# place of the status, cut for a text too long for its box, and shownState for the word of the state, which stays
+# "queued".
+#
+# The evaluation and the values that it reads refer to each other, so both stand in internal/workflow/expression.go.
+#
+# The signatures of the new methods that other packages call:
+# - (workflow.Workflow).ConcurrencyGroupOf(run pipeline.Run, repository string, sha string) *pipeline.ConcurrencyGroup
+# - (workflow.Workflow).ConcurrencyGroupOfJob(job pipeline.Job, run pipeline.Run, repository string, sha string) *pipeline.ConcurrencyGroup
+# - (github.WorkflowFiles).GiveConcurrencyGroups(runs []pipeline.Run, repository github.Repository, sha string) []pipeline.Run
+# - (pipeline.Run).WaitsForConcurrencyGroup() bool
+# - (pipeline.Job).WaitsForConcurrencyGroup() bool
+types:
+  - name: ConcurrencyGroup
+    package: internal/pipeline
+    change: new
+    does: the concurrency group that the workflow file gives a run or a job
+    owns:
+      - a group has a name when the board can evaluate each expression of its key that the evaluation reaches
+      - a group with no name names the first value of its key that the board does not know, when the evaluation reached one
+    fields: [Name, Unknown]
+    methods: []
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one run of a workflow with its jobs, its approvals and its concurrency group
+    owns:
+      - a run waits for its concurrency group while GitHub gives it the status pending
+      - a run whose workflow file the board does not hold, or whose file names no workflow-level key concurrency, has no concurrency group
+    fields: [ConcurrencyGroup]
+    methods: [WaitsForConcurrencyGroup]
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of a run with its YAML job, its environment and its concurrency group
+    owns:
+      - a job waits for its concurrency group while GitHub gives it the status pending
+      - a job whose YAML job names no key concurrency has no concurrency group, whatever the workflow-level key says
+    fields: [ConcurrencyGroup]
+    methods: [WaitsForConcurrencyGroup]
+  - name: Workflow
+    package: internal/workflow
+    change: changed
+    does: what the board reads of one workflow file
+    owns:
+      - the concurrency group of a run comes from the workflow-level key concurrency, as a text or as its group
+      - the concurrency group of a job comes from the key concurrency of the YAML job that its name matches, with github.job as the key of that YAML job
+      - github.workflow is the key name of the file, or the path of the file when it has no name, never the name that GitHub gives the run
+    fields: [UpstreamWorkflows]
+    methods: [ConcurrencyGroupOf, ConcurrencyGroupOfJob]
+  - name: values
+    package: internal/workflow
+    change: new
+    does: the values that the board knows of one run for the expressions of a concurrency key
+    owns:
+      - github.workflow, github.event_name, github.run_id, github.run_attempt, github.actor, github.repository and github.repository_owner are known for every run
+      - github.sha is the head SHA of a run of the event push or workflow_dispatch
+      - for a run of an event other than pull_request and pull_request_target, github.head_ref and github.base_ref are empty, and github.event.pull_request.number and github.event.number are null
+      - for a run of an event other than workflow_dispatch and workflow_call, each inputs value is null
+      - every other value is unknown, and stops the evaluation only when the evaluation reaches it
+      - the operators and the functions format, contains, startsWith and endsWith work as GitHub documents them, with texts compared with no regard to case; any other function is unknown
+      - an evaluation that makes a text longer than 1,000 characters stops with no name
+    fields: []
+    methods: []
+  - name: WorkflowFiles
+    package: internal/github
+    change: changed
+    does: the workflow files of the runs of one commit, by path
+    owns:
+      - each run gets the concurrency group of the file at its path, and each of its jobs the group of its YAML job
+      - a run whose file the files do not hold, or whose file is not YAML, gets no group, and its jobs get none
+      - Give, which the CLI calls, gives no concurrency group
+    fields: []
+    methods: [GiveConcurrencyGroups]
+  - name: shownRunBox
+    package: internal/view
+    change: changed
+    does: the template data of the box of a run in the graph
+    owns:
+      - a run that waits for its concurrency group shows Waits for and the name of its group in place of its status, or Waits for a concurrency group when it has no name
+      - the text is cut to fit the box, and its whole text shows in the title of the box
+    fields: [ConcurrencyWait]
+    methods: []
+  - name: shownJobBox
+    package: internal/view
+    change: changed
+    does: the template data of a box of jobs in the graph
+    owns:
+      - the box of one job that waits for its concurrency group shows its wait as the box of a run does
+    fields: [ConcurrencyWait]
+    methods: []
+functions: []
+words:
+  - concept: the name under which GitHub runs one run or one job at a time, from the key concurrency of a workflow file
+    word: concurrency group
+    not: [group, lock, mutex, queue]
+  - concept: a run or a job that GitHub holds in the status pending until no other run or job of its group runs
+    word: waits for its concurrency group
+    not: [blocked, queued, held back]
+  - concept: what the board knows of a run for the expressions of a key, such as its event or its actor
+    word: values
+    not: [context, facts, environment]
+  - concept: a value of a key that the board does not know, such as an input of a manual run
+    word: unknown
+    not: [missing, unresolved, undefined]
+dependencies: []

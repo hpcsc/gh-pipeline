@@ -1,0 +1,83 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. The rule of the holder compares the creation
+# times that GitHub gave, not the time now.
+#
+# The details reuse these types of internal/view as they are when this change starts: shownState for the state of a
+# holder, runDetails for the details of a run and jobBoxDetails for the details of a box of jobs. The data of a wait
+# is used by both details, so it stands in internal/view/concurrency_group.go.
+#
+# The page keeps the holders that it found for the waits of the selected commit and gives them to the boxes and the
+# details; the run decides how, as long as the box and the details of one wait agree.
+#
+# The signatures of the new methods that other packages call:
+# - (*store.Store).RunsThatCanHoldConcurrencyGroups(ctx, repositoryID int64) ([]github.RunOfCommit, error)
+# - (pipeline.Run).HolderAmong(runs []pipeline.Run) (pipeline.Holder, bool)
+# - (pipeline.Run).HolderOfJobAmong(job pipeline.Job, runs []pipeline.Run) (pipeline.Holder, bool)
+types:
+  - name: Holder
+    package: internal/pipeline
+    change: new
+    does: the run, or the job of a run, that holds a concurrency group while another run or job waits for it
+    owns:
+      - a holder is a run, or one job of that run when the job holds the group through its own key
+    fields: [Run, Job]
+    methods: []
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one run of a workflow with its jobs, its approvals, its concurrency group and its head branch
+    owns:
+      - the holder of a group is another run whose group has the same name with no regard to case, or a job of a run whose own group has that name, with the status in_progress, queued or waiting
+      - the holder of the group of a job is never that job; another job of its run can hold it
+      - of more than one match, the holder is the one that GitHub created last
+      - a group with no name, and a run or a job with no group, have no holder
+    fields: []
+    methods: [HolderAmong, HolderOfJobAmong]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the runs that can hold a concurrency group are the runs of the repository on every commit with the status in_progress, queued or waiting, at most 100, the newest first by creation
+      - each such run comes with its head SHA, its head branch, its jobs, and the groups that the workflow file kept for it gives the run and its jobs
+    fields: []
+    methods: [RunsThatCanHoldConcurrencyGroups]
+  - name: shownConcurrencyGroup
+    package: internal/view
+    change: new
+    does: the template data of one wait for a concurrency group in the details of a run or of a box of jobs
+    owns:
+      - a wait names its group and its holder, or what the board cannot find, which is the unknown value of the key, a run with no group, or a group that no run holds
+    fields: [Name, Unknown, NoGroup, Holder]
+    methods: []
+  - name: shownGroupRun
+    package: internal/view
+    change: new
+    does: the template data of a run of a concurrency group that the details of a wait link to, the holder of the group
+    owns:
+      - the link goes to the details of the holder on the page of its commit, with the shown branch of the page
+      - a holder shows the name of its workflow, its run ID, its state, the short SHA of its commit and its head branch, and the name of its job when a job holds the group
+    fields: [WorkflowName, ID, State, ShortSHA, HeadBranch, JobName, DetailsAddress]
+    methods: []
+  - name: runDetails
+    package: internal/view
+    change: changed
+    does: the template data of the details of the selected run
+    owns:
+      - a run that waits for its concurrency group shows its wait under why it started
+    fields: [ConcurrencyGroup]
+    methods: []
+  - name: jobBoxDetails
+    package: internal/view
+    change: changed
+    does: the template data of the details of the selected box of jobs
+    owns:
+      - each group that a job of the box waits for shows once, in the order of the jobs, above the table of the jobs
+    fields: [ConcurrencyGroups]
+    methods: []
+functions: []
+words:
+  - concept: the run, or the job of a run, that runs while another run or job of its concurrency group waits
+    word: holder
+    not: [owner, blocker, lock holder, running run]
+dependencies: []

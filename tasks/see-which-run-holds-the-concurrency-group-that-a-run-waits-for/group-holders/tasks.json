@@ -1,0 +1,107 @@
+{
+  "story": "The details of a wait for a concurrency group link to the run that holds the group",
+  "story_id": "gh-pipeline/US-024",
+  "tasks_file": "tasks/see-which-run-holds-the-concurrency-group-that-a-run-waits-for/group-holders/tasks.md",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the runs of a repository that can hold a concurrency group",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/store.go:995-1028",
+        "internal/store/store.go:1355-1420",
+        "internal/store/store_test.go:3019-3124"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Find the run or the job that holds the concurrency group of a wait",
+      "language": "Go",
+      "testable": true,
+      "certainty": "low",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/run.go:141-149",
+        "internal/pipeline/run_test.go:276-336"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/pipeline/holder.go",
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Show the concurrency group of a waiting run and its holder in the details of the run",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/run_details.go:19-60",
+        "internal/view/commits_view.go:318-373",
+        "internal/view/commits_view_test.go:4096-4206"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/view/concurrency_group.go",
+        "internal/view/run_details.go",
+        "internal/view/commits_view.go",
+        "internal/view/templates/commits.html",
+        "internal/view/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show the concurrency group of each waiting job and its holder in the details of its box",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:3",
+        "internal/view/job_details.go:24-52",
+        "internal/view/commits_view_test.go:4310-4377"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/view/job_details.go",
+        "internal/view/commits_view.go",
+        "internal/view/templates/commits.html",
+        "internal/view/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the board finds the run that holds a concurrency group",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1606-1616",
+        "docs/design.md:121-167"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ],
+  "design_file": "tasks/see-which-run-holds-the-concurrency-group-that-a-run-waits-for/group-holders/design.yaml"
+}

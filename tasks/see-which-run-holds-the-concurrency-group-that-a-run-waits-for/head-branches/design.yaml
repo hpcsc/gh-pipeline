@@ -1,0 +1,45 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock.
+#
+# No new type. The values of a concurrency key that internal/workflow/expression.go holds get the branch of a run from
+# its head branch, and workflow.Workflow keeps whether its push trigger names only tags; both are unexported. The
+# methods that other packages call keep their signatures:
+# - (workflow.Workflow).ConcurrencyGroupOf(run pipeline.Run, repository string, sha string) *pipeline.ConcurrencyGroup
+# - (*store.Store).KeepRun, KeepCommit, KeepPush, KeepBranchPush, KeepOpenPullRequest, KeepDeployedCommit, Runs and
+#   RunsNotCompleted
+types:
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one run of a workflow with its jobs, its approvals, its concurrency group and its head branch
+    owns:
+      - the head branch is the head_branch that GitHub gives the run, for every event; for a run of a tag push it is the tag
+    fields: [HeadBranch]
+    methods: []
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the column head_branch of runs holds the head branch of each run, written at the first keep and at each newer state
+      - the runs of a commit and the runs that have not completed carry their head branch
+      - the tables of the version after the one on main when this change starts are the first with the head branch of a run, so a store of an earlier version drops and creates the tables of the backfill
+    fields: []
+    methods: [Runs, RunsNotCompleted]
+  - name: values
+    package: internal/workflow
+    change: changed
+    does: the values that the board knows of one run for the expressions of a concurrency key
+    owns:
+      - github.ref of a run of push, workflow_dispatch, schedule or workflow_run with a head branch is refs/heads/ and the head branch, github.ref_name the head branch and github.ref_type branch
+      - github.ref of a push run whose workflow file has a push trigger that names tags or tags-ignore and no branches or branches-ignore is refs/tags/ and the head branch, with github.ref_type tag
+      - github.head_ref of a pull_request or pull_request_target run is its head branch
+      - github.ref, github.ref_name and github.ref_type of any other run, and github.base_ref of a pull request run, stay unknown
+    fields: []
+    methods: []
+functions: []
+words:
+  - concept: the branch, or for a tag push the tag, that GitHub gives a run as head_branch
+    word: head branch
+    not: [branch, ref, head ref]
+dependencies: []
