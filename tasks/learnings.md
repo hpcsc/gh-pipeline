@@ -1582,3 +1582,10 @@
 - Observed: task 5 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for-group-names
 - Learning: clerk finish of group-names task 5 passed its lint with a struct of internal/view whose fields a new longer field had left unaligned, and only the commit agent saw it; the fix needed a fold into the task commit. A new field longer than the others re-aligns the whole struct.
 - Apply when: Adding a field to a struct, or any Go change, in a task of an implement run of gh-pipeline, before clerk finish
+
+## The fakes of GitHub in internal/server and internal/poll serve head_branch from Run.HeadBranch
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: task 2 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for
+- Learning: runJSON in setup_test.go and fake_github_test.go serves head_branch from RunOfCommit.Run.HeadBranch, and answerRuns takes a pipeline.Run with no RunOfCommit.Branch at all; the breakdown of head-branches said that a fixture gives a run its head branch through Branch, which was false for the runs of a commit. A poll fixture of a push run that sets Branch sets the same HeadBranch (onBranch in repository_poller_test.go), as GitHub gives one head_branch for both.
+- Apply when: Planning or writing a fixture of internal/server or internal/poll that gives a run a branch for the branch selector or a head branch for a concurrency key, or changing runJSON of either fake
