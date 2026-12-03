@@ -3,7 +3,6 @@ package pipeline
 import (
 	"cmp"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -19,7 +18,7 @@ func (h Holder) holds(group ConcurrencyGroup) bool {
 	if h.Job != nil {
 		status, own = h.Job.Status, h.Job.ConcurrencyGroup
 	}
-	return own != nil && strings.EqualFold(own.Name, group.Name) && slices.Contains(statusesThatHoldConcurrencyGroups, status)
+	return own.sameAs(&group) && slices.Contains(statusesThatHoldConcurrencyGroups, status)
 }
 
 func (h Holder) compareCreation(other Holder) int {

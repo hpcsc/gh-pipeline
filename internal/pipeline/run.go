@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -166,7 +165,7 @@ func (r Run) HolderOfJobAmong(job Job, runs []Run) (Holder, bool) {
 }
 
 func (r Run) holderAmong(group *ConcurrencyGroup, runs []Run, isOther func(Holder) bool) (Holder, bool) {
-	if group == nil || group.Name == "" {
+	if !group.named() {
 		return Holder{}, false
 	}
 	var holders []Holder
@@ -192,7 +191,7 @@ func (r Run) holderCandidates() []Holder {
 }
 
 func (r Run) ReplacementSpan() (from, to time.Time, canBeReplaced bool) {
-	if !r.cancelledWithNoJob() || r.ConcurrencyGroup == nil || r.ConcurrencyGroup.Name == "" {
+	if !r.cancelledWithNoJob() || !r.ConcurrencyGroup.named() {
 		return time.Time{}, time.Time{}, false
 	}
 	from = r.EndedAt.Add(-maxEndAfterReplacementCreated)
@@ -209,8 +208,7 @@ func (r Run) ReplacementAmong(runs []Run) (Run, bool) {
 	}
 	var replacements []Run
 	for _, run := range runs {
-		if run.ConcurrencyGroup != nil && strings.EqualFold(run.ConcurrencyGroup.Name, r.ConcurrencyGroup.Name) &&
-			r.CompareCreation(run) < 0 && !run.CreatedAt.Before(from) && !run.CreatedAt.After(to) {
+		if r.ConcurrencyGroup.sameAs(run.ConcurrencyGroup) && r.CompareCreation(run) < 0 && !run.CreatedAt.Before(from) && !run.CreatedAt.After(to) {
 			replacements = append(replacements, run)
 		}
 	}
