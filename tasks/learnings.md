@@ -1673,3 +1673,10 @@
 - Observed: task 1 — us-024-replaced-runs
 - Learning: In replaced-runs, the page read the runs created in the replacement span of each cancelled run. A read for each span read the same runs again for each run of one commit (audit round 1, medium), and one bounded read of the merged spans cut the replacement of an earlier run when a busy later span filled the bound (round 2, medium). Store.RunsCreatedIn takes every span in one call, finds the 100 newest row IDs of each span, then reads each run once with its jobs and groups; each span keeps its newest runs because GitHub creates the newer run 1 to 2 seconds before the cancel.
 - Apply when: Planning or building a read of store.Store that a page makes for each run, job or other item over a span of time, such as the runs created before the end of each cancelled run, or a window around each deployment; write in the store task the bound of each span, which end of the span the rule needs, and the one read of each run
+
+## go test -run splits its pattern at each slash, so a group of two subtest paths runs no test
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: us-024-replaced-runs
+- Learning: At the match-request step of replaced-runs, -run 'TestCommitsView/(graph/x|details/y)' matched no test and printed ok with [no tests to run], so the break of the headline criterion passed for the wrong reason. Run one -run pattern for each subtest path, with -v, and check that the --- FAIL lines name the tests that the break must fail.
+- Apply when: Breaking a criterion to prove that its test fails, at the build step or the match-request step of a gh-pipeline run, or any go test -run with alternatives across subtest levels
