@@ -103,6 +103,15 @@ func (w Workflow) ConcurrencyGroupOf(run pipeline.Run, repository string, sha st
 	return &group
 }
 
+func (w Workflow) ConcurrencyGroupOfJob(jobName string, run pipeline.Run, repository string, sha string) *pipeline.ConcurrencyGroup {
+	d, matched, _ := w.declarationMatching(jobName)
+	if d.concurrency == "" || matched.calledName != "" {
+		return nil
+	}
+	group := newValues(cmp.Or(w.name, run.WorkflowPath), run, repository, sha).withJob(d.Key).groupOf(d.concurrency)
+	return &group
+}
+
 func (w Workflow) declarationMatching(jobName string) (declaration, nameMatch, bool) {
 	for _, d := range w.declarations {
 		if matched, found := d.pattern.match(jobName); found {
@@ -138,6 +147,7 @@ type declaration struct {
 	pipeline.YAMLJob
 	environment      string
 	environmentInput string
+	concurrency      string
 	uses             string
 	with             map[string]string
 	pattern          jobPattern
@@ -145,6 +155,9 @@ type declaration struct {
 
 func newDeclaration(yamlJob pipeline.YAMLJob, rawName string, jobInFile *actionlint.Job) declaration {
 	d := declaration{YAMLJob: yamlJob, pattern: newJobPattern(rawName, jobInFile)}
+	if jobInFile.Concurrency != nil && jobInFile.Concurrency.Group != nil {
+		d.concurrency = jobInFile.Concurrency.Group.Value
+	}
 	if environment := jobInFile.Environment; environment != nil && environment.Name != nil {
 		if groups := inputExpression.FindStringSubmatch(environment.Name.Value); groups != nil {
 			d.environmentInput = strings.ToLower(groups[1])

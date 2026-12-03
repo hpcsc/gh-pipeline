@@ -1238,6 +1238,146 @@ jobs:
 			})
 		})
 	})
+
+	t.Run("concurrency group of job", func(t *testing.T) {
+		t.Run("a job gives the group of the key of the YAML job that its name matches, also a job of a matrix and the raw name of a skipped job of a matrix", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    concurrency: build-cache
+    steps:
+      - run: make
+  rollout:
+    name: Deploy ${{ matrix.service }}
+    strategy:
+      matrix:
+        service: [api, invoices]
+    concurrency:
+      group: deploy-production
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+  migrate:
+    strategy:
+      matrix:
+        database: [orders, ledger]
+    concurrency: migrations
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./migrate
+`)
+			run := pipeline.Run{Event: "push"}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Name: "build-cache"},
+				{Name: "deploy-production"},
+				{Name: "deploy-production"},
+				{Name: "migrations"},
+			}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOfJob("build", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("Deploy invoices", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("Deploy ${{ matrix.service }}", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("migrate (ledger)", run, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
+		t.Run("the job of a job-level key is the key of its YAML job, and every other value is the value of the run, with the operators and the functions", func(t *testing.T) {
+			parsed := parse(t, `
+name: Deploy
+on: push
+jobs:
+  rollout:
+    name: Roll out
+    concurrency: ${{ github.job }} of ${{ github.workflow }} by ${{ github.actor }} for ${{ github.event_name == 'push' && format('{0}-{1}', github.run_id, github.sha) || 'manual' }}${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			run := pipeline.Run{ID: 9120, WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Actor: "octocat"}
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "rollout of Deploy by octocat for 9120-4f1c2a9e"}, parsed.ConcurrencyGroupOfJob("Roll out", run, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("a key that names the matrix, the needs or the strategy gives a group with no name that names that value", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  deploy:
+    needs: build
+    strategy:
+      matrix:
+        region: [eu, us]
+    runs-on: ubuntu-latest
+    concurrency: deploy-${{ matrix.region }}
+    steps:
+      - run: ./deploy
+  migrate:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: migrate-${{ needs.build.outputs.database }}
+    steps:
+      - run: ./migrate
+  test:
+    strategy:
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    concurrency: test-${{ strategy.job-index }}
+    steps:
+      - run: make test
+`)
+			run := pipeline.Run{Event: "push"}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Unknown: "matrix.region"},
+				{Unknown: "needs.build.outputs.database"},
+				{Unknown: "strategy.job-index"},
+			}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOfJob("deploy (eu)", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("migrate", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("test (2)", run, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
+		t.Run("a caller job named alone gets the group of its key, and a job of a reusable workflow, a job whose name matches no YAML job, and a YAML job with no key or with a key with no group get no group, whatever the workflow-level key says", func(t *testing.T) {
+			parsed := parse(t, `
+on: push
+concurrency: whole-workflow
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  release:
+    uses: ./.github/workflows/release.yml
+  deploy:
+    uses: ./.github/workflows/deploy.yml
+    concurrency: deploy-production
+  lint:
+    runs-on: ubuntu-latest
+    concurrency:
+      cancel-in-progress: true
+    steps:
+      - run: make lint
+`)
+			run := pipeline.Run{Event: "push"}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: "deploy-production"}, nil, nil, nil, nil, nil}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOfJob("deploy", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("deploy / Roll out", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("build", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("release / Publish", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("lint", run, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOfJob("Format", run, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+	})
 }
 
 type match struct {

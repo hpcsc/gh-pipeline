@@ -48,7 +48,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Name the concurrency group of a job from the key of its YAML job",
       "language": "Go",
       "testable": true,

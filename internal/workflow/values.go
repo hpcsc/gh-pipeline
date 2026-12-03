@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
@@ -43,6 +44,12 @@ func newValues(workflowName string, run pipeline.Run, repository string, sha str
 		known["github.event.number"] = nil
 	}
 	return values{known: known, nullInputs: run.Event != "workflow_dispatch" && run.Event != "workflow_call"}
+}
+
+func (v values) withJob(key string) values {
+	known := maps.Clone(v.known)
+	known["github.job"] = key
+	return values{known: known, nullInputs: v.nullInputs}
 }
 
 func (v values) groupOf(concurrency string) pipeline.ConcurrencyGroup {

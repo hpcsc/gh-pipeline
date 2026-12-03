@@ -207,11 +207,11 @@ its name matches, with the same evaluation as the group of its run. In a job-lev
 YAML job. A job whose name matches no YAML job, and a YAML job with no key `concurrency`, give no group.
 
 **Acceptance Criteria:**
-- [ ] A job gives the group of the key of the YAML job that its name matches, with the rule of the YAML key of a job:
+- [x] A job gives the group of the key of the YAML job that its name matches, with the rule of the YAML key of a job:
   a job of a matrix and the raw name of a skipped job of a matrix give the group of their YAML job.
-- [ ] `github.job` is the key of the YAML job, and every other value is the value of the run, as in Task 1 and Task 2.
-- [ ] A key that names `matrix`, `needs` or `strategy` gives a group with no name, which names that value.
-- [ ] A job whose name matches no YAML job, a YAML job with no key `concurrency`, and a job of a reusable workflow
+- [x] `github.job` is the key of the YAML job, and every other value is the value of the run, as in Task 1 and Task 2.
+- [x] A key that names `matrix`, `needs` or `strategy` gives a group with no name, which names that value.
+- [x] A job whose name matches no YAML job, a YAML job with no key `concurrency`, and a job of a reusable workflow
   called from a caller job with no key of its own give no group. The workflow-level key gives no group to a job.
 
 **Affected Files/Modules:**
