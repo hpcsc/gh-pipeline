@@ -37,6 +37,7 @@ type Run struct {
 	UpstreamWorkflows []string
 	Rule              Rule
 	Downstream        []Run
+	ConcurrencyGroup  *ConcurrencyGroup
 }
 
 func (r Run) CompareCreation(other Run) int {

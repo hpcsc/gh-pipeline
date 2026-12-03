@@ -243,10 +243,10 @@ file the files do not hold, or whose file is not YAML, keeps no group, and so do
 `pipeline.Job` hold the group.
 
 **Acceptance Criteria:**
-- [ ] Each run gets the group of the workflow file at its path, and each of its jobs the group of its YAML job, also a
+- [x] Each run gets the group of the workflow file at its path, and each of its jobs the group of its YAML job, also a
   run of the event `workflow_run` and its downstream runs before the pipeline links them.
-- [ ] A run whose workflow file the files do not hold, or whose file is not YAML, gets no group, and its jobs get none.
-- [ ] `Give`, which `gh pipeline` calls, gives no group, so the CLI does not change.
+- [x] A run whose workflow file the files do not hold, or whose file is not YAML, gets no group, and its jobs get none.
+- [x] `Give`, which `gh pipeline` calls, gives no group, so the CLI does not change.
 
 **Affected Files/Modules:**
 - `internal/pipeline/run.go` — the field of the concurrency group of a run, after `Downstream`, the last field (`:39`)

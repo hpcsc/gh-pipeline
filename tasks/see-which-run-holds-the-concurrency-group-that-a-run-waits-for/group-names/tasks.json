@@ -69,7 +69,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Give each run and each job of a commit its concurrency group",
       "language": "Go",
       "testable": true,

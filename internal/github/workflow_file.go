@@ -59,6 +59,22 @@ func (f WorkflowFiles) GiveYAMLJobs(runs []pipeline.Run) []pipeline.Run {
 	return given
 }
 
+func (f WorkflowFiles) GiveConcurrencyGroups(runs []pipeline.Run, repository Repository, sha string) []pipeline.Run {
+	workflows := f.parsed()
+	var given []pipeline.Run
+	for _, run := range runs {
+		if workflowOfRun, held := workflows[run.WorkflowPath]; held {
+			run.ConcurrencyGroup = workflowOfRun.ConcurrencyGroupOf(run, repository.FullName(), sha)
+			run.Jobs = slices.Clone(run.Jobs)
+			for i, job := range run.Jobs {
+				run.Jobs[i].ConcurrencyGroup = workflowOfRun.ConcurrencyGroupOfJob(job.Name, run, repository.FullName(), sha)
+			}
+		}
+		given = append(given, run)
+	}
+	return given
+}
+
 func (f WorkflowFiles) Give(runs []pipeline.Run, reusable ReusableWorkflowFiles, deployments pipeline.Deployments) []pipeline.Run {
 	return deployments.GiveEnvironments(reusable.GiveEnvironments(f, f.GiveYAMLJobs(f.GiveUpstreamWorkflows(runs))))
 }

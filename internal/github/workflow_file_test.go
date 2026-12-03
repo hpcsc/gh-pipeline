@@ -116,6 +116,69 @@ func TestWorkflowFiles(t *testing.T) {
 		})
 	})
 
+	t.Run("give concurrency groups", func(t *testing.T) {
+		deployFile := "name: Deploy\non: push\nconcurrency: deploy-${{ github.repository }}-${{ github.sha }}\njobs:\n  migrate:\n    concurrency:\n      group: migrate-${{ github.repository_owner }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./migrate\n  smoke:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./smoke\n  roll-out:\n    strategy:\n      matrix:\n        region: [eu, us]\n    concurrency: roll-out-${{ matrix.region }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./roll-out\n"
+
+		t.Run("gives each run the group of the workflow file at its path and each of its jobs the group of its YAML job, with the full name of the repository and the SHA of the commit, also a workflow_run run, and a group with no name that names an unknown value", func(t *testing.T) {
+			files := github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f", Content: deployFile},
+				".github/workflows/ci.yml":     {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"},
+				".github/workflows/notify.yml": {BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "name: Notify\non:\n  workflow_run:\n    workflows: [Deploy]\n    types: [completed]\nconcurrency: notify-${{ github.event_name }}\njobs:\n  notify:\n    concurrency: ${{ github.job }}-${{ github.run_id }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./notify\n"},
+			}
+			runs := []pipeline.Run{
+				{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{
+					{ID: 86201107, Name: "smoke"},
+					{ID: 86201106, Name: "migrate"},
+					{ID: 86201108, Name: "roll-out (eu)"},
+				}},
+				{ID: 30433701, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201101, Name: "build"}}},
+				{ID: 30433704, WorkflowName: "Notify", WorkflowPath: ".github/workflows/notify.yml", Event: "workflow_run", Jobs: []pipeline.Job{{ID: 86201109, Name: "notify"}}},
+			}
+
+			given := files.GiveConcurrencyGroups(runs, github.Repository{Owner: "octo-org", Name: "shop"}, "4f1c2a9e")
+
+			require.Equal(t, []pipeline.Run{
+				{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "deploy-octo-org/shop-4f1c2a9e"}, Jobs: []pipeline.Job{
+					{ID: 86201107, Name: "smoke"},
+					{ID: 86201106, Name: "migrate", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "migrate-octo-org"}},
+					{ID: 86201108, Name: "roll-out (eu)", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Unknown: "matrix.region"}},
+				}},
+				{ID: 30433701, WorkflowName: "CI", WorkflowPath: ".github/workflows/ci.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201101, Name: "build"}}},
+				{ID: 30433704, WorkflowName: "Notify", WorkflowPath: ".github/workflows/notify.yml", Event: "workflow_run", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "notify-workflow_run"}, Jobs: []pipeline.Job{
+					{ID: 86201109, Name: "notify", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "notify-30433704"}},
+				}},
+			}, given)
+		})
+
+		t.Run("leaves the jobs of the runs that it gets as they were", func(t *testing.T) {
+			files := github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f", Content: deployFile}}
+			deploy := func() []pipeline.Run {
+				return []pipeline.Run{{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201106, Name: "migrate"}}}}
+			}
+			runs := deploy()
+
+			files.GiveConcurrencyGroups(runs, github.Repository{Owner: "octo-org", Name: "shop"}, "4f1c2a9e")
+
+			require.Equal(t, deploy(), runs)
+		})
+
+		t.Run("a run whose workflow file the files do not hold, or whose file is not YAML, gets no group, and its jobs get none", func(t *testing.T) {
+			stored := map[string]github.WorkflowFiles{
+				"no file":            {".github/workflows/deploy.yml": {BlobSHA: "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f", Content: deployFile}},
+				"a file not in YAML": {".github/workflows/release.yml": {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: [push\nconcurrency: release\njobs: {"}},
+			}
+			for name, files := range stored {
+				t.Run(name, func(t *testing.T) {
+					runs := []pipeline.Run{{ID: 30433705, WorkflowName: "Release", WorkflowPath: ".github/workflows/release.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201106, Name: "migrate"}}}}
+
+					given := files.GiveConcurrencyGroups(runs, github.Repository{Owner: "octo-org", Name: "shop"}, "4f1c2a9e")
+
+					require.Equal(t, runs, given)
+				})
+			}
+		})
+	})
+
 	t.Run("uses", func(t *testing.T) {
 		t.Run("gives the uses value of each caller job of each file once, sorted, and a file that is not YAML gives none", func(t *testing.T) {
 			files := github.WorkflowFiles{
@@ -134,9 +197,9 @@ func TestWorkflowFiles(t *testing.T) {
 	})
 
 	t.Run("give", func(t *testing.T) {
-		t.Run("gives each run its upstream workflows and each job its YAML job, and gives a job the environment of its YAML job, else of the reusable workflow that its caller job calls, else of its deployment", func(t *testing.T) {
+		t.Run("gives each run its upstream workflows and each job its YAML job, gives a job the environment of its YAML job, else of the reusable workflow that its caller job calls, else of its deployment, and gives no concurrency group", func(t *testing.T) {
 			files := github.WorkflowFiles{
-				".github/workflows/deploy.yml": {Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\njobs:\n  smoke:\n    environment: smoke-tests\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./smoke\n  deploy-staging:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: staging\n  deploy-preview:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: ${{ github.head_ref }}\n"},
+				".github/workflows/deploy.yml": {Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\nconcurrency: deploy-production\njobs:\n  smoke:\n    environment: smoke-tests\n    concurrency: smoke-tests\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./smoke\n  deploy-staging:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: staging\n  deploy-preview:\n    uses: ./.github/workflows/roll-out.yml\n    with:\n      environment: ${{ github.head_ref }}\n"},
 			}
 			reusable := github.ReusableWorkflowFiles{
 				"./.github/workflows/roll-out.yml": {Content: "on: workflow_call\njobs:\n  roll-out:\n    environment: ${{ inputs.environment }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./roll-out\n"},
