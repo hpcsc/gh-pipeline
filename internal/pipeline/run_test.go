@@ -369,6 +369,86 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("error annotations of a job", func(t *testing.T) {
+		const runURL = "https://github.com/octo-org/payments/actions/runs/30433642"
+
+		t.Run("each job takes the error annotations of its run whose job ID is its ID, with their count of the others", func(t *testing.T) {
+			depguard := pipeline.Annotation{Message: "import 'github.com/pkg/errors' is not allowed", Path: "pkg/golinters/depguard/depguard.go", Line: 43, URL: "https://github.com/octo-org/payments/blob/9a8b7c6d/pkg/golinters/depguard/depguard.go#L43"}
+			retry := pipeline.Annotation{Message: "TestRetry: expected 3 tries, got 1", Path: "internal/client/retry_test.go", Line: 88, URL: "https://github.com/octo-org/payments/blob/9a8b7c6d/internal/client/retry_test.go#L88"}
+			lint := pipeline.Job{ID: 86200950, Name: "lint", Status: "completed", Conclusion: "failure"}
+			test := pipeline.Job{ID: 86200951, Name: "test", Status: "completed", Conclusion: "failure"}
+			run := pipeline.Run{URL: runURL, JobAnnotations: []pipeline.JobAnnotations{
+				{JobID: 86200951, Annotations: []pipeline.Annotation{retry}},
+				{JobID: 86200950, Annotations: []pipeline.Annotation{depguard}, More: 3},
+			}}
+
+			var annotations []pipeline.JobAnnotations
+			for _, job := range []pipeline.Job{lint, test} {
+				held, ok := run.AnnotationsOf(job)
+				require.True(t, ok)
+				annotations = append(annotations, held)
+			}
+
+			require.Equal(t, []pipeline.JobAnnotations{
+				{JobID: 86200950, Annotations: []pipeline.Annotation{depguard}, More: 3},
+				{JobID: 86200951, Annotations: []pipeline.Annotation{retry}},
+			}, annotations)
+		})
+
+		t.Run("a job whose error annotations the board did not read takes none, also when the run holds the annotations of its other jobs", func(t *testing.T) {
+			run := pipeline.Run{URL: runURL, JobAnnotations: []pipeline.JobAnnotations{
+				{JobID: 86200950, Annotations: []pipeline.Annotation{{Message: "Process completed with exit code 1."}}},
+			}}
+
+			_, ok := run.AnnotationsOf(pipeline.Job{ID: 86200951, Name: "test", Status: "completed", Conclusion: "failure"})
+
+			require.False(t, ok)
+		})
+
+		t.Run("a job whose read gave no error annotation takes a read with no annotation", func(t *testing.T) {
+			run := pipeline.Run{URL: runURL, JobAnnotations: []pipeline.JobAnnotations{{JobID: 86200950}}}
+
+			annotations, ok := run.AnnotationsOf(pipeline.Job{ID: 86200950, Name: "lint", Status: "completed", Conclusion: "failure"})
+
+			require.True(t, ok)
+			require.Equal(t, pipeline.JobAnnotations{JobID: 86200950}, annotations)
+		})
+
+		t.Run("an annotation that names a file keeps its address, and an annotation that names no file takes the address of the job on GitHub", func(t *testing.T) {
+			run := pipeline.Run{URL: runURL, JobAnnotations: []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{
+				{Message: "Process completed with exit code 1."},
+				{Message: "import 'github.com/pkg/errors' is not allowed", Path: "pkg/golinters/depguard/depguard.go", Line: 43, URL: "https://github.com/octo-org/payments/blob/9a8b7c6d/pkg/golinters/depguard/depguard.go#L43"},
+				{Message: "The operation was canceled."},
+			}}}}
+
+			annotations, ok := run.AnnotationsOf(pipeline.Job{ID: 86200950, Name: "lint", Status: "completed", Conclusion: "failure"})
+
+			require.True(t, ok)
+			require.Equal(t, []pipeline.Annotation{
+				{Message: "Process completed with exit code 1.", URL: "https://github.com/octo-org/payments/actions/runs/30433642/job/86200950"},
+				{Message: "import 'github.com/pkg/errors' is not allowed", Path: "pkg/golinters/depguard/depguard.go", Line: 43, URL: "https://github.com/octo-org/payments/blob/9a8b7c6d/pkg/golinters/depguard/depguard.go#L43"},
+				{Message: "The operation was canceled.", URL: "https://github.com/octo-org/payments/actions/runs/30433642/job/86200950"},
+			}, annotations.Annotations)
+		})
+
+		t.Run("a job takes its annotations with no change to the annotations that the run holds", func(t *testing.T) {
+			run := pipeline.Run{URL: runURL, JobAnnotations: []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{{Message: "Process completed with exit code 1."}}}}}
+
+			_, ok := run.AnnotationsOf(pipeline.Job{ID: 86200950, Name: "lint", Status: "completed", Conclusion: "failure"})
+
+			require.True(t, ok)
+			require.Equal(t, []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{{Message: "Process completed with exit code 1."}}}}, run.JobAnnotations)
+		})
+
+		t.Run("a run with no annotations gives none to any of its jobs", func(t *testing.T) {
+			run := pipeline.Run{URL: runURL}
+
+			_, ok := run.AnnotationsOf(pipeline.Job{ID: 86200950, Name: "lint", Status: "completed", Conclusion: "failure"})
+
+			require.False(t, ok)
+		})
+	})
+
 	t.Run("ended with no approval", func(t *testing.T) {
 		created := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 		ended := created.Add(41 * time.Minute)

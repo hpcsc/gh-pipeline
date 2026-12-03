@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each job of a run the error annotations that the board read for it",
       "language": "Go",
       "testable": true,
@@ -38,7 +38,9 @@
         "internal/view/commits_view_test.go:5214-5244",
         "internal/view/assets/board.css:229-239"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/view/job_details.go",
         "internal/view/templates/commits.html",
@@ -57,7 +59,9 @@
       "patterns_to_follow": [
         "docs/server.md:1622-1741"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "docs/server.md"
       ]

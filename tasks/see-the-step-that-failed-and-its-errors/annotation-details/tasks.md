@@ -77,13 +77,13 @@ read none. Each annotation that names no file takes the address of the job on Gi
 link to.
 
 **Acceptance Criteria:**
-- [ ] A job takes the error annotations of its run whose job ID is its ID, with their count of the others; another job
+- [x] A job takes the error annotations of its run whose job ID is its ID, with their count of the others; another job
   of the run takes none.
-- [ ] A job whose read gave no error annotation takes a read with no annotation, apart from a job that the board did not
+- [x] A job whose read gave no error annotation takes a read with no annotation, apart from a job that the board did not
   read, which takes none.
-- [ ] An annotation that names a file keeps its address, the line of the file at the commit on GitHub; an annotation
+- [x] An annotation that names a file keeps its address, the line of the file at the commit on GitHub; an annotation
   that names no file takes the address of the job on GitHub.
-- [ ] A run with no annotations gives none to any of its jobs.
+- [x] A run with no annotations gives none to any of its jobs.
 
 **Affected Files/Modules:**
 - `internal/pipeline/run.go` — the error annotations of a job of a run, with the address of each

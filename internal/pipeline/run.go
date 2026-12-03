@@ -149,6 +149,22 @@ func (r Run) StepURL(job Job, step Step) string {
 	return r.JobURL(job) + "#step:" + strconv.Itoa(step.Number) + ":1"
 }
 
+func (r Run) AnnotationsOf(job Job) (JobAnnotations, bool) {
+	for _, held := range r.JobAnnotations {
+		if held.JobID != job.ID {
+			continue
+		}
+		held.Annotations = slices.Clone(held.Annotations)
+		for i := range held.Annotations {
+			if held.Annotations[i].Path == "" {
+				held.Annotations[i].URL = r.JobURL(job)
+			}
+		}
+		return held, true
+	}
+	return JobAnnotations{}, false
+}
+
 func (r Run) ApprovalOf(job Job) (Approval, bool) {
 	environmentKey := Environment{Name: job.Environment}.nameKey()
 	for _, approval := range r.Approvals {
