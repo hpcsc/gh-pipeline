@@ -45,7 +45,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Show the concurrency group of a waiting run and its holder in the details of the run",
       "language": "Go",
       "testable": true,

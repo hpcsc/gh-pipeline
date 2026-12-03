@@ -171,19 +171,19 @@ no holder. The details of the run tell, under why the run started, the group tha
 it, as a link to the details of that run on the page of its commit, or what the board cannot find.
 
 **Acceptance Criteria:**
-- [ ] The details of a run that waits name its group and link to the details of the holder at the address of the
+- [x] The details of a run that waits name its group and link to the details of the holder at the address of the
   page of the commit of the holder with `runs/` and its ID, with the shown branch of the page; they show the name of
   the workflow of the holder and "run" with its ID, its state, the short SHA of its commit and its head branch. A
   holder on the same commit links to the same page.
-- [ ] A holder that is a job shows the name of the job too, and links to the details of its box at the address with
+- [x] A holder that is a job shows the name of the job too, and links to the details of its box at the address with
   `jobs/` and its ID.
-- [ ] A run whose group has no name shows "Waits for a concurrency group" in its box, and its details name the value
+- [x] A run whose group has no name shows "Waits for a concurrency group" in its box, and its details name the value
   of the key that the board does not know; a run with no group say that the board holds no workflow file of the run,
   or that the file names no concurrency key; a group with no holder names the group and says that the board holds no
   run that holds it. None of these shows a link to another run.
-- [ ] A page whose selected commit has no run or job that waits reads no runs of other commits, and its details show
+- [x] A page whose selected commit has no run or job that waits reads no runs of other commits, and its details show
   no concurrency group.
-- [ ] Each name, branch and login from GitHub or from a workflow file shows as text, never as markup.
+- [x] Each name, branch and login from GitHub or from a workflow file shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/view/concurrency_group.go` — new: the template data of a wait for a concurrency group and of its holder

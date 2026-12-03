@@ -329,6 +329,16 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	}
 
 	p := pipeline.New(held.Commit, files.GiveConcurrencyGroups(files.Give(runs, nil, deployments), repository, sha), nil)
+	var finder holderFinder
+	if p.WaitsForConcurrencyGroup() {
+		candidates, err := v.store.RunsThatCanHoldConcurrencyGroups(ctx, repository.ID)
+		if err != nil {
+			return selectedCommit{}, false, err
+		}
+		finder = newHolderFinder(files, candidates, selection, func(sha string) string {
+			return v.commitAddressOf(repository, sha)
+		})
+	}
 	selected := selectedCommit{
 		SHA:                 held.SHA,
 		Subject:             held.Subject,
@@ -353,11 +363,11 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		startedBy = selected.PullRequest
 	}
 	graph := layout.Place(p)
-	selected.Graph = newShownGraph(graph, p.Commit, startedBy, selection, now)
+	selected.Graph = newShownGraph(graph, p.Commit, startedBy, selection, finder, now)
 	selected.Timeline = newShownTimeline(p, now)
 	for _, run := range p.RunsAtEveryDepth() {
 		if selection.selects(run) {
-			details := newRunDetails(run, p, selection)
+			details := newRunDetails(run, p, selection, finder)
 			selected.Run = &details
 		}
 	}
@@ -609,7 +619,7 @@ type shownGraph struct {
 	RunBoxes    []shownRunBox
 }
 
-func newShownGraph(graph layout.Graph, commit pipeline.Commit, startedBy *pipeline.PullRequest, selection selection, now time.Time) shownGraph {
+func newShownGraph(graph layout.Graph, commit pipeline.Commit, startedBy *pipeline.PullRequest, selection selection, finder holderFinder, now time.Time) shownGraph {
 	shown := shownGraph{
 		Width:  graph.Width,
 		Height: graph.Height,
@@ -621,7 +631,7 @@ func newShownGraph(graph layout.Graph, commit pipeline.Commit, startedBy *pipeli
 		shown.StartPoints = append(shown.StartPoints, newShownStartPoint(start, commit, startedBy))
 	}
 	for _, box := range graph.RunBoxes {
-		shown.RunBoxes = append(shown.RunBoxes, newShownRunBox(box, selection, now))
+		shown.RunBoxes = append(shown.RunBoxes, newShownRunBox(box, selection, finder, now))
 	}
 	return shown
 }
@@ -699,7 +709,7 @@ type shownRunBox struct {
 	Lines            []shownLine
 }
 
-func newShownRunBox(box layout.RunBox, selection selection, now time.Time) shownRunBox {
+func newShownRunBox(box layout.RunBox, selection selection, finder holderFinder, now time.Time) shownRunBox {
 	shown := shownRunBox{
 		X:                box.X,
 		Y:                box.Y,
@@ -715,7 +725,7 @@ func newShownRunBox(box layout.RunBox, selection selection, now time.Time) shown
 		Selected:         selection.selects(box.Run),
 	}
 	if box.Run.WaitsForConcurrencyGroup() {
-		shown.ConcurrencyWait = concurrencyWaitOf(box.Run.ConcurrencyGroup)
+		shown.ConcurrencyWait = finder.shownGroupOfRun(box.Run).boxText()
 		shown.RunTime = shownDuration{Text: cut(shown.ConcurrencyWait, workflowNameColumns)}
 	}
 	for _, line := range box.Lines {

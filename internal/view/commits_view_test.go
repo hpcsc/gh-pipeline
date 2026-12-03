@@ -2323,43 +2323,65 @@ func TestCommitsView(t *testing.T) {
 			require.Equal(t, []string{"deploy (1) · 1: waits for approval [queued]", "deploy (2) · 2: queued [queued]"}, icons)
 		})
 
-		t.Run("the box of a pending run shows Waits for and the name of its concurrency group in place of its status, cut to fit, or Waits for a concurrency group when its group has no name or it has none, and its title gives the whole text with the word of its state", func(t *testing.T) {
+		keepHolder := func(t *testing.T, opened *store.Store, key string) {
+			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+			release := runOf(30433690, "Release", "push", "in_progress", "")
+			release.WorkflowPath, release.CreatedAt, release.StartedAt = ".github/workflows/release.yml", started.Add(-time.Hour), started.Add(-time.Hour)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{release}, github.WorkflowFiles{
+				".github/workflows/release.yml": {BlobSHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Content: "name: Release\non: push\n" + key + "jobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./release\n"},
+			}))
+		}
+
+		t.Run("the box of a pending run shows Waits for and the name of its concurrency group in place of its status, cut to fit, when the board finds the run that holds the group, or Waits for a concurrency group when its group has no name, it has none or no run holds it, and its title gives the whole text with the word of its state", func(t *testing.T) {
 			for _, box := range []struct {
 				name       string
 				status     string
 				headBranch string
 				key        string
+				holderKey  string
 				text       string
 				titles     []string
 			}{
 				{
-					name:   "a name that fits",
-					status: "pending",
-					key:    "concurrency: deploy-${{ github.event_name }}\n",
-					text:   "[queued] Deploy Waits for deploy-push",
-					titles: []string{"Deploy: queued", "Waits for deploy-push", "Open Deploy on GitHub"},
+					name:      "a name that fits",
+					status:    "pending",
+					key:       "concurrency: deploy-${{ github.event_name }}\n",
+					holderKey: "concurrency: deploy-push\n",
+					text:      "[queued] Deploy Waits for deploy-push",
+					titles:    []string{"Deploy: queued", "Waits for deploy-push", "Open Deploy on GitHub"},
 				},
 				{
-					name:   "a name from the repository and the commit",
-					status: "pending",
-					key:    "concurrency: ${{ github.repository }}@${{ github.sha }}\n",
-					text:   "[queued] Deploy Waits for octo-org/p…",
-					titles: []string{"Deploy: queued", "Waits for octo-org/payments@3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "Open Deploy on GitHub"},
+					name:      "a name from the repository and the commit",
+					status:    "pending",
+					key:       "concurrency: ${{ github.repository }}@${{ github.sha }}\n",
+					holderKey: "concurrency: octo-org/payments@3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b\n",
+					text:      "[queued] Deploy Waits for octo-org/p…",
+					titles:    []string{"Deploy: queued", "Waits for octo-org/payments@3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "Open Deploy on GitHub"},
 				},
 				{
 					name:       "a name from the head branch of the run",
 					status:     "pending",
 					headBranch: "main",
 					key:        "concurrency: ${{ github.workflow }}-${{ github.head_ref || github.ref }}\n",
+					holderKey:  "concurrency: Deploy-refs/heads/main\n",
 					text:       "[queued] Deploy Waits for Deploy-ref…",
 					titles:     []string{"Deploy: queued", "Waits for Deploy-refs/heads/main", "Open Deploy on GitHub"},
 				},
 				{
-					name:   "a name too long for the box",
-					status: "pending",
-					key:    "concurrency:\n  group: deploy-production\n",
-					text:   "[queued] Deploy Waits for deploy-pro…",
-					titles: []string{"Deploy: queued", "Waits for deploy-production", "Open Deploy on GitHub"},
+					name:      "a name too long for the box",
+					status:    "pending",
+					key:       "concurrency:\n  group: deploy-production\n",
+					holderKey: "concurrency: deploy-production\n",
+					text:      "[queued] Deploy Waits for deploy-pro…",
+					titles:    []string{"Deploy: queued", "Waits for deploy-production", "Open Deploy on GitHub"},
+				},
+				{
+					name:      "a name that no run holds",
+					status:    "pending",
+					key:       "concurrency: deploy-production\n",
+					holderKey: "concurrency: deploy-staging\n",
+					text:      "[queued] Deploy Waits for a concurre…",
+					titles:    []string{"Deploy: queued", "Waits for a concurrency group", "Open Deploy on GitHub"},
 				},
 				{
 					name:   "a group with no name",
@@ -2390,6 +2412,9 @@ func TestCommitsView(t *testing.T) {
 					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
 						".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\n" + box.key + "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
 					}))
+					if box.holderKey != "" {
+						keepHolder(t, storeIn(t, dataFolder), box.holderKey)
+					}
 
 					page := get(pages, "/repositories/octo-org/payments")
 
@@ -2477,6 +2502,7 @@ func TestCommitsView(t *testing.T) {
 				".github/workflows/ci.yml":     {BlobSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Content: "name: CI\non: push\njobs:\n  test:\n    strategy:\n      matrix:\n        shard: [1, 2]\n    concurrency: test-${{ matrix.shard }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"},
 				".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\nconcurrency: <b>deploy</b>\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
 			}))
+			keepHolder(t, storeIn(t, dataFolder), "concurrency: <b>deploy</b>\n")
 
 			page := get(pages, "/repositories/octo-org/payments").Body.String()
 			details := partOf(t, get(pages, "/repositories/octo-org/payments/commits/"+retry.SHA+"/jobs/86201101").Body.String(), "details")
@@ -4373,6 +4399,181 @@ jobs:
 			require.NotContains(t, ofDeploy+ofCI, "<b>CI</b>")
 			require.NotContains(t, ofCI, "<s>push</s>")
 			require.NotContains(t, ofCI, "<i>ada</i>")
+		})
+
+		deployWithKey := func(key string) github.WorkflowFiles {
+			return github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\n" + key + "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}
+		}
+		waitingDeploy := func() pipeline.Run {
+			deploy := runOf(30433702, "Deploy", "push", "pending", "")
+			deploy.Actor, deploy.HeadBranch, deploy.WorkflowPath, deploy.CreatedAt = "ada-lovelace", "main", ".github/workflows/deploy.yml", started.Add(time.Minute)
+			return deploy
+		}
+		release := pipeline.Commit{SHA: "9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d", Subject: "Release 1.2", Author: "Grace Hopper", CommittedAt: started.Add(-time.Hour)}
+		keepReleaseDeploy := func(t *testing.T, opened *store.Store, workflowName, headBranch, key string) {
+			releaseDeploy := runOf(30433690, workflowName, "push", "in_progress", "")
+			releaseDeploy.HeadBranch, releaseDeploy.WorkflowPath, releaseDeploy.CreatedAt, releaseDeploy.StartedAt = headBranch, ".github/workflows/release.yml", started.Add(-time.Hour), started.Add(-time.Hour)
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Now().Add(-time.Hour)}}))
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), payments.ID, "release/1.2", release, []pipeline.Run{releaseDeploy}, github.WorkflowFiles{
+				".github/workflows/release.yml": {BlobSHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Content: "name: Release deploy\non: push\n" + key + "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+		}
+
+		t.Run("the details of a run that waits for its concurrency group name the group and the run that holds it, with the name of its workflow and run with its ID as a link to its details on the page of its commit with the shown branch, its state, the short SHA of its commit and its head branch, also on a commit of another branch, and of two runs that hold the group, the one that GitHub created last", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			olderDeploy := runOf(30433680, "Deploy", "push", "in_progress", "")
+			olderDeploy.HeadBranch, olderDeploy.WorkflowPath, olderDeploy.CreatedAt, olderDeploy.StartedAt = "main", ".github/workflows/deploy.yml", started.Add(-2*time.Hour), started.Add(-2*time.Hour)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{olderDeploy, waitingDeploy()}, deployWithKey("concurrency: deploy-production\n")))
+			keepReleaseDeploy(t, opened, "Release deploy", "release/1.2", "concurrency: Deploy-Production\n")
+
+			onMain := partOf(t, get(pages, commitPath+"/runs/30433702").Body.String(), "details")
+			onRelease := partOf(t, get(pages, commitPath+"/runs/30433702?branch=release%2F1.2").Body.String(), "details")
+
+			require.Equal(t, "Why this run started The event push by ada-lovelace Waits for the concurrency group deploy-production Held by Release deploy run 30433690 [in-progress] in progress · commit 9e8d7c6 · head branch release/1.2", textOf(elementOf(t, onMain, `class="why"`)))
+			require.Equal(t, []string{
+				"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702",
+				"Release deploy run 30433690 → https://board.example.com/repositories/octo-org/payments/commits/" + release.SHA + "/runs/30433690",
+			}, linksOf(onMain))
+			require.Equal(t, []string{
+				"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702",
+				"Release deploy run 30433690 → https://board.example.com/repositories/octo-org/payments/commits/" + release.SHA + "/runs/30433690?branch=release%2F1.2",
+			}, linksOf(onRelease))
+		})
+
+		t.Run("a job that holds the group shows its name too and links to the details of its box, and a holder on the same commit links to the same page", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "in_progress", "")
+			ci.HeadBranch, ci.WorkflowPath, ci.CreatedAt, ci.StartedAt = "main", ".github/workflows/ci.yml", started, started
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started, StartedAt: started, EndedAt: started.Add(time.Minute)},
+				{ID: 86201102, Name: "deploy", Status: "queued", CreatedAt: started.Add(time.Minute)},
+			}
+			files := deployWithKey("concurrency: deploy-production\n")
+			files[".github/workflows/ci.yml"] = github.WorkflowFile{BlobSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  deploy:\n    needs: build\n    concurrency: deploy-production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, waitingDeploy()}, files))
+
+			details := partOf(t, get(pages, commitPath+"/runs/30433702").Body.String(), "details")
+
+			require.Equal(t, "Why this run started The event push by ada-lovelace Waits for the concurrency group deploy-production Held by the job deploy of CI run 30433701 [queued] queued · commit 3f2a1c9 · head branch main", textOf(elementOf(t, details, `class="why"`)))
+			require.Equal(t, []string{
+				"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702",
+				"deploy of CI run 30433701 → https://board.example.com" + commitPath + "/jobs/86201102",
+			}, linksOf(details))
+		})
+
+		t.Run("a run whose group has no name shows Waits for a concurrency group in its box and its details name the value of the key that the board does not know, a run with no group tells that the board holds no workflow file of the run or finds no concurrency key in it, and a group that no run holds shows its name and that the board finds no run that holds it, with no link to another run", func(t *testing.T) {
+			for _, wait := range []struct {
+				name  string
+				files github.WorkflowFiles
+				why   string
+			}{
+				{
+					name:  "a value that the board does not know",
+					files: deployWithKey("concurrency: deploy-${{ vars.REGION }}\n"),
+					why:   "Why this run started The event push by ada-lovelace Waits for the concurrency group The board does not know the value vars.region in the concurrency key, so it cannot name the group.",
+				},
+				{
+					name:  "a name that the key does not give",
+					files: deployWithKey("concurrency: ${{ '' }}\n"),
+					why:   "Why this run started The event push by ada-lovelace Waits for the concurrency group The board cannot name the group from the concurrency key.",
+				},
+				{
+					name: "no workflow file",
+					why:  "Why this run started The event push by ada-lovelace Waits for the concurrency group The board holds no workflow file of this run that it can read.",
+				},
+				{
+					name:  "a workflow file that is not YAML",
+					files: github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "on: [push\nconcurrency: deploy-production\njobs: {"}},
+					why:   "Why this run started The event push by ada-lovelace Waits for the concurrency group The board holds no workflow file of this run that it can read.",
+				},
+				{
+					name:  "no concurrency key",
+					files: deployWithKey(""),
+					why:   "Why this run started The event push by ada-lovelace Waits for the concurrency group The board finds no concurrency key in the workflow file of this run.",
+				},
+				{
+					name:  "no run that holds the group",
+					files: deployWithKey("concurrency: deploy-production\n"),
+					why:   "Why this run started The event push by ada-lovelace Waits for the concurrency group deploy-production The board finds no run that holds the group.",
+				},
+			} {
+				t.Run(wait.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{waitingDeploy()}, wait.files))
+					keepReleaseDeploy(t, opened, "Release deploy", "release/1.2", "concurrency: deploy-staging\n")
+
+					page := get(pages, commitPath+"/runs/30433702").Body.String()
+
+					details := partOf(t, page, "details")
+					require.Equal(t, "Push 3f2a1c9 Retry payments [queued] Deploy Waits for a concurre…", visibleTextOf(graphOf(page)))
+					require.Contains(t, titlesOf(graphOf(page)), "Waits for a concurrency group")
+					require.Equal(t, wait.why, textOf(elementOf(t, details, `class="why"`)))
+					require.Equal(t, []string{"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702"}, linksOf(details))
+				})
+			}
+		})
+
+		t.Run("a page whose selected commit has no run or job that waits for its concurrency group reads no runs of other commits and its details show no concurrency group, and a page whose selected commit has a run or a job that waits reads them", func(t *testing.T) {
+			for _, commit := range []struct {
+				name   string
+				status string
+				job    string
+				code   int
+			}{
+				{name: "no wait", status: "queued", job: "queued", code: http.StatusOK},
+				{name: "a run that waits", status: "pending", code: http.StatusInternalServerError},
+				{name: "a job that waits", status: "in_progress", job: "pending", code: http.StatusInternalServerError},
+			} {
+				t.Run(commit.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					deploy := runOf(30433702, "Deploy", "push", commit.status, "")
+					deploy.Actor, deploy.WorkflowPath, deploy.CreatedAt = "mona", ".github/workflows/deploy.yml", started
+					if commit.job != "" {
+						deploy.Jobs = []pipeline.Job{{ID: 86201102, Name: "deploy", Status: commit.job, CreatedAt: started}}
+					}
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+						".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    concurrency: deploy-production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+					}))
+					keepReleaseDeploy(t, opened, "Release deploy", "release/1.2", "concurrency: deploy-production\n")
+					execute(t, asOperator(t, dataFolder), `UPDATE runs SET created_at = 'yesterday' WHERE id = 30433690`)
+
+					page := get(pages, commitPath+"/runs/30433702")
+
+					require.Equal(t, commit.code, page.Code)
+					if commit.code == http.StatusOK {
+						require.Equal(t, "Why this run started The event push by mona", textOf(elementOf(t, partOf(t, page.Body.String(), "details"), `class="why"`)))
+						return
+					}
+					require.Contains(t, page.Body.String(), "The board cannot read this commit from its store.")
+				})
+			}
+		})
+
+		t.Run("each name and branch from GitHub or from a workflow file in the wait for a concurrency group shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{waitingDeploy()}, deployWithKey("concurrency: <b>deploy</b>\n")))
+			keepReleaseDeploy(t, opened, "<i>Release</i>", "<s>release</s>", "concurrency: <b>deploy</b>\n")
+
+			details := partOf(t, get(pages, commitPath+"/runs/30433702").Body.String(), "details")
+
+			require.Contains(t, details, "&lt;b&gt;deploy&lt;/b&gt;")
+			require.Contains(t, details, "&lt;i&gt;Release&lt;/i&gt; run 30433690")
+			require.Contains(t, details, "&lt;s&gt;release&lt;/s&gt;")
+			require.NotContains(t, details, "<b>")
+			require.NotContains(t, details, "<i>")
+			require.NotContains(t, details, "<s>")
 		})
 
 		t.Run("the address of the commit with jobs/ and the ID of a job of a run of its pipeline at every depth shows the page of that commit, and marks the box that holds the job and no other box, also when the job is not the first of a box of more than one job", func(t *testing.T) {

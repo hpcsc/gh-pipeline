@@ -142,6 +142,15 @@ func (p Pipeline) JobCount() int {
 	return count
 }
 
+func (p Pipeline) WaitsForConcurrencyGroup() bool {
+	for _, run := range p.RunsAtEveryDepth() {
+		if run.WaitsForConcurrencyGroup() || slices.ContainsFunc(run.Jobs, Job.WaitsForConcurrencyGroup) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p Pipeline) EndedAt() (time.Time, bool) {
 	runs := p.RunsAtEveryDepth()
 	if len(runs) == 0 {

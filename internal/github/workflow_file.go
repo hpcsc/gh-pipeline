@@ -88,6 +88,15 @@ func (f WorkflowFiles) Give(runs []pipeline.Run, reusable ReusableWorkflowFiles,
 	return deployments.GiveEnvironments(reusable.GiveEnvironments(f, f.GiveYAMLJobs(f.GiveUpstreamWorkflows(runs))))
 }
 
+func (f WorkflowFiles) Readable(path string) bool {
+	file, found := f[path]
+	if !found {
+		return false
+	}
+	_, err := workflow.Parse([]byte(file.Content))
+	return err == nil
+}
+
 func (f WorkflowFiles) Uses() []string {
 	var uses []string
 	for _, parsed := range f.parsed() {

@@ -744,6 +744,41 @@ func TestPipeline(t *testing.T) {
 		})
 	})
 
+	t.Run("waits for a concurrency group", func(t *testing.T) {
+		t.Run("a pipeline waits for a concurrency group while a run or a job of a run at any depth waits for its group", func(t *testing.T) {
+			pipelines := map[string]pipeline.Pipeline{
+				"a run": {Commit: commit, Runs: []pipeline.Run{
+					{ID: 12, Status: "completed", Conclusion: "success", CreatedAt: pushed},
+					{ID: 16, Status: "pending", CreatedAt: pushed},
+				}},
+				"a downstream run": {Commit: commit, Runs: []pipeline.Run{
+					withDownstream(pipeline.Run{ID: 12, Status: "completed", Conclusion: "success", CreatedAt: pushed}, pipeline.Run{ID: 13, Status: "pending", CreatedAt: pushed.Add(6 * time.Minute)}),
+				}},
+				"a job": {Commit: commit, Runs: []pipeline.Run{
+					{ID: 12, Status: "in_progress", CreatedAt: pushed, Jobs: []pipeline.Job{{ID: 1, Name: "build", Status: "completed", Conclusion: "success"}, {ID: 2, Name: "deploy", Status: "pending"}}},
+				}},
+			}
+			for name, built := range pipelines {
+				t.Run(name, func(t *testing.T) {
+					require.True(t, built.WaitsForConcurrencyGroup())
+				})
+			}
+		})
+
+		t.Run("a pipeline whose runs and jobs do not wait for their group does not wait, also when an other run on the SHA waits", func(t *testing.T) {
+			built := pipeline.Pipeline{
+				Commit: commit,
+				Runs: []pipeline.Run{
+					withDownstream(pipeline.Run{ID: 12, Status: "in_progress", CreatedAt: pushed, Jobs: []pipeline.Job{{ID: 1, Name: "build", Status: "queued"}}},
+						pipeline.Run{ID: 13, Status: "queued", CreatedAt: pushed.Add(6 * time.Minute)}),
+				},
+				OtherRuns: []pipeline.Run{{ID: 40, Event: "schedule", Status: "pending", CreatedAt: pushed.Add(time.Hour), Jobs: []pipeline.Job{{ID: 4, Name: "report", Status: "pending"}}}},
+			}
+
+			require.False(t, built.WaitsForConcurrencyGroup())
+		})
+	})
+
 	t.Run("end", func(t *testing.T) {
 		t.Run("a pipeline whose runs have all completed ends at the latest end of a run or a job at every depth", func(t *testing.T) {
 			lint := pipeline.Run{ID: 14, WorkflowName: "Lint", Status: "completed", Conclusion: "success", CreatedAt: pushed.Add(10 * time.Second), EndedAt: pushed.Add(2 * time.Minute)}

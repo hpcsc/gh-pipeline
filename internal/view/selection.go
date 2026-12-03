@@ -15,6 +15,10 @@ type selection struct {
 	jobID         string
 }
 
+func (s selection) ofCommit(commitAddress string) selection {
+	return selection{commitAddress: commitAddress, query: s.query}
+}
+
 func (s selection) namesRun() bool {
 	return s.runID != ""
 }

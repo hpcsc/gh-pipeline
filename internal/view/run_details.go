@@ -14,9 +14,10 @@ type runDetails struct {
 	Upstream         *shownUpstream
 	UpstreamWaitTime string
 	Marks            []string
+	ConcurrencyGroup *shownConcurrencyGroup
 }
 
-func newRunDetails(run pipeline.Run, p pipeline.Pipeline, selection selection) runDetails {
+func newRunDetails(run pipeline.Run, p pipeline.Pipeline, selection selection, finder holderFinder) runDetails {
 	details := runDetails{
 		Name:    run.WorkflowName,
 		State:   shownStates[run.State()],
@@ -31,6 +32,10 @@ func newRunDetails(run pipeline.Run, p pipeline.Pipeline, selection selection) r
 		if wait, waited := run.UpstreamWaitTime(upstream); waited {
 			details.UpstreamWaitTime = text.Duration(wait)
 		}
+	}
+	if run.WaitsForConcurrencyGroup() {
+		group := finder.shownGroupOfRun(run)
+		details.ConcurrencyGroup = &group
 	}
 	return details
 }

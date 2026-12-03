@@ -92,6 +92,8 @@
 <dd>{{.}}</dd>
 {{end}}{{with .Marks}}<dt>Link to the upstream run</dt>
 <dd>{{range .}}<span class="chip">{{.}}</span> {{end}}</dd>
+{{end}}{{with .ConcurrencyGroup}}<dt>Waits for the concurrency group</dt>
+<dd>{{template "concurrency-group" .}}</dd>
 {{end}}</dl>
 </section>{{else with .JobBox}}<section class="details">
 <h4>{{if .State.Class}}{{template "icon" .State}}{{end}}{{.Name}}</h4>
@@ -138,6 +140,7 @@
 {{define "line"}}<path class="line{{if .Dashed}} dashed{{end}}" d="M{{.FromX}} {{.FromY}} C{{.MiddleX}} {{.FromY}} {{.MiddleX}} {{.ToY}} {{.ToX}} {{.ToY}}" marker-end="url(#arrow)"/>{{template "link-label" .}}{{end}}
 {{define "link-label"}}<text class="link-label" x="{{.LabelX}}" y="{{.LabelY}}" text-anchor="middle">{{range $i, $part := .Label}}<tspan x="{{$.LabelX}}" dy="{{if $i}}1.2em{{else if gt (len $.Label) 1}}-0.3em{{else}}0.35em{{end}}">{{$part}}</tspan>{{end}}</text>{{end}}
 {{define "run-part"}}{{$state := .State}}{{with .RunPart}}<span class="run-part {{$state.Class}}" style="left: {{.Left}}%; width: {{.Width}}%" title="{{.Title}}"></span>{{end}}{{end}}
+{{define "concurrency-group"}}{{with .Name}}<span class="chip">{{.}}</span> {{end}}{{with .Holder}}Held by {{if .JobName}}the job {{end}}<a href="{{.DetailsAddress}}">{{with .JobName}}{{.}} of {{end}}{{.WorkflowName}} run {{.ID}}</a> {{template "icon" .State}} {{.State.Text}} · commit <span class="sha">{{.ShortSHA}}</span>{{with .HeadBranch}} · head branch {{.}}{{end}}{{else}}{{.WhyNoHolder}}{{end}}{{end}}
 {{define "run-time"}}<span class="time"{{if .CountsUp}} data-seconds="{{.Seconds}}"{{end}}>{{.Text}}</span>{{end}}
 {{define "live"}}{{with .LiveChip}}<span class="chip live" title="Live in {{$.LiveEnvironments}}">{{.}}</span>{{end}}{{end}}
 {{define "icon"}}<svg class="ic {{.Class}}" viewBox="0 0 16 16" aria-hidden="true"><use href="#ic-{{.Class}}"/></svg>{{end}}

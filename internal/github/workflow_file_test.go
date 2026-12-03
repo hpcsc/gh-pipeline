@@ -206,6 +206,21 @@ func TestWorkflowFiles(t *testing.T) {
 		})
 	})
 
+	t.Run("readable", func(t *testing.T) {
+		files := github.WorkflowFiles{
+			".github/workflows/ci.yml":      {BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"},
+			".github/workflows/release.yml": {BlobSHA: "5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b", Content: "on: [push\nconcurrency: release\njobs: {"},
+		}
+
+		t.Run("a path whose file the files hold in YAML is readable, and a path whose file they do not hold or whose file is not YAML is not", func(t *testing.T) {
+			require.Equal(t, []bool{true, false, false}, []bool{
+				files.Readable(".github/workflows/ci.yml"),
+				files.Readable(".github/workflows/release.yml"),
+				files.Readable(".github/workflows/deploy.yml"),
+			})
+		})
+	})
+
 	t.Run("uses", func(t *testing.T) {
 		t.Run("gives the uses value of each caller job of each file once, sorted, and a file that is not YAML gives none", func(t *testing.T) {
 			files := github.WorkflowFiles{
