@@ -141,6 +141,47 @@ func (r Run) UpstreamNotFound() bool {
 	return r.StartedByAnotherRun() && r.Rule == ""
 }
 
+func (r Run) HolderAmong(runs []Run) (Holder, bool) {
+	return r.holderAmong(r.ConcurrencyGroup, runs, func(candidate Holder) bool {
+		return candidate.Run.ID != r.ID
+	})
+}
+
+func (r Run) HolderOfJobAmong(job Job, runs []Run) (Holder, bool) {
+	return r.holderAmong(job.ConcurrencyGroup, runs, func(candidate Holder) bool {
+		if candidate.Job == nil {
+			return candidate.Run.ID != r.ID
+		}
+		return candidate.Job.ID != job.ID
+	})
+}
+
+func (r Run) holderAmong(group *ConcurrencyGroup, runs []Run, isOther func(Holder) bool) (Holder, bool) {
+	if group == nil || group.Name == "" {
+		return Holder{}, false
+	}
+	var holders []Holder
+	for _, run := range runs {
+		for _, candidate := range run.holderCandidates() {
+			if isOther(candidate) && candidate.holds(*group) {
+				holders = append(holders, candidate)
+			}
+		}
+	}
+	if len(holders) == 0 {
+		return Holder{}, false
+	}
+	return slices.MaxFunc(holders, Holder.compareCreation), true
+}
+
+func (r Run) holderCandidates() []Holder {
+	candidates := []Holder{{Run: r}}
+	for _, job := range r.Jobs {
+		candidates = append(candidates, Holder{Run: r, Job: &job})
+	}
+	return candidates
+}
+
 func (r Run) JobURL(job Job) string {
 	return r.URL + "/job/" + strconv.FormatInt(job.ID, 10)
 }

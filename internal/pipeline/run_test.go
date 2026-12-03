@@ -221,6 +221,181 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("holder of a concurrency group", func(t *testing.T) {
+		group := func(name string) *pipeline.ConcurrencyGroup {
+			return &pipeline.ConcurrencyGroup{Name: name}
+		}
+		waitingRun := pipeline.Run{ID: 30433700, WorkflowName: "Deploy", Event: "push", HeadBranch: "main", Status: "pending", CreatedAt: started.Add(10 * time.Minute), ConcurrencyGroup: group("Deploy-Production")}
+
+		t.Run("a run of the same group name with no regard to case holds the group of a waiting run while its status is in progress, queued or waiting, also on another branch", func(t *testing.T) {
+			for _, status := range []string{"in_progress", "queued", "waiting"} {
+				t.Run(status, func(t *testing.T) {
+					holding := pipeline.Run{ID: 30433650, WorkflowName: "Deploy", Event: "push", HeadBranch: "release", Status: status, CreatedAt: started, ConcurrencyGroup: group("deploy-production")}
+
+					holder, ok := waitingRun.HolderAmong([]pipeline.Run{holding})
+
+					require.True(t, ok)
+					require.Equal(t, pipeline.Holder{Run: holding}, holder)
+				})
+			}
+		})
+
+		t.Run("a job whose own group has the same name holds the group of a waiting run while its status is in progress, queued or waiting, also in a run of another group", func(t *testing.T) {
+			for _, status := range []string{"in_progress", "queued", "waiting"} {
+				t.Run(status, func(t *testing.T) {
+					deployJob := pipeline.Job{ID: 86201102, Name: "deploy", Status: status, CreatedAt: started.Add(time.Minute), ConcurrencyGroup: group("deploy-production")}
+					holding := pipeline.Run{ID: 30433650, WorkflowName: "Release", Event: "push", Status: "in_progress", CreatedAt: started, ConcurrencyGroup: group("release-main"), Jobs: []pipeline.Job{
+						{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: started},
+						deployJob,
+					}}
+
+					holder, ok := waitingRun.HolderAmong([]pipeline.Run{holding})
+
+					require.True(t, ok)
+					require.Equal(t, pipeline.Holder{Run: holding, Job: &deployJob}, holder)
+				})
+			}
+		})
+
+		t.Run("a run or a job that is pending, requested or completed, or whose group has another name or no name, holds nothing", func(t *testing.T) {
+			runs := map[string]pipeline.Run{
+				"a pending run":                    {ID: 30433650, Status: "pending", CreatedAt: started, ConcurrencyGroup: group("deploy-production")},
+				"a requested run":                  {ID: 30433650, Status: "requested", CreatedAt: started, ConcurrencyGroup: group("deploy-production")},
+				"a completed run":                  {ID: 30433650, Status: "completed", Conclusion: "success", CreatedAt: started, ConcurrencyGroup: group("deploy-production")},
+				"a run of another group":           {ID: 30433650, Status: "in_progress", CreatedAt: started, ConcurrencyGroup: group("deploy-staging")},
+				"a run with no group":              {ID: 30433650, Status: "in_progress", CreatedAt: started},
+				"a pending job":                    {ID: 30433650, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{{ID: 86201102, Status: "pending", ConcurrencyGroup: group("deploy-production")}}},
+				"a completed job":                  {ID: 30433650, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{{ID: 86201102, Status: "completed", Conclusion: "success", ConcurrencyGroup: group("deploy-production")}}},
+				"a job of another group":           {ID: 30433650, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{{ID: 86201102, Status: "in_progress", ConcurrencyGroup: group("deploy-staging")}}},
+				"a job with no group in a run":     {ID: 30433650, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{{ID: 86201102, Status: "in_progress"}}},
+				"a job whose group has no name":    {ID: 30433650, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{{ID: 86201102, Status: "in_progress", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}}}},
+				"a run whose group has no name":    {ID: 30433650, Status: "in_progress", CreatedAt: started, ConcurrencyGroup: &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}},
+				"a run whose group is another one": {ID: 30433650, Status: "in_progress", CreatedAt: started, ConcurrencyGroup: group("deploy-production-eu")},
+			}
+			for name, run := range runs {
+				t.Run(name, func(t *testing.T) {
+					_, ok := waitingRun.HolderAmong([]pipeline.Run{run})
+
+					require.False(t, ok)
+				})
+			}
+		})
+
+		t.Run("of more than one run and job that hold the group, the holder is the one that GitHub created last", func(t *testing.T) {
+			deployJob := pipeline.Job{ID: 86201102, Name: "deploy", Status: "in_progress", CreatedAt: started.Add(8 * time.Minute), ConcurrencyGroup: group("deploy-production")}
+			first := pipeline.Run{ID: 30433650, Status: "in_progress", CreatedAt: started, ConcurrencyGroup: group("deploy-production")}
+			ofJob := pipeline.Run{ID: 30433640, Status: "in_progress", CreatedAt: started.Add(-time.Minute), ConcurrencyGroup: group("release-main"), Jobs: []pipeline.Job{deployJob}}
+			second := pipeline.Run{ID: 30433660, Status: "queued", CreatedAt: started.Add(5 * time.Minute), ConcurrencyGroup: group("deploy-production")}
+
+			holder, ok := waitingRun.HolderAmong([]pipeline.Run{first, ofJob, second})
+
+			require.True(t, ok)
+			require.Equal(t, pipeline.Holder{Run: ofJob, Job: &deployJob}, holder)
+		})
+
+		t.Run("of two runs that hold the group and that GitHub created at the same time, the holder is the one with the higher ID", func(t *testing.T) {
+			lower := pipeline.Run{ID: 30433650, Status: "in_progress", CreatedAt: started, ConcurrencyGroup: group("deploy-production")}
+			higher := pipeline.Run{ID: 30433660, Status: "queued", CreatedAt: started, ConcurrencyGroup: group("deploy-production")}
+			newerFirst := pipeline.Run{ID: 30433640, Status: "in_progress", CreatedAt: started.Add(-time.Minute), ConcurrencyGroup: group("deploy-production")}
+
+			holder, ok := waitingRun.HolderAmong([]pipeline.Run{lower, higher, newerFirst})
+
+			require.True(t, ok)
+			require.Equal(t, pipeline.Holder{Run: higher}, holder)
+		})
+
+		t.Run("of two jobs of one run that hold the group and that GitHub created at the same time, the holder is the one with the higher ID", func(t *testing.T) {
+			lower := pipeline.Job{ID: 86201101, Name: "deploy (east)", Status: "in_progress", CreatedAt: started.Add(time.Minute), ConcurrencyGroup: group("deploy-production")}
+			higher := pipeline.Job{ID: 86201103, Name: "deploy (west)", Status: "queued", CreatedAt: started.Add(time.Minute), ConcurrencyGroup: group("deploy-production")}
+			older := pipeline.Job{ID: 86201102, Name: "deploy (south)", Status: "in_progress", CreatedAt: started, ConcurrencyGroup: group("deploy-production")}
+			holding := pipeline.Run{ID: 30433650, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{lower, higher, older}}
+
+			holder, ok := waitingRun.HolderAmong([]pipeline.Run{holding})
+
+			require.True(t, ok)
+			require.Equal(t, pipeline.Holder{Run: holding, Job: &higher}, holder)
+		})
+
+		t.Run("a waiting run never holds its own group, and no job of it does, also when the runs give it a status that holds", func(t *testing.T) {
+			itself := waitingRun
+			itself.Status = "in_progress"
+			itself.Jobs = []pipeline.Job{{ID: 86201102, Name: "deploy", Status: "in_progress", ConcurrencyGroup: group("deploy-production")}}
+
+			_, ok := waitingRun.HolderAmong([]pipeline.Run{itself})
+
+			require.False(t, ok)
+		})
+
+		t.Run("a waiting run whose group has no name, or that has no group, has no holder, also beside runs whose group has no name", func(t *testing.T) {
+			noName := &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}
+			others := []pipeline.Run{
+				{ID: 30433650, Status: "in_progress", CreatedAt: started, ConcurrencyGroup: &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}},
+				{ID: 30433660, Status: "in_progress", CreatedAt: started, ConcurrencyGroup: &pipeline.ConcurrencyGroup{}},
+			}
+			for name, waitingGroup := range map[string]*pipeline.ConcurrencyGroup{"no name": noName, "no group": nil} {
+				t.Run(name, func(t *testing.T) {
+					waiting := waitingRun
+					waiting.ConcurrencyGroup = waitingGroup
+
+					_, ok := waiting.HolderAmong(others)
+
+					require.False(t, ok)
+				})
+			}
+		})
+
+		t.Run("the holder of the group of a waiting job is another run of the same group name with no regard to case, or a job of another run", func(t *testing.T) {
+			waitingJob := pipeline.Job{ID: 86201202, Name: "deploy", Status: "pending", CreatedAt: started.Add(10 * time.Minute), ConcurrencyGroup: group("Deploy-Production")}
+			runOfJob := pipeline.Run{ID: 30433700, Status: "in_progress", CreatedAt: started.Add(9 * time.Minute), Jobs: []pipeline.Job{waitingJob}}
+			holdingJob := pipeline.Job{ID: 86201102, Name: "deploy", Status: "in_progress", CreatedAt: started.Add(time.Minute), ConcurrencyGroup: group("deploy-production")}
+			holdingRun := pipeline.Run{ID: 30433660, Status: "in_progress", CreatedAt: started.Add(2 * time.Minute), ConcurrencyGroup: group("deploy-production")}
+			ofHoldingJob := pipeline.Run{ID: 30433650, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{holdingJob}}
+
+			runHolder, runFound := runOfJob.HolderOfJobAmong(waitingJob, []pipeline.Run{runOfJob, holdingRun})
+			jobHolder, jobFound := runOfJob.HolderOfJobAmong(waitingJob, []pipeline.Run{runOfJob, ofHoldingJob})
+
+			require.Equal(t, []any{true, pipeline.Holder{Run: holdingRun}, true, pipeline.Holder{Run: ofHoldingJob, Job: &holdingJob}}, []any{runFound, runHolder, jobFound, jobHolder})
+		})
+
+		t.Run("another job of the run of a waiting job can hold the group of the job", func(t *testing.T) {
+			waitingJob := pipeline.Job{ID: 86201202, Name: "deploy (west)", Status: "pending", CreatedAt: started.Add(time.Minute), ConcurrencyGroup: group("deploy-production")}
+			holdingJob := pipeline.Job{ID: 86201201, Name: "deploy (east)", Status: "in_progress", CreatedAt: started.Add(time.Minute), ConcurrencyGroup: group("deploy-production")}
+			runOfJob := pipeline.Run{ID: 30433700, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{holdingJob, waitingJob}}
+
+			holder, ok := runOfJob.HolderOfJobAmong(waitingJob, []pipeline.Run{runOfJob})
+
+			require.True(t, ok)
+			require.Equal(t, pipeline.Holder{Run: runOfJob, Job: &holdingJob}, holder)
+		})
+
+		t.Run("a waiting job never holds its own group, also when the runs give it a status that holds, and its run does not hold the group of the job through its workflow-level group", func(t *testing.T) {
+			waitingJob := pipeline.Job{ID: 86201202, Name: "deploy", Status: "pending", CreatedAt: started.Add(time.Minute), ConcurrencyGroup: group("deploy-production")}
+			runOfJob := pipeline.Run{ID: 30433700, Status: "in_progress", CreatedAt: started, ConcurrencyGroup: group("deploy-production"), Jobs: []pipeline.Job{waitingJob}}
+			asKept := runOfJob
+			asKept.Jobs = []pipeline.Job{{ID: 86201202, Name: "deploy", Status: "in_progress", CreatedAt: started.Add(time.Minute), ConcurrencyGroup: group("deploy-production")}}
+
+			_, ok := runOfJob.HolderOfJobAmong(waitingJob, []pipeline.Run{asKept})
+
+			require.False(t, ok)
+		})
+
+		t.Run("a waiting job whose group has no name, or that has no group, has no holder, also beside jobs whose group has no name", func(t *testing.T) {
+			others := []pipeline.Run{{ID: 30433650, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{
+				{ID: 86201101, Status: "in_progress", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}},
+			}}}
+			for name, waitingGroup := range map[string]*pipeline.ConcurrencyGroup{"no name": {Unknown: "inputs.region"}, "no group": nil} {
+				t.Run(name, func(t *testing.T) {
+					waitingJob := pipeline.Job{ID: 86201202, Name: "deploy", Status: "pending", ConcurrencyGroup: waitingGroup}
+					runOfJob := pipeline.Run{ID: 30433700, Status: "in_progress", CreatedAt: started, Jobs: []pipeline.Job{waitingJob}}
+
+					_, ok := runOfJob.HolderOfJobAmong(waitingJob, others)
+
+					require.False(t, ok)
+				})
+			}
+		})
+	})
+
 	t.Run("job address", func(t *testing.T) {
 		t.Run("a job of a run has the address of the run, /job/ and the ID of the job", func(t *testing.T) {
 			run := pipeline.Run{ID: 30433701, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433701"}

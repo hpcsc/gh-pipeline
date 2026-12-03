@@ -1124,12 +1124,13 @@ func (s *Store) RunsThatCanHoldConcurrencyGroups(ctx context.Context, repository
 }
 
 func (s *Store) runsThatCanHoldConcurrencyGroups(ctx context.Context, repositoryID int64) ([]github.RunOfCommit, error) {
+	statuses, _ := json.Marshal(pipeline.StatusesThatHoldConcurrencyGroups())
 	rows, err := s.db.QueryContext(ctx,
 		`WITH candidates AS (
 				SELECT runs.head_sha, runs.id, runs.attempt, runs.run_name, runs.workflow_name, runs.workflow_path, runs.workflow_blob_sha, runs.event, runs.head_branch, runs.actor, runs.status, runs.conclusion, runs.url,
 					runs.created_at, runs.started_at, runs.ended_at, repositories.owner, repositories.name AS repository_name
 				FROM runs JOIN repositories ON repositories.id = runs.repository_id
-				WHERE runs.repository_id = ? AND runs.status IN ('in_progress', 'queued', 'waiting') ORDER BY runs.created_at DESC, runs.id DESC LIMIT ?
+				WHERE runs.repository_id = ? AND runs.status IN (SELECT value FROM json_each(?)) ORDER BY runs.created_at DESC, runs.id DESC LIMIT ?
 			)
 			SELECT candidates.head_sha, candidates.id, candidates.attempt, candidates.run_name, candidates.workflow_name, candidates.workflow_path, candidates.workflow_blob_sha, candidates.event, candidates.head_branch, candidates.actor, candidates.status, candidates.conclusion, candidates.url,
 				candidates.created_at, candidates.started_at, candidates.ended_at, candidates.owner, candidates.repository_name,
@@ -1137,7 +1138,7 @@ func (s *Store) runsThatCanHoldConcurrencyGroups(ctx context.Context, repository
 				coalesce(jobs.failed_step_number, 0), coalesce(jobs.failed_step_name, ''), coalesce(jobs.step_count, 0)
 			FROM candidates LEFT JOIN jobs ON jobs.run_id = candidates.id AND jobs.run_attempt = candidates.attempt
 			ORDER BY candidates.created_at DESC, candidates.id DESC, jobs.position`,
-		repositoryID, maxRunsThatCanHoldConcurrencyGroups,
+		repositoryID, string(statuses), maxRunsThatCanHoldConcurrencyGroups,
 	)
 	if err != nil {
 		return nil, err

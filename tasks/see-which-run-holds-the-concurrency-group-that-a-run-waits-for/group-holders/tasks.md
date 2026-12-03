@@ -132,14 +132,14 @@ own group has the same name, with no regard to case, whose status is `in_progres
 with no name has no holder.
 
 **Acceptance Criteria:**
-- [ ] The holder of the group of a run is another run whose group has the same name with no regard to case, and whose
+- [x] The holder of the group of a run is another run whose group has the same name with no regard to case, and whose
   status is `in_progress`, `queued` or `waiting`; or a job of such a run whose own group has the same name and whose
   status is one of these. The holder can belong to another commit or another branch.
-- [ ] The holder of the group of a job is found in the same way, and is never that job; another job of the same run
+- [x] The holder of the group of a job is found in the same way, and is never that job; another job of the same run
   can hold it.
-- [ ] A `pending` run or job, a completed run or job, and a run or job of a group with another name hold nothing.
-- [ ] When more than one run or job matches, the holder is the one that GitHub created last.
-- [ ] A run or a job with no group, or whose group has no name, has no holder, and so has a group that no run holds.
+- [x] A `pending` run or job, a completed run or job, and a run or job of a group with another name hold nothing.
+- [x] When more than one run or job matches, the holder is the one that GitHub created last.
+- [x] A run or a job with no group, or whose group has no name, has no holder, and so has a group that no run holds.
 
 **Affected Files/Modules:**
 - `internal/pipeline/holder.go` — new: the type `Holder`
