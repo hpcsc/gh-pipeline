@@ -29,6 +29,10 @@ const maxJobsWithAnnotations = 20
 
 const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NULL AND backfill_asked_at IS NULL`
 
+const maxRunsThatCanHoldConcurrencyGroups = 100
+
+const runsByStatus = `CREATE INDEX IF NOT EXISTS runs_by_status ON runs (repository_id, status)`
+
 const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2
 	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)
 	AND id NOT IN (SELECT max(id) FROM deployments WHERE repository_id = ?1 AND environment = ?2 AND job_name != '' AND status IN ('success', 'inactive') GROUP BY job_name ORDER BY max(id) DESC LIMIT 100)`
@@ -105,6 +109,7 @@ var schema = []string{
 		FOREIGN KEY (repository_id, head_sha) REFERENCES commits (repository_id, sha) ON DELETE CASCADE
 	)`,
 	`CREATE INDEX IF NOT EXISTS runs_of_commit ON runs (repository_id, head_sha)`,
+	runsByStatus,
 	`CREATE TABLE IF NOT EXISTS jobs (
 		id INTEGER PRIMARY KEY,
 		run_id INTEGER NOT NULL,
@@ -1110,6 +1115,87 @@ func (s *Store) runsNotCompleted(ctx context.Context, repositoryID int64) ([]git
 	return runs, rows.Err()
 }
 
+func (s *Store) RunsThatCanHoldConcurrencyGroups(ctx context.Context, repositoryID int64) ([]github.RunOfCommit, error) {
+	runs, err := s.runsThatCanHoldConcurrencyGroups(ctx, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the runs that can hold a concurrency group of the repository %d: %w", repositoryID, err)
+	}
+	return runs, nil
+}
+
+func (s *Store) runsThatCanHoldConcurrencyGroups(ctx context.Context, repositoryID int64) ([]github.RunOfCommit, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`WITH candidates AS (
+				SELECT runs.head_sha, runs.id, runs.attempt, runs.run_name, runs.workflow_name, runs.workflow_path, runs.workflow_blob_sha, runs.event, runs.head_branch, runs.actor, runs.status, runs.conclusion, runs.url,
+					runs.created_at, runs.started_at, runs.ended_at, repositories.owner, repositories.name AS repository_name
+				FROM runs JOIN repositories ON repositories.id = runs.repository_id
+				WHERE runs.repository_id = ? AND runs.status IN ('in_progress', 'queued', 'waiting') ORDER BY runs.created_at DESC, runs.id DESC LIMIT ?
+			)
+			SELECT candidates.head_sha, candidates.id, candidates.attempt, candidates.run_name, candidates.workflow_name, candidates.workflow_path, candidates.workflow_blob_sha, candidates.event, candidates.head_branch, candidates.actor, candidates.status, candidates.conclusion, candidates.url,
+				candidates.created_at, candidates.started_at, candidates.ended_at, candidates.owner, candidates.repository_name,
+				jobs.id, coalesce(jobs.name, ''), coalesce(jobs.status, ''), coalesce(jobs.conclusion, ''), coalesce(jobs.created_at, ''), coalesce(jobs.started_at, ''), coalesce(jobs.ended_at, ''),
+				coalesce(jobs.failed_step_number, 0), coalesce(jobs.failed_step_name, ''), coalesce(jobs.step_count, 0)
+			FROM candidates LEFT JOIN jobs ON jobs.run_id = candidates.id AND jobs.run_attempt = candidates.attempt
+			ORDER BY candidates.created_at DESC, candidates.id DESC, jobs.position`,
+		repositoryID, maxRunsThatCanHoldConcurrencyGroups,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var repository github.Repository
+	var runs []github.RunOfCommit
+	runsOfFile := map[string][]int{}
+	for rows.Next() {
+		var candidate github.RunOfCommit
+		run := &candidate.Run
+		var job pipeline.Job
+		var jobID sql.NullInt64
+		var blobSHA, createdAt, startedAt, endedAt, jobCreatedAt, jobStartedAt, jobEndedAt string
+		if err := rows.Scan(&candidate.HeadSHA, &run.ID, &run.Attempt, &run.RunName, &run.WorkflowName, &run.WorkflowPath, &blobSHA, &run.Event, &run.HeadBranch, &run.Actor, &run.Status, &run.Conclusion, &run.URL,
+			&createdAt, &startedAt, &endedAt, &repository.Owner, &repository.Name,
+			&jobID, &job.Name, &job.Status, &job.Conclusion, &jobCreatedAt, &jobStartedAt, &jobEndedAt, &job.FailedStep.Number, &job.FailedStep.Name, &job.StepCount); err != nil {
+			return nil, err
+		}
+		if len(runs) == 0 || runs[len(runs)-1].Run.ID != run.ID {
+			if err := s.readRunTimes(run, createdAt, startedAt, endedAt); err != nil {
+				return nil, err
+			}
+			runsOfFile[blobSHA] = append(runsOfFile[blobSHA], len(runs))
+			runs = append(runs, candidate)
+		}
+		if !jobID.Valid {
+			continue
+		}
+		job.ID = jobID.Int64
+		if err := s.readJobTimes(&job, jobCreatedAt, jobStartedAt, jobEndedAt); err != nil {
+			return nil, err
+		}
+		jobs := &runs[len(runs)-1].Run.Jobs
+		*jobs = append(*jobs, job)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	contents, err := s.contentsOfFiles(ctx, repositoryID, slices.Collect(maps.Keys(runsOfFile)))
+	if err != nil {
+		return nil, err
+	}
+	for blobSHA, content := range contents {
+		var ofFile []github.RunOfCommit
+		for _, i := range runsOfFile[blobSHA] {
+			ofFile = append(ofFile, runs[i])
+		}
+		given := github.WorkflowFile{Content: content}.GiveConcurrencyGroups(ofFile, repository)
+		for n, i := range runsOfFile[blobSHA] {
+			runs[i] = given[n]
+		}
+	}
+	return runs, nil
+}
+
 func (s *Store) readRunTimes(run *pipeline.Run, createdAt, startedAt, endedAt string) error {
 	var err error
 	if run.CreatedAt, err = s.timeOf(createdAt); err != nil {
@@ -1146,18 +1232,24 @@ func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, err
 		if err := rows.Scan(&job.ID, &job.Name, &job.Status, &job.Conclusion, &createdAt, &startedAt, &endedAt, &job.FailedStep.Number, &job.FailedStep.Name, &job.StepCount); err != nil {
 			return nil, err
 		}
-		if job.CreatedAt, err = s.timeOf(createdAt); err != nil {
-			return nil, err
-		}
-		if job.StartedAt, err = s.timeOf(startedAt); err != nil {
-			return nil, err
-		}
-		if job.EndedAt, err = s.timeOf(endedAt); err != nil {
+		if err := s.readJobTimes(&job, createdAt, startedAt, endedAt); err != nil {
 			return nil, err
 		}
 		jobs = append(jobs, job)
 	}
 	return jobs, rows.Err()
+}
+
+func (s *Store) readJobTimes(job *pipeline.Job, createdAt, startedAt, endedAt string) error {
+	var err error
+	if job.CreatedAt, err = s.timeOf(createdAt); err != nil {
+		return err
+	}
+	if job.StartedAt, err = s.timeOf(startedAt); err != nil {
+		return err
+	}
+	job.EndedAt, err = s.timeOf(endedAt)
+	return err
 }
 
 func (s *Store) approvals(ctx context.Context, run pipeline.Run) ([]pipeline.Approval, error) {
@@ -2151,7 +2243,8 @@ func (s *Store) rebuildOlderTablesIn(ctx context.Context, conn *sql.Conn) error 
 		return fmt.Errorf("a newer server made its tables, of version %d, and this server knows the tables up to version %d", stored, version)
 	}
 	if stored == version {
-		return nil
+		_, err := conn.ExecContext(ctx, runsByStatus)
+		return err
 	}
 
 	var statements []string

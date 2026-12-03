@@ -119,6 +119,15 @@ func (w Workflow) ConcurrencyGroupOfJob(jobName string, run pipeline.Run, reposi
 	return &group
 }
 
+func (w Workflow) GiveConcurrencyGroups(run pipeline.Run, repository string, sha string) pipeline.Run {
+	run.ConcurrencyGroup = w.ConcurrencyGroupOf(run, repository, sha)
+	run.Jobs = slices.Clone(run.Jobs)
+	for i, job := range run.Jobs {
+		run.Jobs[i].ConcurrencyGroup = w.ConcurrencyGroupOfJob(job.Name, run, repository, sha)
+	}
+	return run
+}
+
 func (w Workflow) declarationMatching(jobName string) (declaration, nameMatch, bool) {
 	for _, d := range w.declarations {
 		if matched, found := d.pattern.match(jobName); found {

@@ -10,6 +10,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestWorkflowFile(t *testing.T) {
+	t.Run("give concurrency groups", func(t *testing.T) {
+		deployFile := "name: Deploy\non: push\nconcurrency: deploy-${{ github.repository }}-${{ github.sha }}\njobs:\n  migrate:\n    concurrency:\n      group: migrate-${{ github.repository_owner }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./migrate\n  smoke:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./smoke\n"
+
+		t.Run("one workflow file gives each of its runs the group of the file and each job the group of its YAML job, with the SHA of the commit of each run, and a file that is not YAML gives none", func(t *testing.T) {
+			runs := []github.RunOfCommit{
+				{HeadSHA: "4f1c2a9e", Run: pipeline.Run{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201106, Name: "migrate"}, {ID: 86201107, Name: "smoke"}}}},
+				{HeadSHA: "7b2d3c4f", Run: pipeline.Run{ID: 30433709, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Jobs: []pipeline.Job{{ID: 86201206, Name: "migrate"}}}},
+			}
+
+			given := github.WorkflowFile{BlobSHA: "3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f", Content: deployFile}.GiveConcurrencyGroups(runs, github.Repository{Owner: "octo-org", Name: "shop"})
+			notYAML := github.WorkflowFile{BlobSHA: "8f3c2b1a0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b", Content: "on: [push\nconcurrency: release\njobs: {"}.GiveConcurrencyGroups(runs, github.Repository{Owner: "octo-org", Name: "shop"})
+
+			require.Equal(t, []github.RunOfCommit{
+				{HeadSHA: "4f1c2a9e", Run: pipeline.Run{ID: 30433703, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "deploy-octo-org/shop-4f1c2a9e"}, Jobs: []pipeline.Job{
+					{ID: 86201106, Name: "migrate", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "migrate-octo-org"}},
+					{ID: 86201107, Name: "smoke"},
+				}}},
+				{HeadSHA: "7b2d3c4f", Run: pipeline.Run{ID: 30433709, WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "deploy-octo-org/shop-7b2d3c4f"}, Jobs: []pipeline.Job{
+					{ID: 86201206, Name: "migrate", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "migrate-octo-org"}},
+				}}},
+			}, given)
+			require.Equal(t, runs, notYAML)
+		})
+	})
+}
+
 func TestWorkflowFiles(t *testing.T) {
 	t.Run("give upstream workflows", func(t *testing.T) {
 		t.Run("gives each workflow_run run the upstream workflows that its workflow file names, and gives a run of another event none, also when its file starts on workflow_run too", func(t *testing.T) {

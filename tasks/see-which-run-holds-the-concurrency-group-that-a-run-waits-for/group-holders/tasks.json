@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the runs of a repository that can hold a concurrency group",
       "language": "Go",
       "testable": true,
@@ -34,7 +34,9 @@
         "internal/pipeline/run.go:141-149",
         "internal/pipeline/run_test.go:276-336"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/pipeline/holder.go",
         "internal/pipeline/run.go",
@@ -54,7 +56,9 @@
         "internal/view/commits_view.go:318-373",
         "internal/view/commits_view_test.go:4096-4206"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/view/concurrency_group.go",
         "internal/view/run_details.go",
@@ -76,7 +80,9 @@
         "internal/view/job_details.go:24-52",
         "internal/view/commits_view_test.go:4310-4377"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/view/job_details.go",
         "internal/view/commits_view.go",
@@ -96,7 +102,9 @@
         "docs/server.md:1606-1616",
         "docs/design.md:121-167"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

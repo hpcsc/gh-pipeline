@@ -95,12 +95,12 @@ branch, its jobs, and the concurrency groups of the run and of its jobs from the
 for it. The read is bounded.
 
 **Acceptance Criteria:**
-- [ ] The read gives each run of the repository whose status is `in_progress`, `queued` or `waiting`, on any commit,
+- [x] The read gives each run of the repository whose status is `in_progress`, `queued` or `waiting`, on any commit,
   with its head SHA, and no run of another repository, no `pending` run and no completed run.
-- [ ] Each run has its jobs and its head branch, and the run and each of its jobs have the concurrency group that the
+- [x] Each run has its jobs and its head branch, and the run and each of its jobs have the concurrency group that the
   workflow file kept for the run gives them; a run whose file the store does not hold has none.
-- [ ] The read gives at most 100 runs, the newest first by creation, and a test holds 101 such runs.
-- [ ] The read is one store method, and a store error names the repository.
+- [x] The read gives at most 100 runs, the newest first by creation, and a test holds 101 such runs.
+- [x] The read is one store method, and a store error names the repository.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the new read, after `runsNotCompleted`

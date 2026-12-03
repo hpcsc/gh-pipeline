@@ -20,6 +20,19 @@ func (f WorkflowFile) upstreamWorkflows() []string {
 	return parsed.UpstreamWorkflows
 }
 
+func (f WorkflowFile) GiveConcurrencyGroups(runs []RunOfCommit, repository Repository) []RunOfCommit {
+	parsed, err := workflow.Parse([]byte(f.Content))
+	if err != nil {
+		return runs
+	}
+	var given []RunOfCommit
+	for _, run := range runs {
+		run.Run = parsed.GiveConcurrencyGroups(run.Run, repository.FullName(), run.HeadSHA)
+		given = append(given, run)
+	}
+	return given
+}
+
 func (f WorkflowFile) GiveYAMLJobs(jobs []pipeline.Job) []pipeline.Job {
 	parsed, err := workflow.Parse([]byte(f.Content))
 	if err != nil {
@@ -64,11 +77,7 @@ func (f WorkflowFiles) GiveConcurrencyGroups(runs []pipeline.Run, repository Rep
 	var given []pipeline.Run
 	for _, run := range runs {
 		if workflowOfRun, held := workflows[run.WorkflowPath]; held {
-			run.ConcurrencyGroup = workflowOfRun.ConcurrencyGroupOf(run, repository.FullName(), sha)
-			run.Jobs = slices.Clone(run.Jobs)
-			for i, job := range run.Jobs {
-				run.Jobs[i].ConcurrencyGroup = workflowOfRun.ConcurrencyGroupOfJob(job.Name, run, repository.FullName(), sha)
-			}
+			run = workflowOfRun.GiveConcurrencyGroups(run, repository.FullName(), sha)
 		}
 		given = append(given, run)
 	}

@@ -3712,6 +3712,225 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("runs that can hold concurrency groups", func(t *testing.T) {
+		logRetry := pipeline.Commit{SHA: "2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d", Subject: "Log the retry of the payment client"}
+		runWithStatus := func(id int64, status string, createdAt time.Time) pipeline.Run {
+			run := ciRun()
+			run.ID = id
+			run.Status = status
+			run.Conclusion = ""
+			run.CreatedAt = createdAt
+			run.StartedAt = createdAt.Add(5 * time.Second)
+			run.EndedAt = time.Time{}
+			run.Jobs = nil
+			return run
+		}
+
+		t.Run("gives each run of the repository on any commit whose status is in progress, queued or waiting, the newest first by creation, with the SHA of its commit, its head branch and its jobs, and no pending, requested or completed run and no run of another repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			queued := runWithStatus(30433700, "queued", time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC))
+			queued.HeadBranch = "log-retry"
+			queued.Jobs = []pipeline.Job{{ID: 86201200, Name: "build", Status: "queued", CreatedAt: time.Date(2026, 11, 20, 9, 40, 3, 0, time.UTC)}}
+			waiting := runWithStatus(30433710, "waiting", time.Date(2026, 11, 20, 9, 25, 0, 0, time.UTC))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{
+				queued,
+				waiting,
+				runWithStatus(30433720, "pending", time.Date(2026, 11, 20, 9, 45, 0, 0, time.UTC)),
+				runWithStatus(30433730, "requested", time.Date(2026, 11, 20, 9, 46, 0, 0, time.UTC)),
+			}, nil))
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, []pipeline.Run{runWithStatus(30433800, "in_progress", time.Date(2026, 11, 20, 9, 50, 0, 0, time.UTC))}, nil))
+
+			runs, err := opened.RunsThatCanHoldConcurrencyGroups(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []github.RunOfCommit{
+				{HeadSHA: logRetry.SHA, Run: queued},
+				{HeadSHA: logRetry.SHA, Run: waiting},
+				{HeadSHA: retryCommit.SHA, Run: deployRun()},
+			}, runs)
+		})
+
+		t.Run("two runs created at the same time come the one with the higher ID first", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			first := runWithStatus(30433700, "in_progress", time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC))
+			newest := runWithStatus(30433690, "in_progress", time.Date(2026, 11, 20, 9, 50, 0, 0, time.UTC))
+			second := runWithStatus(30433710, "in_progress", time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{first, newest, second}, nil))
+
+			runs, err := opened.RunsThatCanHoldConcurrencyGroups(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []github.RunOfCommit{
+				{HeadSHA: retryCommit.SHA, Run: newest},
+				{HeadSHA: retryCommit.SHA, Run: second},
+				{HeadSHA: retryCommit.SHA, Run: first},
+			}, runs)
+		})
+
+		t.Run("gives the run and each of its jobs the concurrency group that the workflow file kept for the run gives them on the commit of the run, and a run whose file the store does not hold no group", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			deployFile := github.WorkflowFile{
+				BlobSHA: "7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e",
+				Content: "name: Deploy\non: push\nconcurrency: deploy-${{ github.sha }}\njobs:\n" +
+					"  staging:\n    runs-on: ubuntu-latest\n    concurrency:\n      group: staging-${{ github.repository }}\n    steps:\n      - run: ./deploy\n" +
+					"  smoke:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./smoke\n",
+			}
+			deploying := runWithStatus(30433700, "in_progress", time.Date(2026, 11, 20, 9, 40, 0, 0, time.UTC))
+			deploying.WorkflowName, deploying.WorkflowPath = "Deploy", deployWorkflowPath
+			deploying.Jobs = []pipeline.Job{
+				{ID: 86201200, Name: "staging", Status: "in_progress", CreatedAt: time.Date(2026, 11, 20, 9, 40, 3, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 40, 6, 0, time.UTC)},
+				{ID: 86201201, Name: "smoke", Status: "queued", CreatedAt: time.Date(2026, 11, 20, 9, 40, 3, 0, time.UTC)},
+			}
+			deployingLater := runWithStatus(30433710, "queued", time.Date(2026, 11, 20, 9, 45, 0, 0, time.UTC))
+			deployingLater.WorkflowName, deployingLater.WorkflowPath = "Deploy", deployWorkflowPath
+			ciFile := github.WorkflowFile{
+				BlobSHA: "1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f",
+				Content: "name: CI\non: push\nconcurrency: ci-${{ github.ref }}\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n",
+			}
+			building := runWithStatus(30433720, "in_progress", time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC))
+			building.HeadBranch = "log-retry"
+			building.Jobs = []pipeline.Job{{ID: 86201300, Name: "build", Status: "in_progress", CreatedAt: time.Date(2026, 11, 20, 9, 30, 3, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 30, 6, 0, time.UTC)}}
+			linting := runWithStatus(30433730, "in_progress", time.Date(2026, 11, 20, 9, 20, 0, 0, time.UTC))
+			linting.WorkflowName, linting.WorkflowPath = "Lint", ".github/workflows/lint.yml"
+			linting.Jobs = []pipeline.Job{{ID: 86201400, Name: "lint", Status: "in_progress", CreatedAt: time.Date(2026, 11, 20, 9, 20, 3, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 20, 6, 0, time.UTC)}}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deploying}, github.WorkflowFiles{deployWorkflowPath: deployFile}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, logRetry, []pipeline.Run{deployingLater, building, linting}, github.WorkflowFiles{deployWorkflowPath: deployFile, ciWorkflowPath: ciFile}))
+
+			runs, err := opened.RunsThatCanHoldConcurrencyGroups(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			deployingLater.ConcurrencyGroup = &pipeline.ConcurrencyGroup{Name: "deploy-2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"}
+			deploying.ConcurrencyGroup = &pipeline.ConcurrencyGroup{Name: "deploy-3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b"}
+			deploying.Jobs[0].ConcurrencyGroup = &pipeline.ConcurrencyGroup{Name: "staging-octo-org/payments"}
+			building.ConcurrencyGroup = &pipeline.ConcurrencyGroup{Name: "ci-refs/heads/log-retry"}
+			require.Equal(t, []github.RunOfCommit{
+				{HeadSHA: logRetry.SHA, Run: deployingLater},
+				{HeadSHA: retryCommit.SHA, Run: deploying},
+				{HeadSHA: logRetry.SHA, Run: building},
+				{HeadSHA: logRetry.SHA, Run: linting},
+			}, runs)
+		})
+
+		t.Run("gives at most the 100 newest runs by creation, each with all its jobs, whatever the order of their IDs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			var kept []pipeline.Run
+			var newest []github.RunOfCommit
+			for i := range 101 {
+				createdAt := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC).Add(-time.Duration(i) * time.Minute)
+				run := runWithStatus(30440000+int64(i*37%101), "in_progress", createdAt)
+				run.Jobs = []pipeline.Job{
+					{ID: 86300000 + 2*int64(i), Name: "build", Status: "in_progress", CreatedAt: createdAt.Add(time.Second), StartedAt: createdAt.Add(2 * time.Second)},
+					{ID: 86300001 + 2*int64(i), Name: "test", Status: "queued", CreatedAt: createdAt.Add(time.Second)},
+				}
+				kept = append(kept, run)
+				if i < 100 {
+					newest = append(newest, github.RunOfCommit{HeadSHA: retryCommit.SHA, Run: run})
+				}
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, kept, nil))
+
+			runs, err := opened.RunsThatCanHoldConcurrencyGroups(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, newest, runs)
+		})
+
+		t.Run("a store of this version with no index of the runs by status gets it at its next open, so the read finds the runs by their status and not by a scan of every run of the repository", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			made, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			require.NoError(t, made.Close())
+			_, err = asOperator(t, path).Exec(`DROP INDEX runs_by_status`)
+			require.NoError(t, err)
+
+			reopened := openStore(t, path)
+			installRepositories(t, reopened, payments)
+
+			var plan []string
+			rows, err := asOperator(t, path).Query(`EXPLAIN QUERY PLAN SELECT id FROM runs WHERE repository_id = ? AND status IN (SELECT value FROM json_each(?))`, payments.ID, `["in_progress"]`)
+			require.NoError(t, err)
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var id, parent, notUsed int
+				var detail string
+				require.NoError(t, rows.Scan(&id, &parent, &notUsed, &detail))
+				plan = append(plan, detail)
+			}
+			require.Contains(t, plan, "SEARCH runs USING INDEX runs_by_status (repository_id=? AND status=?)")
+		})
+
+		t.Run("a store of this version that cannot make the index of the runs by status does not open, and names the store", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			made, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			require.NoError(t, made.Close())
+			_, err = asOperator(t, path).Exec(`DROP INDEX runs_by_status; CREATE TABLE runs_by_status (id INTEGER)`)
+			require.NoError(t, err)
+
+			_, err = store.Open(context.Background(), path)
+
+			require.ErrorContains(t, err, "the server cannot open the store "+path)
+		})
+
+		t.Run("a store that cannot read its runs gives an error that names the repository", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			_, err = closed.RunsThatCanHoldConcurrencyGroups(context.Background(), payments.ID)
+
+			require.ErrorContains(t, err, "the server cannot read the runs that can hold a concurrency group of the repository 718302541")
+		})
+
+		damages := []struct {
+			name   string
+			change string
+		}{
+			{name: "an attempt that is not a number", change: `UPDATE runs SET attempt = 'second' WHERE id = 30433650`},
+			{name: "a creation time of a run that does not parse", change: `UPDATE runs SET created_at = 'yesterday' WHERE id = 30433650`},
+			{name: "a start time of a run that does not parse", change: `UPDATE runs SET started_at = 'yesterday' WHERE id = 30433650`},
+			{name: "an end time of a run that does not parse", change: `UPDATE runs SET ended_at = 'yesterday' WHERE id = 30433650`},
+			{name: "a creation time of a job that does not parse", change: `UPDATE jobs SET created_at = 'yesterday' WHERE id = 86201102`},
+			{name: "a start time of a job that does not parse", change: `UPDATE jobs SET started_at = 'yesterday' WHERE id = 86201102`},
+			{name: "an end time of a job that does not parse", change: `UPDATE jobs SET ended_at = 'yesterday' WHERE id = 86201102`},
+			{name: "a count of steps of a job that is not a number", change: `UPDATE jobs SET step_count = 'six' WHERE id = 86201102`},
+			{
+				name: "a later job of a run that the store cannot read",
+				change: `ALTER TABLE jobs RENAME TO jobs_aside;
+					CREATE VIEW jobs AS SELECT id, run_id, run_attempt, position, CASE WHEN id = 86201102 THEN json('not json') ELSE name END AS name, status, conclusion, created_at, started_at, ended_at, failed_step_number, failed_step_name, step_count FROM jobs_aside`,
+			},
+			{
+				name: "a job of an older run that the store cannot read",
+				change: `ALTER TABLE jobs RENAME TO jobs_aside;
+					CREATE VIEW jobs AS SELECT id, run_id, run_attempt, position, CASE WHEN id = 86201101 THEN json('not json') ELSE name END AS name, status, conclusion, created_at, started_at, ended_at, failed_step_number, failed_step_name, step_count FROM jobs_aside`,
+			},
+			{name: "a table of workflow files that the store cannot read", change: `ALTER TABLE workflow_files RENAME TO workflow_files_aside`},
+		}
+		for _, damage := range damages {
+			t.Run(damage.name+" in the store gives an error that names the repository, and no runs", func(t *testing.T) {
+				path := filepath.Join(t.TempDir(), "board.db")
+				opened := openStore(t, path)
+				installRepositories(t, opened, payments)
+				newer := deployRun()
+				newer.ID, newer.CreatedAt = 30433660, deployRun().CreatedAt.Add(time.Minute)
+				newer.Jobs = []pipeline.Job{{ID: 86201201, Name: "gate", Status: "in_progress", CreatedAt: newer.CreatedAt, StartedAt: newer.CreatedAt}}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), newer}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+				_, err := asOperator(t, path).Exec(damage.change)
+				require.NoError(t, err)
+
+				runs, err := opened.RunsThatCanHoldConcurrencyGroups(context.Background(), payments.ID)
+
+				require.Nil(t, runs)
+				require.ErrorContains(t, err, "the server cannot read the runs that can hold a concurrency group of the repository 718302541")
+			})
+		}
+	})
+
 	t.Run("workflow files", func(t *testing.T) {
 		t.Run("gives the workflow file of each run of the commit by its path, with the blob SHA and the content that the commit was kept with", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
