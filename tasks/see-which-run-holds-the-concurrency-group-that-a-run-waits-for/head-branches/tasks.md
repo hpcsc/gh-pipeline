@@ -212,10 +212,10 @@ variation is a value of a run whose meaning GitHub changes with the event and wi
 its backfill, and which values of the branch a concurrency key gets.
 
 **Acceptance Criteria:**
-- [ ] The row of `runs` in "The Store" of `docs/server.md` names `head_branch`, and the list of versions says that the
+- [x] The row of `runs` in "The Store" of `docs/server.md` names `head_branch`, and the list of versions says that the
   tables of the new version are the first with the head branch of a run, and what the first start on it backfills.
-- [ ] The row of `runs` in "The Store" of `docs/design.md` names the head branch.
-- [ ] "The Concurrency Group of a Run or a Job" of `docs/design.md` names the values of the branch, the rule of a tag
+- [x] The row of `runs` in "The Store" of `docs/design.md` names the head branch.
+- [x] "The Concurrency Group of a Run or a Job" of `docs/design.md` names the values of the branch, the rule of a tag
   push, and the values that stay unknown for a pull request run.
 
 **Affected Files/Modules:**

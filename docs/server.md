@@ -502,7 +502,7 @@ these tables:
 | `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
 | `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request or as the commit of a deployment |
-| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `run_name`, the run name that GitHub gives as `display_title`; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`, `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
+| `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `run_name`, the run name that GitHub gives as `display_title`; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`; `head_branch`, the head branch that GitHub gives the run, which is the tag for a run of a tag push; `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; in UTC `created_at`, the time that GitHub created the job, `started_at` and `ended_at`; `failed_step_number` and `failed_step_name`, the number and the name that GitHub gives the failed step of a completed job, which is the first step, in the order of GitHub, whose conclusion is `failure`, or 0 and empty when no step failed; and `step_count`, the count of the steps that GitHub gives a completed job, 0 for a job that has not completed. The number of a step is not always its place in the list of the steps |
 | `approvals` | `run_id` and `run_attempt`, the attempt of a run, and `environment`, the name of an environment that the attempt waits for, with no regard to case | `reviewers`, the people and the teams that can approve the deploy, in the order of GitHub, as a JSON list of objects with `name`, the login of a person or the name of a team, and `team`, true for a team; `pending`, 1 while the newest read of GitHub lists the environment as one that the attempt waits for, and 0 after a read that does not; and of the newest review, once a reviewer answered, `approved`, 1 for an approval and 0 for a rejection, `reviewed_by`, the login of the reviewer, `comment`, and `reviewed_at`, the time of the review in UTC. `approved` is NULL while no reviewer answered |
 | `workflow_files` | `repository_id`, `path` and `blob_sha`, the SHA that GitHub gives the content of the file | `content`, the content of the workflow file as GitHub gives it |
@@ -636,14 +636,15 @@ the version of the tables that the server makes:
   name of a run, the tables of version 8 are the first with the branches of a repository and the commits of a
   branch, the tables of version 9 are the first with the creation time of a job, the tables of version 10 are the
   first with the approvals of a run, the tables of version 11 are the first with the newest commits behind of a
-  deployment, and the tables of version 12 are the first with the failed step and the count of steps of a job. So the
-  first start of a server with version 12 on a store of version 11 or older backfills each repository again, and the
-  backfill reads the failed step and the count of steps of each job, which come with the jobs, the creation time of
-  each job, the default branch and the branches of the runs of each repository, the run name of each run, the deploy
-  job of each deployment and the commit, the runs and the commits behind of each live deployment with their newest
-  commits, at the cost that [The Calls to GitHub](#the-calls-to-github) gives. The backfill reads no approval, as
-  [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. A server of version 11 then refuses the store,
-  as the next item tells.
+  deployment, the tables of version 12 are the first with the failed step and the count of steps of a job, and the
+  tables of version 13 are the first with the head branch of a run. So the first start of a server with version 13 on
+  a store of version 12 or older backfills each repository again, and the backfill reads the head branch of each run,
+  which comes with the runs, the failed step and the count of steps of each job, which come with the jobs, the
+  creation time of each job, the default branch and the branches of the runs of each repository, the run name of
+  each run, the deploy job of each deployment and the commit, the runs and the commits behind of each live deployment
+  with their newest commits, at the cost that [The Calls to GitHub](#the-calls-to-github) gives. The backfill reads
+  no approval, as [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. A server of version 12 then
+  refuses the store, as the next item tells.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -2138,7 +2139,7 @@ These deliveries change the runs and the jobs of the commits that the store hold
 
 | Event | Change |
 | --- | --- |
-| `workflow_run` | Keeps the run at the newer state, with its ID, attempt, run name, workflow name and path, event, actor, status, conclusion, address and times. A completed run ends at the time when GitHub last updated it. A run that the store did not hold gets its jobs and its workflow file from GitHub, as [A New Run](#a-new-run) tells. |
+| `workflow_run` | Keeps the run at the newer state, with its ID, attempt, run name, workflow name and path, event, head branch, actor, status, conclusion, address and times. A completed run ends at the time when GitHub last updated it. A run that the store did not hold gets its jobs and its workflow file from GitHub, as [A New Run](#a-new-run) tells. |
 | `workflow_job` | Keeps the job at the newer state in its run, with its ID, name, status, conclusion and times, and with the failed step and the count of steps of a completed job. A job that the store did not hold comes after the jobs of its run that the store holds. A job that starts or ends a wait for approval reads the approvals of its run, as the text under this table tells. |
 
 A `push` delivery changes the commits of the default branch, the commits of a backfilled branch and the commits behind

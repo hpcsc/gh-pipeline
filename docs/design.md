@@ -212,18 +212,31 @@ keeps no group, and `gh pipeline` shows none.
 | `github.repository`, `github.repository_owner` | The full name of the repository, and its owner |
 | `github.sha` | The SHA of the commit, for the events `push` and `workflow_dispatch` |
 | `github.job` | The key of the YAML job, in the key of a job |
-| `github.head_ref`, `github.base_ref` | An empty text, for an event other than `pull_request` and `pull_request_target` |
+| `github.ref`, `github.ref_name`, `github.ref_type` | For a run of `push`, `workflow_dispatch`, `schedule` or `workflow_run` with a head branch: `refs/heads/` and the head branch, the head branch, and `branch`. A `push` run of a file whose push trigger names a tag filter and no branch filter gets `refs/tags/` and the head branch, the head branch, and `tag` |
+| `github.head_ref`, `github.base_ref` | An empty text, for an event other than `pull_request` and `pull_request_target`. For those two events, `github.head_ref` is the head branch |
 | `github.event.pull_request.number`, `github.event.number` | Null, for an event whose name does not start with `pull_request`. The payload of `pull_request_review` and `pull_request_review_comment` holds the pull request too |
 | `inputs.<name>` | Null, for an event other than `workflow_dispatch` and `workflow_call` |
 
 `github.workflow` comes from the file, not from the run. The field `name` of a run in the REST API is its run name when
 the file sets `run-name`, and the board keeps that field as the name of the workflow of the run.
 
-Every other value is unknown, for example `github.ref`, `github.sha` of a pull request run, an input of a manual run,
-`vars`, `secrets`, `matrix`, `needs`, `strategy`, and a field of `github.event` other than the number of a pull
-request. The board knows no branch of a run. An unknown value gives no name only when the evaluation reaches it: with
-the event `push`, `${{ github.event.pull_request.number || github.run_id }}` gives the ID of the run. A group with no
-name names the first unknown value that the evaluation reaches.
+The store keeps the head branch that GitHub gives each run as `head_branch`, for every event. For a run of a tag push,
+GitHub gives the tag as the head branch, and the run gives no ref. So the board takes the head branch of a `push` run
+as a tag only when the push trigger of its workflow file names `tags` or `tags-ignore`, and no `branches` or
+`branches-ignore`. A run of a tag push whose file also runs for branches, or names no filter, and a manual run on a
+tag, get `refs/heads/` and the tag as `github.ref`. With these values, the key
+`${{ github.workflow }}-${{ github.head_ref || github.ref }}` gives `CI-feature/retry` for a `pull_request` run of the
+head branch `feature/retry`, and `CI-refs/heads/main` for a push on `main`.
+
+The board reads no pull request of a run. So for a `pull_request` run, `github.ref`, which GitHub sets to
+`refs/pull/<number>/merge`, and `github.base_ref` stay unknown. For a `pull_request_target` run, `github.ref`, which
+is the base branch, and `github.base_ref` stay unknown.
+
+Every other value is unknown, for example `github.ref` of a run of any other event or of a run with no head branch,
+`github.sha` of a pull request run, an input of a manual run, `vars`, `secrets`, `matrix`, `needs`, `strategy`, and a
+field of `github.event` other than the number of a pull request. An unknown value gives no name only when the evaluation
+reaches it: with the event `push`, `${{ github.event.pull_request.number || github.run_id }}` gives the ID of the run. A
+group with no name names the first unknown value that the evaluation reaches.
 
 The evaluation follows the expressions of GitHub:
 
@@ -491,7 +504,7 @@ decisions, so an event log is then a good record for them.
 | `pushes` | repository, `after` SHA | The `before` SHA, the ref, the SHAs of the commits |
 | `commits` | repository, SHA | The subject, the author, the time |
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
-| `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, run name, actor |
+| `runs` | run ID, attempt | The workflow path, `head_sha`, event, head branch, status, conclusion, times, run name, actor |
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, the time that GitHub created the job, the times of its start and its end, and of a completed job the number and the name of its failed step and the count of its steps |
 | `approvals` | run ID, attempt, environment | The people and the teams that can approve the deploy, whether the newest read lists the environment as pending, and the newest review: approved or rejected, the reviewer, the comment and the time |
 | `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
