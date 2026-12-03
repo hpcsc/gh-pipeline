@@ -158,15 +158,15 @@ from the run of the box.
 when the board holds none.
 
 **Acceptance Criteria:**
-- [ ] The item of the entries of failed and cancelled jobs says that a failed job lists its error annotations: which
+- [x] The item of the entries of failed and cancelled jobs says that a failed job lists its error annotations: which
   annotations, at most 10 in the order of GitHub, the message, the path and the line of an annotation that names a file,
   where each links to, and the count of the others.
-- [ ] It says when a failed job shows that GitHub gives no error annotation, and when it shows that the board holds
+- [x] It says when a failed job shows that GitHub gives no error annotation, and when it shows that the board holds
   none: a job that the backfill kept, a job of an attempt whose first 20 failed jobs have their annotations, or a read
   that GitHub refused, for example with an App with no Checks permission, as "The App" tells.
-- [ ] The sentence that says what the details do not show says that they show no logs, and no annotation other than
+- [x] The sentence that says what the details do not show says that they show no logs, and no annotation other than
   the error annotations of a failed job.
-- [ ] It says that `gh pipeline`, its JSON document and its watch show no annotation.
+- [x] It says that `gh pipeline`, its JSON document and its watch show no annotation.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Details of a Run or a Job"

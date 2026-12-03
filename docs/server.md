@@ -1145,6 +1145,7 @@ update. The environments page fetches its own address and changes its own parts,
   [The Work of a Delivery](#the-work-of-a-delivery) tells. So an open page shows the new state of the job, and then
   the review, with no reload. A `workflow_job` delivery that reads the error annotations of a failed job sends an update
   after the store keeps the job, before the read of GitHub, and one more after the store keeps the error annotations.
+  So an open page shows the failed job, and then its error annotations in the details, with no reload.
 - A delivery of a run of a commit that the store does not hold, of a job of a run that the store does not hold, of
   a push whose compare lists no commit, or to a branch that the board did not backfill or that waits for its backfill,
   when its branch has no live deployment that the worker reads again, or of a
@@ -1690,6 +1691,23 @@ Then they show:
   with each read of a job at no extra call, so the details make no read of GitHub. A job that succeeded, was skipped,
   or has not completed shows no entry. The details of a run, the graph, the timeline and the header show no failed
   step, and `gh pipeline`, its JSON document and its watch show none.
+
+  Under its failed step, a failed job lists the error annotations that the board read for it: the annotations of the
+  level `failure` that its steps wrote, at most 10, in the order of GitHub, as
+  [The Work of a Delivery](#the-work-of-a-delivery) tells. Each shows its message, with its line breaks, and an
+  annotation that names a file shows its path and its line before the message, for example
+  `pkg/golinters/depguard/depguard.go:43`. Each is a link: an annotation that names a file links to that line of the
+  file at the commit on GitHub, and an annotation that names no file links to the job on GitHub. When the read counted
+  more error annotations than the 10, "and N more" follows the list with the count of the others. A failed job whose
+  read gave no error annotation shows "GitHub gives no error annotation for this job.". A failed job whose error
+  annotations the board did not read shows "The board holds no error annotations of this job.", so the reader opens
+  the job on GitHub. That is a job that the backfill kept, a failed job of an attempt when the store holds the error
+  annotations of 20 other jobs of that attempt, and a job whose read GitHub refused, for example for an App with no
+  Checks permission, as [The App](#the-app) tells. Its error annotations show after a later keep of the job or of its
+  run reads them, at the next update of the page. A job that GitHub cancelled shows no error annotation and no
+  sentence about them, also when the store holds error annotations of it. The store keeps the error annotations of
+  each job, so the details make no read of GitHub for them. The details of a run, the graph, the timeline and the
+  header show no annotation, and `gh pipeline`, its JSON document and its watch show none.
 - Under the rows and the entries of the failed and cancelled jobs, each approval of the jobs of the box, once, in the
   order of the jobs: two jobs of one environment
   show it once, as the approval of the job of that environment that waits, when one waits. A job takes the approval of its run whose environment is the environment of the job, with no regard to
@@ -1721,8 +1739,8 @@ the one that GitHub lists first. The backfill reads no approval, so a job that t
 after the next keep of a job of its run by the worker or the poll. The details of a run show no approval, and `gh pipeline`, its JSON document and its watch show none.
 
 Each clock time of the details is a time of the board, in the time zone of the viewer, as [The Graph](#the-graph)
-tells. The details show no logs, no annotations, and no step of a job other than its failed step: their links to
-GitHub open them.
+tells. The details show no logs, no annotation other than the error annotations of a failed job, no title and no raw
+details of an annotation, and no step of a job other than its failed step: their links to GitHub open them.
 
 A selection is a link to the address of the selection. With the script of the board, a click on a link to a page of the
 shown commit, in the graph, in the details or in the list, loads no page. The script fetches the page of the link,
