@@ -75,7 +75,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Read the error annotations of a job when the board keeps it as failed",
       "language": "Go",
       "testable": true,

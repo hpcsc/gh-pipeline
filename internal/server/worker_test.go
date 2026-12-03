@@ -774,6 +774,229 @@ func TestWorker(t *testing.T) {
 				})
 			})
 		})
+
+		t.Run("a job that fails", func(t *testing.T) {
+			undefinedBackoff := pipeline.Annotation{
+				Message: "undefined: backoff (typecheck)",
+				Path:    "internal/retry/backoff.go",
+				Line:    43,
+				URL:     "https://github.com/octo-org/payments/blob/" + addRetryToPayments.SHA + "/internal/retry/backoff.go#L43",
+			}
+			exitCode := pipeline.Annotation{Message: "Process completed with exit code 1."}
+			failedBuild := completedBuild()
+			failedBuild.Conclusion = "failure"
+			boardWithRun := func(t *testing.T, dataFolder string, gitHub *fakeGitHub, log io.Writer) (*server.Server, pipeline.Run) {
+				board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				return board, recordedCI(createdAt)
+			}
+			postFailed := func(t *testing.T, board *server.Server, id string) {
+				postJobWith(t, board, id, "workflow_job_completed.json", map[string]any{"conclusion": "failure"})
+			}
+
+			t.Run("a delivery that completes a job of a held run with the conclusion failure makes the worker read the error annotations of the job, and the store then holds them", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, undefinedBackoff, exitCode)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+
+					postFailed(t, board, "delivery-2")
+
+					ci.Jobs = []pipeline.Job{failedBuild}
+					ci.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{undefinedBackoff, exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+				})
+			})
+
+			t.Run("a failed job whose check run holds a notice and 11 error annotations keeps the first 10 error annotations and the count 1", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					listed := []map[string]any{{"path": ".github", "start_line": 1, "annotation_level": "notice", "message": "1 issue was found"}}
+					var first10 []pipeline.Annotation
+					for n := 1; n <= 11; n++ {
+						listed = append(listed, map[string]any{"path": ".github", "start_line": 371, "annotation_level": "failure", "message": fmt.Sprintf("test %d failed", n)})
+						if n <= 10 {
+							first10 = append(first10, pipeline.Annotation{Message: fmt.Sprintf("test %d failed", n)})
+						}
+					}
+					gitHub := gitHubOfPayments().answer(errorAnnotationsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950), http.StatusOK, mustJSON(listed))
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+
+					postFailed(t, board, "delivery-2")
+
+					ci.Jobs = []pipeline.Job{failedBuild}
+					ci.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: first10, More: 1}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+				})
+			})
+
+			for _, conclusion := range []string{"success", "skipped", "cancelled"} {
+				t.Run("a delivery that completes a job with the conclusion "+conclusion+" reads no error annotation", func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						dataFolder := t.TempDir()
+						gitHub := gitHubOfPayments().answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+						board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+
+						postJobWith(t, board, "delivery-2", "workflow_job_completed.json", map[string]any{"conclusion": conclusion})
+
+						completed := completedBuild()
+						completed.Conclusion = conclusion
+						ci.Jobs = []pipeline.Job{completed}
+						requireRuns(t, dataFolder, []pipeline.Run{ci})
+						requireNoDeliveryToWork(t, dataFolder)
+						require.Empty(t, requestsOf(gitHub, "/annotations"))
+					})
+				})
+			}
+
+			t.Run("a delivery that ends a waiting job with the conclusion failure makes the worker read the approvals of the run and the error annotations of the job", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					production := pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "hubot"}}}
+					gitHub := gitHubOfPayments().
+						answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production).
+						answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postJobWith(t, board, "delivery-2", "workflow_job_queued.json", map[string]any{"status": "waiting"})
+					requireNoDeliveryToWork(t, dataFolder)
+
+					postFailed(t, board, "delivery-3")
+
+					ci.Jobs = []pipeline.Job{failedBuild}
+					ci.Approvals = []pipeline.Approval{production}
+					ci.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 2)
+				})
+			})
+
+			t.Run("a stop of the server ends a read of the error annotations in progress, and the worker works the delivery again after a restart", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					held := &holdingGitHub{gitHub: gitHubOfPayments(), held: "/annotations", arrived: make(chan struct{}), release: make(chan struct{})}
+					first := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+					holdCommit(t, dataFolder)
+					stopFirst := runUntilStopped(t, first)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+					postRun(t, first, "delivery-1", "workflow_run_requested.json", createdAt)
+					requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+					postFailed(t, first, "delivery-2")
+					within(t, held.arrived)
+
+					stopFirst()
+
+					require.NoError(t, first.Close())
+					delivery, found, err := storeIn(t, dataFolder).DeliveryToWork(context.Background())
+					require.NoError(t, err)
+					require.True(t, found)
+					require.Equal(t, "delivery-2", delivery.ID)
+					restarted := backfillingBoard(t, dataFolder, gitHubOfPayments().answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode).httpClient(), io.Discard, 90)
+					run(t, restarted)
+					ci := recordedCI(createdAt)
+					ci.Jobs = []pipeline.Job{failedBuild}
+					ci.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+				})
+			})
+
+			t.Run("a repeat of the delivery of a failed job whose error annotations the store holds reads nothing", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postFailed(t, board, "delivery-2")
+
+					postFailed(t, board, "delivery-3")
+
+					requireNoDeliveryToWork(t, dataFolder)
+					ci.Jobs = []pipeline.Job{failedBuild}
+					ci.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Len(t, requestsOf(gitHub, "/annotations"), 1)
+				})
+			})
+
+			t.Run("the worker reads the error annotations from the repository of the job when the store holds more than one repository", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					apiOfOctoOrg := github.Repository{ID: 718302500, InstallationID: 52817394, Owner: "octo-org", Name: "api"}
+					gitHub := gitHubOfPayments().answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+					opened := storeIn(t, dataFolder)
+					installRepositories(t, opened, apiOfOctoOrg, paymentsOfOctoOrg)
+					require.NoError(t, opened.MarkBackfilled(context.Background(), apiOfOctoOrg.ID, nil))
+					run(t, board)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+					requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+
+					postFailed(t, board, "delivery-2")
+
+					ci := recordedCI(createdAt)
+					ci.Jobs = []pipeline.Job{failedBuild}
+					ci.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+				})
+			})
+
+			t.Run("when GitHub refuses the read, the store keeps the job as the delivery gives it, the log names the repository, the run, the job and the cause, the delivery counts as worked, and the repository is not marked to backfill", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfPayments().answer(errorAnnotationsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950), http.StatusForbidden, `{"message":"Resource not accessible by integration"}`)
+					board, ci := boardWithRun(t, dataFolder, gitHub, log)
+
+					postFailed(t, board, "delivery-2")
+
+					requireLogged(t, log, `level=WARN msg="the board cannot read the error annotations of a job from GitHub, and keeps the job as it read it" repository=octo-org/payments run=30433642 job=86200950 error="github.com answered 403: Resource not accessible by integration"`)
+					requireNoDeliveryToWork(t, dataFolder)
+					ci.Jobs = []pipeline.Job{failedBuild}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+				})
+			})
+
+			t.Run("a read that GitHub refuses is tried again at a later keep of the job, and the store then holds the error annotations", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubOfPayments().answer(errorAnnotationsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950), http.StatusInternalServerError, `{"message":"Server Error"}`)
+					board, ci := boardWithRun(t, dataFolder, gitHub, io.Discard)
+					postFailed(t, board, "delivery-2")
+					requireNoDeliveryToWork(t, dataFolder)
+					gitHub.answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+
+					postFailed(t, board, "delivery-3")
+
+					ci.Jobs = []pipeline.Job{failedBuild}
+					ci.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					require.Len(t, requestsOf(gitHub, "/annotations"), 2)
+				})
+			})
+
+			t.Run("an error of the store at the keep of the error annotations makes the worker try the delivery again after 1 second, and the error annotations are kept when the store works again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubOfPayments().answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board, ci := boardWithRun(t, dataFolder, gitHub, log)
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, `CREATE TRIGGER refuse_annotations BEFORE INSERT ON job_annotations BEGIN SELECT RAISE(ABORT, 'the store refuses error annotations'); END`)
+
+					postFailed(t, board, "delivery-2")
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Equal(t, "1s", waitsAfterErrors(log)[0])
+					execute(t, operator, `DROP TRIGGER refuse_annotations`)
+					ci.Jobs = []pipeline.Job{failedBuild}
+					ci.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{ci})
+					requireNoDeliveryToWork(t, dataFolder)
+				})
+			})
+		})
 	})
 
 	t.Run("new run", func(t *testing.T) {
@@ -870,6 +1093,201 @@ func TestWorker(t *testing.T) {
 				requested.Jobs = []pipeline.Job{build, waitingLint}
 				requested.Approvals = []pipeline.Approval{production}
 				requireRuns(t, dataFolder, []pipeline.Run{requested})
+			})
+		})
+
+		t.Run("failed jobs", func(t *testing.T) {
+			failed := func(id int64, name string) pipeline.Job {
+				return pipeline.Job{
+					ID: id, Name: name, Status: "completed", Conclusion: "failure",
+					CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC), EndedAt: time.Date(2026, 11, 26, 10, 4, 2, 0, time.UTC),
+				}
+			}
+			failedLint := failed(86200951, "lint")
+			failedBuild := failed(86200950, "build")
+			vet := pipeline.Job{ID: 86200952, Name: "vet", Status: "completed", Conclusion: "success", CreatedAt: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC), EndedAt: time.Date(2026, 11, 26, 10, 3, 0, 0, time.UTC)}
+			missingReturn := pipeline.Annotation{Message: "missing return (typecheck)", Path: "internal/retry/backoff.go", Line: 12, URL: "https://github.com/octo-org/payments/blob/" + addRetryToPayments.SHA + "/internal/retry/backoff.go#L12"}
+			exitCode := pipeline.Annotation{Message: "Process completed with exit code 1."}
+			waitingDeploy := pipeline.Job{ID: 86200953, Name: "deploy", Status: "waiting", CreatedAt: time.Date(2026, 11, 26, 10, 4, 3, 0, time.UTC), StartedAt: time.Date(2026, 11, 26, 10, 4, 3, 0, time.UTC)}
+			production := pipeline.Approval{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "hubot"}}}
+			const lintAnnotations = "GET https://api.github.com/repos/octo-org/payments/check-runs/86200951/annotations?per_page=100"
+			const buildAnnotations = "GET https://api.github.com/repos/octo-org/payments/check-runs/86200950/annotations?per_page=100"
+
+			t.Run("a run whose jobs the worker reads with failed jobs gets the error annotations of each failed job read in the same keep, in the order of the jobs", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubWithCI().
+						answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, failedLint, vet, failedBuild).
+						answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200951, missingReturn).
+						answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+					requested := recordedCI(createdAt)
+					requested.Jobs = []pipeline.Job{failedLint, vet, failedBuild}
+					requested.JobAnnotations = []pipeline.JobAnnotations{
+						{JobID: 86200951, Annotations: []pipeline.Annotation{missingReturn}},
+						{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}},
+					}
+					requireRuns(t, dataFolder, []pipeline.Run{requested})
+					require.Equal(t, []string{lintAnnotations, buildAnnotations}, requestsOf(gitHub, "/annotations"))
+				})
+			})
+
+			t.Run("a run whose jobs the worker reads with a waiting job and a failed job gets the approvals of the run and the error annotations of the failed job read in the same keep", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubWithCI().
+						answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, failedBuild, waitingDeploy).
+						answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production).
+						answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+					requested := recordedCI(createdAt)
+					requested.Jobs = []pipeline.Job{failedBuild, waitingDeploy}
+					requested.Approvals = []pipeline.Approval{production}
+					requested.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{requested})
+				})
+			})
+
+			t.Run("an error of the store at the keep of the approvals of a new run makes the worker try the delivery again after 1 second, and the try after the store works again keeps the approvals and the error annotations", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubWithCI().
+						answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, failedBuild, waitingDeploy).
+						answerApprovals(paymentsOfOctoOrg, tokenOfOctoOrg, addRetryToPayments.SHA, 30433642, production).
+						answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board := boardWithCommit(t, dataFolder, gitHub, log)
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, `CREATE TRIGGER refuse_approvals BEFORE INSERT ON approvals BEGIN SELECT RAISE(ABORT, 'the store refuses approvals'); END`)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+					run(t, board)
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Equal(t, "1s", waitsAfterErrors(log)[0])
+					execute(t, operator, `DROP TRIGGER refuse_approvals`)
+					requireNoDeliveryToWork(t, dataFolder)
+					requested := recordedCI(createdAt)
+					requested.Jobs = []pipeline.Job{failedBuild, waitingDeploy}
+					requested.Approvals = []pipeline.Approval{production}
+					requested.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{requested})
+				})
+			})
+
+			t.Run("a later delivery of a run whose failed job holds its error annotations reads them no more", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := gitHubWithCI().
+						answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, failedBuild).
+						answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+					requireNoDeliveryToWork(t, dataFolder)
+
+					postRun(t, board, "delivery-2", "workflow_run_in_progress.json", createdAt)
+
+					requireNoDeliveryToWork(t, dataFolder)
+					inProgress := recordedCI(createdAt)
+					inProgress.Status = "in_progress"
+					inProgress.Jobs = []pipeline.Job{failedBuild}
+					inProgress.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{inProgress})
+					require.Equal(t, []string{buildAnnotations}, requestsOf(gitHub, "/annotations"))
+				})
+			})
+
+			t.Run("a run with 21 failed jobs gets the error annotations of the first 20 read", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					var shards []pipeline.Job
+					var first20 []string
+					for n := range 21 {
+						shard := failed(86201000+int64(n), fmt.Sprintf("test shard %d", n+1))
+						shards = append(shards, shard)
+						if n < 20 {
+							first20 = append(first20, fmt.Sprintf("GET https://api.github.com/repos/octo-org/payments/check-runs/%d/annotations?per_page=100", shard.ID))
+						}
+					}
+					gitHub := gitHubWithCI().answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, shards...)
+					for _, shard := range shards {
+						gitHub.answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, shard.ID, exitCode)
+					}
+					board := runningBoardWithCommit(t, dataFolder, gitHub, io.Discard)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+					requireNoDeliveryToWork(t, dataFolder)
+					require.Equal(t, first20, requestsOf(gitHub, "/annotations"))
+					require.Len(t, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetryToPayments.SHA)[0].JobAnnotations, 20)
+				})
+			})
+
+			t.Run("the first read that GitHub refuses ends the reads of the keep, the log names the job, and a later keep of the run reads again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubWithCI().
+						answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, failedLint, failedBuild).
+						answer(errorAnnotationsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, 86200951), http.StatusInternalServerError, `{"message":"Server Error"}`).
+						answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board := runningBoardWithCommit(t, dataFolder, gitHub, log)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+					requireLogged(t, log, `level=WARN msg="the board cannot read the error annotations of a job from GitHub, and keeps the job as it read it" repository=octo-org/payments run=30433642 job=86200951 error="github.com answered 500: Server Error"`)
+					requireNoDeliveryToWork(t, dataFolder)
+					refused := requestsOf(gitHub, "/annotations")
+					gitHub.answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200951, missingReturn)
+
+					postRun(t, board, "delivery-2", "workflow_run_in_progress.json", createdAt)
+
+					inProgress := recordedCI(createdAt)
+					inProgress.Status = "in_progress"
+					inProgress.Jobs = []pipeline.Job{failedLint, failedBuild}
+					inProgress.JobAnnotations = []pipeline.JobAnnotations{
+						{JobID: 86200951, Annotations: []pipeline.Annotation{missingReturn}},
+						{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}},
+					}
+					requireRuns(t, dataFolder, []pipeline.Run{inProgress})
+					require.Equal(t, [][]string{{lintAnnotations}, {lintAnnotations, lintAnnotations, buildAnnotations}}, [][]string{refused, requestsOf(gitHub, "/annotations")})
+				})
+			})
+
+			t.Run("an error of the store at the read of the failed jobs to read makes the worker try the delivery again after 1 second, and the try after the store works again reads the error annotations", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubWithCI().
+						answerJobs(paymentsOfOctoOrg, tokenOfOctoOrg, 30433642, failedBuild).
+						answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, exitCode)
+					board := boardWithCommit(t, dataFolder, gitHub, log)
+					operator := asOperator(t, dataFolder)
+					execute(t, operator, `ALTER TABLE job_annotations RENAME TO job_annotations_aside`)
+					createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+					postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+					run(t, board)
+
+					require.Eventually(t, func() bool { return len(waitsAfterErrors(log)) >= 1 }, 5*time.Second, 10*time.Millisecond)
+					require.Equal(t, "1s", waitsAfterErrors(log)[0])
+					execute(t, operator, `ALTER TABLE job_annotations_aside RENAME TO job_annotations`)
+					requireNoDeliveryToWork(t, dataFolder)
+					requested := recordedCI(createdAt)
+					requested.Jobs = []pipeline.Job{failedBuild}
+					requested.JobAnnotations = []pipeline.JobAnnotations{{JobID: 86200950, Annotations: []pipeline.Annotation{exitCode}}}
+					requireRuns(t, dataFolder, []pipeline.Run{requested})
+				})
 			})
 		})
 
@@ -3879,6 +4297,37 @@ func TestWorker(t *testing.T) {
 				postedAt := time.Now()
 
 				postJobWith(t, board, "delivery-2", "workflow_job_queued.json", map[string]any{"status": "waiting"})
+
+				within(t, held.arrived)
+				for _, stream := range streams {
+					requireUpdateWithin(t, stream, postedAt, time.Second)
+				}
+				time.Sleep(1100 * time.Millisecond)
+				releasedAt := time.Now()
+				close(held.release)
+				for _, stream := range streams {
+					requireUpdateWithin(t, stream, releasedAt, time.Second)
+				}
+			})
+		})
+
+		t.Run("after the worker keeps a job that fails, each stream of the repository gets an update before the read of the error annotations, and another after the keep of the error annotations", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().answerErrorAnnotations(paymentsOfOctoOrg, tokenOfOctoOrg, 86200950, pipeline.Annotation{Message: "Process completed with exit code 1."})
+				held := &holdingGitHub{gitHub: gitHub, held: "/annotations", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				viewer := signIn(t, board, "a1b2c3")
+				streams := []*streamRecorder{openStream(board, paymentsUpdates, viewer), openStream(board, paymentsUpdates, viewer)}
+				defer closeStreams(t, streams)
+				waitOneSecondAfterTheFirstUpdate(t, streams...)
+				postedAt := time.Now()
+
+				postJobWith(t, board, "delivery-2", "workflow_job_completed.json", map[string]any{"conclusion": "failure"})
 
 				within(t, held.arrived)
 				for _, stream := range streams {

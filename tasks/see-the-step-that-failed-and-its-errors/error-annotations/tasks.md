@@ -243,20 +243,20 @@ keeps them, and sends an update to each open page of the repository. The worker 
 the keeper.
 
 **Acceptance Criteria:**
-- [ ] A `workflow_job` delivery that completes a job of a held run with the conclusion `failure` makes the worker read
+- [x] A `workflow_job` delivery that completes a job of a held run with the conclusion `failure` makes the worker read
   the annotations of the job, and the store then holds its error annotations.
-- [ ] A delivery that completes a job with `success`, `skipped` or `cancelled` reads nothing, and so does a repeat of the
+- [x] A delivery that completes a job with `success`, `skipped` or `cancelled` reads nothing, and so does a repeat of the
   delivery of a failed job whose annotations the store holds.
-- [ ] A new run or attempt whose jobs the worker reads with failed jobs gets the annotations of each failed job read in
+- [x] A new run or attempt whose jobs the worker reads with failed jobs gets the annotations of each failed job read in
   the same keep, in the order of the jobs, at most 20.
-- [ ] After the keep of a failed job, each open stream of the repository gets an update before the read of the
+- [x] After the keep of a failed job, each open stream of the repository gets an update before the read of the
   annotations, and another after their keep.
-- [ ] The worker reads the annotations with the client of the repository of the job, also when the store holds more
+- [x] The worker reads the annotations with the client of the repository of the job, also when the store holds more
   than one repository.
-- [ ] When GitHub refuses the read, the store keeps the job as the delivery gives it, the log names the repository, the
+- [x] When GitHub refuses the read, the store keeps the job as the delivery gives it, the log names the repository, the
   run, the job and the cause, the delivery counts as worked, and the repository is not marked to backfill. In the keep of
   a new run, the first refused read ends the reads of that keep. A later keep of the job reads again.
-- [ ] An error of the store at the keep of the annotations makes the worker try the delivery again after 1 second, and
+- [x] An error of the store at the keep of the annotations makes the worker try the delivery again after 1 second, and
   the annotations are kept when the store works again.
 
 **Affected Files/Modules:**

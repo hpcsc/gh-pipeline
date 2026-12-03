@@ -1254,6 +1254,18 @@ func (f *fakeGitHub) answerApprovals(repository github.Repository, token, sha st
 	return f.answer(reviewsRequest(repository, token, runID), http.StatusOK, mustJSON(reviews))
 }
 
+func (f *fakeGitHub) answerErrorAnnotations(repository github.Repository, token string, jobID int64, annotations ...pipeline.Annotation) *fakeGitHub {
+	listed := []map[string]any{}
+	for _, annotation := range annotations {
+		listed = append(listed, map[string]any{
+			"path": cmp.Or(annotation.Path, ".github"), "start_line": cmp.Or(annotation.Line, 371), "end_line": cmp.Or(annotation.Line, 371),
+			"blob_href":        cmp.Or(strings.TrimSuffix(annotation.URL, fmt.Sprintf("#L%d", annotation.Line)), "https://github.com/"+repository.FullName()+"/blob/"+addRetryToPayments.SHA+"/.github"),
+			"annotation_level": "failure", "title": "", "message": annotation.Message, "raw_details": "",
+		})
+	}
+	return f.answer(errorAnnotationsRequest(repository, token, jobID), http.StatusOK, mustJSON(listed))
+}
+
 func (f *fakeGitHub) answerJob(repository github.Repository, token string, job github.JobChange) *fakeGitHub {
 	return f.answer(jobRequest(repository, token, job.Job.ID), http.StatusOK, mustJSON(jobJSON(job.RunID, job.RunAttempt, job.Job)))
 }
@@ -1520,6 +1532,10 @@ func jobsRequest(repository github.Repository, token string, runID int64) string
 
 func jobRequest(repository github.Repository, token string, jobID int64) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/actions/jobs/%d Bearer %s", repository.FullName(), jobID, token)
+}
+
+func errorAnnotationsRequest(repository github.Repository, token string, jobID int64) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/check-runs/%d/annotations?per_page=100 Bearer %s", repository.FullName(), jobID, token)
 }
 
 func runRequest(repository github.Repository, token string, runID int64) string {

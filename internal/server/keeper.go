@@ -85,14 +85,20 @@ func (k *keeper) KeepRun(ctx context.Context, change github.RunChange) (readErr,
 	if readErr != nil {
 		return readErr, nil
 	}
-	toRead, err := k.store.MustReadApprovals(ctx, run.ID, run.Attempt)
+	approvalsToRead, err := k.store.MustReadApprovals(ctx, run.ID, run.Attempt)
 	if err != nil {
 		return nil, err
 	}
-	if !toRead {
-		return nil, nil
+	if approvalsToRead {
+		if err := k.keepApprovals(ctx, change.Repository, change.HeadSHA, run.ID, run.Attempt); err != nil {
+			return nil, err
+		}
 	}
-	return nil, k.keepApprovals(ctx, change.Repository, change.HeadSHA, run.ID, run.Attempt)
+	annotationsToRead, err := k.store.AnnotationsToRead(ctx, run.ID, run.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	return nil, k.keepAnnotations(ctx, change.Repository, run.ID, annotationsToRead)
 }
 
 func (k *keeper) keepBranch(ctx context.Context, change github.RunChange, now time.Time) error {
@@ -143,10 +149,15 @@ func (k *keeper) KeepJob(ctx context.Context, change github.JobChange) error {
 		return nil
 	}
 	k.updates.Send(kept.Repository.ID)
-	if !kept.MustReadApprovals {
+	if kept.MustReadApprovals {
+		if err := k.keepApprovals(ctx, kept.Repository, kept.HeadSHA, change.RunID, change.RunAttempt); err != nil {
+			return err
+		}
+	}
+	if !kept.MustReadAnnotations {
 		return nil
 	}
-	return k.keepApprovals(ctx, kept.Repository, kept.HeadSHA, change.RunID, change.RunAttempt)
+	return k.keepAnnotations(ctx, kept.Repository, change.RunID, []int64{change.Job.ID})
 }
 
 func (k *keeper) keepApprovals(ctx context.Context, repository github.Repository, sha string, runID int64, runAttempt int) error {
@@ -166,6 +177,28 @@ func (k *keeper) keepApprovals(ctx context.Context, repository github.Repository
 		return err
 	}
 	k.updates.Send(repository.ID)
+	return nil
+}
+
+func (k *keeper) keepAnnotations(ctx context.Context, repository github.Repository, runID int64, jobIDs []int64) error {
+	client, readErr := k.clients.ForRepository(repository)
+	for _, jobID := range jobIDs {
+		var annotations pipeline.JobAnnotations
+		if readErr == nil {
+			annotations, readErr = client.ErrorAnnotations(ctx, jobID)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if readErr != nil {
+			k.config.Log.Warn("the board cannot read the error annotations of a job from GitHub, and keeps the job as it read it", "repository", repository.FullName(), "run", runID, "job", jobID, "error", readErr)
+			return nil
+		}
+		if err := k.store.KeepAnnotations(ctx, annotations); err != nil {
+			return err
+		}
+		k.updates.Send(repository.ID)
+	}
 	return nil
 }
 
