@@ -1,0 +1,58 @@
+design: planned
+# Time: this change adds no wait, no timer and no read of the clock. The tests of internal/server and internal/poll run
+# the board in testing/synctest, as each test of TestWorker and TestRepositoryPoller does, so no test waits on the real
+# clock and the design names no clock.
+#
+# No signature of an exported method changes. pipelineJob(job *gogithub.WorkflowJob) pipeline.Job, which every read of
+# a job uses, gives the two new fields. The fields of Job stay comparable, because the poll compares a job from GitHub
+# with the job that the store holds with ==.
+types:
+  - name: Step
+    package: internal/pipeline
+    change: new
+    does: one step of a job, as GitHub numbers and names it
+    owns:
+      - the number of a step is the number that GitHub gives it, which is not always its place in the list of the steps
+    fields: [Number, Name]
+    methods: []
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of a run, with its times, its YAML job, its environment and its failed step
+    owns:
+      - the failed step is the zero Step when no step of the job failed
+      - the count of steps is the count of the steps that GitHub gave the completed job
+    fields: [FailedStep, StepCount]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads a repository from the REST API of GitHub
+    owns:
+      - a completed job takes as its failed step the first step, in the order of GitHub, whose conclusion is failure
+      - a completed job takes the count of the steps that GitHub gives it
+      - a job that has not completed takes no failed step and the count 0, also when GitHub lists its steps
+    fields: []
+    methods: [Jobs, JobsIfChanged, Job]
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the table jobs keeps the number and the name of the failed step and the count of steps of each job, and a newer state of the job replaces them
+      - JobAsKept gives the failed step and the count of steps, so a job from GitHub equals the job that the store holds after its keep
+      - the tables of the version after the one on main when this change starts are the first with the failed step, so a store of an earlier version drops and creates the tables of the backfill
+    fields: []
+    methods: [JobAsKept, Runs]
+functions: []
+words:
+  - concept: the first step of a completed job, in the order of GitHub, whose conclusion is failure
+    word: failed step
+    not: [failing step, broken step, error step, last step]
+  - concept: the number that GitHub gives a step of a job
+    word: number
+    not: [index, position, place]
+  - concept: the count of the steps that GitHub gives a completed job
+    word: count of steps
+    not: [steps, step total, length]
+dependencies: []

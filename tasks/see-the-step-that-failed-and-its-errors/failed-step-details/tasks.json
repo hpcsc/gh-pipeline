@@ -1,0 +1,68 @@
+{
+  "story": "The details of a failed job name its failed step",
+  "story_id": "gh-pipeline/US-025",
+  "tasks_file": "tasks/see-the-step-that-failed-and-its-errors/failed-step-details/tasks.md",
+  "design_file": "tasks/see-the-step-that-failed-and-its-errors/failed-step-details/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Tell whether a job failed before its first step, and give the address of a step on GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/job.go:52-54",
+        "internal/pipeline/job_test.go:131-144",
+        "internal/pipeline/run.go:261-263",
+        "internal/pipeline/run_test.go:206-228"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/job.go",
+        "internal/pipeline/job_test.go",
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Show the failed step of each failed job, or why it has none, in the details of its box",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/job_details.go:24-53",
+        "internal/view/job_details.go:93-127",
+        "internal/view/templates/commits.html:96-117",
+        "internal/view/commits_view_test.go:4578-4700",
+        "internal/view/commits_view_test.go:4771-4812"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/view/job_details.go",
+        "internal/view/templates/commits.html",
+        "internal/view/commits_view_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Tell in docs/server.md what the details of a box of jobs show of a failed or cancelled job",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1585-1672"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ]
+}

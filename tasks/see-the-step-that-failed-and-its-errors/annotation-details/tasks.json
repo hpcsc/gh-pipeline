@@ -1,0 +1,66 @@
+{
+  "story": "The details of a failed job list its error annotations",
+  "story_id": "gh-pipeline/US-025",
+  "tasks_file": "tasks/see-the-step-that-failed-and-its-errors/annotation-details/tasks.md",
+  "design_file": "tasks/see-the-step-that-failed-and-its-errors/annotation-details/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each job of a run the error annotations that the board read for it",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/run.go:261-273",
+        "internal/pipeline/run_test.go:276-336"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/run.go",
+        "internal/pipeline/run_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "List the error annotations of each failed job in its entry of the details",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/job_details.go:24-53",
+        "internal/view/job_details.go:93-127",
+        "internal/view/templates/commits.html:96-117",
+        "internal/view/commits_view_test.go:4578-4700",
+        "internal/view/commits_view_test.go:4771-4812",
+        "internal/view/assets/board.css:229-239"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/view/job_details.go",
+        "internal/view/templates/commits.html",
+        "internal/view/commits_view_test.go",
+        "internal/view/assets/board.css"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Tell in docs/server.md what the details of a failed job show of its error annotations",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1585-1672"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "story": "The board keeps the failed step of each completed job",
+  "story_id": "gh-pipeline/US-025",
+  "tasks_file": "tasks/see-the-step-that-failed-and-its-errors/failed-steps/tasks.md",
+  "design_file": "tasks/see-the-step-that-failed-and-its-errors/failed-steps/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each completed job from GitHub its failed step and its count of steps",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:975-985",
+        "internal/github/client_test.go:914-988",
+        "internal/github/client_test.go:2143-2201",
+        "internal/github/client_test.go:3046-3097",
+        "internal/github/job_change_test.go:28-47"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/step.go",
+        "internal/pipeline/job.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go",
+        "internal/github/job_change_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep the failed step and the count of steps of each job in the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:100-113",
+        "internal/store/store.go:720-742",
+        "internal/store/store.go:1042-1075",
+        "internal/store/store.go:2028-2050",
+        "internal/store/store_test.go:327-359",
+        "internal/store/store_test.go:2066-2084",
+        "internal/server/worker_test.go:4275-4285",
+        "internal/server/setup_test.go:1463-1465",
+        "internal/server/backfiller_test.go:3174-3212",
+        "internal/poll/repository_poller_test.go:2053-2090"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/server/worker_test.go",
+        "internal/server/setup_test.go",
+        "internal/server/backfiller_test.go",
+        "internal/poll/repository_poller_test.go",
+        "internal/poll/fake_github_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md what the board keeps of the steps of a job",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:494-511",
+        "docs/server.md:624-643",
+        "docs/server.md:2111-2115",
+        "docs/design.md:39-47",
+        "docs/design.md:427-441"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+design: planned
+# Time: this change adds no wait, no timer and no read of the clock. commitsView.show reads time.Now once for each page,
+# as it does today, and the new rule takes no time. The tests of the page keep their fixtures in the store, so no test
+# waits on the clock and the design names no clock.
+#
+# The signature of the new method that other packages call:
+# - (pipeline.Run).AnnotationsOf(job pipeline.Job) (pipeline.JobAnnotations, bool)
+#
+# shownFailedJob and jobBoxDetails stand in job_details.go when this change starts; the new template data type refers
+# only to shownFailedJob, so it stands beside it.
+types:
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one run of a workflow with its jobs, its approvals and the error annotations of its jobs
+    owns:
+      - a job takes the error annotations that the board read for it, by its job ID, and none when the board read none
+      - an annotation that names no file takes the address of the job on GitHub
+    fields: []
+    methods: [AnnotationsOf]
+  - name: shownFailedJob
+    package: internal/view
+    change: changed
+    does: the template data of one job of a box of jobs that failed or that GitHub cancelled
+    owns:
+      - a failed job lists its error annotations in the order of GitHub, then the count of the others
+      - a failed job whose read gave no error annotation says that GitHub gives none, and a failed job with no read says that the board holds none
+      - a cancelled job shows no annotation
+    fields: [AnnotationsRead, Annotations, MoreAnnotations]
+    methods: []
+  - name: shownAnnotation
+    package: internal/view
+    change: new
+    does: the template data of one error annotation of a failed job
+    owns:
+      - "the path and line read as the path, a colon and the line, and are empty for an annotation that names no file"
+      - the address is the line of the file on GitHub, or the job on GitHub for an annotation that names no file
+    fields: [Message, PathAndLine, Address]
+    methods: []
+functions: []
+words:
+  - concept: "an annotation of the level failure that a step of a job wrote, for example with the command ::error::"
+    word: error annotation
+    not: [error, failure, problem, check annotation, log line]
+  - concept: the count of the error annotations of a job after the first 10
+    word: more
+    not: [others, rest, remaining, overflow, hidden]
+  - concept: the file and the line that an annotation names
+    word: path and line
+    not: [location, position, source, place]
+dependencies: []

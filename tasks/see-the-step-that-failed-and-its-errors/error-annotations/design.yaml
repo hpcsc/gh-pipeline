@@ -1,0 +1,98 @@
+design: planned
+# Time: no type of this design waits, sets a timer or reads the clock. The keeper reads the annotations right after the
+# keep of a job or a run, with the timeout of each request to GitHub that the client already has. The tests of
+# internal/server run the board in testing/synctest, as each test of TestWorker does, so no test waits on the real clock
+# and the design names no clock.
+#
+# The signatures of the new methods that other packages call:
+# - (*github.Client).ErrorAnnotations(ctx, jobID int64) (pipeline.JobAnnotations, error)
+# - (*store.Store).KeepAnnotations(ctx, annotations pipeline.JobAnnotations) error
+# - (*store.Store).AnnotationsToRead(ctx, runID int64, runAttempt int) ([]int64, error)
+# Store.KeepJob keeps its signature and gives store.RunOfKeptJob with one more field; Store.KeepRun and keeper.KeepJob
+# keep theirs, so the worker, the poll and the Keeper interface of internal/poll do not change.
+types:
+  - name: Annotation
+    package: internal/pipeline
+    change: new
+    does: one error annotation that a step of a job wrote, as GitHub gives it
+    owns:
+      - an annotation that names a file has its path, its line and its address on GitHub; an annotation that names no file has only its message
+    fields: [Message, Path, Line, Address]
+    methods: []
+  - name: JobAnnotations
+    package: internal/pipeline
+    change: new
+    does: the error annotations that the board read for one job
+    owns:
+      - at most 10 annotations, in the order of GitHub, and the count of the other error annotations
+      - a read that gave no error annotation is still a read, with no annotation and the count 0
+    fields: [JobID, Annotations, More]
+    methods: []
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one run of a workflow with its jobs, its approvals and the error annotations of its jobs
+    owns:
+      - the error annotations of a run are those that the board read for its jobs, in the order of the jobs
+    fields: [JobAnnotations]
+    methods: []
+  - name: Client
+    package: internal/github
+    change: changed
+    does: reads a repository from the REST API of GitHub
+    owns:
+      - the annotations of a job are the annotations of its check run, whose ID is the job ID, read in one page of 100
+      - only the annotations of the level failure are error annotations; the first 10 in the order of GitHub are kept, and the others of that page are counted
+      - an annotation names a file when its path is not .github, and its address is its blob_href with the anchor of its start line
+      - each message and each path is cut to its first 1,000 characters
+    fields: []
+    methods: [ErrorAnnotations]
+  - name: Manifest
+    package: internal/github
+    change: changed
+    does: the manifest of the GitHub App that the setup asks GitHub to create
+    owns:
+      - the App reads checks, beside actions, contents, deployments, pull requests and metadata, and writes nothing
+    fields: []
+    methods: []
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite database of the board
+    owns:
+      - the table job_annotations holds one row for each job whose annotations the board read, and the row goes with its job
+      - a keep of the annotations of a job replaces the row of the job, and keeps nothing for a job that the store does not hold
+      - the keep of a job tells to read its annotations when the keep wrote the job, the job is completed in the state failure, the store holds no annotations of it, and the attempt of its run holds the annotations of fewer than 20 jobs
+      - the failed jobs to read of an attempt are those with no annotations held, in the order of the jobs, at most as many as bring the jobs of the attempt with annotations to 20
+      - the tables of the version after the one on main when this change starts are the first with the annotations, so a store of an earlier version drops and creates the tables of the backfill
+    fields: []
+    methods: [KeepAnnotations, AnnotationsToRead, KeepJob, Runs]
+  - name: RunOfKeptJob
+    package: internal/store
+    change: changed
+    does: what the keep of one job tells its caller
+    owns:
+      - the keeper must read the annotations of the kept job only when the store says so in the same write as the keep
+    fields: [MustReadAnnotations]
+    methods: []
+  - name: keeper
+    package: internal/server
+    change: changed
+    does: keeps the changes that the worker and the poll read, and reads from GitHub what a change needs
+    owns:
+      - after a keep of a job that tells to read its annotations, and after the keep of a new run or attempt whose failed jobs the store gives to read, the keeper reads them, keeps them, and sends an update to the repository
+      - a refused read of the annotations is logged with the repository, the run, the job and the cause, keeps nothing, marks no backfill, and ends the reads of that keep
+    fields: []
+    methods: [KeepJob, KeepRun]
+functions: []
+words:
+  - concept: "an annotation of the level failure that a step of a job wrote, for example with the command ::error::"
+    word: error annotation
+    not: [error, failure, problem, check annotation, log line]
+  - concept: the count of the error annotations of a job after the first 10
+    word: more
+    not: [others, rest, remaining, overflow, hidden]
+  - concept: the file and the line that an annotation names
+    word: path and line
+    not: [location, position, source, place]
+dependencies: []

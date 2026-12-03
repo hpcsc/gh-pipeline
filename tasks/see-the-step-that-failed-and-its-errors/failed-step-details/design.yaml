@@ -1,0 +1,65 @@
+design: planned
+# Time: this change adds no wait, no timer and no read of the clock. commitsView.show reads time.Now once for each page,
+# as it does today, and the new rules take no time. The tests of the page keep their fixtures in the store, so no test
+# waits on the clock and the design names no clock.
+#
+# The signatures of the new methods that other packages call:
+# - (pipeline.Job).FailedBeforeFirstStep() bool
+# - (pipeline.Run).StepURL(job pipeline.Job, step pipeline.Step) string
+#
+# The details reuse jobBoxDetails, which holds the new entries. The new template data types refer only to each other
+# and to jobBoxDetails, so they stand in job_details.go beside it.
+types:
+  - name: Job
+    package: internal/pipeline
+    change: changed
+    does: one job of a run, with its times, its YAML job, its environment and its failed step
+    owns:
+      - a job failed before its first step when its state is failure and GitHub gave it no step
+    fields: []
+    methods: [FailedBeforeFirstStep]
+  - name: Run
+    package: internal/pipeline
+    change: changed
+    does: one run of a workflow with its jobs and its approvals
+    owns:
+      - the address of a step of a job is the address of the job on GitHub with the anchor step, the number of the step, and line 1
+    fields: []
+    methods: [StepURL]
+  - name: jobBoxDetails
+    package: internal/view
+    change: changed
+    does: the template data of the details of the selected box of jobs
+    owns:
+      - one entry for each job of the box that failed or that GitHub cancelled, in the order of the jobs
+    fields: [FailedJobs]
+    methods: []
+  - name: shownFailedJob
+    package: internal/view
+    change: new
+    does: the template data of one job of a box of jobs that failed or that GitHub cancelled
+    owns:
+      - a cancelled job shows that GitHub cancelled it, and no step
+      - a failed job shows its failed step, or that it failed before its first step, or that GitHub names no step of it that failed
+    fields: [Name, Cancelled, BeforeFirstStep, Step]
+    methods: []
+  - name: shownStep
+    package: internal/view
+    change: new
+    does: the template data of the failed step of a job
+    owns:
+      - the address is the log of the job on GitHub at the step
+    fields: [Number, Name, Address]
+    methods: []
+functions: []
+words:
+  - concept: the first step of a completed job, in the order of GitHub, whose conclusion is failure
+    word: failed step
+    not: [failing step, broken step, error step, last step]
+  - concept: a job whose state is failure, from any conclusion other than success, skipped, neutral and cancelled
+    word: failed job
+    not: [broken job, errored job, red job]
+  - concept: a job whose conclusion is cancelled
+    word: cancelled
+    not: [canceled, aborted, stopped, killed]
+dependencies: []

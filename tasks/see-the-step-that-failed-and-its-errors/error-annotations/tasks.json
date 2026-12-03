@@ -1,0 +1,122 @@
+{
+  "story": "The board keeps the error annotations of each job that fails",
+  "story_id": "gh-pipeline/US-025",
+  "tasks_file": "tasks/see-the-step-that-failed-and-its-errors/error-annotations/tasks.md",
+  "design_file": "tasks/see-the-step-that-failed-and-its-errors/error-annotations/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the error annotations of a job from GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/github/client.go:523-533",
+        "internal/github/client.go:648-713",
+        "internal/github/client.go:903-949",
+        "internal/github/client_test.go:3046-3097",
+        "internal/github/client_test.go:3193-3226",
+        "internal/github/client_test.go:3430-3492"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/annotation.go",
+        "internal/github/client.go",
+        "internal/github/client_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Ask for the Checks permission in the manifest of the App",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/github/manifest.go:38-44",
+        "internal/github/manifest_test.go:13-60"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/github/manifest.go",
+        "internal/github/manifest_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Keep the error annotations of each job in the store",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:114-126",
+        "internal/store/store.go:697-718",
+        "internal/store/store.go:744-805",
+        "internal/store/store.go:951-967",
+        "internal/store/store.go:2028-2050",
+        "internal/store/store_test.go:395-431",
+        "internal/store/store_test.go:2381-2709",
+        "internal/store/run_of_kept_job.go:1-10"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/pipeline/run.go",
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/store/run_of_kept_job.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Read the error annotations of a job when the board keeps it as failed",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/keeper.go:40-96",
+        "internal/server/keeper.go:137-170",
+        "internal/server/worker_test.go:459-660",
+        "internal/server/worker_test.go:776-840",
+        "internal/server/worker_test.go:3837-3870",
+        "internal/server/setup_test.go:1218-1255"
+      ],
+      "depends_on": [1, 3],
+      "affected_files": [
+        "internal/server/keeper.go",
+        "internal/server/worker_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the board reads and keeps the error annotations",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:414-444",
+        "docs/server.md:494-657",
+        "docs/server.md:1034-1040",
+        "docs/server.md:2172-2205",
+        "docs/server.md:2222-2261",
+        "docs/design.md:39-63",
+        "docs/design.md:254-282",
+        "docs/design.md:409-449"
+      ],
+      "depends_on": [2, 4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ]
+}
