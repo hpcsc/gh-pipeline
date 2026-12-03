@@ -3,8 +3,9 @@ design: planned
 # that GitHub gave a run (its creation and its end), and the page asks the store for the runs created in the minute
 # before the end of a cancelled run; neither reads the time now.
 #
-# The details reuse the data of a wait for a concurrency group (shownConcurrencyGroup) and of a run of a group that
-# the details link to (shownGroupRun), as they are when this change starts.
+# The details reuse the data of a wait for a concurrency group (shownConcurrencyGroup), of the run of a group that the
+# details link to (shownHolder, which group-holders planned as shownGroupRun), and the finder that gives both to the box
+# and the details of a run (holderFinder, internal/view/holder_finder.go), as they are when this change starts.
 #
 # The signatures of the new methods that other packages call:
 # - (*store.Store).RunsCreatedBetween(ctx, repositoryID int64, from, to time.Time) ([]github.RunOfCommit, error)

@@ -55,6 +55,7 @@
       "depends_on": [2],
       "affected_files": [
         "internal/view/concurrency_group.go",
+        "internal/view/holder_finder.go",
         "internal/view/run_details.go",
         "internal/view/commits_view.go",
         "internal/view/templates/commits.html",

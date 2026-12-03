@@ -164,6 +164,7 @@ run started, the group and the newer run as a link to its details on the page of
 
 **Affected Files/Modules:**
 - `internal/view/concurrency_group.go` — the newer run of a replaced run
+- `internal/view/holder_finder.go` — the finder that gives the box and the details of a run its concurrency group
 - `internal/view/run_details.go` — the replacement in the details of a run
 - `internal/view/commits_view.go` — the read in `selectedCommitOf`, and the text of the box of a run
 - `internal/view/templates/commits.html` — the box of a run (`:72`) and the details of a run
