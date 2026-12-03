@@ -1511,3 +1511,10 @@
 - Observed: task 2 — See the commits that an environment does not have yet
 - Learning: Hand-written commit fixtures of gh-pipeline list their SHAs newest first, which is also descending SHA order, so the test that Store.CommitsBehind gives the newest commits behind in the order of the read passed with ORDER BY sha DESC (audit round 2 of commits-behind-list, medium). A list of three items whose position order is neither ascending nor descending by SHA, subject or author fails a test for every other ORDER BY; check it by hand, because clerk mutants changes no SQL text. See [[A test of a sort over the values of a Go map lists three items in an order that no rotation sorts]].
 - Apply when: Writing a test of a keep or a read of store.Store that keeps a list in a position column, such as newest_commits_behind, the jobs of a run or the approvals of a run, or a fixture of commits newest first
+
+## A field of internal/view that holds the name of a row is named for the name, not for its query key
+- Type: convention
+- Recorded: 2026-12-03
+- Observed: task 3 — See the commits that an environment does not have yet
+- Learning: commits-behind-list planned chosenRows.behind, named after its query key, and shownCommitsBehind.Row, a name string; the design check and both audit rounds raised them, because behind already names a pipeline.CommitsBehind in the view and row names an environmentRow. The fix took two git filter-branch renames over six commits: listedRowName, RowName and the parameter rowName. The query key can stay behind on the wire; the Go name says what it holds.
+- Apply when: Planning or naming a field, a parameter or a template field of internal/view that holds the name of a row of the environments page, or a query value that names one, such as the two chosen rows of row-comparison (chosenRows.first and chosenRows.second) or shownComparison.First and Second
