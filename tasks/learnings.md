@@ -1624,3 +1624,10 @@
 - Observed: task 3 — us-025-error-annotations
 - Learning: store.Store keeps a list in one TEXT column as JSON through a held type of its own with JSON tags, such as heldReviewer for the reviewers of an approval and heldAnnotation for the error annotations of a job, and converts it to the pipeline type with a struct conversion. The planned design of error-annotations named the table and the pipeline types but not heldAnnotation, so clerk finish refused task 3 on design-unplanned-type and the run paid a design check for a type that the precedent already called for.
 - Apply when: Planning a design.yaml or a task of gh-pipeline that adds a column of store.Store holding a list or an object as JSON, such as the annotations of a job, the reviewers of an approval or a list of steps; name the held type in the planned design
+
+## In internal/view, the class message is the note of the board, so text from GitHub in a template takes another class
+- Type: convention
+- Recorded: 2026-12-03
+- Observed: task 2 — us-025-annotation-details
+- Learning: board.css gives .message the red box of the notes of the board (the token problem, the note of failed reads, the lost connection). annotation-details first wrapped the message of an error annotation in class="message": every view test passed, and only a screenshot showed red boxes over the paths. The code says annotation-message and path-and-line.
+- Apply when: Naming a CSS class of a template of internal/view for text from GitHub or a part of a page, such as a message, a path, a title or a comment; search board.css for the class before you use it, and look at the page in a browser
