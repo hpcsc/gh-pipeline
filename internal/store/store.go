@@ -2335,11 +2335,6 @@ func (s *Store) rebuildOlderTablesIn(ctx context.Context, conn *sql.Conn) error 
 	return nil
 }
 
-type Span struct {
-	From time.Time
-	To   time.Time
-}
-
 type statement struct {
 	sql  string
 	args []any
