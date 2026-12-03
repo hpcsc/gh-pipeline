@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-var otherRunEvents = []string{"issue_comment", "pull_request_review", "pull_request_review_comment", "schedule", "dynamic"}
-
 type Pipeline struct {
 	Commit              Commit
 	Runs                []Run
@@ -43,7 +41,7 @@ func New(commit Commit, runs []Run, pushedWith *Commit) Pipeline {
 	var pipelineRuns, otherRuns []Run
 	for _, i := range topLevel {
 		run := withDownstream(i)
-		if slices.Contains(otherRunEvents, run.Event) {
+		if run.HasOtherRunEvent() {
 			otherRuns = append(otherRuns, run)
 			continue
 		}

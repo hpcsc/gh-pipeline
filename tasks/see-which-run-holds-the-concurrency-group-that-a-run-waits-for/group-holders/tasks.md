@@ -217,10 +217,10 @@ holder, as the box of a run does. The details of a box of jobs show, above the t
 of the box waits for, once, in the order of the jobs, with its holder or what the board cannot find.
 
 **Acceptance Criteria:**
-- [ ] The details of a box with a job that waits show its group and its holder in the same way as the details of a
+- [x] The details of a box with a job that waits show its group and its holder in the same way as the details of a
   run, above the table of the jobs; two jobs of the box that wait for one group show it once.
-- [ ] The box of one job that waits shows "Waits for a concurrency group" when the board finds no name or no holder.
-- [ ] A box of jobs with no job that waits shows no concurrency group, and its approvals show as before.
+- [x] The box of one job that waits shows "Waits for a concurrency group" when the board finds no name or no holder.
+- [x] A box of jobs with no job that waits shows no concurrency group, and its approvals show as before.
 
 **Affected Files/Modules:**
 - `internal/view/job_details.go` — the field of the waits of the jobs of a box, after `MoreNeeds`, and the statement

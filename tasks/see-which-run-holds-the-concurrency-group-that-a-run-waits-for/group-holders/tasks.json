@@ -69,7 +69,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Show the concurrency group of each waiting job and its holder in the details of its box",
       "language": "Go",
       "testable": true,

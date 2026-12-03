@@ -2425,27 +2425,38 @@ func TestCommitsView(t *testing.T) {
 			}
 		})
 
-		t.Run("the box of one pending job shows Waits for and the name of the concurrency group of its YAML job in place of its status, or Waits for a concurrency group, and a job that waits for approval still shows Waits for approval", func(t *testing.T) {
+		t.Run("the box of one pending job shows Waits for and the name of the concurrency group of its YAML job in place of its status when the board finds the run or the job that holds the group, or Waits for a concurrency group when the group has no name, the job has none or no run holds it, and a job that waits for approval still shows Waits for approval", func(t *testing.T) {
 			for _, box := range []struct {
-				name   string
-				status string
-				key    string
-				text   string
-				titles []string
+				name      string
+				status    string
+				key       string
+				holderKey string
+				text      string
+				titles    []string
 			}{
 				{
-					name:   "a name too long for the box",
-					status: "pending",
-					key:    "    concurrency: ${{ github.job }}-production\n",
-					text:   "[queued] deploy Waits for deploy-pro…",
-					titles: []string{"deploy: queued", "Waits for deploy-production", "jobs.deploy"},
+					name:      "a name too long for the box",
+					status:    "pending",
+					key:       "    concurrency: ${{ github.job }}-production\n",
+					holderKey: "concurrency: deploy-production\n",
+					text:      "[queued] deploy Waits for deploy-pro…",
+					titles:    []string{"deploy: queued", "Waits for deploy-production", "jobs.deploy"},
 				},
 				{
-					name:   "a name that fits",
-					status: "pending",
-					key:    "    concurrency: production\n",
-					text:   "[queued] deploy Waits for production",
-					titles: []string{"deploy: queued", "Waits for production", "jobs.deploy"},
+					name:      "a name that fits",
+					status:    "pending",
+					key:       "    concurrency: production\n",
+					holderKey: "concurrency: production\n",
+					text:      "[queued] deploy Waits for production",
+					titles:    []string{"deploy: queued", "Waits for production", "jobs.deploy"},
+				},
+				{
+					name:      "a name that no run holds",
+					status:    "pending",
+					key:       "    concurrency: production\n",
+					holderKey: "concurrency: staging\n",
+					text:      "[queued] deploy Waits for a concurre…",
+					titles:    []string{"deploy: queued", "Waits for a concurrency group", "jobs.deploy"},
 				},
 				{
 					name:   "a group with no name",
@@ -2477,6 +2488,9 @@ func TestCommitsView(t *testing.T) {
 					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
 						".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\nconcurrency: whole-workflow\njobs:\n  deploy:\n" + box.key + "    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
 					}))
+					if box.holderKey != "" {
+						keepHolder(t, storeIn(t, dataFolder), box.holderKey)
+					}
 
 					page := get(pages, "/repositories/octo-org/payments")
 
@@ -4467,6 +4481,47 @@ jobs:
 			}, linksOf(details))
 		})
 
+		t.Run("a holder among the other runs on its SHA, such as a scheduled run, links to its run on GitHub, and a job of such a run to its job on GitHub, because the board shows no details of such a run", func(t *testing.T) {
+			for _, holder := range []struct {
+				name  string
+				jobs  []pipeline.Job
+				key   string
+				why   string
+				links []string
+			}{
+				{
+					name:  "a run",
+					key:   "concurrency: deploy-production\n",
+					why:   "Held by Nightly deploy run 30433690 [in-progress] in progress · commit 9e8d7c6 · head branch main",
+					links: []string{"Nightly deploy run 30433690 → https://github.com/octo-org/payments/actions/runs/30433690"},
+				},
+				{
+					name:  "a job",
+					jobs:  []pipeline.Job{{ID: 86201190, Name: "roll-out", Status: "in_progress", CreatedAt: started.Add(-time.Hour), StartedAt: started.Add(-time.Hour)}},
+					key:   "",
+					why:   "Held by the job roll-out of Nightly deploy run 30433690 [in-progress] in progress · commit 9e8d7c6 · head branch main",
+					links: []string{"roll-out of Nightly deploy run 30433690 → https://github.com/octo-org/payments/actions/runs/30433690/job/86201190"},
+				},
+			} {
+				t.Run(holder.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{waitingDeploy()}, deployWithKey("concurrency: deploy-production\n")))
+					nightly := runOf(30433690, "Nightly deploy", "schedule", "in_progress", "")
+					nightly.HeadBranch, nightly.WorkflowPath, nightly.CreatedAt, nightly.StartedAt, nightly.Jobs = "main", ".github/workflows/nightly.yml", started.Add(-time.Hour), started.Add(-time.Hour), holder.jobs
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, release, []pipeline.Run{nightly}, github.WorkflowFiles{
+						".github/workflows/nightly.yml": {BlobSHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Content: "name: Nightly deploy\non:\n  schedule:\n    - cron: '0 2 * * *'\n" + holder.key + "jobs:\n  roll-out:\n    concurrency: deploy-production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+					}))
+
+					details := partOf(t, get(pages, commitPath+"/runs/30433702").Body.String(), "details")
+
+					require.True(t, strings.HasSuffix(textOf(elementOf(t, details, `class="why"`)), holder.why), textOf(elementOf(t, details, `class="why"`)))
+					require.Equal(t, append([]string{"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702"}, holder.links...), linksOf(details))
+				})
+			}
+		})
+
 		t.Run("a run whose group has no name shows Waits for a concurrency group in its box and its details name the value of the key that the board does not know, a run with no group tells that the board holds no workflow file of the run or finds no concurrency key in it, and a group that no run holds shows its name and that the board finds no run that holds it, with no link to another run", func(t *testing.T) {
 			for _, wait := range []struct {
 				name  string
@@ -4745,6 +4800,92 @@ jobs:
 			shown := textOf(partOf(t, page.Body.String(), "details"))
 			require.Contains(t, shown, "YAML key no YAML key found")
 			require.NotContains(t, shown, "Needs")
+		})
+
+		t.Run("the details of a box with jobs that wait for their concurrency group show the group and its holder above the table of the jobs as the details of a run do, and two jobs of the box that wait for one group show it once", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			deploy := runOf(30433702, "Deploy", "push", "in_progress", "")
+			deploy.HeadBranch, deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = "main", ".github/workflows/deploy.yml", started, started
+			deploy.Jobs = []pipeline.Job{
+				{ID: 86201201, Name: "deploy (east)", Status: "pending", CreatedAt: started.Add(time.Minute)},
+				{ID: 86201202, Name: "deploy (west)", Status: "pending", CreatedAt: started.Add(time.Minute)},
+				{ID: 86201203, Name: "deploy (north)", Status: "in_progress", CreatedAt: started.Add(time.Minute), StartedAt: started.Add(time.Minute)},
+			}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    strategy:\n      matrix:\n        region: [east, west, north]\n    concurrency: deploy-production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			details := partOf(t, get(pages, commitPath+"/jobs/86201201").Body.String(), "details")
+
+			require.Equal(t, "Run Deploy YAML key jobs.deploy Needs none Waits for the concurrency group deploy-production Held by the job deploy (north) of Deploy run 30433702 [in-progress] in progress · commit 3f2a1c9 · head branch main", textOf(elementOf(t, details, `class="yaml"`)))
+			requireInOrder(t, details, "Waits for the concurrency group", "<table>")
+			require.Contains(t, linksOf(details), "deploy (north) of Deploy run 30433702 → https://board.example.com"+commitPath+"/jobs/86201203")
+		})
+
+		t.Run("the box of one job that waits shows Waits for a concurrency group when the board finds no name or no holder, and the details of the box say what the board cannot find, with no link to another run", func(t *testing.T) {
+			for _, wait := range []struct {
+				name string
+				file string
+				why  string
+			}{
+				{
+					name: "a value that the board does not know",
+					file: "name: Deploy\non: push\njobs:\n  deploy:\n    concurrency: deploy-${{ vars.REGION }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n",
+					why:  "Waits for the concurrency group The board does not know the value vars.region in the concurrency key, so it cannot name the group.",
+				},
+				{
+					name: "no workflow file",
+					why:  "Waits for the concurrency group The board holds no workflow file of the run that it can read.",
+				},
+				{
+					name: "a YAML job with no concurrency key",
+					file: "name: Deploy\non: push\nconcurrency: whole-workflow\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n",
+					why:  "Waits for the concurrency group The board knows no concurrency group of the job from the workflow file of the run.",
+				},
+				{
+					name: "no run that holds the group",
+					file: "name: Deploy\non: push\njobs:\n  deploy:\n    concurrency: deploy-production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n",
+					why:  "Waits for the concurrency group deploy-production The board finds no run that holds the group.",
+				},
+			} {
+				t.Run(wait.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					deploy := runOf(30433702, "Deploy", "push", "in_progress", "")
+					deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", started, started
+					deploy.Jobs = []pipeline.Job{{ID: 86201201, Name: "deploy", Status: "pending", CreatedAt: started.Add(time.Minute)}}
+					var files github.WorkflowFiles
+					if wait.file != "" {
+						files = github.WorkflowFiles{".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: wait.file}}
+					}
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, files))
+					keepReleaseDeploy(t, opened, "Release deploy", "release/1.2", "concurrency: deploy-staging\n")
+
+					page := get(pages, commitPath+"/jobs/86201201").Body.String()
+
+					details := partOf(t, page, "details")
+					require.Equal(t, []string{"[queued] deploy Waits for a concurre…"}, jobBoxTextsWithSwitchOff(graphOf(page)))
+					require.True(t, strings.HasSuffix(textOf(elementOf(t, details, `class="yaml"`)), wait.why), textOf(elementOf(t, details, `class="yaml"`)))
+					require.Equal(t, []string{"Deploy → https://board.example.com" + commitPath + "/runs/30433702"}, linksOf(elementOf(t, details, `class="yaml"`)))
+				})
+			}
+		})
+
+		t.Run("the details of a box of jobs with no job that waits for its concurrency group show no concurrency group", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			deploy := runOf(30433702, "Deploy", "push", "in_progress", "")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", started, started
+			deploy.Jobs = []pipeline.Job{{ID: 86201201, Name: "deploy", Status: "queued", CreatedAt: started.Add(time.Minute)}}
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    concurrency: deploy-production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			details := partOf(t, get(pages, commitPath+"/jobs/86201201").Body.String(), "details")
+
+			require.Equal(t, "Run Deploy YAML key jobs.deploy Needs none", textOf(elementOf(t, details, `class="yaml"`)))
 		})
 
 		t.Run("on each update the page fetches the address of the selected job, with the shown branch, whose page holds the details once", func(t *testing.T) {

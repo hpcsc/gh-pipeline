@@ -14,11 +14,11 @@ func (g shownConcurrencyGroup) boxText() string {
 }
 
 type shownHolder struct {
-	WorkflowName   string
-	ID             int64
-	JobName        string
-	State          shownState
-	ShortSHA       string
-	HeadBranch     string
-	DetailsAddress string
+	WorkflowName string
+	RunID        int64
+	JobName      string
+	State        shownState
+	ShortSHA     string
+	HeadBranch   string
+	Address      string
 }

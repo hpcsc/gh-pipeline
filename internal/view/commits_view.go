@@ -183,7 +183,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	if selectedSHA == "" && len(pushes) > 0 {
 		selectedSHA = pushes[0].Newest.SHA
 	}
-	selection := selection{commitAddress: v.commitAddressOf(repository, selectedSHA), query: query, runID: r.PathValue("run"), jobID: r.PathValue("job")}
+	selection := selection{addresses: v.detailsAddressesOf(repository, selectedSHA, query), runID: r.PathValue("run"), jobID: r.PathValue("job")}
 	if selectedSHA != "" {
 		selected, found, err := v.selectedCommitOf(r.Context(), repository, selectedSHA, pullRequests, deployments, selection, now)
 		if err != nil {
@@ -335,8 +335,8 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		if err != nil {
 			return selectedCommit{}, false, err
 		}
-		finder = newHolderFinder(files, candidates, selection, func(sha string) string {
-			return v.commitAddressOf(repository, sha)
+		finder = newHolderFinder(files, candidates, func(sha string) detailsAddresses {
+			return v.detailsAddressesOf(repository, sha, selection.addresses.query)
 		})
 	}
 	selected := selectedCommit{
@@ -374,7 +374,7 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	for _, runBox := range graph.RunBoxes {
 		for _, jobBox := range runBox.JobBoxes {
 			if selection.selectsBoxOf(jobBox.Jobs) {
-				details := newJobBoxDetails(jobBox, runBox.Run, selection, now)
+				details := newJobBoxDetails(jobBox, runBox.Run, selection, finder, now)
 				selected.JobBox = &details
 			}
 		}
@@ -384,6 +384,10 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 
 func (v *commitsView) commitAddressOf(repository github.Repository, sha string) string {
 	return v.linksFrom.JoinPath("repositories", repository.Owner, repository.Name, "commits", sha).String()
+}
+
+func (v *commitsView) detailsAddressesOf(repository github.Repository, sha, query string) detailsAddresses {
+	return detailsAddresses{commitAddress: v.commitAddressOf(repository, sha), query: query}
 }
 
 func (v *commitsView) pathOf(repository github.Repository, below ...string) string {
@@ -732,7 +736,7 @@ func newShownRunBox(box layout.RunBox, selection selection, finder holderFinder,
 		shown.Lines = append(shown.Lines, newShownLine(line, "from YAML"))
 	}
 	for _, jobBox := range box.JobBoxes {
-		shown.JobBoxes = append(shown.JobBoxes, newShownJobBox(jobBox, box.Run, selection, now))
+		shown.JobBoxes = append(shown.JobBoxes, newShownJobBox(jobBox, box.Run, selection, finder, now))
 	}
 	return shown
 }
@@ -754,7 +758,7 @@ type shownJobBox struct {
 	Icons           []shownIcon
 }
 
-func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, now time.Time) shownJobBox {
+func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, finder holderFinder, now time.Time) shownJobBox {
 	shown := shownJobBox{
 		X:              box.X,
 		Y:              box.Y,
@@ -772,7 +776,7 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, no
 		shown.State = newShownJobState(job)
 		shown.RunTime = newShownJobRunTime(job, run, now)
 		if job.WaitsForConcurrencyGroup() {
-			shown.ConcurrencyWait = concurrencyWaitOf(job.ConcurrencyGroup)
+			shown.ConcurrencyWait = finder.shownGroupOfJob(job, run).boxText()
 			shown.RunTime = shownDuration{Text: cut(shown.ConcurrencyWait, jobNameColumns)}
 		}
 		return shown
@@ -826,13 +830,6 @@ func keyLineOf(yamlJob *pipeline.YAMLJob) string {
 func needsShownOf(yamlJob *pipeline.YAMLJob) ([]string, int) {
 	shown := yamlJob.Needs[:min(len(yamlJob.Needs), mostNeedsShown)]
 	return shown, len(yamlJob.Needs) - len(shown)
-}
-
-func concurrencyWaitOf(group *pipeline.ConcurrencyGroup) string {
-	if group == nil || group.Name == "" {
-		return "Waits for a concurrency group"
-	}
-	return "Waits for " + group.Name
 }
 
 func labelOfRunLink(link *layout.RunLink) []string {

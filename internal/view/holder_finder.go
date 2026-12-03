@@ -6,18 +6,17 @@ import (
 )
 
 type holderFinder struct {
-	files      github.WorkflowFiles
-	runs       []pipeline.Run
-	headSHAs   map[int64]string
-	selections map[int64]selection
+	files       github.WorkflowFiles
+	runs        []pipeline.Run
+	headSHAs    map[int64]string
+	addressesOf func(sha string) detailsAddresses
 }
 
-func newHolderFinder(files github.WorkflowFiles, candidates []github.RunOfCommit, shown selection, commitAddressOf func(sha string) string) holderFinder {
-	finder := holderFinder{files: files, headSHAs: map[int64]string{}, selections: map[int64]selection{}}
+func newHolderFinder(files github.WorkflowFiles, candidates []github.RunOfCommit, addressesOf func(sha string) detailsAddresses) holderFinder {
+	finder := holderFinder{files: files, headSHAs: map[int64]string{}, addressesOf: addressesOf}
 	for _, candidate := range candidates {
 		finder.runs = append(finder.runs, candidate.Run)
 		finder.headSHAs[candidate.Run.ID] = candidate.HeadSHA
-		finder.selections[candidate.Run.ID] = shown.ofCommit(commitAddressOf(candidate.HeadSHA))
 	}
 	return finder
 }
@@ -34,6 +33,18 @@ func (f holderFinder) shownGroupOfRun(run pipeline.Run) shownConcurrencyGroup {
 	}
 }
 
+func (f holderFinder) shownGroupOfJob(job pipeline.Job, run pipeline.Run) shownConcurrencyGroup {
+	switch {
+	case job.ConcurrencyGroup != nil:
+		holder, found := run.HolderOfJobAmong(job, f.runs)
+		return f.shownGroup(*job.ConcurrencyGroup, holder, found)
+	case !f.files.Readable(run.WorkflowPath):
+		return shownConcurrencyGroup{WhyNoHolder: "The board holds no workflow file of the run that it can read."}
+	default:
+		return shownConcurrencyGroup{WhyNoHolder: "The board knows no concurrency group of the job from the workflow file of the run."}
+	}
+}
+
 func (f holderFinder) shownGroup(group pipeline.ConcurrencyGroup, holder pipeline.Holder, found bool) shownConcurrencyGroup {
 	switch {
 	case group.Unknown != "":
@@ -47,19 +58,27 @@ func (f holderFinder) shownGroup(group pipeline.ConcurrencyGroup, holder pipelin
 }
 
 func (f holderFinder) shownHolderOf(holder pipeline.Holder) *shownHolder {
-	selection := f.selections[holder.Run.ID]
+	addresses := f.addressesOf(f.headSHAs[holder.Run.ID])
 	shown := &shownHolder{
-		WorkflowName:   holder.Run.WorkflowName,
-		ID:             holder.Run.ID,
-		State:          shownStates[holder.Run.State()],
-		ShortSHA:       pipeline.Commit{SHA: f.headSHAs[holder.Run.ID]}.ShortSHA(),
-		HeadBranch:     holder.Run.HeadBranch,
-		DetailsAddress: selection.runDetailsAddressOf(holder.Run),
+		WorkflowName: holder.Run.WorkflowName,
+		RunID:        holder.Run.ID,
+		State:        shownStates[holder.Run.State()],
+		ShortSHA:     pipeline.Commit{SHA: f.headSHAs[holder.Run.ID]}.ShortSHA(),
+		HeadBranch:   holder.Run.HeadBranch,
 	}
 	if holder.Job != nil {
 		shown.JobName = holder.Job.Name
 		shown.State = newShownJobState(*holder.Job)
-		shown.DetailsAddress = selection.jobBoxDetailsAddressOf(*holder.Job)
+	}
+	switch {
+	case holder.Run.HasOtherRunEvent() && holder.Job != nil:
+		shown.Address = holder.Run.JobURL(*holder.Job)
+	case holder.Run.HasOtherRunEvent():
+		shown.Address = holder.Run.URL
+	case holder.Job != nil:
+		shown.Address = addresses.jobBoxDetailsAddressOf(*holder.Job)
+	default:
+		shown.Address = addresses.runDetailsAddressOf(holder.Run)
 	}
 	return shown
 }

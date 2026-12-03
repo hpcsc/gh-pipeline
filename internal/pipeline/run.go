@@ -10,6 +10,8 @@ import (
 
 var upstreamRunInRunName = regexp.MustCompile(`after run (\d+)`)
 
+var otherRunEvents = []string{"issue_comment", "pull_request_review", "pull_request_review_comment", "schedule", "dynamic"}
+
 type Rule string
 
 const (
@@ -111,6 +113,10 @@ func (r Run) Skipped() bool {
 
 func (r Run) Manual() bool {
 	return r.Event == "workflow_dispatch"
+}
+
+func (r Run) HasOtherRunEvent() bool {
+	return slices.Contains(otherRunEvents, r.Event)
 }
 
 func (r Run) StartedByAnotherRun() bool {

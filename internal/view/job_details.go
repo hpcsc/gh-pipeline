@@ -18,13 +18,14 @@ type jobBoxDetails struct {
 	YAMLKey               string
 	Needs                 []string
 	MoreNeeds             int
+	ConcurrencyGroup      *shownConcurrencyGroup
 	Rows                  []jobRow
 	Approvals             []shownApproval
 	FailedOrCancelledJobs []shownFailedOrCancelledJob
 }
 
-func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, now time.Time) jobBoxDetails {
-	shownBox := newShownJobBox(box, run, selection, now)
+func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, finder holderFinder, now time.Time) jobBoxDetails {
+	shownBox := newShownJobBox(box, run, selection, finder, now)
 	details := jobBoxDetails{
 		Name:              shownBox.Name,
 		State:             shownBox.State,
@@ -34,6 +35,10 @@ func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, 
 	if box.YAMLJob != nil {
 		details.YAMLKey = box.YAMLJob.Key
 		details.Needs, details.MoreNeeds = needsShownOf(box.YAMLJob)
+	}
+	if waiting := slices.IndexFunc(box.Jobs, pipeline.Job.WaitsForConcurrencyGroup); waiting >= 0 {
+		group := finder.shownGroupOfJob(box.Jobs[waiting], run)
+		details.ConcurrencyGroup = &group
 	}
 	var approvals []pipeline.Approval
 	jobsOfEnvironment := map[string][]pipeline.Job{}
