@@ -176,14 +176,14 @@ branch, and `github.head_ref` of a `pull_request` or `pull_request_target` run. 
 `Python CI-refs/heads/master` for a push on master, as GitHub names it.
 
 **Acceptance Criteria:**
-- [ ] For a run of `push`, `workflow_dispatch`, `schedule` or `workflow_run` with a head branch, `github.ref` is
+- [x] For a run of `push`, `workflow_dispatch`, `schedule` or `workflow_run` with a head branch, `github.ref` is
   `refs/heads/` and the head branch, `github.ref_name` is the head branch and `github.ref_type` is `branch`.
-- [ ] For a `push` run whose workflow file has a push trigger that names `tags` or `tags-ignore` and no `branches` or
+- [x] For a `push` run whose workflow file has a push trigger that names `tags` or `tags-ignore` and no `branches` or
   `branches-ignore`, `github.ref` is `refs/tags/` and the head branch, and `github.ref_type` is `tag`.
-- [ ] For a `pull_request` or `pull_request_target` run, `github.head_ref` is the head branch.
-- [ ] `github.ref`, `github.ref_name` and `github.ref_type` stay unknown for a run of any other event and for a run
+- [x] For a `pull_request` or `pull_request_target` run, `github.head_ref` is the head branch.
+- [x] `github.ref`, `github.ref_name` and `github.ref_type` stay unknown for a run of any other event and for a run
   with no head branch, and `github.base_ref` of a pull request run stays unknown.
-- [ ] A key `${{ github.workflow }}-${{ github.head_ref || github.ref }}` gives `CI-feature/retry` for a
+- [x] A key `${{ github.workflow }}-${{ github.head_ref || github.ref }}` gives `CI-feature/retry` for a
   `pull_request` run of the head branch `feature/retry`, and `CI-refs/heads/main` for a push on `main`.
 
 **Affected Files/Modules:**

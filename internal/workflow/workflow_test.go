@@ -967,14 +967,120 @@ jobs:
 			})
 		})
 
+		t.Run("for a run of a push, a manual run, a scheduled run and a run that another run started, the ref is refs/heads/ and the head branch, the ref name is the head branch and the ref type is branch", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "deploy-${{ github.ref }}|${{ github.ref_name }}|${{ github.ref_type }}")
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Name: "deploy-refs/heads/main|main|branch"},
+				{Name: "deploy-refs/heads/release/1.2|release/1.2|branch"},
+				{Name: "deploy-refs/heads/trunk|trunk|branch"},
+				{Name: "deploy-refs/heads/dev|dev|branch"},
+			}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push", HeadBranch: "main"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "workflow_dispatch", HeadBranch: "release/1.2"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "schedule", HeadBranch: "trunk"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "workflow_run", HeadBranch: "dev"}, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
+		t.Run("a push run of a file whose push trigger names tags or tags-ignore and no branches or branches-ignore has the ref refs/tags/ and the head branch and the ref type tag, and a push trigger that also names branches or branches-ignore or that names neither, and a manual run, give refs/heads/", func(t *testing.T) {
+			withTrigger := func(trigger string) workflow.Workflow {
+				return parse(t, `
+on:
+`+trigger+`  workflow_dispatch:
+concurrency: 'deploy-${{ github.ref }}|${{ github.ref_name }}|${{ github.ref_type }}'
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			}
+			tags := withTrigger("  push:\n    tags: ['v*']\n")
+			tagsIgnore := withTrigger("  push:\n    tags-ignore: ['*-rc*']\n")
+			tagsAndBranches := withTrigger("  push:\n    branches: [main]\n    tags: ['v*']\n")
+			tagsAndBranchesIgnore := withTrigger("  push:\n    branches-ignore: ['dependabot/**']\n    tags: ['v*']\n")
+			paths := withTrigger("  push:\n    paths: ['src/**']\n")
+			tagPush := pipeline.Run{Event: "push", HeadBranch: "v1.4.0"}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Name: "deploy-refs/tags/v1.4.0|v1.4.0|tag"},
+				{Name: "deploy-refs/tags/v1.4.0|v1.4.0|tag"},
+				{Name: "deploy-refs/heads/v1.4.0|v1.4.0|branch"},
+				{Name: "deploy-refs/heads/v1.4.0|v1.4.0|branch"},
+				{Name: "deploy-refs/heads/v1.4.0|v1.4.0|branch"},
+				{Name: "deploy-refs/heads/v1.4.0|v1.4.0|branch"},
+			}, []*pipeline.ConcurrencyGroup{
+				tags.ConcurrencyGroupOf(tagPush, "octo-org/shop", "4f1c2a9e"),
+				tagsIgnore.ConcurrencyGroupOf(tagPush, "octo-org/shop", "4f1c2a9e"),
+				tagsAndBranches.ConcurrencyGroupOf(tagPush, "octo-org/shop", "4f1c2a9e"),
+				tagsAndBranchesIgnore.ConcurrencyGroupOf(tagPush, "octo-org/shop", "4f1c2a9e"),
+				paths.ConcurrencyGroupOf(tagPush, "octo-org/shop", "4f1c2a9e"),
+				tags.ConcurrencyGroupOf(pipeline.Run{Event: "workflow_dispatch", HeadBranch: "v1.4.0"}, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
+		t.Run("for a run of a pull request or of pull_request_target, the head ref is the head branch, and the ref, the ref name, the ref type and the base ref stay unknown", func(t *testing.T) {
+			keys := []string{"deploy-${{ github.head_ref }}", "deploy-${{ github.ref }}", "deploy-${{ github.ref_name }}", "deploy-${{ github.ref_type }}", "deploy-${{ github.base_ref }}"}
+			var groups []*pipeline.ConcurrencyGroup
+			for _, run := range []pipeline.Run{{Event: "pull_request", HeadBranch: "feature/retry"}, {Event: "pull_request_target", HeadBranch: "fix/role-override"}} {
+				for _, key := range keys {
+					groups = append(groups, withConcurrencyKey(t, key).ConcurrencyGroupOf(run, "octo-org/shop", "4f1c2a9e"))
+				}
+			}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Name: "deploy-feature/retry"}, {Unknown: "github.ref"}, {Unknown: "github.ref_name"}, {Unknown: "github.ref_type"}, {Unknown: "github.base_ref"},
+				{Name: "deploy-fix/role-override"}, {Unknown: "github.ref"}, {Unknown: "github.ref_name"}, {Unknown: "github.ref_type"}, {Unknown: "github.base_ref"},
+			}, groups)
+		})
+
+		t.Run("the ref, the ref name and the ref type stay unknown for a run of any other event and for a run with no head branch, and so does the head ref of a pull request run with no head branch", func(t *testing.T) {
+			runs := []pipeline.Run{
+				{Event: "merge_group", HeadBranch: "gh-readonly-queue/main/pr-12"},
+				{Event: "release", HeadBranch: "v1.4.0"},
+				{Event: "pull_request_review", HeadBranch: "feature/retry"},
+				{Event: "push"},
+				{Event: "workflow_run"},
+			}
+			var groups []*pipeline.ConcurrencyGroup
+			for _, run := range runs {
+				for _, key := range []string{"deploy-${{ github.ref }}", "deploy-${{ github.ref_name }}", "deploy-${{ github.ref_type }}"} {
+					groups = append(groups, withConcurrencyKey(t, key).ConcurrencyGroupOf(run, "octo-org/shop", "4f1c2a9e"))
+				}
+			}
+			groups = append(groups, withConcurrencyKey(t, "deploy-${{ github.head_ref }}").ConcurrencyGroupOf(pipeline.Run{Event: "pull_request"}, "octo-org/shop", "4f1c2a9e"))
+
+			require.Equal(t, slices.Concat(
+				slices.Repeat([]*pipeline.ConcurrencyGroup{{Unknown: "github.ref"}, {Unknown: "github.ref_name"}, {Unknown: "github.ref_type"}}, len(runs)),
+				[]*pipeline.ConcurrencyGroup{{Unknown: "github.head_ref"}},
+			), groups)
+		})
+
+		t.Run("a key of the workflow and of the head ref or the ref names a pull request run by its head branch and a push run by its ref", func(t *testing.T) {
+			parsed := parse(t, `
+name: CI
+on: [push, pull_request]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make test
+`)
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: "CI-feature/retry"}, {Name: "CI-refs/heads/main"}}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "pull_request", HeadBranch: "feature/retry"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push", HeadBranch: "main"}, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
 		t.Run("any other value is unknown, and gives a group with no name that names the value", func(t *testing.T) {
 			keys := []struct {
 				key   string
 				event string
 			}{
-				{"deploy-${{ github.ref }}", "push"},
-				{"${{ github.head_ref }}", "pull_request"},
-				{"${{ github.base_ref }}", "pull_request_target"},
 				{"${{ github.event.pull_request.number }}", "pull_request"},
 				{"${{ github.event.number }}", "pull_request_target"},
 				{"${{ github.event.pull_request.number }}", "pull_request_review"},
@@ -993,9 +1099,6 @@ jobs:
 			}
 
 			require.Equal(t, []*pipeline.ConcurrencyGroup{
-				{Unknown: "github.ref"},
-				{Unknown: "github.head_ref"},
-				{Unknown: "github.base_ref"},
 				{Unknown: "github.event.pull_request.number"},
 				{Unknown: "github.event.number"},
 				{Unknown: "github.event.pull_request.number"},
@@ -1034,7 +1137,7 @@ jobs:
 			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "true|false|false|true|y"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
 		})
 
-		t.Run("the key of Python CI of PostHog gives its name for a scheduled run, and names the ref for a push run", func(t *testing.T) {
+		t.Run("the key of Python CI of PostHog gives Python CI-scheduled for a scheduled run, and Python CI-refs/heads/master for a push on master, as GitHub names it", func(t *testing.T) {
 			parsed := parse(t, `
 name: Python CI
 on:
@@ -1053,9 +1156,9 @@ jobs:
       - run: pytest
 `)
 
-			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: "Python CI-scheduled"}, {Unknown: "github.ref"}}, []*pipeline.ConcurrencyGroup{
-				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "schedule"}, "PostHog/posthog", "e5807248"),
-				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "PostHog/posthog", "e5807248"),
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: "Python CI-scheduled"}, {Name: "Python CI-refs/heads/master"}}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "schedule", HeadBranch: "master"}, "PostHog/posthog", "e5807248"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push", HeadBranch: "master"}, "PostHog/posthog", "e5807248"),
 			})
 		})
 
@@ -1298,6 +1401,22 @@ jobs:
 			run := pipeline.Run{ID: 9120, WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Actor: "octocat"}
 
 			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "rollout of Deploy by octocat for 9120-4f1c2a9e"}, parsed.ConcurrencyGroupOfJob("Roll out", run, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("a job-level key of a push run of a file whose push trigger names only tags gets the ref refs/tags/ and the ref type tag, as a workflow-level key does", func(t *testing.T) {
+			parsed := parse(t, `
+on:
+  push:
+    tags: ['v*']
+jobs:
+  publish:
+    concurrency: 'release-${{ github.ref }}|${{ github.ref_type }}'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./publish
+`)
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "release-refs/tags/v1.4.0|tag"}, parsed.ConcurrencyGroupOfJob("publish", pipeline.Run{Event: "push", HeadBranch: "v1.4.0"}, "octo-org/shop", "4f1c2a9e"))
 		})
 
 		t.Run("a key that names the matrix, the needs or the strategy gives a group with no name that names that value", func(t *testing.T) {

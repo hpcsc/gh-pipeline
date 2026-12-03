@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,15 +17,17 @@ const (
 	maxTextLength   = 1000
 )
 
+var eventsWithRefOfHeadBranch = []string{"push", "workflow_dispatch", "schedule", "workflow_run"}
+
 type values struct {
 	known      map[string]any
 	nullInputs bool
 }
 
-func newValues(workflowName string, run pipeline.Run, repository string, sha string) values {
+func newValues(w Workflow, run pipeline.Run, repository string, sha string) values {
 	owner, _, _ := strings.Cut(repository, "/")
 	known := map[string]any{
-		"github.workflow":         workflowName,
+		"github.workflow":         cmp.Or(w.name, run.WorkflowPath),
 		"github.event_name":       run.Event,
 		"github.run_id":           strconv.FormatInt(run.ID, 10),
 		"github.run_attempt":      strconv.Itoa(run.Attempt),
@@ -38,6 +41,17 @@ func newValues(workflowName string, run pipeline.Run, repository string, sha str
 	if run.Event != "pull_request" && run.Event != "pull_request_target" {
 		known["github.head_ref"] = ""
 		known["github.base_ref"] = ""
+	} else if run.HeadBranch != "" {
+		known["github.head_ref"] = run.HeadBranch
+	}
+	if run.HeadBranch != "" && slices.Contains(eventsWithRefOfHeadBranch, run.Event) {
+		refPrefix, refType := "refs/heads/", "branch"
+		if run.Event == "push" && w.pushTriggerNamesOnlyTags {
+			refPrefix, refType = "refs/tags/", "tag"
+		}
+		known["github.ref"] = refPrefix + run.HeadBranch
+		known["github.ref_name"] = run.HeadBranch
+		known["github.ref_type"] = refType
 	}
 	if !strings.HasPrefix(run.Event, "pull_request") {
 		known["github.event.pull_request.number"] = nil

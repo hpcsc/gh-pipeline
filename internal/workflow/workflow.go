@@ -24,10 +24,11 @@ var (
 )
 
 type Workflow struct {
-	UpstreamWorkflows []string
-	name              string
-	concurrency       string
-	declarations      []declaration
+	UpstreamWorkflows        []string
+	name                     string
+	concurrency              string
+	pushTriggerNamesOnlyTags bool
+	declarations             []declaration
 }
 
 func Parse(content []byte) (Workflow, error) {
@@ -44,11 +45,17 @@ func Parse(content []byte) (Workflow, error) {
 		w.concurrency = parsed.Concurrency.Group.Value
 	}
 	for _, event := range parsed.On {
-		if webhook, ok := event.(*actionlint.WebhookEvent); ok && webhook.EventName() == "workflow_run" {
+		webhook, ok := event.(*actionlint.WebhookEvent)
+		if !ok {
+			continue
+		}
+		switch webhook.EventName() {
+		case "workflow_run":
 			for _, name := range webhook.Workflows {
 				w.UpstreamWorkflows = append(w.UpstreamWorkflows, name.Value)
 			}
-			break
+		case "push":
+			w.pushTriggerNamesOnlyTags = (webhook.Tags != nil || webhook.TagsIgnore != nil) && webhook.Branches == nil && webhook.BranchesIgnore == nil
 		}
 	}
 	inFileOrder := func(a, b *actionlint.Job) int {
@@ -99,7 +106,7 @@ func (w Workflow) ConcurrencyGroupOf(run pipeline.Run, repository string, sha st
 	if w.concurrency == "" {
 		return nil
 	}
-	group := newValues(cmp.Or(w.name, run.WorkflowPath), run, repository, sha).groupOf(w.concurrency)
+	group := newValues(w, run, repository, sha).groupOf(w.concurrency)
 	return &group
 }
 
@@ -108,7 +115,7 @@ func (w Workflow) ConcurrencyGroupOfJob(jobName string, run pipeline.Run, reposi
 	if d.concurrency == "" || matched.calledName != "" {
 		return nil
 	}
-	group := newValues(cmp.Or(w.name, run.WorkflowPath), run, repository, sha).withJob(d.Key).groupOf(d.concurrency)
+	group := newValues(w, run, repository, sha).withJob(d.Key).groupOf(d.concurrency)
 	return &group
 }
 

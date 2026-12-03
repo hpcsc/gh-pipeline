@@ -53,7 +53,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Name the ref of a run in a concurrency key from its head branch",
       "language": "Go",
       "testable": true,
