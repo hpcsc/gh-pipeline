@@ -132,11 +132,11 @@ tables take the next version, so a store of an earlier version drops and creates
 first open, and the backfill reads the head branch of each run again.
 
 **Acceptance Criteria:**
-- [ ] The store gives each run the head branch that it kept, also after a newer state or a later attempt of the run.
-- [ ] The worker keeps the head branch of the run of a `workflow_run` delivery, the backfill the head branch of each
+- [x] The store gives each run the head branch that it kept, also after a newer state or a later attempt of the run.
+- [x] The worker keeps the head branch of the run of a `workflow_run` delivery, the backfill the head branch of each
   run that it reads, and the poll the head branch of each run of its lists: each path has a test with a run whose head
   branch is not empty.
-- [ ] `const version` moves to the version after the one on `main` when this change starts (12 on `main` at e939ec1).
+- [x] `const version` moves to the version after the one on `main` when this change starts (12 on `main` at e939ec1).
   A store of the version before opens with no commit, run, job or approval, and every repository to backfill, as the
   tests of the earlier versions say; a store of the new version keeps its rows, its head branches too.
 

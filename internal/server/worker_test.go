@@ -267,7 +267,7 @@ func TestWorker(t *testing.T) {
 			})
 		})
 
-		t.Run("a run that GitHub created more than 30 days before the keep keeps no branch, also when the days to keep runs are more than 30, and the store keeps the run", func(t *testing.T) {
+		t.Run("a run that GitHub created more than 30 days before the keep keeps no branch, also when the days to keep runs are more than 30, and the store keeps the run with its head branch", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
@@ -275,12 +275,14 @@ func TestWorker(t *testing.T) {
 
 				postRunWith(t, board, "delivery-1", "workflow_run_requested.json", map[string]any{"head_branch": "release/2.0", "created_at": createdAt.Format(time.RFC3339)})
 
-				requireRuns(t, dataFolder, []pipeline.Run{recordedCI(createdAt)})
+				ofRelease := recordedCI(createdAt)
+				ofRelease.HeadBranch = "release/2.0"
+				requireRuns(t, dataFolder, []pipeline.Run{ofRelease})
 				require.Empty(t, otherBranchesIn(t, dataFolder))
 			})
 		})
 
-		t.Run("a run that names no branch, such as a run of a pull request, keeps no branch, and the store keeps the run", func(t *testing.T) {
+		t.Run("a run that names no branch, such as a run of a pull request, keeps no branch, and the store keeps the run with its head branch", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
@@ -290,6 +292,7 @@ func TestWorker(t *testing.T) {
 
 				ofPullRequest := recordedCI(createdAt)
 				ofPullRequest.Event = "pull_request"
+				ofPullRequest.HeadBranch = "retry-refunds"
 				requireRuns(t, dataFolder, []pipeline.Run{ofPullRequest})
 				require.Empty(t, otherBranchesIn(t, dataFolder))
 			})
@@ -4280,6 +4283,7 @@ func recordedCI(createdAt time.Time) pipeline.Run {
 		WorkflowName: "CI",
 		WorkflowPath: ".github/workflows/ci.yml",
 		Event:        "push",
+		HeadBranch:   "main",
 		Actor:        "mona",
 		Status:       "queued",
 		Attempt:      1,

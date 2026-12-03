@@ -23,7 +23,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 12
+const version = 13
 
 const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NULL AND backfill_asked_at IS NULL`
 
@@ -86,6 +86,7 @@ var schema = []string{
 		workflow_path TEXT NOT NULL,
 		workflow_blob_sha TEXT NOT NULL,
 		event TEXT NOT NULL,
+		head_branch TEXT NOT NULL,
 		actor TEXT NOT NULL,
 		status TEXT NOT NULL,
 		conclusion TEXT NOT NULL,
@@ -600,9 +601,9 @@ func (s *Store) keepRun(ctx context.Context, conn *sql.Conn, repositoryID int64,
 	switch {
 	case !found:
 		_, err = conn.ExecContext(ctx,
-			`INSERT INTO runs (id, attempt, repository_id, head_sha, run_name, workflow_name, workflow_path, workflow_blob_sha, event, actor, status, conclusion, url, created_at, started_at, ended_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.Attempt, repositoryID, sha, run.RunName, run.WorkflowName, run.WorkflowPath, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt),
+			`INSERT INTO runs (id, attempt, repository_id, head_sha, run_name, workflow_name, workflow_path, workflow_blob_sha, event, head_branch, actor, status, conclusion, url, created_at, started_at, ended_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, run.Attempt, repositoryID, sha, run.RunName, run.WorkflowName, run.WorkflowPath, run.Event, run.HeadBranch, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt),
 		)
 	case run.Attempt < held.Attempt:
 		return nil
@@ -640,9 +641,9 @@ func (s *Store) keepNewerState(ctx context.Context, conn *sql.Conn, run, held pi
 		return nil
 	}
 	_, err := conn.ExecContext(ctx,
-		`UPDATE runs SET attempt = ?, run_name = ?, workflow_name = ?, workflow_path = ?, event = ?, actor = ?, status = ?, conclusion = ?, url = ?, created_at = ?, started_at = ?, ended_at = ?
+		`UPDATE runs SET attempt = ?, run_name = ?, workflow_name = ?, workflow_path = ?, event = ?, head_branch = ?, actor = ?, status = ?, conclusion = ?, url = ?, created_at = ?, started_at = ?, ended_at = ?
 			WHERE id = ?`,
-		run.Attempt, run.RunName, run.WorkflowName, run.WorkflowPath, run.Event, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt), run.ID,
+		run.Attempt, run.RunName, run.WorkflowName, run.WorkflowPath, run.Event, run.HeadBranch, run.Actor, run.Status, run.Conclusion, run.URL, s.timeText(run.CreatedAt), s.timeText(run.StartedAt), s.timeText(run.EndedAt), run.ID,
 	)
 	return err
 }
@@ -971,7 +972,7 @@ func (s *Store) Runs(ctx context.Context, repositoryID int64, sha string) ([]pip
 
 func (s *Store) runsWithoutJobs(ctx context.Context, repositoryID int64, sha string) ([]pipeline.Run, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, attempt, run_name, workflow_name, workflow_path, event, actor, status, conclusion, url, created_at, started_at, ended_at
+		`SELECT id, attempt, run_name, workflow_name, workflow_path, event, head_branch, actor, status, conclusion, url, created_at, started_at, ended_at
 			FROM runs WHERE repository_id = ? AND head_sha = ? ORDER BY rowid`,
 		repositoryID, sha,
 	)
@@ -984,7 +985,7 @@ func (s *Store) runsWithoutJobs(ctx context.Context, repositoryID int64, sha str
 	for rows.Next() {
 		var run pipeline.Run
 		var createdAt, startedAt, endedAt string
-		if err := rows.Scan(&run.ID, &run.Attempt, &run.RunName, &run.WorkflowName, &run.WorkflowPath, &run.Event, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
+		if err := rows.Scan(&run.ID, &run.Attempt, &run.RunName, &run.WorkflowName, &run.WorkflowPath, &run.Event, &run.HeadBranch, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
 			return nil, err
 		}
 		if err := s.readRunTimes(&run, createdAt, startedAt, endedAt); err != nil {
@@ -1005,7 +1006,7 @@ func (s *Store) RunsNotCompleted(ctx context.Context, repositoryID int64) ([]git
 
 func (s *Store) runsNotCompleted(ctx context.Context, repositoryID int64) ([]github.RunOfCommit, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT head_sha, id, attempt, run_name, workflow_name, workflow_path, event, actor, status, conclusion, url, created_at, started_at, ended_at
+		`SELECT head_sha, id, attempt, run_name, workflow_name, workflow_path, event, head_branch, actor, status, conclusion, url, created_at, started_at, ended_at
 			FROM runs WHERE repository_id = ? AND status != 'completed' ORDER BY rowid`,
 		repositoryID,
 	)
@@ -1019,7 +1020,7 @@ func (s *Store) runsNotCompleted(ctx context.Context, repositoryID int64) ([]git
 		var held github.RunOfCommit
 		run := &held.Run
 		var createdAt, startedAt, endedAt string
-		if err := rows.Scan(&held.HeadSHA, &run.ID, &run.Attempt, &run.RunName, &run.WorkflowName, &run.WorkflowPath, &run.Event, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
+		if err := rows.Scan(&held.HeadSHA, &run.ID, &run.Attempt, &run.RunName, &run.WorkflowName, &run.WorkflowPath, &run.Event, &run.HeadBranch, &run.Actor, &run.Status, &run.Conclusion, &run.URL, &createdAt, &startedAt, &endedAt); err != nil {
 			return nil, err
 		}
 		if err := s.readRunTimes(run, createdAt, startedAt, endedAt); err != nil {

@@ -52,6 +52,10 @@ func TestRepositoryPoller(t *testing.T) {
 	ofRetry := func(run pipeline.Run) github.RunOfCommit {
 		return github.RunOfCommit{HeadSHA: addRetryToPayments.SHA, Run: run}
 	}
+	onBranch := func(sha, branch string, run pipeline.Run) github.RunOfCommit {
+		run.HeadBranch = branch
+		return github.RunOfCommit{HeadSHA: sha, Branch: branch, Run: run}
+	}
 	keepRun := func(t *testing.T, dataFolder string, run pipeline.Run) {
 		require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, addRetryToPayments.SHA, run, nil))
 	}
@@ -135,8 +139,8 @@ func TestRepositoryPoller(t *testing.T) {
 		t.Run("a run of a commit that the store does not hold keeps only its branch, a run that GitHub created before the days to keep runs keeps nothing, and the pass reads nothing of them", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
-				ofAnotherCommit := github.RunOfCommit{HeadSHA: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", Branch: "release/2.0", Run: notCompleted(ciRunAt(30433700, createdAt))}
-				old := github.RunOfCommit{HeadSHA: addRetryToPayments.SHA, Branch: "release/1.0", Run: notCompleted(ciRunAt(30433710, time.Now().Add(-91*24*time.Hour)))}
+				ofAnotherCommit := onBranch("0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", "release/2.0", notCompleted(ciRunAt(30433700, createdAt)))
+				old := onBranch(addRetryToPayments.SHA, "release/1.0", notCompleted(ciRunAt(30433710, time.Now().Add(-91*24*time.Hour))))
 				gitHub := gitHubOfPolledPayments().answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, ofAnotherCommit, old)
 				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
 
@@ -190,15 +194,16 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
-		newRelease := github.RunOfCommit{HeadSHA: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", Branch: "release/2.0", Run: ciRunAt(30433700, createdAt.Add(time.Minute))}
+		newRelease := onBranch("0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", "release/2.0", ciRunAt(30433700, createdAt.Add(time.Minute)))
 
 		t.Run("in the poll mode, a run of the newest runs and a run of the runs in progress that a pass keeps each put their branch in the branch selector, with the time that GitHub created the run, also a run of a commit that the store does not hold", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				building := notCompleted(ci)
+				building.HeadBranch = "hotfix/refunds"
 				gitHub := gitHubOfPolledPayments().
 					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, newRelease).
-					answerRunsInProgress(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"in-progress-1"`, github.RunOfCommit{HeadSHA: addRetryToPayments.SHA, Branch: "hotfix/refunds", Run: building}).
+					answerRunsInProgress(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"in-progress-1"`, onBranch(addRetryToPayments.SHA, "hotfix/refunds", building)).
 					answerJobsOf(paymentsOfOctoOrg, tokenOfOctoOrg, building, `W/"jobs-of-ci"`)
 				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
 				keepRun(t, dataFolder, building)
@@ -3203,6 +3208,7 @@ func ciRunAt(id int64, createdAt time.Time) pipeline.Run {
 		WorkflowName: "CI",
 		WorkflowPath: ".github/workflows/ci.yml",
 		Event:        "push",
+		HeadBranch:   "main",
 		Actor:        "mona",
 		Status:       "completed",
 		Conclusion:   "success",
@@ -3223,6 +3229,7 @@ func deployRunAt(id int64, createdAt time.Time) pipeline.Run {
 		WorkflowName: "Deploy",
 		WorkflowPath: ".github/workflows/deploy.yml",
 		Event:        "push",
+		HeadBranch:   "main",
 		Actor:        "octocat",
 		Status:       "in_progress",
 		Attempt:      2,
@@ -3770,6 +3777,7 @@ func recordedCI(createdAt time.Time) pipeline.Run {
 		WorkflowName: "CI",
 		WorkflowPath: ".github/workflows/ci.yml",
 		Event:        "push",
+		HeadBranch:   "main",
 		Actor:        "mona",
 		Status:       "queued",
 		Attempt:      1,

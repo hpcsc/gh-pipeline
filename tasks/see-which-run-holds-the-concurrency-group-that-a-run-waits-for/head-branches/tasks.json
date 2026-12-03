@@ -26,7 +26,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the head branch of each run in the store",
       "language": "Go",
       "testable": true,
