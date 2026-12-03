@@ -748,6 +748,29 @@ func (c *Client) RateLimit(ctx context.Context) (RateLimit, error) {
 	return RateLimit{Limit: core.Limit, Remaining: core.Remaining, Reset: core.Reset.Time}, nil
 }
 
+func (c *Client) RateLimitIfAny(ctx context.Context) (limit RateLimit, limited bool, err error) {
+	limit, err = c.RateLimit(ctx)
+	if errors.Is(err, ErrNotFound) {
+		// a GitHub Enterprise Server with no rate limit answers 404
+		return RateLimit{}, false, nil
+	}
+	if err != nil {
+		return RateLimit{}, false, err
+	}
+	return limit, true, nil
+}
+
+func (c *Client) RefusalForUnusedShare(ctx context.Context, unusedShare float64) error {
+	limit, limited, err := c.RateLimitIfAny(ctx)
+	if !limited {
+		return err
+	}
+	if refusal := limit.Refusal(unusedShare, time.Now()); refusal != nil {
+		return refusal
+	}
+	return nil
+}
+
 func (c *Client) PushedWith(ctx context.Context, sha string) (*pipeline.Commit, error) {
 	branch, err := c.DefaultBranch(ctx)
 	if err != nil {

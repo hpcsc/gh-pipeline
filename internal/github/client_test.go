@@ -2649,6 +2649,101 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("rate limit if any", func(t *testing.T) {
+		rateLimitURL := "https://api.github.com/rate_limit"
+
+		t.Run("a GitHub Enterprise Server with no rate limit, which answers 404, gives no limit and no error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(rateLimitURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			limit, limited, err := client.RateLimitIfAny(context.Background())
+
+			require.NoError(t, err)
+			require.False(t, limited)
+			require.Zero(t, limit)
+		})
+
+		t.Run("a server with a rate limit gives its limit, its calls left and its reset", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(rateLimitURL, http.StatusOK, "rate_limit_of_the_token.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			limit, limited, err := client.RateLimitIfAny(context.Background())
+
+			require.NoError(t, err)
+			require.True(t, limited)
+			require.Equal(t, github.RateLimit{Limit: 5000, Remaining: 4211, Reset: time.Unix(1795588200, 0)}, limit)
+		})
+
+		t.Run("any other failed read of the rate limit gives its error and no limit", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(rateLimitURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			limit, limited, err := client.RateLimitIfAny(context.Background())
+
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+			require.False(t, limited)
+			require.Zero(t, limit)
+		})
+	})
+
+	t.Run("rate limit refusal", func(t *testing.T) {
+		rateLimitURL := "https://api.github.com/rate_limit"
+		reset := time.Now().Add(30 * time.Minute).Truncate(time.Second)
+		rateLimitWith := func(remaining int) map[string]any {
+			return map[string]any{"resources": map[string]any{"core": map[string]any{"limit": 5000, "remaining": remaining, "reset": reset.Unix()}}}
+		}
+
+		t.Run("with more calls left than the unused share of the limit, there is no refusal", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(rateLimitURL, rateLimitWith(2501), nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			err = client.RefusalForUnusedShare(context.Background(), 0.5)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{rateLimitURL}, gitHub.requests)
+		})
+
+		t.Run("with the calls left at the unused share of the limit, it is a refusal until the reset", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(rateLimitURL, rateLimitWith(2500), nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			err = client.RefusalForUnusedShare(context.Background(), 0.5)
+
+			refusal, refused := errors.AsType[*github.RateLimitRefusal](err)
+			require.True(t, refused)
+			require.True(t, reset.Equal(refusal.Until))
+			require.ErrorContains(t, err, "the 50% of its rate limit that the board leaves to the other users of the token")
+		})
+
+		t.Run("a GitHub Enterprise Server with no rate limit, which answers 404, gives no refusal", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(rateLimitURL, http.StatusNotFound, "not_found.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			err = client.RefusalForUnusedShare(context.Background(), 0.5)
+
+			require.NoError(t, err)
+			require.Equal(t, []string{rateLimitURL}, gitHub.requests)
+		})
+
+		t.Run("any other failed read of the rate limit gives its error", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(rateLimitURL, http.StatusInternalServerError, "server_error.json", nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			err = client.RefusalForUnusedShare(context.Background(), 0.5)
+
+			require.ErrorContains(t, err, "github.com answered 500: Server Error")
+			_, refused := errors.AsType[*github.RateLimitRefusal](err)
+			require.False(t, refused)
+		})
+	})
+
 	t.Run("counted calls", func(t *testing.T) {
 		t.Run("are the answers of GitHub that count against the rate limit: each page of a list and each refusal, but no answer of 304 and no read of the rate limit", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).

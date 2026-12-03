@@ -170,7 +170,7 @@ func (b *backfiller) keepBranchCommits(ctx context.Context, branch store.BranchT
 	if err != nil {
 		return kept, false, err
 	}
-	if err := b.refuseAtHalfOfTheLimit(ctx, client); err != nil {
+	if err := client.RefusalForUnusedShare(ctx, unusedShareOfABranchBackfill); err != nil {
 		return kept, false, err
 	}
 	newest, err := client.NewestCommitOfBranchIfChanged(ctx, branch.Branch, "")
@@ -210,21 +210,6 @@ func (b *backfiller) keepBranchCommits(ctx context.Context, branch store.BranchT
 		kept.commits++
 	}
 	return kept, true, b.store.MarkBranchBackfilled(ctx, repositoryID, branch.Branch, startedAt, keptSHAs)
-}
-
-func (b *backfiller) refuseAtHalfOfTheLimit(ctx context.Context, client *github.Client) error {
-	limit, err := client.RateLimit(ctx)
-	if errors.Is(err, github.ErrNotFound) {
-		// a GitHub Enterprise Server with no rate limit answers 404
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if refusal := limit.Refusal(unusedShareOfABranchBackfill, time.Now()); refusal != nil {
-		return refusal
-	}
-	return nil
 }
 
 func (b *backfiller) backfill(ctx context.Context, repository github.Repository) {
