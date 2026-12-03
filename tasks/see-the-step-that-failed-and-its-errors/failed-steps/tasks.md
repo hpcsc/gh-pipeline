@@ -88,18 +88,18 @@ whose conclusion is `failure`, and the count of the steps that GitHub gives it. 
 neither.
 
 **Acceptance Criteria:**
-- [ ] A completed job with a step of the conclusion `failure` takes that step as its failed step, with the number and the
+- [x] A completed job with a step of the conclusion `failure` takes that step as its failed step, with the number and the
   name that GitHub gives it. With two such steps, it takes the first in the order of GitHub.
-- [ ] The number of the failed step is the number that GitHub gives, also when it is not the place of the step in the
+- [x] The number of the failed step is the number that GitHub gives, also when it is not the place of the step in the
   list: steps numbered 1, 2, 3, 6, 7 whose step 6 failed give the number 6.
-- [ ] A completed job takes the count of the steps that GitHub gives it, and a completed job with no step has the count 0.
-- [ ] A completed job with no step of the conclusion `failure`, for example a success, or a cancelled job whose running
+- [x] A completed job takes the count of the steps that GitHub gives it, and a completed job with no step has the count 0.
+- [x] A completed job with no step of the conclusion `failure`, for example a success, or a cancelled job whose running
   step has the conclusion `cancelled`, has no failed step.
-- [ ] A job that has not completed, queued, `waiting` or in progress, has no failed step and the count 0, also when GitHub
+- [x] A job that has not completed, queued, `waiting` or in progress, has no failed step and the count 0, also when GitHub
   lists its steps.
-- [ ] The jobs of a run, the jobs of a run if changed, a job by its ID, and the job of a `workflow_job` delivery each give
+- [x] The jobs of a run, the jobs of a run if changed, a job by its ID, and the job of a `workflow_job` delivery each give
   the failed step and the count. The completed delivery of the recorded payload gives the count 2 and no failed step.
-- [ ] A step that GitHub gives with no name or no number gives an empty name or the number 0, with no panic.
+- [x] A step that GitHub gives with no name or no number gives an empty name or the number 0, with no panic.
 
 **Affected Files/Modules:**
 - `internal/pipeline/step.go` — new: a step of a job, with its number and its name

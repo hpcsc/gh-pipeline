@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each completed job from GitHub its failed step and its count of steps",
       "language": "Go",
       "testable": true,
@@ -48,7 +48,9 @@
         "internal/server/backfiller_test.go:3174-3212",
         "internal/poll/repository_poller_test.go:2053-2090"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go",
@@ -74,7 +76,9 @@
         "docs/design.md:39-47",
         "docs/design.md:427-441"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

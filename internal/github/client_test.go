@@ -947,6 +947,142 @@ func TestClient(t *testing.T) {
 			}, jobs)
 		})
 
+		t.Run("a completed job takes as its failed step the number and the name of its first step, in the order of GitHub, whose conclusion is failure, and the count of its steps", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(jobsURL(30433650), map[string]any{
+				"total_count": 1,
+				"jobs": []any{jobWithStepsJSON(86201101, "test", "completed", "failure",
+					stepJSON(1, "Set up job", "completed", "success"),
+					stepJSON(2, "Run unit tests", "completed", "failure"),
+					stepJSON(3, "Run integration tests", "completed", "failure"),
+					stepJSON(4, "Complete job", "completed", "success"),
+				)},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433650)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{
+				{ID: 86201101, Name: "test", Status: "completed", Conclusion: "failure", FailedStep: pipeline.Step{Number: 2, Name: "Run unit tests"}, StepCount: 4},
+			}, jobs)
+		})
+
+		t.Run("the number of the failed step is the number that GitHub gives it, not its place in the list of the steps", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(jobsURL(30433650), map[string]any{
+				"total_count": 1,
+				"jobs": []any{jobWithStepsJSON(86201101, "test", "completed", "failure",
+					stepJSON(1, "Set up job", "completed", "success"),
+					stepJSON(2, "Run actions/checkout@v6", "completed", "success"),
+					stepJSON(3, "Run actions/setup-go@v6", "completed", "success"),
+					stepJSON(6, "Run tests", "completed", "failure"),
+					stepJSON(7, "Complete job", "completed", "success"),
+				)},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433650)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{
+				{ID: 86201101, Name: "test", Status: "completed", Conclusion: "failure", FailedStep: pipeline.Step{Number: 6, Name: "Run tests"}, StepCount: 5},
+			}, jobs)
+		})
+
+		t.Run("a completed job that GitHub gives no step has no failed step and the count 0", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(jobsURL(30433650), map[string]any{
+				"total_count": 1,
+				"jobs":        []any{jobWithStepsJSON(86201101, "test", "completed", "failure")},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433650)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{
+				{ID: 86201101, Name: "test", Status: "completed", Conclusion: "failure"},
+			}, jobs)
+		})
+
+		noFailedStep := []struct {
+			name       string
+			conclusion string
+			steps      []any
+		}{
+			{
+				name:       "a job that succeeded",
+				conclusion: "success",
+				steps:      []any{stepJSON(1, "Set up job", "completed", "success"), stepJSON(2, "Run tests", "completed", "success")},
+			},
+			{
+				name:       "a job that GitHub cancelled, whose running step has the conclusion cancelled",
+				conclusion: "cancelled",
+				steps:      []any{stepJSON(1, "Set up job", "completed", "success"), stepJSON(4, "Run tests", "completed", "cancelled")},
+			},
+		}
+		for _, job := range noFailedStep {
+			t.Run(job.name+" has no failed step and the count of its steps", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answerJSON(jobsURL(30433650), map[string]any{
+					"total_count": 1,
+					"jobs":        []any{jobWithStepsJSON(86201101, "test", "completed", job.conclusion, job.steps...)},
+				}, nil)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+				require.NoError(t, err)
+
+				jobs, err := client.Jobs(context.Background(), 30433650)
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Job{
+					{ID: 86201101, Name: "test", Status: "completed", Conclusion: job.conclusion, StepCount: 2},
+				}, jobs)
+			})
+		}
+
+		for _, status := range []string{"queued", "waiting", "in_progress"} {
+			t.Run("a job of the status "+status+" has no failed step and the count 0, also when GitHub lists its steps and one of them failed", func(t *testing.T) {
+				gitHub := newFakeGitHub(t).answerJSON(jobsURL(30433650), map[string]any{
+					"total_count": 1,
+					"jobs": []any{jobWithStepsJSON(86201101, "test", status, "",
+						stepJSON(1, "Set up job", "completed", "success"),
+						stepJSON(2, "Run tests", "completed", "failure"),
+						stepJSON(3, "Upload the test report", "in_progress", ""),
+						stepJSON(4, "Complete job", "pending", ""),
+					)},
+				}, nil)
+				client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+				require.NoError(t, err)
+
+				jobs, err := client.Jobs(context.Background(), 30433650)
+
+				require.NoError(t, err)
+				require.Equal(t, []pipeline.Job{
+					{ID: 86201101, Name: "test", Status: status},
+				}, jobs)
+			})
+		}
+
+		t.Run("a failed step that GitHub gives with no name has an empty name, and one with no number has the number 0", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(jobsURL(30433650), map[string]any{
+				"total_count": 2,
+				"jobs": []any{
+					jobWithStepsJSON(86201101, "test", "completed", "failure", map[string]any{"number": 3, "status": "completed", "conclusion": "failure"}),
+					jobWithStepsJSON(86201102, "test", "completed", "failure", map[string]any{"name": "Run tests", "status": "completed", "conclusion": "failure"}),
+				},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, err := client.Jobs(context.Background(), 30433650)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{
+				{ID: 86201101, Name: "test", Status: "completed", Conclusion: "failure", FailedStep: pipeline.Step{Number: 3}, StepCount: 1},
+				{ID: 86201102, Name: "test", Status: "completed", Conclusion: "failure", FailedStep: pipeline.Step{Name: "Run tests"}, StepCount: 1},
+			}, jobs)
+		})
+
 		t.Run("a run with no jobs gives no jobs", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer(jobsURL(30433677), http.StatusOK, "no_jobs.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
@@ -2154,6 +2290,26 @@ func TestClient(t *testing.T) {
 			}, jobs)
 		})
 
+		t.Run("gives each completed job its failed step and the count of its steps", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(jobsURL(30433650), map[string]any{
+				"total_count": 1,
+				"jobs": []any{jobWithStepsJSON(86201101, "test", "completed", "failure",
+					stepJSON(1, "Set up job", "completed", "success"),
+					stepJSON(2, "Run tests", "completed", "failure"),
+					stepJSON(3, "Complete job", "completed", "success"),
+				)},
+			}, nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "hpcsc", "gh-pipeline")
+			require.NoError(t, err)
+
+			jobs, _, err := client.JobsIfChanged(context.Background(), 30433650, "")
+
+			require.NoError(t, err)
+			require.Equal(t, []github.JobChange{
+				{RunID: 30433650, RunAttempt: 1, Job: pipeline.Job{ID: 86201101, Name: "test", Status: "completed", Conclusion: "failure", FailedStep: pipeline.Step{Number: 2, Name: "Run tests"}, StepCount: 3}},
+			}, jobs)
+		})
+
 		t.Run("a run with more than 100 jobs gives the jobs of every page and no ETag, because a job that changes on a later page leaves the ETag of the first page as it was", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).
 				answer(jobsURL(30433650), http.StatusOK, "jobs_30433650_page_1.json", http.Header{
@@ -3069,6 +3225,29 @@ func TestClient(t *testing.T) {
 			require.Equal(t, []string{jobURL}, gitHub.requests)
 		})
 
+		t.Run("gives a completed job its failed step and the count of its steps", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(jobURL, jobWithStepsJSON(86201103, "Deploy invoices to workers", "completed", "failure",
+				stepJSON(1, "Set up job", "completed", "success"),
+				stepJSON(2, "Run ./deploy invoices", "completed", "failure"),
+				stepJSON(3, "Complete job", "completed", "success"),
+			), nil)
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+
+			job, found, err := client.Job(context.Background(), 86201103)
+
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, github.JobChange{
+				RunID:      30433650,
+				RunAttempt: 1,
+				Job: pipeline.Job{
+					ID: 86201103, Name: "Deploy invoices to workers", Status: "completed", Conclusion: "failure",
+					FailedStep: pipeline.Step{Number: 2, Name: "Run ./deploy invoices"}, StepCount: 3,
+				},
+			}, job)
+		})
+
 		t.Run("a job that GitHub answers with 404 gives found = false and no error", func(t *testing.T) {
 			gitHub := newFakeGitHub(t).answer(jobURL, http.StatusNotFound, "not_found.json", nil)
 			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
@@ -3708,6 +3887,17 @@ func readTestdata(t *testing.T, file string) []byte {
 
 func jobsURL(runID int) string {
 	return fmt.Sprintf("https://api.github.com/repos/hpcsc/gh-pipeline/actions/runs/%d/jobs?filter=latest&per_page=100", runID)
+}
+
+func jobWithStepsJSON(id int, name, status, conclusion string, steps ...any) map[string]any {
+	return map[string]any{
+		"id": id, "run_id": 30433650, "run_attempt": 1, "name": name, "status": status, "conclusion": conclusion,
+		"steps": append([]any{}, steps...),
+	}
+}
+
+func stepJSON(number int, name, status, conclusion string) map[string]any {
+	return map[string]any{"number": number, "name": name, "status": status, "conclusion": conclusion}
 }
 
 func jobsOfRuns(runs []pipeline.Run) map[string][]pipeline.Job {

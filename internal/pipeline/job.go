@@ -13,6 +13,8 @@ type Job struct {
 	YAMLJob      *YAMLJob
 	MatrixValues string
 	Environment  string
+	FailedStep   Step
+	StepCount    int
 }
 
 func (j Job) RunTime(now time.Time) (time.Duration, bool) {

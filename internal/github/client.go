@@ -973,7 +973,7 @@ func pipelineRun(run *gogithub.WorkflowRun) pipeline.Run {
 }
 
 func pipelineJob(job *gogithub.WorkflowJob) pipeline.Job {
-	return pipeline.Job{
+	read := pipeline.Job{
 		ID:         job.GetID(),
 		Name:       job.GetName(),
 		Status:     job.GetStatus(),
@@ -982,6 +982,18 @@ func pipelineJob(job *gogithub.WorkflowJob) pipeline.Job {
 		StartedAt:  job.GetStartedAt().Time,
 		EndedAt:    job.GetCompletedAt().Time,
 	}
+	if read.Status != "completed" {
+		return read
+	}
+
+	read.StepCount = len(job.GetSteps())
+	for _, step := range job.GetSteps() {
+		if step.GetConclusion() == "failure" {
+			read.FailedStep = pipeline.Step{Number: int(step.GetNumber()), Name: step.GetName()}
+			break
+		}
+	}
+	return read
 }
 
 func pipelinePullRequest(pullRequest *gogithub.PullRequest) (read pipeline.PullRequest, closed bool) {
