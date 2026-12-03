@@ -48,23 +48,24 @@ Story acceptance criteria that this change covers:
 
 ## Codebase Context
 
-- `Run.ApprovalOf` (`internal/pipeline/run.go:265-273`) gives a job the record of its run that matches it, tested in the
-  group `approval of a job` (`internal/pipeline/run_test.go:276-336`); learning "A rule of internal/pipeline over a job
-  and a record of its run is a method of Run that takes the job". `Run.JobURL` (`:261-263`) gives the address of a job.
+- `Run.ApprovalOf` (`internal/pipeline/run.go:152-160`) gives a job the record of its run that matches it, tested in the
+  group `approval of a job` (`internal/pipeline/run_test.go:311-370`); learning "A rule of internal/pipeline over a job
+  and a record of its run is a method of Run that takes the job". `Run.JobURL` (`:144-146`) gives the address of a job.
 - `pipeline.Run.JobAnnotations` holds a `pipeline.JobAnnotations` for each job whose annotations the board read: its job
-  ID, at most 10 `pipeline.Annotation` with `Message`, `Path`, `Line` and `Address`, and `More`, the count of the
-  others. An annotation that names no file has no path, no line and no address. A read that gave no error annotation is
-  a `JobAnnotations` with none.
-- The details of a box of jobs (`internal/view/job_details.go:24-53`) hold one `shownFailedJob` for each job of the box
-  that failed or that GitHub cancelled, with its failed step, in `jobBoxDetails.FailedJobs`; the template shows them
-  between the rows and the approvals of the details of a box of jobs (`internal/view/templates/commits.html:96-117`).
-  `shownApproval` (`job_details.go:93-127`) is the pattern of a part with text from GitHub and a link.
+  ID, at most 10 `pipeline.Annotation` with `Message`, `Path`, `Line` and `URL`, and `More`, the count of the others.
+  An annotation that names no file has no path, no line and no address. A read that gave no error annotation is a
+  `JobAnnotations` with none.
+- The details of a box of jobs (`internal/view/job_details.go:25-59`) hold one `shownFailedOrCancelledJob` for each job
+  of the box that failed or that GitHub cancelled, with its failed step, in `jobBoxDetails.FailedOrCancelledJobs`; the
+  template shows them between the rows and the approvals of the details of a box of jobs
+  (`internal/view/templates/commits.html:96-121`). `shownApproval` (`job_details.go:99-174`) is the pattern of a part
+  with text from GitHub and a link.
 - Each `dl` of the details takes the grid of `.details dl`, and `.details dd` wraps a long word
   (`internal/view/assets/board.css:229-239`). A message can hold line breaks, for example the output of a test.
 - The tests of the details keep a commit with its runs through `store.KeepCommit`, and the annotations through
-  `store.KeepAnnotations`, and read the page (`internal/view/commits_view_test.go:4578-4812`), with the helpers
-  `partOf`, `textOf` and `approvalsOf` (`:5258`, `:5521`, `:5558`). Each text from GitHub shows as text through
-  `html/template` (the markup test at `:4785-4812`). Learning "A text of a job from its status and a part from a record
+  `store.KeepAnnotations`, and read the page (`internal/view/commits_view_test.go:5117-5245`), with the helpers
+  `partOf`, `textOf` and `failedOrCancelledJobsOf` (`:5559`, `:5863`, `:5838`). Each text from GitHub shows as text through
+  `html/template` (the markup test at `:5214-5227`). Learning "A text of a job from its status and a part from a record
   that a later read keeps must agree while the record is missing": a failed job with no annotations held says so.
 
 ## Tasks
@@ -89,8 +90,8 @@ link to.
 - `internal/pipeline/run_test.go` — a group under `TestRun`, beside `approval of a job`
 
 **Patterns to Follow:**
-- `internal/pipeline/run.go:261-273`
-- `internal/pipeline/run_test.go:276-336`
+- `internal/pipeline/run.go:144-160`
+- `internal/pipeline/run_test.go:311-370`
 
 **Testable:** Yes
 
@@ -133,11 +134,11 @@ sentence that says that GitHub gives none, or that the board holds none.
 - `internal/view/assets/board.css` — the line breaks of a message in the details
 
 **Patterns to Follow:**
-- `internal/view/job_details.go:24-53`
-- `internal/view/job_details.go:93-127`
-- `internal/view/templates/commits.html:96-117`
-- `internal/view/commits_view_test.go:4578-4700`
-- `internal/view/commits_view_test.go:4771-4812`
+- `internal/view/job_details.go:25-59`
+- `internal/view/job_details.go:99-174`
+- `internal/view/templates/commits.html:96-121`
+- `internal/view/commits_view_test.go:5117-5166`
+- `internal/view/commits_view_test.go:5214-5244`
 - `internal/view/assets/board.css:229-239`
 
 **Testable:** Yes
@@ -171,7 +172,7 @@ when the board holds none.
 - `docs/server.md` — "The Details of a Run or a Job"
 
 **Patterns to Follow:**
-- `docs/server.md:1585-1672`
+- `docs/server.md:1622-1741`
 
 **Testable:** No
 

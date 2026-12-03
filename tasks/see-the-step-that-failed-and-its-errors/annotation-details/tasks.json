@@ -13,8 +13,8 @@
       "certainty": "high",
       "blast_radius": "low",
       "patterns_to_follow": [
-        "internal/pipeline/run.go:261-273",
-        "internal/pipeline/run_test.go:276-336"
+        "internal/pipeline/run.go:144-160",
+        "internal/pipeline/run_test.go:311-370"
       ],
       "depends_on": [],
       "affected_files": [
@@ -31,11 +31,11 @@
       "certainty": "high",
       "blast_radius": "low",
       "patterns_to_follow": [
-        "internal/view/job_details.go:24-53",
-        "internal/view/job_details.go:93-127",
-        "internal/view/templates/commits.html:96-117",
-        "internal/view/commits_view_test.go:4578-4700",
-        "internal/view/commits_view_test.go:4771-4812",
+        "internal/view/job_details.go:25-59",
+        "internal/view/job_details.go:99-174",
+        "internal/view/templates/commits.html:96-121",
+        "internal/view/commits_view_test.go:5117-5166",
+        "internal/view/commits_view_test.go:5214-5244",
         "internal/view/assets/board.css:229-239"
       ],
       "depends_on": [1],
@@ -55,7 +55,7 @@
       "certainty": "high",
       "blast_radius": "low",
       "patterns_to_follow": [
-        "docs/server.md:1585-1672"
+        "docs/server.md:1622-1741"
       ],
       "depends_on": [2],
       "affected_files": [

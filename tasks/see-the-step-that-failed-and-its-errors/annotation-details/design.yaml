@@ -6,8 +6,8 @@ design: planned
 # The signature of the new method that other packages call:
 # - (pipeline.Run).AnnotationsOf(job pipeline.Job) (pipeline.JobAnnotations, bool)
 #
-# shownFailedJob and jobBoxDetails stand in job_details.go when this change starts; the new template data type refers
-# only to shownFailedJob, so it stands beside it.
+# shownFailedOrCancelledJob and jobBoxDetails stand in job_details.go when this change starts; the new template data type refers
+# only to shownFailedOrCancelledJob, so it stands beside it.
 types:
   - name: Run
     package: internal/pipeline
@@ -18,7 +18,7 @@ types:
       - an annotation that names no file takes the address of the job on GitHub
     fields: []
     methods: [AnnotationsOf]
-  - name: shownFailedJob
+  - name: shownFailedOrCancelledJob
     package: internal/view
     change: changed
     does: the template data of one job of a box of jobs that failed or that GitHub cancelled
