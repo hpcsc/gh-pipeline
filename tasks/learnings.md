@@ -1504,3 +1504,10 @@
 - Observed: task 3 — See the commits that an environment does not have yet
 - Learning: In commits-behind-list the environments page took the count of commits behind from Store.Deployments and the list from a second read, Store.NewestCommitsBehind; audit round 1 reproduced a KeepCommitsBehind between the two reads that gave a heading and a compare link from one write and a list from another (medium, runtime). The fix replaced the planned method with Store.CommitsBehind, one SELECT of the deployment LEFT JOIN its rows, which SQLite reads from one snapshot. Plan one store read for the values of a page part that one keep writes in one write.
 - Apply when: Planning or building a page part of gh-pipeline that shows values that one keep of store.Store writes together, such as a count and its list, a run and its jobs, or the comparison of two rows of row-comparison; write the one read in the store task and its design.yaml
+
+## A store test of the order of a kept list uses three items that no sort of their fields orders
+- Type: pattern
+- Recorded: 2026-12-03
+- Observed: task 2 — See the commits that an environment does not have yet
+- Learning: Hand-written commit fixtures of gh-pipeline list their SHAs newest first, which is also descending SHA order, so the test that Store.CommitsBehind gives the newest commits behind in the order of the read passed with ORDER BY sha DESC (audit round 2 of commits-behind-list, medium). A list of three items whose position order is neither ascending nor descending by SHA, subject or author fails a test for every other ORDER BY; check it by hand, because clerk mutants changes no SQL text. See [[A test of a sort over the values of a Go map lists three items in an order that no rotation sorts]].
+- Apply when: Writing a test of a keep or a read of store.Store that keeps a list in a position column, such as newest_commits_behind, the jobs of a run or the approvals of a run, or a fixture of commits newest first
