@@ -50,6 +50,10 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		Message             string
 		Environments        []environmentRow
 		CommitsBehind       *shownCommitsBehind
+		LiveRowNames        []string
+		FirstRowName        string
+		SecondRowName       string
+		Comparison          *shownComparison
 	}{
 		Viewer:      v.viewers.HeaderOf(r),
 		ReadProblem: newShownReadProblem(v.config.ReadProblem),
@@ -75,7 +79,7 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	}
 	data.FullName = repository.FullName()
 	data.CommitsAddress = v.commitsView.addressOf(repository)
-	chosen := chosenRows{pageAddress: v.commitsView.addressOf(repository, "environments"), listedRowName: r.URL.Query().Get("behind")}
+	chosen := chosenRowsOf(v.commitsView.addressOf(repository, "environments"), r.URL.Query())
 	data.EnvironmentsAddress = chosen.addressWithNoList()
 
 	deployments, err := v.store.Deployments(r.Context(), repository.ID)
@@ -97,10 +101,20 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
+	comparison, err := v.comparisonOf(r.Context(), repository, environments, chosen)
+	if err != nil {
+		v.config.Log.Error("the board cannot read the commits of a comparison", "repository", repository.FullName(), "error", err)
+		data.Message = "The board cannot read the commits of this comparison from its store."
+		v.render(w, http.StatusInternalServerError, data)
+		return
+	}
 	data.FollowPath = v.commitsView.pathOf(repository, "updates")
 	data.ShownPath = v.commitsView.pathOf(repository, "environments") + chosen.query()
 	data.Environments = rows
 	data.CommitsBehind = commitsBehind
+	data.LiveRowNames = v.liveRowNamesOf(rows)
+	data.FirstRowName, data.SecondRowName = chosen.firstRowName, chosen.secondRowName
+	data.Comparison = comparison
 	v.render(w, http.StatusOK, data)
 }
 
@@ -164,6 +178,42 @@ func (v *environmentsView) commitsBehindOf(ctx context.Context, repository githu
 		return shown, nil
 	}
 
+	mergedBy, err := v.mergedPullRequestsOf(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+	shown.Branch = live.Ref
+	shown.List, err = v.commitListOf(ctx, repository, mergedBy, live.SHA, live.Ref, behind)
+	if err != nil {
+		return nil, err
+	}
+	return shown, nil
+}
+
+func (v *environmentsView) comparisonOf(ctx context.Context, repository github.Repository, environments []pipeline.Environment, chosen chosenRows) (*shownComparison, error) {
+	first, second := chosen.comparedLivesOf(environments)
+	if first == nil || second == nil || first.SHA == second.SHA {
+		return nil, nil
+	}
+
+	shown := &shownComparison{FirstRowName: chosen.firstRowName, SecondRowName: chosen.secondRowName}
+	firstHas, err := v.config.CommitsBehind(ctx, repository, second.SHA, first.SHA)
+	if err != nil {
+		shown.Message = fmt.Sprintf("The board cannot read the comparison of %s and %s from GitHub: %v.", chosen.firstRowName, chosen.secondRowName, err)
+		return shown, nil
+	}
+	mergedBy, err := v.mergedPullRequestsOf(ctx, repository)
+	if err != nil {
+		return nil, err
+	}
+	shown.FirstHas, err = v.commitListOf(ctx, repository, mergedBy, second.SHA, first.SHA, firstHas)
+	if err != nil {
+		return nil, err
+	}
+	return shown, nil
+}
+
+func (v *environmentsView) mergedPullRequestsOf(ctx context.Context, repository github.Repository) (map[string]pipeline.PullRequest, error) {
 	pullRequests, err := v.store.PullRequests(ctx, repository.ID)
 	if err != nil {
 		return nil, err
@@ -174,24 +224,36 @@ func (v *environmentsView) commitsBehindOf(ctx context.Context, repository githu
 			mergedBy[pullRequest.MergeCommitSHA] = pullRequest
 		}
 	}
+	return mergedBy, nil
+}
 
-	shown.Branch = live.Ref
-	shown.List.Count = behind.Count
+func (v *environmentsView) commitListOf(ctx context.Context, repository github.Repository, mergedBy map[string]pipeline.PullRequest, base, head string, behind pipeline.CommitsBehind) (shownCommitList, error) {
+	list := shownCommitList{Count: behind.Count}
 	for _, commit := range behind.NewestCommits {
 		address, err := v.addressOfCommit(ctx, repository, commit.SHA)
 		if err != nil {
-			return nil, err
+			return shownCommitList{}, err
 		}
 		listed := shownCommit{ShortSHA: commit.ShortSHA(), Address: address, Subject: commit.Subject, Author: commit.Author}
 		if pullRequest, merged := mergedBy[commit.SHA]; merged {
 			listed.PullRequestNumber, listed.PullRequestAddress, listed.PullRequestTitle = pullRequest.Number, pullRequest.URL, pullRequest.Title
 		}
-		shown.List.Commits = append(shown.List.Commits, listed)
+		list.Commits = append(list.Commits, listed)
 	}
-	if shown.List.Count > len(shown.List.Commits) {
-		shown.List.CompareAddress = v.addressOfComparison(repository, live.SHA, live.Ref)
+	if list.Count > len(list.Commits) {
+		list.CompareAddress = v.addressOfComparison(repository, base, head)
 	}
-	return shown, nil
+	return list, nil
+}
+
+func (v *environmentsView) liveRowNamesOf(rows []environmentRow) []string {
+	var names []string
+	for _, row := range rows {
+		if row.Live != nil {
+			names = append(names, row.Name)
+		}
+	}
+	return names
 }
 
 func (v *environmentsView) addressOfCommit(ctx context.Context, repository github.Repository, sha string) (string, error) {
@@ -261,6 +323,13 @@ type shownCommitsBehind struct {
 	Branch  string
 	Message string
 	List    shownCommitList
+}
+
+type shownComparison struct {
+	FirstRowName  string
+	SecondRowName string
+	Message       string
+	FirstHas      shownCommitList
 }
 
 type shownCommitList struct {

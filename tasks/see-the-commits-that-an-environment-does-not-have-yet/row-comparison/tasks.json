@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Show the commits that the live commit of a first chosen row has and a second row lacks",
       "language": "Go",
       "testable": true,
@@ -48,7 +48,9 @@
         "task:1",
         "internal/view/environments_view.go"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/view/environments_view.go",
         "internal/view/templates/environments.html",
@@ -69,7 +71,9 @@
         "internal/server/clients.go:13-41",
         "task:1"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/comparisons.go",
         "internal/server/comparisons_test.go"
@@ -90,7 +94,10 @@
         "docs/design.md:39-66",
         "docs/design.md:498-547"
       ],
-      "depends_on": [2, 3],
+      "depends_on": [
+        2,
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

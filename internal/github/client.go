@@ -176,11 +176,11 @@ func (c *Client) CommitsOfPush(ctx context.Context, before, after string) ([]pip
 	return commits, nil
 }
 
-func (c *Client) CommitsBehind(ctx context.Context, sha, branch string) (pipeline.CommitsBehind, error) {
+func (c *Client) CommitsBehind(ctx context.Context, base, head string) (pipeline.CommitsBehind, error) {
 	// without a page size, GitHub lists the newest 250 commits of a compare
-	comparison, _, err := c.rest.Repositories.CompareCommits(ctx, c.owner, c.name, sha, branch, nil)
+	comparison, _, err := c.rest.Repositories.CompareCommits(ctx, c.owner, c.name, base, head, nil)
 	if refusal, ok := errors.AsType[*gogithub.ErrorResponse](err); ok && refusal.Response.StatusCode == http.StatusNotFound {
-		// GitHub answers 404 for a branch that it does not hold, and when the commit and the branch have no common ancestor
+		// GitHub answers 404 for a branch or a commit that it does not hold, and when the base and the head have no common ancestor
 		return pipeline.CommitsBehind{OnBranch: false}, nil
 	}
 	if err != nil {

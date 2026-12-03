@@ -17,7 +17,12 @@
 {{else}}<p id="connection-lost" class="message" role="status" hidden>The board lost the connection to this page and connects again. If this note stays, reload the page{{if .Viewer.Login}}: after a restart of the board, a reload signs you in again{{end}}.</p>
 <div hx-ext="sse" sse-connect="{{.FollowPath}}">
 <div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#read-problem,#environments,#follow"></div>
-<section id="environments" class="environments">
+{{if gt (len .LiveRowNames) 1}}<form class="comparison-form" method="get" action="{{.EnvironmentsAddress}}">
+<label>First row <select name="first">{{range .LiveRowNames}}<option value="{{.}}"{{if eq . $.FirstRowName}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Second row <select name="second">{{range .LiveRowNames}}<option value="{{.}}"{{if eq . $.SecondRowName}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<button class="primary" type="submit">Compare</button>
+</form>
+{{end}}<section id="environments" class="environments">
 <h2>Environments</h2>
 {{if .Environments}}<div class="table-box"><table class="envs">
 <thead><tr><th scope="col">Environment</th><th scope="col">Live commit</th><th scope="col">Deployed</th><th scope="col">Branch</th><th scope="col">Newer deploy</th></tr></thead>
@@ -38,17 +43,23 @@
 {{if .Message}}<p class="card">{{.Message}} <a href="{{$.EnvironmentsAddress}}">Close the list</a></p>
 {{else}}<h3>{{.RowName}}: {{.List.Count}} {{if eq .List.Count 1}}commit{{else}}commits{{end}} behind <span class="branch">{{.Branch}}</span></h3>
 <p><a href="{{$.EnvironmentsAddress}}">Close the list</a></p>
-<div class="table-box"><table class="envs">
-<thead><tr><th scope="col">Commit</th><th scope="col">Subject</th><th scope="col">Author</th><th scope="col">Pull request</th></tr></thead>
-<tbody>
-{{range .List.Commits}}<tr><td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a></td><td>{{.Subject}}</td><td>{{.Author}}</td><td>{{if .PullRequestNumber}}<a href="{{.PullRequestAddress}}" title="{{.PullRequestTitle}}">#{{.PullRequestNumber}}</a>{{else}}<span class="none">–</span>{{end}}</td></tr>
-{{end}}</tbody>
-</table></div>
-{{if .List.CompareAddress}}<p>The list shows the {{len .List.Commits}} newest of the {{.List.Count}} commits behind. <a href="{{.List.CompareAddress}}">See the comparison on GitHub</a></p>
-{{end}}{{end}}</div>
+{{template "commit-list" .List}}{{end}}</div>
+{{end}}{{with .Comparison}}<div id="comparison" class="environments">
+{{if .Message}}<p class="card">{{.Message}} <a href="{{$.EnvironmentsAddress}}">Close the comparison</a></p>
+{{else}}<h3>{{.FirstRowName}} has {{.FirstHas.Count}} {{if eq .FirstHas.Count 1}}commit{{else}}commits{{end}} that {{.SecondRowName}} does not have</h3>
+<p><a href="{{$.EnvironmentsAddress}}">Close the comparison</a></p>
+{{template "commit-list" .FirstHas}}{{end}}</div>
 {{end}}</section>
 </div>
 {{end}}</main>
 </body>
 </html>
 {{end}}
+{{define "commit-list"}}<div class="table-box"><table class="envs">
+<thead><tr><th scope="col">Commit</th><th scope="col">Subject</th><th scope="col">Author</th><th scope="col">Pull request</th></tr></thead>
+<tbody>
+{{range .Commits}}<tr><td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a></td><td>{{.Subject}}</td><td>{{.Author}}</td><td>{{if .PullRequestNumber}}<a href="{{.PullRequestAddress}}" title="{{.PullRequestTitle}}">#{{.PullRequestNumber}}</a>{{else}}<span class="none">–</span>{{end}}</td></tr>
+{{end}}</tbody>
+</table></div>
+{{if .CompareAddress}}<p>The list shows the {{len .Commits}} newest of the {{.Count}} commits behind. <a href="{{.CompareAddress}}">See the comparison on GitHub</a></p>
+{{end}}{{end}}

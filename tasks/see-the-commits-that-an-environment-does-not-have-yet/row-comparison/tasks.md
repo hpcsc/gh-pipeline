@@ -102,25 +102,25 @@ a reader in `internal/server` that reads the compare of the two live commits thr
 the call timeout.
 
 **Acceptance Criteria:**
-- [ ] The form stands outside the parts that an update swaps. It sends the query values `first` and `second` with a GET,
+- [x] The form stands outside the parts that an update swaps. It sends the query values `first` and `second` with a GET,
   and each of its two lists names each row with a live commit by the name that the page shows, with the rows that the
   address names as chosen.
-- [ ] A page whose address names two rows with two different live commits shows, in the part `environments`, under a
+- [x] A page whose address names two rows with two different live commits shows, in the part `environments`, under a
   heading that names the first and the second row, the commits that the first live commit has and the second does not
   have: their count, the commits newest first with the short SHA, the subject, the author and the pull request that
   merged each, the links to the board or to GitHub of the list of the commits behind, and for more than 100 commits the
   100 newest, the count and a link to `compare/{second}...{first}` on the host of GitHub of the pages.
-- [ ] The address that the updates fetch keeps `first` and `second`, so after a deploy that changes the live commit of
+- [x] The address that the updates fetch keeps `first` and `second`, so after a deploy that changes the live commit of
   either row, an update shows the commits of the new pair.
-- [ ] The page reads the commits through the field of `view.Config` only for an address that names two rows with two
+- [x] The page reads the commits through the field of `view.Config` only for an address that names two rows with two
   different live commits; any other page reads nothing from GitHub.
-- [ ] In a board with a GitHub App and in a board of the local mode, the read is one compare of the live commit of the
+- [x] In a board with a GitHub App and in a board of the local mode, the read is one compare of the live commit of the
   second row with the live commit of the first row, through an installation token or the token of `gh` for the
   repository, with the call timeout of the board, which is below the grace of a stop.
-- [ ] The reads of a comparison do not move the time or the note of failed reads from GitHub.
-- [ ] A read that GitHub refuses, or does not answer within the call timeout, shows in the place of the comparison a
+- [x] The reads of a comparison do not move the time or the note of failed reads from GitHub.
+- [x] A read that GitHub refuses, or does not answer within the call timeout, shows in the place of the comparison a
   message with its cause, and the page answers 200 with its rows.
-- [ ] Two pages that compare at the same time pass under `-race`.
+- [x] Two pages that compare at the same time pass under `-race`.
 
 **Affected Files/Modules:**
 - `internal/view/view.go` — the field of `Config` that reads the commits behind of one commit with regard to another

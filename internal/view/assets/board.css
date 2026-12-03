@@ -257,6 +257,9 @@ table.envs .subject { display: block; color: var(--muted); font-size: 0.8rem; }
 table.envs .none { color: var(--muted); }
 table.envs .when { white-space: nowrap; font-family: var(--font-mono); }
 table.envs .branch { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.comparison-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; max-width: 1180px; margin-bottom: 16px; }
+.comparison-form label { display: grid; gap: 4px; min-width: 0; font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+.comparison-form select { max-width: 100%; padding: 5px 8px; font: inherit; font-family: var(--font-mono); font-size: 0.85rem; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; }
 
 /* The setup and the sign-in */
 .form { display: grid; gap: 8px; }

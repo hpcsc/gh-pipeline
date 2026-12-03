@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
@@ -33,6 +34,7 @@ type Config struct {
 	BranchSelectorPeriod time.Duration
 	OldestRunToKeep      func(now time.Time) time.Time
 	MarkBranchToBackfill func(ctx context.Context, repositoryID int64, branch string) error
+	CommitsBehind        func(ctx context.Context, repository github.Repository, base, head string) (pipeline.CommitsBehind, error)
 	InstallAddress       func() string
 	ReadProblem          func() (github.ReadProblem, bool)
 }
