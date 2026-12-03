@@ -2534,6 +2534,141 @@ func TestCommitsView(t *testing.T) {
 			require.NotContains(t, graph, "<b>")
 		})
 
+		t.Run("the box of a run that a newer run of its concurrency group replaced shows Replaced by a newer run in place of its run time, cut to fit, with the icon and the word of its state cancelled and the whole text in its title, a cancelled run with no replacement shows its run time, and the timeline shows the run time of both", func(t *testing.T) {
+			for _, box := range []struct {
+				name     string
+				jobs     []pipeline.Job
+				key      string
+				newerKey string
+				text     string
+				titles   []string
+			}{
+				{
+					name:     "a newer run of the group, with no regard to the case of its name",
+					key:      "concurrency: deploy-production\n",
+					newerKey: "concurrency: Deploy-Production\n",
+					text:     "[cancelled] Deploy Replaced by a newer …",
+					titles:   []string{"Deploy: cancelled", "Replaced by a newer run"},
+				},
+				{
+					name:     "a newer run of another group",
+					key:      "concurrency: deploy-production\n",
+					newerKey: "concurrency: deploy-staging\n",
+					text:     "[cancelled] Deploy 12s",
+					titles:   []string{"Deploy: cancelled"},
+				},
+				{
+					name:     "a run that a newer run cancelled after GitHub created its job",
+					jobs:     []pipeline.Job{{ID: 86201101, Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: started, StartedAt: started.Add(2 * time.Second), EndedAt: started.Add(12 * time.Second)}},
+					key:      "concurrency: deploy-production\n",
+					newerKey: "concurrency: deploy-production\n",
+					text:     "[cancelled] Deploy 12s",
+					titles:   []string{"Deploy: cancelled"},
+				},
+				{
+					name:     "a group with no name",
+					key:      "concurrency: deploy-${{ vars.REGION }}\n",
+					newerKey: "concurrency: deploy-production\n",
+					text:     "[cancelled] Deploy 12s",
+					titles:   []string{"Deploy: cancelled"},
+				},
+			} {
+				t.Run(box.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					deploy := runOf(30433701, "Deploy", "push", "completed", "cancelled")
+					deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt, deploy.Jobs = ".github/workflows/deploy.yml", started, started, started.Add(12*time.Second), box.jobs
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+						".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\n" + box.key + "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+					}))
+					older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+					newer := runOf(30433710, "Deploy", "push", "pending", "")
+					newer.WorkflowPath, newer.CreatedAt = ".github/workflows/deploy.yml", started.Add(10*time.Second)
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{newer}, github.WorkflowFiles{
+						".github/workflows/deploy.yml": {BlobSHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Content: "name: Deploy\non: push\n" + box.newerKey + "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+					}))
+
+					page := get(pages, "/repositories/octo-org/payments").Body.String()
+
+					runBox := regexp.MustCompile(`(?s)<g class="run[ "].*?</g>`).FindString(graphOf(page))
+					require.Equal(t, box.text, visibleTextOf(runBox))
+					require.Equal(t, box.titles, titlesOf(runBox))
+					require.Contains(t, rowTextsOf(timelineRowsOf(t, page)), "run: [cancelled] Deploy 12s")
+				})
+			}
+		})
+
+		t.Run("each run of the commit that a newer run of its group replaced shows Replaced by a newer run, when their spans overlap, when a run created first waited longest, and when GitHub cancelled one minutes later with 100 more runs created in its span", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			files := github.WorkflowFiles{}
+			var replaced, newer []pipeline.Run
+			for i, run := range []struct {
+				name      string
+				createdAt time.Duration
+				wait      time.Duration
+			}{
+				{name: "Deploy", wait: 10 * time.Minute},
+				{name: "Build", createdAt: time.Second, wait: 12 * time.Second},
+				{name: "Migrate", createdAt: 2 * time.Second, wait: 38 * time.Second},
+				{name: "Release", createdAt: 5 * time.Minute, wait: 12 * time.Second},
+			} {
+				path := ".github/workflows/" + strings.ToLower(run.name) + ".yml"
+				files[path] = github.WorkflowFile{BlobSHA: fmt.Sprintf("6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5%d", i), Content: "name: " + run.name + "\non: push\nconcurrency: " + strings.ToLower(run.name) + "-production\njobs:\n  run:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./run\n"}
+				cancelled := runOf(30433701+int64(i), run.name, "push", "completed", "cancelled")
+				createdAt := started.Add(run.createdAt)
+				cancelled.WorkflowPath, cancelled.CreatedAt, cancelled.StartedAt, cancelled.EndedAt = path, createdAt, createdAt, createdAt.Add(run.wait)
+				replaced = append(replaced, cancelled)
+				newerRun := runOf(30433710+int64(i), run.name, "push", "pending", "")
+				newerRun.WorkflowPath, newerRun.CreatedAt = path, createdAt.Add(run.wait-2*time.Second)
+				newer = append(newer, newerRun)
+			}
+			for k := range 100 {
+				lint := runOf(30434000+int64(k), "Lint", "push", "completed", "success")
+				lint.WorkflowPath, lint.CreatedAt = ".github/workflows/lint.yml", started.Add(5*time.Minute+time.Second+time.Duration(k)*10*time.Millisecond)
+				newer = append(newer, lint)
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, replaced, files))
+			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, newer, files))
+
+			page := get(pages, "/repositories/octo-org/payments").Body.String()
+
+			var boxes []string
+			for _, runBox := range regexp.MustCompile(`(?s)<g class="run[ "].*?</g>`).FindAllString(graphOf(page), -1) {
+				boxes = append(boxes, visibleTextOf(runBox))
+			}
+			require.Equal(t, []string{"[cancelled] Deploy Replaced by a newer …", "[cancelled] Build Replaced by a newer …", "[cancelled] Migrate Replaced by a newer …", "[cancelled] Release Replaced by a newer …"}, boxes)
+		})
+
+		t.Run("a run deeper in the pipeline that a newer run of its group replaced shows Replaced by a newer run, such as a workflow_run run after its upstream run", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			files := github.WorkflowFiles{
+				".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non:\n  workflow_run:\n    workflows: [CI]\n    types: [completed]\nconcurrency: deploy-production\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}
+			ci := runOf(30433700, "CI", "push", "completed", "success")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = started, started, started.Add(4*time.Minute)
+			deploy := runOf(30433701, "Deploy", "workflow_run", "completed", "cancelled")
+			deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started.Add(4*time.Minute+5*time.Second), started.Add(4*time.Minute+5*time.Second), started.Add(4*time.Minute+17*time.Second)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy}, files))
+			older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
+			newerDeploy := runOf(30433710, "Deploy", "workflow_run", "pending", "")
+			newerDeploy.WorkflowPath, newerDeploy.CreatedAt = ".github/workflows/deploy.yml", started.Add(4*time.Minute+15*time.Second)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, older, []pipeline.Run{newerDeploy}, files))
+
+			page := get(pages, "/repositories/octo-org/payments").Body.String()
+
+			var boxes []string
+			for _, runBox := range regexp.MustCompile(`(?s)<g class="run[ "].*?</g>`).FindAllString(graphOf(page), -1) {
+				boxes = append(boxes, visibleTextOf(runBox))
+			}
+			require.Equal(t, []string{"[success] CI 4m 00s", "[cancelled] Deploy Replaced by a newer …"}, boxes)
+		})
+
 		t.Run("each box of a run links to its details and its link ↗ to the address of its run on GitHub, each box of one job links to its details, and the other runs on the SHA get no box", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)
@@ -4625,6 +4760,141 @@ jobs:
 
 			require.Contains(t, details, "&lt;b&gt;deploy&lt;/b&gt;")
 			require.Contains(t, details, "&lt;i&gt;Release&lt;/i&gt; run 30433690")
+			require.Contains(t, details, "&lt;s&gt;release&lt;/s&gt;")
+			require.NotContains(t, details, "<b>")
+			require.NotContains(t, details, "<i>")
+			require.NotContains(t, details, "<s>")
+		})
+
+		replacedDeploy := func() pipeline.Run {
+			deploy := runOf(30433702, "Deploy", "push", "completed", "cancelled")
+			deploy.Actor, deploy.HeadBranch, deploy.WorkflowPath = "ada-lovelace", "main", ".github/workflows/deploy.yml"
+			deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = started.Add(time.Minute), started.Add(time.Minute), started.Add(time.Minute+12*time.Second)
+			return deploy
+		}
+		keepNewerDeploy := func(t *testing.T, opened *store.Store, workflowName, headBranch, key string) {
+			newerDeploy := runOf(30433710, workflowName, "push", "pending", "")
+			newerDeploy.HeadBranch, newerDeploy.WorkflowPath, newerDeploy.CreatedAt = headBranch, ".github/workflows/release.yml", started.Add(time.Minute+10*time.Second)
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Now().Add(-time.Hour)}}))
+			require.NoError(t, opened.KeepBranchCommit(context.Background(), payments.ID, "release/1.2", release, []pipeline.Run{newerDeploy}, github.WorkflowFiles{
+				".github/workflows/release.yml": {BlobSHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Content: "name: Release deploy\non: push\n" + key + "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+		}
+
+		t.Run("the details of a run that a newer run of its concurrency group replaced name the group and the newer run, with the name of its workflow and run with its ID as a link to its details on the page of its commit with the shown branch, its state, the short SHA of its commit and its head branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{replacedDeploy()}, deployWithKey("concurrency: deploy-production\n")))
+			keepNewerDeploy(t, opened, "Release deploy", "release/1.2", "concurrency: Deploy-Production\n")
+
+			onMain := partOf(t, get(pages, commitPath+"/runs/30433702").Body.String(), "details")
+			onRelease := partOf(t, get(pages, commitPath+"/runs/30433702?branch=release%2F1.2").Body.String(), "details")
+
+			require.Equal(t, "Why this run started The event push by ada-lovelace Waited for the concurrency group deploy-production Replaced by Release deploy run 30433710 [queued] queued · commit 9e8d7c6 · head branch release/1.2", textOf(elementOf(t, onMain, `class="why"`)))
+			require.Equal(t, []string{
+				"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702",
+				"Release deploy run 30433710 → https://board.example.com/repositories/octo-org/payments/commits/" + release.SHA + "/runs/30433710",
+			}, linksOf(onMain))
+			require.Equal(t, []string{
+				"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702",
+				"Release deploy run 30433710 → https://board.example.com/repositories/octo-org/payments/commits/" + release.SHA + "/runs/30433710?branch=release%2F1.2",
+			}, linksOf(onRelease))
+		})
+
+		t.Run("a newer run among the other runs on its SHA, such as a scheduled run, links to its run on GitHub, because the board shows no details of such a run, and its group comes from its head branch", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{replacedDeploy()}, deployWithKey("concurrency: deploy-${{ github.ref }}\n")))
+			nightly := runOf(30433710, "Nightly deploy", "schedule", "pending", "")
+			nightly.HeadBranch, nightly.WorkflowPath, nightly.CreatedAt = "main", ".github/workflows/nightly.yml", started.Add(time.Minute+10*time.Second)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, release, []pipeline.Run{nightly}, github.WorkflowFiles{
+				".github/workflows/nightly.yml": {BlobSHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Content: "name: Nightly deploy\non:\n  schedule:\n    - cron: '0 2 * * *'\nconcurrency: deploy-${{ github.ref }}\njobs:\n  roll-out:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			details := partOf(t, get(pages, commitPath+"/runs/30433702").Body.String(), "details")
+
+			require.Equal(t, "Why this run started The event push by ada-lovelace Waited for the concurrency group deploy-refs/heads/main Replaced by Nightly deploy run 30433710 [queued] queued · commit 9e8d7c6 · head branch main", textOf(elementOf(t, details, `class="why"`)))
+			require.Equal(t, []string{
+				"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702",
+				"Nightly deploy run 30433710 → https://github.com/octo-org/payments/actions/runs/30433710",
+			}, linksOf(details))
+		})
+
+		t.Run("a cancelled run with no newer run of its group, with a job, or whose group has no name shows no concurrency group in its details", func(t *testing.T) {
+			for _, run := range []struct {
+				name     string
+				jobs     []pipeline.Job
+				key      string
+				newerKey string
+			}{
+				{name: "no newer run of the group", key: "concurrency: deploy-production\n", newerKey: "concurrency: deploy-staging\n"},
+				{name: "a job", jobs: []pipeline.Job{{ID: 86201102, Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: started.Add(time.Minute)}}, key: "concurrency: deploy-production\n", newerKey: "concurrency: deploy-production\n"},
+				{name: "a group with no name", key: "concurrency: deploy-${{ vars.REGION }}\n", newerKey: "concurrency: deploy-production\n"},
+			} {
+				t.Run(run.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					deploy := replacedDeploy()
+					deploy.Jobs = run.jobs
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, deployWithKey(run.key)))
+					keepNewerDeploy(t, opened, "Release deploy", "release/1.2", run.newerKey)
+
+					details := partOf(t, get(pages, commitPath+"/runs/30433702").Body.String(), "details")
+
+					require.Equal(t, "Why this run started The event push by ada-lovelace", textOf(elementOf(t, details, `class="why"`)))
+					require.Equal(t, []string{"Open on GitHub → https://github.com/octo-org/payments/actions/runs/30433702"}, linksOf(details))
+				})
+			}
+		})
+
+		t.Run("a page whose selected commit has no run that completed cancelled with no job reads no runs created in a span, and a page whose selected commit has one reads them", func(t *testing.T) {
+			for _, commit := range []struct {
+				name       string
+				conclusion string
+				jobs       []pipeline.Job
+				code       int
+			}{
+				{name: "a run that failed with no job", conclusion: "failure", code: http.StatusOK},
+				{name: "a cancelled run with a job", conclusion: "cancelled", jobs: []pipeline.Job{{ID: 86201102, Name: "deploy", Status: "completed", Conclusion: "cancelled", CreatedAt: started.Add(time.Minute)}}, code: http.StatusOK},
+				{name: "a cancelled run with no job", conclusion: "cancelled", code: http.StatusInternalServerError},
+			} {
+				t.Run(commit.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					opened := storeIn(t, dataFolder)
+					deploy := replacedDeploy()
+					deploy.Conclusion, deploy.Jobs = commit.conclusion, commit.jobs
+					require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, deployWithKey("concurrency: deploy-production\n")))
+					keepNewerDeploy(t, opened, "Release deploy", "release/1.2", "concurrency: deploy-production\n")
+					execute(t, asOperator(t, dataFolder), `UPDATE runs SET started_at = 'yesterday' WHERE id = 30433710`)
+
+					page := get(pages, commitPath+"/runs/30433702")
+
+					require.Equal(t, commit.code, page.Code)
+					if commit.code == http.StatusOK {
+						require.Equal(t, "Why this run started The event push by ada-lovelace", textOf(elementOf(t, partOf(t, page.Body.String(), "details"), `class="why"`)))
+						return
+					}
+					require.Contains(t, page.Body.String(), "The board cannot read this commit from its store.")
+				})
+			}
+		})
+
+		t.Run("each name and branch from GitHub or from a workflow file in the replacement shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{replacedDeploy()}, deployWithKey("concurrency: <b>deploy</b>\n")))
+			keepNewerDeploy(t, opened, "<i>Release</i>", "<s>release</s>", "concurrency: <b>deploy</b>\n")
+
+			details := partOf(t, get(pages, commitPath+"/runs/30433702").Body.String(), "details")
+
+			require.Contains(t, details, "&lt;b&gt;deploy&lt;/b&gt;")
+			require.Contains(t, details, "&lt;i&gt;Release&lt;/i&gt; run 30433710")
 			require.Contains(t, details, "&lt;s&gt;release&lt;/s&gt;")
 			require.NotContains(t, details, "<b>")
 			require.NotContains(t, details, "<i>")

@@ -154,18 +154,18 @@ replaced run shows "Replaced by a newer run" in place of its run time, and the d
 run started, the group and the newer run as a link to its details on the page of its commit.
 
 **Acceptance Criteria:**
-- [ ] The box of a replaced run shows "Replaced by a newer run" with the icon of a cancelled run, cut to fit its box
+- [x] The box of a replaced run shows "Replaced by a newer run" with the icon of a cancelled run, cut to fit its box
   with the whole text in its title, and the word of its state stays "cancelled".
-- [ ] The details of a replaced run name its group and link to the details of the newer run at the address of the page
+- [x] The details of a replaced run name its group and link to the details of the newer run at the address of the page
   of its commit with `runs/` and its ID, with the shown branch of the page, and show the name of its workflow, "run"
   with its ID, its state, the short SHA of its commit and its head branch.
-- [ ] A cancelled run with no replacement shows its run time and no concurrency group, as before.
-- [ ] A page whose selected commit has no run that completed `cancelled` with no job reads no runs created in a span.
-- [ ] Each name and branch from GitHub or from a workflow file shows as text, never as markup.
+- [x] A cancelled run with no replacement shows its run time and no concurrency group, as before.
+- [x] A page whose selected commit has no run that completed `cancelled` with no job reads no runs created in a span.
+- [x] Each name and branch from GitHub or from a workflow file shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/view/concurrency_group.go` — the newer run of a replaced run
-- `internal/view/holder_finder.go` — the finder that gives the box and the details of a run its concurrency group
+- `internal/view/group_run_finder.go` — the finder that gives the box and the details of a run its concurrency group
 - `internal/view/run_details.go` — the replacement in the details of a run
 - `internal/view/commits_view.go` — the read in `selectedCommitOf`, and the text of the box of a run
 - `internal/view/templates/commits.html` — the box of a run (`:72`) and the details of a run

@@ -2,18 +2,22 @@ package view
 
 type shownConcurrencyGroup struct {
 	Name        string
-	Holder      *shownHolder
+	Holder      *shownGroupRun
+	Replacement *shownGroupRun
 	WhyNoHolder string
 }
 
 func (g shownConcurrencyGroup) boxText() string {
-	if g.Holder == nil {
+	switch {
+	case g.Replacement != nil:
+		return "Replaced by a newer run"
+	case g.Holder == nil:
 		return "Waits for a concurrency group"
 	}
 	return "Waits for " + g.Name
 }
 
-type shownHolder struct {
+type shownGroupRun struct {
 	WorkflowName string
 	RunID        int64
 	JobName      string

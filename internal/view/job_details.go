@@ -24,7 +24,7 @@ type jobBoxDetails struct {
 	FailedOrCancelledJobs []shownFailedOrCancelledJob
 }
 
-func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, finder holderFinder, now time.Time) jobBoxDetails {
+func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, finder groupRunFinder, now time.Time) jobBoxDetails {
 	shownBox := newShownJobBox(box, run, selection, finder, now)
 	details := jobBoxDetails{
 		Name:              shownBox.Name,
@@ -37,7 +37,7 @@ func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, 
 		details.Needs, details.MoreNeeds = needsShownOf(box.YAMLJob)
 	}
 	if waiting := slices.IndexFunc(box.Jobs, pipeline.Job.WaitsForConcurrencyGroup); waiting >= 0 {
-		group := finder.shownGroupOfJob(box.Jobs[waiting], run)
+		group := finder.shownWaitOfJob(box.Jobs[waiting], run)
 		details.ConcurrencyGroup = &group
 	}
 	var approvals []pipeline.Approval

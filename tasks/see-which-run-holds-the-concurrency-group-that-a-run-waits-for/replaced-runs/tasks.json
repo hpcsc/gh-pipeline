@@ -43,7 +43,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Show that a newer run replaced a run in its box and its details",
       "language": "Go",
       "testable": true,
@@ -59,7 +59,7 @@
       ],
       "affected_files": [
         "internal/view/concurrency_group.go",
-        "internal/view/holder_finder.go",
+        "internal/view/group_run_finder.go",
         "internal/view/run_details.go",
         "internal/view/commits_view.go",
         "internal/view/templates/commits.html",

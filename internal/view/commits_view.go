@@ -329,15 +329,9 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	}
 
 	p := pipeline.New(held.Commit, files.GiveConcurrencyGroups(files.Give(runs, nil, deployments), repository, sha), nil)
-	var finder holderFinder
-	if p.WaitsForConcurrencyGroup() {
-		candidates, err := v.store.RunsThatCanHoldConcurrencyGroups(ctx, repository.ID)
-		if err != nil {
-			return selectedCommit{}, false, err
-		}
-		finder = newHolderFinder(files, candidates, func(sha string) detailsAddresses {
-			return v.detailsAddressesOf(repository, sha, selection.addresses.query)
-		})
+	finder, err := v.groupRunFinderOf(ctx, repository, p, files, selection.addresses.query)
+	if err != nil {
+		return selectedCommit{}, false, err
 	}
 	selected := selectedCommit{
 		SHA:                 held.SHA,
@@ -380,6 +374,29 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		}
 	}
 	return selected, true, nil
+}
+
+func (v *commitsView) groupRunFinderOf(ctx context.Context, repository github.Repository, p pipeline.Pipeline, files github.WorkflowFiles, query string) (groupRunFinder, error) {
+	var runsThatCanHold []github.RunOfCommit
+	if p.WaitsForConcurrencyGroup() {
+		var err error
+		if runsThatCanHold, err = v.store.RunsThatCanHoldConcurrencyGroups(ctx, repository.ID); err != nil {
+			return groupRunFinder{}, err
+		}
+	}
+	var spans []store.Span
+	for _, run := range p.RunsAtEveryDepth() {
+		if from, to, canBeReplaced := run.ReplacementSpan(); canBeReplaced {
+			spans = append(spans, store.Span{From: from, To: to})
+		}
+	}
+	runsCreatedInSpans, err := v.store.RunsCreatedIn(ctx, repository.ID, spans)
+	if err != nil {
+		return groupRunFinder{}, err
+	}
+	return newGroupRunFinder(files, runsThatCanHold, runsCreatedInSpans, func(sha string) detailsAddresses {
+		return v.detailsAddressesOf(repository, sha, query)
+	}), nil
 }
 
 func (v *commitsView) commitAddressOf(repository github.Repository, sha string) string {
@@ -623,7 +640,7 @@ type shownGraph struct {
 	RunBoxes    []shownRunBox
 }
 
-func newShownGraph(graph layout.Graph, commit pipeline.Commit, startedBy *pipeline.PullRequest, selection selection, finder holderFinder, now time.Time) shownGraph {
+func newShownGraph(graph layout.Graph, commit pipeline.Commit, startedBy *pipeline.PullRequest, selection selection, finder groupRunFinder, now time.Time) shownGraph {
 	shown := shownGraph{
 		Width:  graph.Width,
 		Height: graph.Height,
@@ -696,24 +713,24 @@ func newShownStartPoint(start layout.StartPoint, commit pipeline.Commit, started
 }
 
 type shownRunBox struct {
-	X                int
-	Y                int
-	Width            int
-	Height           int
-	Name             string
-	CutName          string
-	State            shownState
-	RunTime          shownDuration
-	ConcurrencyWait  string
-	UpstreamNotFound bool
-	Address          string
-	DetailsAddress   string
-	Selected         bool
-	JobBoxes         []shownJobBox
-	Lines            []shownLine
+	X                    int
+	Y                    int
+	Width                int
+	Height               int
+	Name                 string
+	CutName              string
+	State                shownState
+	RunTime              shownDuration
+	ConcurrencyGroupText string
+	UpstreamNotFound     bool
+	Address              string
+	DetailsAddress       string
+	Selected             bool
+	JobBoxes             []shownJobBox
+	Lines                []shownLine
 }
 
-func newShownRunBox(box layout.RunBox, selection selection, finder holderFinder, now time.Time) shownRunBox {
+func newShownRunBox(box layout.RunBox, selection selection, finder groupRunFinder, now time.Time) shownRunBox {
 	shown := shownRunBox{
 		X:                box.X,
 		Y:                box.Y,
@@ -728,9 +745,9 @@ func newShownRunBox(box layout.RunBox, selection selection, finder holderFinder,
 		DetailsAddress:   selection.runDetailsAddressOf(box.Run),
 		Selected:         selection.selects(box.Run),
 	}
-	if box.Run.WaitsForConcurrencyGroup() {
-		shown.ConcurrencyWait = finder.shownGroupOfRun(box.Run).boxText()
-		shown.RunTime = shownDuration{Text: cut(shown.ConcurrencyWait, workflowNameColumns)}
+	if group, found := finder.shownGroupOfRun(box.Run); found {
+		shown.ConcurrencyGroupText = group.boxText()
+		shown.RunTime = shownDuration{Text: cut(shown.ConcurrencyGroupText, workflowNameColumns)}
 	}
 	for _, line := range box.Lines {
 		shown.Lines = append(shown.Lines, newShownLine(line, "from YAML"))
@@ -742,23 +759,23 @@ func newShownRunBox(box layout.RunBox, selection selection, finder holderFinder,
 }
 
 type shownJobBox struct {
-	X               int
-	Y               int
-	Width           int
-	Height          int
-	Name            string
-	CutName         string
-	KeyLine         string
-	CutKeyLine      string
-	State           shownState
-	RunTime         shownDuration
-	ConcurrencyWait string
-	DetailsAddress  string
-	Selected        bool
-	Icons           []shownIcon
+	X                    int
+	Y                    int
+	Width                int
+	Height               int
+	Name                 string
+	CutName              string
+	KeyLine              string
+	CutKeyLine           string
+	State                shownState
+	RunTime              shownDuration
+	ConcurrencyGroupText string
+	DetailsAddress       string
+	Selected             bool
+	Icons                []shownIcon
 }
 
-func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, finder holderFinder, now time.Time) shownJobBox {
+func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, finder groupRunFinder, now time.Time) shownJobBox {
 	shown := shownJobBox{
 		X:              box.X,
 		Y:              box.Y,
@@ -776,8 +793,8 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, fi
 		shown.State = newShownJobState(job)
 		shown.RunTime = newShownJobRunTime(job, run, now)
 		if job.WaitsForConcurrencyGroup() {
-			shown.ConcurrencyWait = finder.shownGroupOfJob(job, run).boxText()
-			shown.RunTime = shownDuration{Text: cut(shown.ConcurrencyWait, jobNameColumns)}
+			shown.ConcurrencyGroupText = finder.shownWaitOfJob(job, run).boxText()
+			shown.RunTime = shownDuration{Text: cut(shown.ConcurrencyGroupText, jobNameColumns)}
 		}
 		return shown
 	}
