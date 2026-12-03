@@ -24,7 +24,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "List the error annotations of each failed job in its entry of the details",
       "language": "Go",
       "testable": true,

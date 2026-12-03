@@ -5133,18 +5133,18 @@ jobs:
 				{
 					name:  "a failed job with a failed step shows the number and the name of the step as a link to the log of the job on GitHub at that step",
 					job:   pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(4 * time.Minute), FailedStep: pipeline.Step{Number: 5, Name: "Run unit and integration tests"}, StepCount: 7},
-					text:  "Test 1.27 Step 5: Run unit and integration tests ↗",
+					text:  "Test 1.27 Step 5: Run unit and integration tests ↗ The board holds no error annotations of this job.",
 					links: []string{"Step 5: Run unit and integration tests ↗ → https://github.com/octo-org/payments/actions/runs/30433642/job/86200950#step:5:1"},
 				},
 				{
 					name: "a failed job that GitHub gave no step says that it failed before its first step",
 					job:  pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(4 * time.Second), StepCount: 0},
-					text: "Test 1.27 The job failed before its first step.",
+					text: "Test 1.27 The job failed before its first step. The board holds no error annotations of this job.",
 				},
 				{
 					name: "a failed job with steps and no failed step, such as a job that a time limit stopped, says that GitHub names no step of the job that failed",
 					job:  pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "timed_out", StartedAt: started, EndedAt: started.Add(6 * time.Hour), StepCount: 4},
-					text: "Test 1.27 GitHub names no step of the job that failed.",
+					text: "Test 1.27 GitHub names no step of the job that failed. The board holds no error annotations of this job.",
 				},
 				{
 					name: "a job that GitHub cancelled says so, and names no step, also when GitHub names a failed step of it",
@@ -5176,7 +5176,7 @@ jobs:
 
 				page := get(pages, commitPath+"/jobs/86200949")
 
-				require.Equal(t, "Test 1.25 GitHub cancelled the job. Test 1.27 Step 5: Run unit and integration tests ↗", textOf(failedOrCancelledJobsOf(partOf(t, page.Body.String(), "details"))))
+				require.Equal(t, "Test 1.25 GitHub cancelled the job. Test 1.27 Step 5: Run unit and integration tests ↗ The board holds no error annotations of this job.", textOf(failedOrCancelledJobsOf(partOf(t, page.Body.String(), "details"))))
 			})
 
 			t.Run("a box whose jobs neither failed nor were cancelled shows its rows and no entry", func(t *testing.T) {
@@ -5208,7 +5208,7 @@ jobs:
 
 				details := partOf(t, get(pages, commitPath+"/jobs/86201101").Body.String(), "details")
 
-				require.Regexp(t, regexp.QuoteMeta("[failure] deploy ↗")+".* "+regexp.QuoteMeta("deploy The job failed before its first step. Approval of production Rejected by hubot Open the run on GitHub ↗"), textOf(details))
+				require.Regexp(t, regexp.QuoteMeta("[failure] deploy ↗")+".* "+regexp.QuoteMeta("deploy The job failed before its first step. The board holds no error annotations of this job. Approval of production Rejected by hubot Open the run on GitHub ↗"), textOf(details))
 			})
 
 			t.Run("each name of a job and of a step from GitHub shows as text, never as markup", func(t *testing.T) {
@@ -5220,7 +5220,7 @@ jobs:
 
 				details := partOf(t, get(pages, commitPath+"/jobs/86200950").Body.String(), "details")
 
-				require.Equal(t, "<i>Test 1.27</i> Step 5: <script>alert(1)</script> ↗", textOf(failedOrCancelledJobsOf(details)))
+				require.Equal(t, "<i>Test 1.27</i> Step 5: <script>alert(1)</script> ↗ The board holds no error annotations of this job.", textOf(failedOrCancelledJobsOf(details)))
 				for _, markup := range []string{"<i>Test 1.27</i>", "<script>alert(1)</script>"} {
 					require.NotContains(t, details, markup)
 				}
@@ -5240,7 +5240,167 @@ jobs:
 
 				require.Empty(t, failedOrCancelledJobsOf(partOf(t, loaded, "details")))
 				require.Contains(t, strings.Split(follow.parts, ","), "#details")
-				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗", textOf(failedOrCancelledJobsOf(partOf(t, fetched, "details"))))
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗ The board holds no error annotations of this job.", textOf(failedOrCancelledJobsOf(partOf(t, fetched, "details"))))
+			})
+		})
+
+		t.Run("error annotations", func(t *testing.T) {
+			const jobAddress = "https://github.com/octo-org/payments/actions/runs/30433642/job/86200950"
+			const stepLink = "Step 5: Run unit and integration tests ↗ → " + jobAddress + "#step:5:1"
+			failedTest := pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(4 * time.Minute), FailedStep: pipeline.Step{Number: 5, Name: "Run unit and integration tests"}, StepCount: 7}
+			keepCIWith := func(t *testing.T, opened *store.Store, jobs ...pipeline.Job) {
+				ci := runOf(30433642, "CI", "push", "completed", "failure")
+				ci.WorkflowPath, ci.CreatedAt, ci.StartedAt = ".github/workflows/ci.yml", started, started
+				ci.Jobs = jobs
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+					".github/workflows/ci.yml": {BlobSHA: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b", Content: "name: CI\non: push\njobs:\n  test:\n    name: Test ${{ matrix.go }}\n    strategy:\n      matrix:\n        go: [\"1.25\", \"1.26\", \"1.27\"]\n    runs-on: ubuntu-latest\n    steps:\n      - run: go test ./...\n"},
+				}))
+			}
+
+			t.Run("a failed job lists its error annotations under its failed step in the order of GitHub, each that names a file with its path and its line, as a link to that line of the file on GitHub, and no count of others when GitHub gives none", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, failedTest)
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950, Annotations: []pipeline.Annotation{
+					{Message: "undefined: depguardSettings", Path: "pkg/golinters/depguard/depguard.go", Line: 118, URL: "https://github.com/octo-org/payments/blob/5f9c1e2a/pkg/golinters/depguard/depguard.go#L118"},
+					{Message: "import 'github.com/pkg/errors' is not allowed from list 'Main'", Path: "internal/client/retry.go", Line: 43, URL: "https://github.com/octo-org/payments/blob/5f9c1e2a/internal/client/retry.go#L43"},
+				}}))
+
+				failedOrCancelledJobs := failedOrCancelledJobsOf(partOf(t, get(pages, commitPath+"/jobs/86200950").Body.String(), "details"))
+
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗ pkg/golinters/depguard/depguard.go:118 undefined: depguardSettings ↗ internal/client/retry.go:43 import 'github.com/pkg/errors' is not allowed from list 'Main' ↗", textOf(failedOrCancelledJobs))
+				require.Equal(t, []string{
+					stepLink,
+					"pkg/golinters/depguard/depguard.go:118 undefined: depguardSettings ↗ → https://github.com/octo-org/payments/blob/5f9c1e2a/pkg/golinters/depguard/depguard.go#L118",
+					"internal/client/retry.go:43 import 'github.com/pkg/errors' is not allowed from list 'Main' ↗ → https://github.com/octo-org/payments/blob/5f9c1e2a/internal/client/retry.go#L43",
+				}, linksOf(failedOrCancelledJobs))
+			})
+
+			t.Run("an error annotation that names no file shows its message, with no path and no line, as a link to the job on GitHub", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, failedTest)
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950, Annotations: []pipeline.Annotation{{Message: "Process completed with exit code 1."}}}))
+
+				failedOrCancelledJobs := failedOrCancelledJobsOf(partOf(t, get(pages, commitPath+"/jobs/86200950").Body.String(), "details"))
+
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗ Process completed with exit code 1. ↗", textOf(failedOrCancelledJobs))
+				require.Equal(t, []string{stepLink, "Process completed with exit code 1. ↗ → " + jobAddress}, linksOf(failedOrCancelledJobs))
+			})
+
+			t.Run("a failed job whose run holds 10 of its error annotations lists the 10, then the count of the others", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, failedTest)
+				var annotations []pipeline.Annotation
+				var shown []string
+				for n := 1; n <= 10; n++ {
+					message := fmt.Sprintf("--- FAIL: TestRetry/case_%02d", n)
+					annotations = append(annotations, pipeline.Annotation{Message: message})
+					shown = append(shown, message+" ↗")
+				}
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950, Annotations: annotations, More: 3}))
+
+				failedOrCancelledJobs := failedOrCancelledJobsOf(partOf(t, get(pages, commitPath+"/jobs/86200950").Body.String(), "details"))
+
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗ "+strings.Join(shown, " ")+" and 3 more", textOf(failedOrCancelledJobs))
+			})
+
+			t.Run("a failed job whose read gave no error annotation says that GitHub gives none", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, failedTest)
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950}))
+
+				failedOrCancelledJobs := failedOrCancelledJobsOf(partOf(t, get(pages, commitPath+"/jobs/86200950").Body.String(), "details"))
+
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗ GitHub gives no error annotation for this job.", textOf(failedOrCancelledJobs))
+				require.Equal(t, []string{stepLink}, linksOf(failedOrCancelledJobs))
+			})
+
+			t.Run("a job that GitHub cancelled shows no annotation and no sentence about annotations, also when the store holds annotations of it", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "cancelled", StartedAt: started, EndedAt: started.Add(2 * time.Minute), StepCount: 4})
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950, Annotations: []pipeline.Annotation{{Message: "The operation was canceled."}}}))
+
+				failedOrCancelledJobs := failedOrCancelledJobsOf(partOf(t, get(pages, commitPath+"/jobs/86200950").Body.String(), "details"))
+
+				require.Equal(t, "Test 1.27 GitHub cancelled the job.", textOf(failedOrCancelledJobs))
+				require.Empty(t, linksOf(failedOrCancelledJobs))
+			})
+
+			t.Run("a box of more than one job lists the error annotations of each failed job under its own entry", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened,
+					pipeline.Job{ID: 86200948, Name: "Test 1.25", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(2 * time.Minute), FailedStep: pipeline.Step{Number: 3, Name: "Run go vet"}, StepCount: 7},
+					pipeline.Job{ID: 86200949, Name: "Test 1.26", Status: "completed", Conclusion: "cancelled", StartedAt: started, EndedAt: started.Add(3 * time.Minute), StepCount: 7},
+					failedTest,
+				)
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200948, Annotations: []pipeline.Annotation{
+					{Message: "printf: fmt.Sprintf format %d has arg name of wrong type string", Path: "internal/client/retry.go", Line: 61, URL: "https://github.com/octo-org/payments/blob/5f9c1e2a/internal/client/retry.go#L61"},
+				}}))
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950, Annotations: []pipeline.Annotation{{Message: "Process completed with exit code 1."}}}))
+
+				failedOrCancelledJobs := failedOrCancelledJobsOf(partOf(t, get(pages, commitPath+"/jobs/86200949").Body.String(), "details"))
+
+				require.Equal(t, "Test 1.25 Step 3: Run go vet ↗ internal/client/retry.go:61 printf: fmt.Sprintf format %d has arg name of wrong type string ↗ Test 1.26 GitHub cancelled the job. Test 1.27 Step 5: Run unit and integration tests ↗ Process completed with exit code 1. ↗", textOf(failedOrCancelledJobs))
+			})
+
+			t.Run("a message keeps its line breaks on the page, and a long message or path wraps inside the details", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, failedTest)
+				message := "--- FAIL: TestRetry (0.00s)\n    retry_test.go:88: expected 3 tries, got 1"
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950, Annotations: []pipeline.Annotation{{Message: message}}}))
+				page := get(pages, commitPath+"/jobs/86200950").Body.String()
+
+				styles := stylesheetOf(t, pages, page)
+
+				require.Regexp(t, `<ul class="annotations">\s*<li>.*<span class="annotation-message">`+regexp.QuoteMeta(message)+`</span>`, failedOrCancelledJobsOf(partOf(t, page, "details")))
+				require.Regexp(t, `\.details \.annotations \.annotation-message \{[^}]*white-space: pre-wrap;`, styles)
+				require.Regexp(t, `\.details dd \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;`, styles)
+			})
+
+			t.Run("each message and path from GitHub shows as text, never as markup", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, failedTest)
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950, Annotations: []pipeline.Annotation{
+					{Message: "<script>alert(1)</script>", Path: "<i>pkg</i>/depguard.go", Line: 43, URL: "https://github.com/octo-org/payments/blob/5f9c1e2a/pkg/depguard.go#L43"},
+				}}))
+
+				details := partOf(t, get(pages, commitPath+"/jobs/86200950").Body.String(), "details")
+
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗ <i>pkg</i>/depguard.go:43 <script>alert(1)</script> ↗", textOf(failedOrCancelledJobsOf(details)))
+				for _, markup := range []string{"<i>pkg</i>", "<script>alert(1)</script>"} {
+					require.NotContains(t, details, markup)
+				}
+			})
+
+			t.Run("error annotations that the board keeps after the page loaded show in the details that the next update swaps", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, failedTest)
+				loaded := get(pages, commitPath+"/jobs/86200950").Body.String()
+				require.NoError(t, opened.KeepAnnotations(context.Background(), pipeline.JobAnnotations{JobID: 86200950, Annotations: []pipeline.Annotation{{Message: "Process completed with exit code 1."}}}))
+
+				follow := followOf(t, loaded)
+				fetched := get(pages, follow.fetch).Body.String()
+
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗ The board holds no error annotations of this job.", textOf(failedOrCancelledJobsOf(partOf(t, loaded, "details"))))
+				require.Contains(t, strings.Split(follow.parts, ","), "#details")
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗ Process completed with exit code 1. ↗", textOf(failedOrCancelledJobsOf(partOf(t, fetched, "details"))))
 			})
 		})
 	})

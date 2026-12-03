@@ -2,6 +2,7 @@ package view
 
 import (
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/cli/text"
@@ -151,11 +152,28 @@ type shownStep struct {
 	Address string
 }
 
+type shownAnnotation struct {
+	Message     string
+	PathAndLine string
+	Address     string
+}
+
+func newShownAnnotation(annotation pipeline.Annotation) shownAnnotation {
+	shown := shownAnnotation{Message: annotation.Message, Address: annotation.URL}
+	if annotation.Path != "" {
+		shown.PathAndLine = annotation.Path + ":" + strconv.Itoa(annotation.Line)
+	}
+	return shown
+}
+
 type shownFailedOrCancelledJob struct {
 	Name            string
 	Cancelled       bool
 	BeforeFirstStep bool
 	Step            *shownStep
+	AnnotationsRead bool
+	Annotations     []shownAnnotation
+	MoreAnnotations int
 }
 
 func newShownFailedOrCancelledJob(job pipeline.Job, run pipeline.Run) (shownFailedOrCancelledJob, bool) {
@@ -163,12 +181,19 @@ func newShownFailedOrCancelledJob(job pipeline.Job, run pipeline.Run) (shownFail
 	switch {
 	case job.State() == pipeline.Cancelled:
 		shown.Cancelled = true
+		return shown, true
 	case job.State() != pipeline.Failure:
 		return shownFailedOrCancelledJob{}, false
 	case job.FailedStep != (pipeline.Step{}):
 		shown.Step = &shownStep{Number: job.FailedStep.Number, Name: job.FailedStep.Name, Address: run.StepURL(job, job.FailedStep)}
 	default:
 		shown.BeforeFirstStep = job.FailedBeforeFirstStep()
+	}
+	annotations, read := run.AnnotationsOf(job)
+	shown.AnnotationsRead = read
+	shown.MoreAnnotations = annotations.More
+	for _, annotation := range annotations.Annotations {
+		shown.Annotations = append(shown.Annotations, newShownAnnotation(annotation))
 	}
 	return shown, true
 }

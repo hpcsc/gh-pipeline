@@ -111,20 +111,20 @@ message, its path and line when it names a file, and a link to its place on GitH
 sentence that says that GitHub gives none, or that the board holds none.
 
 **Acceptance Criteria:**
-- [ ] A failed job with error annotations lists each, at most 10 in the order of GitHub: its message, and for an
+- [x] A failed job with error annotations lists each, at most 10 in the order of GitHub: its message, and for an
   annotation that names a file, its path and its line, for example `pkg/golinters/depguard/depguard.go:43`, as a link to
   that line of the file on GitHub.
-- [ ] An annotation that names no file shows its message, as a link to the job on GitHub, and no path and no line.
-- [ ] A count of the others above 0 shows "and 3 more" after the list; a count of 0 shows nothing.
-- [ ] A failed job whose read gave no error annotation shows "GitHub gives no error annotation for this job."
-- [ ] A failed job whose annotations the board did not read, for example a job that the backfill kept, or a job whose
+- [x] An annotation that names no file shows its message, as a link to the job on GitHub, and no path and no line.
+- [x] A count of the others above 0 shows "and 3 more" after the list; a count of 0 shows nothing.
+- [x] A failed job whose read gave no error annotation shows "GitHub gives no error annotation for this job."
+- [x] A failed job whose annotations the board did not read, for example a job that the backfill kept, or a job whose
   read GitHub refused, shows "The board holds no error annotations of this job." with its failed step as before.
-- [ ] A cancelled job shows no annotation and no sentence about annotations, also when the store holds annotations
+- [x] A cancelled job shows no annotation and no sentence about annotations, also when the store holds annotations
   for it.
-- [ ] A box of more than one job lists the annotations of each failed job under its own entry.
-- [ ] A message keeps its line breaks on the page, and a long message or path wraps inside the details.
-- [ ] Each message and path from GitHub shows as text, never as markup.
-- [ ] The annotations stand in the details, which each update swaps, so annotations that the board keeps after the page
+- [x] A box of more than one job lists the annotations of each failed job under its own entry.
+- [x] A message keeps its line breaks on the page, and a long message or path wraps inside the details.
+- [x] Each message and path from GitHub shows as text, never as markup.
+- [x] The annotations stand in the details, which each update swaps, so annotations that the board keeps after the page
   loaded show at the next update.
 
 **Affected Files/Modules:**

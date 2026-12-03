@@ -111,7 +111,10 @@
 </table></div>
 {{with .FailedOrCancelledJobs}}<dl class="failed-or-cancelled-jobs">
 {{range .}}<dt>{{.Name}}</dt>
-<dd>{{if .Cancelled}}GitHub cancelled the job.{{else if .Step}}<a href="{{.Step.Address}}">Step {{.Step.Number}}: {{.Step.Name}} ↗</a>{{else if .BeforeFirstStep}}The job failed before its first step.{{else}}GitHub names no step of the job that failed.{{end}}</dd>
+<dd>{{if .Cancelled}}GitHub cancelled the job.{{else}}{{if .Step}}<a href="{{.Step.Address}}">Step {{.Step.Number}}: {{.Step.Name}} ↗</a>{{else if .BeforeFirstStep}}The job failed before its first step.{{else}}GitHub names no step of the job that failed.{{end}}
+{{if not .AnnotationsRead}}<p>The board holds no error annotations of this job.</p>{{else if .Annotations}}<ul class="annotations">
+{{range .Annotations}}<li><a href="{{.Address}}">{{with .PathAndLine}}<span class="path-and-line">{{.}}</span>{{end}}<span class="annotation-message">{{.Message}}</span> ↗</a></li>
+{{end}}</ul>{{with .MoreAnnotations}}<p>and {{.}} more</p>{{end}}{{else}}<p>GitHub gives no error annotation for this job.</p>{{end}}{{end}}</dd>
 {{end}}</dl>{{end}}
 {{with .Approvals}}<dl class="approvals">
 {{range .}}<dt>Approval of {{.Environment}}</dt>

@@ -237,6 +237,10 @@ span.run { display: inline-flex; vertical-align: middle; }
 .details th, .details td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
 .details th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
 .details td .time, .details td time { font-family: var(--font-mono); }
+.details dd p { margin: 6px 0 0; }
+.details .annotations { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.details .annotations .path-and-line { display: block; font-family: var(--font-mono); }
+.details .annotations .annotation-message { white-space: pre-wrap; }
 
 #other-runs:empty { display: none; }
 #other-runs { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; gap: 6px; }
