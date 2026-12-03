@@ -42,9 +42,9 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | --- | --- | --- |
 | The runs of a commit | `GET /repos/{owner}/{repo}/actions/runs?head_sha={sha}` | `workflow_run` |
 | A run, by its ID | `GET /repos/{owner}/{repo}/actions/runs/{run_id}` | `workflow_run` |
-| The jobs of a run | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs` | `workflow_job` |
-| A job, by its ID, for example the deploy job of a deployment | `GET /repos/{owner}/{repo}/actions/jobs/{job_id}` | `workflow_job` |
-| The jobs of an earlier attempt | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs` | `workflow_job` |
+| The jobs of a run, each with its steps | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs` | `workflow_job` |
+| A job, by its ID, with its steps, for example the deploy job of a deployment | `GET /repos/{owner}/{repo}/actions/jobs/{job_id}` | `workflow_job` |
+| The jobs of an earlier attempt, each with its steps | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs` | `workflow_job` |
 | A workflow file at a commit | `GET /repos/{owner}/{repo}/contents/{path}?ref={sha}` | None |
 | The commits of a push | `GET /repos/{owner}/{repo}/compare/{before}...{after}` | `push` |
 | The environments of a repository | `GET /repos/{owner}/{repo}/environments` | `deployment_status`, which names the environment of its deployment |
@@ -433,7 +433,7 @@ decisions, so an event log is then a good record for them.
 | `commits` | repository, SHA | The subject, the author, the time |
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
 | `runs` | run ID, attempt | The workflow path, `head_sha`, event, status, conclusion, times, run name, actor |
-| `jobs` | job ID | The run and attempt, the name, status, conclusion, the time that GitHub created the job, and the times of its start and its end |
+| `jobs` | job ID | The run and attempt, the name, status, conclusion, the time that GitHub created the job, the times of its start and its end, and of a completed job the number and the name of its failed step and the count of its steps |
 | `approvals` | run ID, attempt, environment | The people and the teams that can approve the deploy, whether the newest read lists the environment as pending, and the newest review: approved or rejected, the reviewer, the comment and the time |
 | `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
 | `newest_commits_behind` | repository, deployment ID, position | The SHA, the subject and the author of one of the 100 newest commits behind of the deployment, newest first, from the read that counted them |

@@ -194,16 +194,16 @@ of the backfill and backfills every repository again, and a server of version 11
 reads of jobs that it already makes, and which version of the tables is the first with them.
 
 **Acceptance Criteria:**
-- [ ] The row `jobs` of "The Store" in `docs/server.md` names the failed step of a completed job, its number and its
+- [x] The row `jobs` of "The Store" in `docs/server.md` names the failed step of a completed job, its number and its
   name, empty when no step failed, and the count of its steps, 0 for a job that has not completed.
-- [ ] The versions sentence of "The Store" names the version of this change as the first with the failed step of a job,
+- [x] The versions sentence of "The Store" names the version of this change as the first with the failed step of a job,
   says that the backfill reads it with the jobs, and that a server of version 11 then refuses the store.
-- [ ] The row `workflow_job` of "The Work of a Delivery" says that the job is kept with its failed step and its count of
+- [x] The row `workflow_job` of "The Work of a Delivery" says that the job is kept with its failed step and its count of
   steps. The poll keeps each job "as for a `workflow_job` delivery", so "The Poll of the Repositories" needs no change.
-- [ ] "The Calls to GitHub" stays as it is, because the steps come with the jobs.
-- [ ] The row `jobs` of "The Store" in `docs/design.md` names the failed step and the count of steps, and the rows of the
+- [x] "The Calls to GitHub" stays as it is, because the steps come with the jobs.
+- [x] The row `jobs` of "The Store" in `docs/design.md` names the failed step and the count of steps, and the rows of the
   jobs in "The Data From GitHub" say that a job comes with its steps.
-- [ ] The sentence "The details show no logs, no steps and no annotations of a job" in "The Details of a Run or a Job"
+- [x] The sentence "The details show no logs, no steps and no annotations of a job" in "The Details of a Run or a Job"
   stays true.
 
 **Affected Files/Modules:**
