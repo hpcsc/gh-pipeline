@@ -330,15 +330,15 @@ box.
 board finds the name of the group: from which key, with which values, and when it finds no name.
 
 **Acceptance Criteria:**
-- [ ] "The Graph" of `docs/server.md` tells that a run or a job with the status `pending` waits for its concurrency
+- [x] "The Graph" of `docs/server.md` tells that a run or a job with the status `pending` waits for its concurrency
   group, what its box shows, that the text is cut with the whole text in the title, and that the word of its state
   stays "queued". The sentence that a job that waits for a concurrency group shows "queued" (`docs/server.md:1411-1412`)
   no longer says so.
-- [ ] A new section "The Concurrency Group of a Run or a Job" under "How gh-pipeline Finds Each Link" of
+- [x] A new section "The Concurrency Group of a Run or a Job" under "How gh-pipeline Finds Each Link" of
   `docs/design.md`, after "The Environment of a Reusable Workflow", tells where the key comes from, the values that
   the board knows, the operators and the functions, the bound, why `github.workflow` comes from the file and not from
   the name of the run, and that the store keeps no group.
-- [ ] No sentence of the docs says that the details or the timeline show a concurrency group.
+- [x] No sentence of the docs says that the details or the timeline show a concurrency group.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Graph" (`:1364-1420`)

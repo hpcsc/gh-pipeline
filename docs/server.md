@@ -1391,7 +1391,8 @@ The graph shows:
   other, so a band of a manual run does not move the runs of the commit.
 - The box of a run shows the icon of its state, the name of its workflow and its run time. A run that has not started
   shows its status, for example "queued" or "waiting", in place of a run time, also a run that waits for an approval.
-  In the box of a run with jobs, a rule divides this head from the boxes of the jobs.
+  A run with the status `pending` shows its wait for a concurrency group in place of its status, as an item below
+  tells. In the box of a run with jobs, a rule divides this head from the boxes of the jobs.
 - In the box of each run, the page puts the jobs in boxes by their YAML key and their `needs`. It finds the YAML key,
   the `needs` and the matrix values of each job in the workflow file that the store keeps for its run, with the rule
   of [The YAML Key of a Job](design.md#the-yaml-key-of-a-job). The jobs of one YAML key, for example the jobs of one
@@ -1409,8 +1410,16 @@ The graph shows:
 - A job with the status `waiting` waits for approval. Its box shows "Waits for approval" in place of its status, with
   the icon of a queued job, and the word of its state is "waits for approval" in the title of its box or its icon.
   GitHub gives this status to a job that waits for any protection rule of its environment, also a wait timer or a rule
-  of a GitHub App, so such a job shows "Waits for approval" too. A job that waits for a runner, or for a concurrency
-  group, shows "queued".
+  of a GitHub App, so such a job shows "Waits for approval" too. A job that waits for a runner shows "queued".
+- A run or a job with the status `pending` waits for its concurrency group: GitHub runs one run or one job of a group
+  at a time, and the others wait. The box of such a run, or of one such job, shows "Waits for" and the name of the
+  group in place of its status, for example "Waits for deploy-production", with the icon of a queued run. It shows
+  "Waits for a concurrency group" when the workflow file gives it no group, or when the board finds no name for the
+  group. The board finds the name with the rule of
+  [The Concurrency Group of a Run or a Job](design.md#the-concurrency-group-of-a-run-or-a-job). The text is cut at 21
+  columns, so the box shows "Waits for deploy-pro…" for that group, and the title of the box gives the whole text on a
+  line after the name and the word of the state, which stays "queued". The title of the icon of such a job in a box of
+  more than one job gives the word "queued", and the timeline and the rows of the details show the status `pending`.
 - A job that ended with no approval shows the word of its state, for example "cancelled", in place of a run time. Such
   a job completed in its wait for approval: it is not skipped, its start is not after its creation, and the approval of
   its environment has a rejected review or no review, as [The Details of a Run or a Job](#the-details-of-a-run-or-a-job)
@@ -1572,7 +1581,8 @@ The timeline puts each run and job of the pipeline on one time axis:
   end when it ends later, so it stays inside the axis. A name too long for the room on that side is cut, with "…" at
   the end, and the title of the chip gives the whole text.
 - The column at the right shows the run time or the status of each row, as the boxes of the graph do: "Waits for
-  approval" for a job that waits for approval, and the word of its state for a job that ended with no approval. The
+  approval" for a job that waits for approval, and the word of its state for a job that ended with no approval. A run
+  or a job that waits for its concurrency group shows its status `pending` there, not the wait that its box shows. The
   label of the icon of a job that waits for approval is "waits for approval". The run time of a run or a job in
   progress counts up each second.
 - A name too long for its column is cut, with "…" at the end. The whole name shows as the title of the row.
@@ -1637,7 +1647,8 @@ Then they show:
   a job that GitHub gave with no creation time, a job that started before its creation, a job that waits for approval
   and a job that ended with no approval show "–" for the wait. The run time is the run time or the status of the job,
   as its box shows it: "Waits for approval" for a job that waits for approval, and the word of its state for a job
-  that ended with no approval. The label and the title of the icon of a job that waits for approval are "waits for
+  that ended with no approval. A job that waits for its concurrency group shows its status `pending`, not the wait
+  that its box shows. The label and the title of the icon of a job that waits for approval are "waits for
   approval". The wait of a queued job and the run time of a job in progress count up each second. A table wider than
   the page scrolls sideways inside its frame.
 - Under the rows, one entry for each job of the box that failed or that GitHub cancelled, in the order of the jobs,

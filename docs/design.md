@@ -78,6 +78,7 @@ GitHub records some links. gh-pipeline derives the others from the workflow YAML
 | Job to job | `needs` in the workflow file at the `head_sha` of the run. | From YAML |
 | Job to reusable workflow | `uses` in the workflow file. The run lists each reusable workflow in `referenced_workflows`, with its SHA. | From YAML |
 | Job to environment | `environment` in the workflow file. See [the environment of a reusable workflow](#the-environment-of-a-reusable-workflow). | From YAML |
+| Run or job to concurrency group | `concurrency` in the workflow file, with the values of the run. See [the concurrency group of a run or a job](#the-concurrency-group-of-a-run-or-a-job). | From YAML |
 | Run to run | The run that the text `after run <id>` in the run name of the run names, else the rule in [the upstream run](#the-upstream-run). | Exact, else derived |
 | Push to commits | The `push` webhook lists the commits of the push. Only the newest commit gets runs. | Recorded |
 | Deployment to job | The `log_url` of the newest status of the deployment, or its `target_url` when the `log_url` is empty, names the deploy job by the path `/<owner>/<name>/actions/runs/<run ID>/job/<job ID>`. | Recorded |
@@ -183,6 +184,64 @@ A writer of the repository controls the uses values, so the CLI reads no uses va
 or an owner or a repository with characters other than letters, digits, `-`, `_` and `.`. Of the uses values of the
 two forms above, it reads at most 20, the first in sorted order. The called name finds the called job with the rule of
 [the YAML key of a job](#the-yaml-key-of-a-job).
+
+### The Concurrency Group of a Run or a Job
+
+A workflow file can name a concurrency group with the key `concurrency`, for the whole workflow or for one job. GitHub
+runs one run or one job of a group at a time, and gives the run or the job that waits the status `pending`. GitHub
+records no name of a group: no field of a run or a job in the REST API or in the GraphQL API names it. So the board
+finds the name in the workflow file that the store keeps for the run, at each read of the page of a commit. The store
+keeps no group, and `gh pipeline` shows none.
+
+- The group of a run comes from the workflow-level key `concurrency`, as a text or as its `group`. A file with no such
+  key, or a key with no `group`, gives the run no group.
+- The group of a job comes from the key `concurrency` of the YAML job that its name matches, with the rule of
+  [the YAML key of a job](#the-yaml-key-of-a-job). The workflow-level key gives a job no group.
+- The board reads no key `concurrency` of a reusable workflow, so a job of a reusable workflow, for example
+  `deploy / roll-out`, gets no group: it can wait for the group of its caller job or for a group of its own. A caller
+  job that GitHub names with its name alone, for example `deploy`, gets the group of its key.
+
+`workflow` puts the value of each `${{ … }}` of the key in its place. It knows these values of a run:
+
+| Value | Value of the run |
+| --- | --- |
+| `github.workflow` | The key `name` of the workflow file, or the path of the file when it has no name |
+| `github.event_name` | The event |
+| `github.run_id`, `github.run_attempt` | The ID and the attempt |
+| `github.actor` | The login of the actor |
+| `github.repository`, `github.repository_owner` | The full name of the repository, and its owner |
+| `github.sha` | The SHA of the commit, for the events `push` and `workflow_dispatch` |
+| `github.job` | The key of the YAML job, in the key of a job |
+| `github.head_ref`, `github.base_ref` | An empty text, for an event other than `pull_request` and `pull_request_target` |
+| `github.event.pull_request.number`, `github.event.number` | Null, for an event whose name does not start with `pull_request`. The payload of `pull_request_review` and `pull_request_review_comment` holds the pull request too |
+| `inputs.<name>` | Null, for an event other than `workflow_dispatch` and `workflow_call` |
+
+`github.workflow` comes from the file, not from the run. The field `name` of a run in the REST API is its run name when
+the file sets `run-name`, and the board keeps that field as the name of the workflow of the run.
+
+Every other value is unknown, for example `github.ref`, `github.sha` of a pull request run, an input of a manual run,
+`vars`, `secrets`, `matrix`, `needs`, `strategy`, and a field of `github.event` other than the number of a pull
+request. The board knows no branch of a run. An unknown value gives no name only when the evaluation reaches it: with
+the event `push`, `${{ github.event.pull_request.number || github.run_id }}` gives the ID of the run. A group with no
+name names the first unknown value that the evaluation reaches.
+
+The evaluation follows the expressions of GitHub:
+
+- The literals are a text in single quotes with `''` for one quote, a number, `true`, `false` and `null`.
+- `||` gives its first operand that is not `false`, `''`, `0` or `null`, else its last. `&&` gives its first operand
+  that is one of these, else its last. `!` gives the negation, and brackets group.
+- `==`, `!=`, `<`, `<=`, `>` and `>=` compare two texts with no regard to case, and values of other types as numbers.
+  Beside a value that is not a text, a text that is no number makes each comparison false, except `!=`.
+- An index in square brackets names a property, as a dot does.
+- `format`, `contains`, `startsWith` and `endsWith` work as GitHub documents them, the last three with no regard to
+  case. Any other function, a format with a brace that is not closed or a place with no argument, and a function with
+  the wrong count of arguments give no name.
+- A number shows as GitHub writes it, with at most 15 significant digits, for example `1E+20`. `true` and `false` show
+  as `true` and `false`, and null as an empty text.
+
+Any writer of a repository controls its workflow files, and the board evaluates the keys at each read of a page. So a
+key longer than 1,000 bytes gives no name, and an evaluation that makes a text longer than 1,000 bytes stops, and the
+group has no name. A key that actionlint cannot parse, and a key that gives an empty text, give no name either.
 
 ### Runs That Have the SHA but Do Not Belong to the Pipeline
 
