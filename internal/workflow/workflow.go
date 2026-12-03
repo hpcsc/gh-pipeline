@@ -25,6 +25,8 @@ var (
 
 type Workflow struct {
 	UpstreamWorkflows []string
+	name              string
+	concurrency       string
 	declarations      []declaration
 }
 
@@ -35,6 +37,12 @@ func Parse(content []byte) (Workflow, error) {
 	}
 
 	var w Workflow
+	if parsed.Name != nil {
+		w.name = parsed.Name.Value
+	}
+	if parsed.Concurrency != nil && parsed.Concurrency.Group != nil {
+		w.concurrency = parsed.Concurrency.Group.Value
+	}
 	for _, event := range parsed.On {
 		if webhook, ok := event.(*actionlint.WebhookEvent); ok && webhook.EventName() == "workflow_run" {
 			for _, name := range webhook.Workflows {
@@ -85,6 +93,14 @@ func (w Workflow) EnvironmentOfCalledJob(jobName string, reusableWorkflows map[s
 		}
 	}
 	return ""
+}
+
+func (w Workflow) ConcurrencyGroupOf(run pipeline.Run, repository string, sha string) *pipeline.ConcurrencyGroup {
+	if w.concurrency == "" {
+		return nil
+	}
+	group := newValues(cmp.Or(w.name, run.WorkflowPath), run, repository, sha).groupOf(w.concurrency)
+	return &group
 }
 
 func (w Workflow) declarationMatching(jobName string) (declaration, nameMatch, bool) {

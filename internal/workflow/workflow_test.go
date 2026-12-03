@@ -877,6 +877,181 @@ jobs:
 			})
 		})
 	})
+
+	t.Run("concurrency group", func(t *testing.T) {
+		t.Run("a key that is a name alone and a key with a group give that name", func(t *testing.T) {
+			alone := parse(t, `
+on: push
+concurrency: deploy-production
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			withGroup := parse(t, `
+on: push
+concurrency:
+  group: deploy-production
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			push := pipeline.Run{Event: "push"}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: "deploy-production"}, {Name: "deploy-production"}}, []*pipeline.ConcurrencyGroup{
+				alone.ConcurrencyGroupOf(push, "octo-org/shop", "4f1c2a9e"),
+				withGroup.ConcurrencyGroupOf(push, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
+		t.Run("each expression that names a known value of the run takes that value, the text around it stays, and the workflow is the name in the file, not the name of the run", func(t *testing.T) {
+			parsed := parse(t, `
+name: Deploy
+run-name: Release 1.4 by ${{ github.actor }}
+on: push
+concurrency:
+  group: ${{ github.workflow }} by ${{ github.actor }} for ${{ github.event_name }}, run ${{ github.run_id }}/${{ github.run_attempt }} of ${{ github.repository }} (${{ github.repository_owner }}) at ${{ github.sha }}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			run := pipeline.Run{ID: 9120, WorkflowName: "Release 1.4 by octocat", WorkflowPath: ".github/workflows/deploy.yml", Event: "push", Actor: "octocat", Attempt: 2}
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "Deploy by octocat for push, run 9120/2 of octo-org/shop (octo-org) at 4f1c2a9e"}, parsed.ConcurrencyGroupOf(run, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("the workflow of a file with no name is the path of the file", func(t *testing.T) {
+			run := pipeline.Run{WorkflowName: "Deploy", WorkflowPath: ".github/workflows/deploy.yml", Event: "push"}
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: ".github/workflows/deploy.yml"}, withConcurrencyKey(t, "${{ github.workflow }}").ConcurrencyGroupOf(run, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("the SHA is the head SHA of a push run and of a manual run, and unknown for a run of any other event", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "deploy-${{ github.sha }}")
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Name: "deploy-4f1c2a9e"},
+				{Name: "deploy-4f1c2a9e"},
+				{Unknown: "github.sha"},
+				{Unknown: "github.sha"},
+			}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "workflow_dispatch"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "pull_request"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "schedule"}, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
+		t.Run("for a run that is not of a pull request the head and the base ref are empty and the number of a pull request is null, for a run that is not manual each input is null, and a null shows as an empty text", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "a${{ github.head_ref }}b${{ github.base_ref }}c${{ github.event.pull_request.number }}d${{ github.event.number }}e${{ inputs.environment }}f")
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: "abcdef"}, {Name: "abcdef"}}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "workflow_run"}, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
+		t.Run("for a run of a review of a pull request the head and the base ref are empty", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "a${{ github.head_ref }}b${{ github.base_ref }}c")
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: "abc"}, {Name: "abc"}}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "pull_request_review"}, "octo-org/shop", "4f1c2a9e"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "pull_request_review_comment"}, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+
+		t.Run("any other value is unknown, and gives a group with no name that names the value", func(t *testing.T) {
+			keys := []struct {
+				key   string
+				event string
+			}{
+				{"deploy-${{ github.ref }}", "push"},
+				{"${{ github.head_ref }}", "pull_request"},
+				{"${{ github.base_ref }}", "pull_request_target"},
+				{"${{ github.event.pull_request.number }}", "pull_request"},
+				{"${{ github.event.number }}", "pull_request_target"},
+				{"${{ github.event.pull_request.number }}", "pull_request_review"},
+				{"${{ github.event.number }}", "pull_request_review_comment"},
+				{"${{ inputs.environment }}", "workflow_dispatch"},
+				{"${{ inputs.environment }}", "workflow_call"},
+				{"${{ inputs }}", "push"},
+				{"${{ vars.REGION }}", "push"},
+				{"${{ secrets.TOKEN }}", "push"},
+				{"${{ github.event.head_commit.id }}", "push"},
+				{"${{ github.job }}", "push"},
+			}
+			var groups []*pipeline.ConcurrencyGroup
+			for _, k := range keys {
+				groups = append(groups, withConcurrencyKey(t, k.key).ConcurrencyGroupOf(pipeline.Run{Event: k.event}, "octo-org/shop", "4f1c2a9e"))
+			}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Unknown: "github.ref"},
+				{Unknown: "github.head_ref"},
+				{Unknown: "github.base_ref"},
+				{Unknown: "github.event.pull_request.number"},
+				{Unknown: "github.event.number"},
+				{Unknown: "github.event.pull_request.number"},
+				{Unknown: "github.event.number"},
+				{Unknown: "inputs.environment"},
+				{Unknown: "inputs.environment"},
+				{Unknown: "inputs"},
+				{Unknown: "vars.region"},
+				{Unknown: "secrets.token"},
+				{Unknown: "github.event.head_commit.id"},
+				{Unknown: "github.job"},
+			}, groups)
+		})
+
+		t.Run("the group names the first unknown value in the order of the key", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "${{ github.actor }}-${{ github.ref }}-${{ vars.REGION }}")
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Unknown: "github.ref"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push", Actor: "octocat"}, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("a file with no workflow-level key, a key with no group, and a key of a job alone give a run no group", func(t *testing.T) {
+			noKey := parse(t, `
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			noGroup := parse(t, `
+on: push
+concurrency:
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			jobKey := parse(t, `
+on: push
+jobs:
+  deploy:
+    concurrency: deploy-production
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
+			push := pipeline.Run{Event: "push"}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{nil, nil, nil}, []*pipeline.ConcurrencyGroup{
+				noKey.ConcurrencyGroupOf(push, "octo-org/shop", "4f1c2a9e"),
+				noGroup.ConcurrencyGroupOf(push, "octo-org/shop", "4f1c2a9e"),
+				jobKey.ConcurrencyGroupOf(push, "octo-org/shop", "4f1c2a9e"),
+			})
+		})
+	})
 }
 
 type match struct {
@@ -895,4 +1070,19 @@ func parse(t *testing.T, content string) workflow.Workflow {
 	parsed, err := workflow.Parse([]byte(content))
 	require.NoError(t, err)
 	return parsed
+}
+
+func withConcurrencyKey(t *testing.T, group string) workflow.Workflow {
+	t.Helper()
+	return parse(t, `
+on: push
+concurrency:
+  group: >-
+    `+group+`
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy
+`)
 }

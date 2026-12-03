@@ -113,28 +113,28 @@ the board does not know gives a group with no name, which names that value. This
 name one value; Task 2 brings the operators and the functions.
 
 **Acceptance Criteria:**
-- [ ] A key `concurrency: deploy-production`, and a key with `group: deploy-production`, give the group named
+- [x] A key `concurrency: deploy-production`, and a key with `group: deploy-production`, give the group named
   `deploy-production`.
-- [ ] Each `${{ … }}` of a key that names a known value takes that value, and the text around it stays:
+- [x] Each `${{ … }}` of a key that names a known value takes that value, and the text around it stays:
   `github.workflow` is the key `name` of the file, or the path of the file when it has no name, also for a run whose
   run name differs; `github.event_name` is the event of the run; `github.run_id` and `github.run_attempt` are its ID
   and its attempt; `github.actor` is the login of its actor; `github.repository` is the full name of the repository,
   and `github.repository_owner` its owner; `github.sha` is the head SHA for the events `push` and
   `workflow_dispatch`.
-- [ ] For a run of an event other than `pull_request` and `pull_request_target`, `github.head_ref` and
+- [x] For a run of an event other than `pull_request` and `pull_request_target`, `github.head_ref` and
   `github.base_ref` are empty, and `github.event.pull_request.number` and `github.event.number` are null. For a run
   of an event other than `workflow_dispatch` and `workflow_call`, each `inputs` value is null. A null value shows as an
   empty text.
-- [ ] Any other value is unknown: for example `github.ref`, `github.sha` of a `pull_request` run, `inputs.environment`
+- [x] Any other value is unknown: for example `github.ref`, `github.sha` of a `pull_request` run, `inputs.environment`
   of a manual run, `vars.REGION`, `secrets.TOKEN`, or `github.event.head_commit.id`. The group then has no name and
   names the first unknown value that the evaluation reaches.
-- [ ] A file with no workflow-level key `concurrency` gives no group, and so does a key with no `group`.
+- [x] A file with no workflow-level key `concurrency` gives no group, and so does a key with no `group`.
 
 **Affected Files/Modules:**
 - `internal/pipeline/concurrency_group.go` — new: the type `ConcurrencyGroup`
 - `internal/workflow/workflow.go` — read the key `name` and the workflow-level key `concurrency`; the method that
   gives the concurrency group of a run
-- `internal/workflow/expression.go` — new: the evaluation of the expressions of a key with the values that the board
+- `internal/workflow/values.go` — new: the evaluation of the expressions of a key with the values that the board
   knows of a run
 - `internal/workflow/workflow_test.go` — a group "concurrency group" in `TestWorkflow`
 
@@ -181,7 +181,7 @@ long.
   an expression that actionlint parses gives no name.
 
 **Affected Files/Modules:**
-- `internal/workflow/expression.go` — the operators, the functions, the literals and the bound
+- `internal/workflow/values.go` — the operators, the functions, the literals and the bound
 - `internal/workflow/workflow_test.go` — the group "concurrency group" of `TestWorkflow`
 
 **Patterns to Follow:**
