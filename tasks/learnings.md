@@ -1596,3 +1596,10 @@
 - Observed: task 2 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for
 - Learning: head-branches and error-annotations (another story) both moved internal/store/store.go from version 12 to 13 at the same time; a rebase or merge of the second takes the identical line with no conflict, so only the version tests and the versions sentence of docs/server.md can show the clash, and a board whose store one of them made at 13 is never rebuilt for the column of the other.
 - Apply when: A run of gh-pipeline changes const version of internal/store while another run of any story also does, or an orchestrator lands the second of two store changes; check const version against main before the land and take the next number
+
+## A new field of a run that a rule of the page reads needs one view test with the field set
+- Type: pattern
+- Recorded: 2026-12-03
+- Observed: task 3 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for
+- Learning: head-branches tested the head branch in the client, the store and internal/workflow, and no test followed it from the store through internal/view to the graph; the match-request step added the case 'a name from the head branch of the run' to TestCommitsView, which fails when the store drops head_branch or the values lose github.ref.
+- Apply when: Decomposing a deliverable of gh-pipeline that adds a field of a run or a job from GitHub for a rule that an existing page part shows, such as the name of a concurrency group, a holder or a replacement; plan one internal/view test case with the field set beside the unit tests of each layer
