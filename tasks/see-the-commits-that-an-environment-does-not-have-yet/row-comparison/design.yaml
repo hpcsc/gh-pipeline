@@ -19,7 +19,7 @@ types:
     owns:
       - the query values first and second name the two rows of a comparison by the names that the page shows for them
       - the address that the updates fetch keeps first and second
-    fields: [first, second]
+    fields: [firstRowName, secondRowName]
     methods: []
   - name: shownComparison
     package: internal/view
@@ -30,7 +30,7 @@ types:
       - SecondHas lists the commits that the second has and the first does not have, and is empty when there are none
       - Message says why the page shows no list for the two rows that the address names, and the lists are empty then
       - two live commits with no common ancestor give no commit either way, and neither commit holds the other
-    fields: [First, Second, Message, FirstHas, SecondHas]
+    fields: [FirstRowName, SecondRowName, Message, FirstHas, SecondHas]
     methods: []
   - name: environmentsView
     package: internal/view
