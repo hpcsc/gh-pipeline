@@ -1554,3 +1554,10 @@
 - Observed: task 5 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for-group-names
 - Learning: The box of a run and the box of one job cut the text in place of their status or run time at 21 columns (workflowNameColumns, jobNameColumns), and their time line has no room for more beside the link ↗. In group-names, "Waits for deploy-production" (27) showed as "Waits for deploy-pro…" with the whole text only in the title, the story's own example, and the audit raised it as medium runtime; "Replaced by a newer run" has 23.
 - Apply when: Planning or building a text that a box of the graph of internal/view shows in place of its status or run time, such as a wait, a replacement or a new state; count its columns, and write the cut form in the criterion and the docs when it passes 21
+
+## declarationMatching gives a job of a reusable workflow the declaration of its caller job
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: task 3 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for-group-names
+- Learning: Workflow.declarationMatching matches a job named "<caller> / <called>" to the declaration of its caller job, so a key of a job read through it gives a job of a reusable workflow the key of the caller. In group-names the audit raised that as medium runtime for concurrency, because a called job can wait for a key of the reusable workflow that the board does not read; the fix returns nothing when matched.calledName is set, and the caller job named alone keeps its key.
+- Apply when: Adding to internal/workflow a value that a job gets from a key of its YAML job, such as concurrency, timeout-minutes, runs-on or if, or planning one; decide what a job of a reusable workflow gets
