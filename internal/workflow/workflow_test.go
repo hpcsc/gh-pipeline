@@ -3,6 +3,7 @@
 package workflow_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -1013,6 +1014,191 @@ jobs:
 			parsed := withConcurrencyKey(t, "${{ github.actor }}-${{ github.ref }}-${{ vars.REGION }}")
 
 			require.Equal(t, &pipeline.ConcurrencyGroup{Unknown: "github.ref"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push", Actor: "octocat"}, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("the literals give a text in single quotes with two quotes for one quote, a number as GitHub writes it, true, false and null", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "${{ 'it''s' }}|${{ 42 }}|${{ 1.50 }}|${{ -2 }}|${{ 1e20 }}|${{ 0.00001 }}|${{ 1.23456789012345678 }}|${{ true }}|${{ false }}|${{ null }}|")
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "it's|42|1.5|-2|1E+20|1E-05|1.23456789012346|true|false||"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("or gives its first operand that is not false, an empty text, 0 or null, else its last, and and gives its first operand that is one of these, else its last", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "${{ false || '' || 0 || null || 'fallback' }}|${{ 'first' || 'second' }}|${{ 2 || 'other' }}|${{ false || 0 }}|${{ 'a' && 0 && 'c' }}|${{ 'a' && null }}|${{ 'a' && 'b' }}")
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "fallback|first|2|0|0||b"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("not gives the negation of its operand, and brackets group", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "${{ !'' }}|${{ !'a' }}|${{ !true && false }}|${{ !(true && false) }}|${{ (false || 'x') && 'y' }}")
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "true|false|false|true|y"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("the key of Python CI of PostHog gives its name for a scheduled run, and names the ref for a push run", func(t *testing.T) {
+			parsed := parse(t, `
+name: Python CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: '0 3 * * *'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'scheduled' || github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: pytest
+`)
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: "Python CI-scheduled"}, {Unknown: "github.ref"}}, []*pipeline.ConcurrencyGroup{
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "schedule"}, "PostHog/posthog", "e5807248"),
+				parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "PostHog/posthog", "e5807248"),
+			})
+		})
+
+		t.Run("equal and not equal compare two texts with no regard to case, and values of other types as numbers", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "${{ 'Deploy' == 'DEPLOY' }}|${{ 'deploy' != 'DEPLOY' }}|${{ 'deploy' == 'release' }}|${{ 'deploy' != 'release' }}|${{ '1.0' == 1 }}|${{ ' 2 ' == 2 }}|${{ '' == 0 }}|${{ null == 0 }}|${{ null == false }}|${{ true == 1 }}|${{ true == '1' }}|${{ false == 1 }}|${{ 'abc' == 0 }}|${{ 'abc' != 0 }}|${{ 1 != 1 }}|${{ 1 != 2 }}")
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "true|false|false|true|true|true|true|true|true|true|true|false|false|true|false|true"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("less and greater compare two texts with no regard to case, values of other types as numbers, and a text that is no number with nothing", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "${{ 'b' > 'A' }}|${{ 'B' < 'a' }}|${{ '10' < '9' }}|${{ '10' < 9 }}|${{ 1 < 1 }}|${{ 1 <= 1 }}|${{ 2 <= 1 }}|${{ 1 > 1 }}|${{ 1 >= 1 }}|${{ 1 >= 2 }}|${{ 'abc' < 1 }}|${{ 'abc' >= 1 }}|${{ 1 > 'abc' }}")
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "true|false|true|false|false|true|false|false|true|false|false|false|false"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("format puts each argument in its place, with two braces for one brace, and contains, startsWith and endsWith look for a text with no regard to case", func(t *testing.T) {
+			parsed := withConcurrencyKey(t, "${{ format('{1}-{0}-{1}', github.event_name, 'deploy') }}|${{ format('{{0}} {0}}}', 1.5) }}|${{ Format('{0}', null) }}|${{ contains('Deploy Production', 'PRODUCTION') }}|${{ contains('deploy', 'release') }}|${{ startsWith('refs/heads/main', 'REFS/') }}|${{ startswith('refs/heads/main', 'heads') }}|${{ endsWith('deploy.yml', '.YML') }}|${{ ENDSWITH('deploy.yml', 'deploy') }}|${{ contains(github.event_name, 'us') }}|${{ format('{10}{9}', 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) }}")
+
+			require.Equal(t, &pipeline.ConcurrencyGroup{Name: "deploy-push-deploy|{0} 1.5}||true|false|true|false|true|false|true|109"}, parsed.ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+		})
+
+		t.Run("any other function, a format with a brace that is not closed or a place with no argument, and a function with the wrong count of arguments give no name", func(t *testing.T) {
+			keys := []string{
+				"deploy-${{ fromJSON('{}') }}",
+				"deploy-${{ toJSON(github.ref) }}",
+				"deploy-${{ join(github.event.commits, ',') }}",
+				"deploy-${{ hashFiles('go.sum') }}",
+				"deploy-${{ format('{0') }}",
+				"deploy-${{ format('{0}}', 'a') }}",
+				"deploy-${{ format('{1}', 'a') }}",
+				"deploy-${{ format('{a}', 'a') }}",
+				"deploy-${{ format('{-1}', 'a') }}",
+				"deploy-${{ format('a}', 'a') }}",
+				"deploy-${{ format() }}",
+				"deploy-${{ contains('a') }}",
+				"deploy-${{ startsWith('a', 'b', 'c') }}",
+			}
+			var groups []*pipeline.ConcurrencyGroup
+			for _, key := range keys {
+				groups = append(groups, withConcurrencyKey(t, key).ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+			}
+
+			require.Equal(t, slices.Repeat([]*pipeline.ConcurrencyGroup{{}}, len(keys)), groups)
+		})
+
+		t.Run("an unknown value that the evaluation does not reach gives no unknown, and one that it reaches names the group", func(t *testing.T) {
+			keys := []string{
+				"${{ github.event.pull_request.number || github.run_id }}",
+				"${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'production' }}",
+				"${{ 'deploy' || github.ref }}",
+				"${{ github.event_name == 'push' && vars.REGION || 'eu' }}",
+				"${{ github.ref == 'refs/heads/main' }}",
+				"${{ 'main' != github.ref_name }}",
+				"${{ !vars.ENABLED }}",
+				"${{ format('{0}-{1}', 'deploy', github.ref) }}",
+				"${{ fromJSON(vars.ENVIRONMENTS) }}",
+			}
+			var groups []*pipeline.ConcurrencyGroup
+			for _, key := range keys {
+				groups = append(groups, withConcurrencyKey(t, key).ConcurrencyGroupOf(pipeline.Run{ID: 9120, Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+			}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Name: "9120"},
+				{Name: "production"},
+				{Name: "deploy"},
+				{Unknown: "vars.region"},
+				{Unknown: "github.ref"},
+				{Unknown: "github.ref_name"},
+				{Unknown: "vars.enabled"},
+				{Unknown: "github.ref"},
+				{},
+			}, groups)
+		})
+
+		t.Run("an index of a text names a property as a dot does, and a property of a value that is not a value of the run gives no name", func(t *testing.T) {
+			keys := []string{
+				"${{ github['EVENT_NAME'] }}-${{ github.event['pull_request'].number }}-${{ inputs[format('{0}', 'environment')] }}",
+				"${{ github[vars.KEY] }}",
+				"${{ github[vars.KEY].name }}",
+				"${{ github[vars.KEY]['name'] }}",
+				"${{ vars[github.ref] }}",
+				"deploy-${{ format('{0}', 'deploy').length }}",
+				"deploy-${{ format('{0}', 'deploy')['length'] }}",
+				"deploy-${{ github.event.commits.*.id }}",
+				"deploy-${{ github.event.commits.* }}",
+			}
+			var groups []*pipeline.ConcurrencyGroup
+			for _, key := range keys {
+				groups = append(groups, withConcurrencyKey(t, key).ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+			}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{
+				{Name: "push--"},
+				{Unknown: "vars.key"},
+				{Unknown: "vars.key"},
+				{Unknown: "vars.key"},
+				{Unknown: "github.ref"},
+				{},
+				{},
+				{},
+				{},
+			}, groups)
+		})
+
+		t.Run("a key longer than 1,000 bytes and an evaluation that makes a text longer than 1,000 bytes give no name, and a key or a text of 1,000 bytes gives a name", func(t *testing.T) {
+			hundred := strings.Repeat("a", 100)
+			tenPlaces := strings.Repeat("{0}", 10)
+			doubled := "'" + hundred + "'"
+			for range 10 {
+				doubled = "format('{0}{0}', " + doubled + ")"
+			}
+			keys := []string{
+				"${{ format('" + tenPlaces + "', '" + hundred + "') }}",
+				"${{ format('b" + tenPlaces + "', '" + hundred + "') }}",
+				"${{ contains(format('b" + tenPlaces + "', '" + hundred + "'), 'b') }}",
+				"b${{ format('" + tenPlaces + "', '" + hundred + "') }}",
+				"${{ format('" + tenPlaces + "', '" + hundred + "') }}b",
+				"${{ " + doubled + " }}",
+				strings.Repeat("${{ '' }}", 111) + "a",
+				strings.Repeat("${{ '' }}", 111) + "ab",
+			}
+			var groups []*pipeline.ConcurrencyGroup
+			for _, key := range keys {
+				groups = append(groups, withConcurrencyKey(t, key).ConcurrencyGroupOf(pipeline.Run{Event: "push"}, "octo-org/shop", "4f1c2a9e"))
+			}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{Name: strings.Repeat("a", 1000)}, {}, {}, {}, {}, {}, {Name: "a"}, {}}, groups)
+		})
+
+		t.Run("a key that is not an expression that actionlint parses gives no name", func(t *testing.T) {
+			keys := []string{
+				"deploy-${{ github.actor == }}",
+				"deploy-${{ 'deploy }}",
+				"deploy-${{ github.actor",
+				"deploy-${{ github.actor github.actor }}",
+			}
+			var groups []*pipeline.ConcurrencyGroup
+			for _, key := range keys {
+				groups = append(groups, withConcurrencyKey(t, key).ConcurrencyGroupOf(pipeline.Run{Event: "push", Actor: "octocat"}, "octo-org/shop", "4f1c2a9e"))
+			}
+
+			require.Equal(t, []*pipeline.ConcurrencyGroup{{}, {}, {}, {}}, groups)
 		})
 
 		t.Run("a file with no workflow-level key, a key with no group, and a key of a job alone give a run no group", func(t *testing.T) {

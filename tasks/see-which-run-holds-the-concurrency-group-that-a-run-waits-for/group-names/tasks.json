@@ -27,7 +27,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Evaluate the operators and the functions of a concurrency key",
       "language": "Go",
       "testable": true,

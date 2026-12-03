@@ -164,21 +164,21 @@ evaluation only when the evaluation reaches it. The evaluation stops at a bound,
 long.
 
 **Acceptance Criteria:**
-- [ ] The literals: a text in single quotes with `''` for one quote, a number, `true`, `false` and `null`.
-- [ ] `||` gives its first operand that is not false, `''`, `0` or `null`, else its last; `&&` gives its first operand
+- [x] The literals: a text in single quotes with `''` for one quote, a number, `true`, `false` and `null`.
+- [x] `||` gives its first operand that is not false, `''`, `0` or `null`, else its last; `&&` gives its first operand
   that is one of these, else its last; `!` gives the negation; `( )` groups. The key of Python CI of PostHog in the
   Codebase Context gives `Python CI-scheduled` for a run of the event `schedule`, and a group with no name that names
   `github.ref` for a push run.
-- [ ] `==`, `!=`, `<`, `<=`, `>` and `>=` compare as GitHub does: two texts with no regard to case, and values of
+- [x] `==`, `!=`, `<`, `<=`, `>` and `>=` compare as GitHub does: two texts with no regard to case, and values of
   other types as numbers.
-- [ ] The functions `format`, `contains`, `startsWith` and `endsWith`, with no regard to case in the last three. Any
+- [x] The functions `format`, `contains`, `startsWith` and `endsWith`, with no regard to case in the last three. Any
   other function gives no name.
-- [ ] An unknown value on the side of `||` or `&&` that the evaluation does not reach gives no unknown: with the
+- [x] An unknown value on the side of `||` or `&&` that the evaluation does not reach gives no unknown: with the
   event `push`, `${{ github.event.pull_request.number || github.run_id }}` gives the ID of the run, and a key
   `${{ github.event_name == 'workflow_dispatch' && inputs.environment || 'production' }}` gives `production`.
-- [ ] A number shows as GitHub writes it, `true` and `false` as `true` and `false`.
-- [ ] An evaluation that makes a text longer than 1,000 characters stops, and the group has no name. A key that is not
-  an expression that actionlint parses gives no name.
+- [x] A number shows as GitHub writes it, `true` and `false` as `true` and `false`.
+- [x] An evaluation that makes a text longer than 1,000 bytes stops, and the group has no name, and so does a key
+  longer than 1,000 bytes. A key that is not an expression that actionlint parses gives no name.
 
 **Affected Files/Modules:**
 - `internal/workflow/values.go` — the operators, the functions, the literals and the bound
