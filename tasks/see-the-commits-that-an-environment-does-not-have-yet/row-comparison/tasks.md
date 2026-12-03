@@ -206,16 +206,16 @@ of a page and the pages of other viewers that compare the same pair read nothing
 not hold, it reads the rate limit, and refuses the read when one half of the limit is used.
 
 **Acceptance Criteria:**
-- [ ] A second page of the same pair, also of another viewer, and each update that fetches it, read no compare from
+- [x] A second page of the same pair, also of another viewer, and each update that fetches it, read no compare from
   GitHub.
-- [ ] The reader keeps at most 100 pairs for the board; a new pair beyond them drops the pair that it kept first, and a
+- [x] The reader keeps at most 100 pairs for the board; a new pair beyond them drops the pair that it kept first, and a
   page of a dropped pair reads it again.
-- [ ] A read that fails is not kept: the next page of the pair reads it again.
-- [ ] Before a read that it does not hold, the reader reads the rate limit, which GitHub counts against no limit, and
+- [x] A read that fails is not kept: the next page of the pair reads it again.
+- [x] Before a read that it does not hold, the reader reads the rate limit, which GitHub counts against no limit, and
   when fewer than one half of the calls of the limit are left, the page shows the refusal with the time of the reset and
   the reader reads no compare; a GitHub Enterprise Server that answers the read of the rate limit with 404 reads the
   compare.
-- [ ] The reader holds no lock across a call to GitHub: a page of one pair whose read GitHub holds does not stop a page
+- [x] The reader holds no lock across a call to GitHub: a page of one pair whose read GitHub holds does not stop a page
   of another pair, and the tests pass under `-race` in `testing/synctest`.
 
 **Affected Files/Modules:**

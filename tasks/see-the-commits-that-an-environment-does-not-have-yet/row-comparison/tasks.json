@@ -59,7 +59,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Read each pair of live commits once, within one half of the rate limit",
       "language": "Go",
       "testable": true,
