@@ -1589,3 +1589,10 @@
 - Observed: task 2 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for
 - Learning: runJSON in setup_test.go and fake_github_test.go serves head_branch from RunOfCommit.Run.HeadBranch, and answerRuns takes a pipeline.Run with no RunOfCommit.Branch at all; the breakdown of head-branches said that a fixture gives a run its head branch through Branch, which was false for the runs of a commit. A poll fixture of a push run that sets Branch sets the same HeadBranch (onBranch in repository_poller_test.go), as GitHub gives one head_branch for both.
 - Apply when: Planning or writing a fixture of internal/server or internal/poll that gives a run a branch for the branch selector or a head branch for a concurrency key, or changing runJSON of either fake
+
+## Two runs that each take the next store version both write const version = N, and git merges that line with no conflict
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: task 2 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for
+- Learning: head-branches and error-annotations (another story) both moved internal/store/store.go from version 12 to 13 at the same time; a rebase or merge of the second takes the identical line with no conflict, so only the version tests and the versions sentence of docs/server.md can show the clash, and a board whose store one of them made at 13 is never rebuilt for the column of the other.
+- Apply when: A run of gh-pipeline changes const version of internal/store while another run of any story also does, or an orchestrator lands the second of two store changes; check const version against main before the land and take the next number
