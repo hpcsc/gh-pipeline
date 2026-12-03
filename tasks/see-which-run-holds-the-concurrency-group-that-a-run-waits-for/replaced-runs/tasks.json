@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the runs of a repository that GitHub created in a span of time",
       "language": "Go",
       "testable": true,
@@ -33,7 +33,9 @@
         "internal/pipeline/run.go:126-131",
         "internal/pipeline/run_test.go:149-205"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/pipeline/run.go",
         "internal/pipeline/run_test.go"
@@ -52,7 +54,9 @@
         "internal/view/commits_view.go:701-723",
         "internal/view/commits_view_test.go:4096-4206"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/view/concurrency_group.go",
         "internal/view/holder_finder.go",
@@ -74,7 +78,9 @@
         "docs/server.md:1606-1616",
         "docs/design.md:121-167"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

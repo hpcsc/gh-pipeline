@@ -31,7 +31,22 @@ const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NU
 
 const maxRunsThatCanHoldConcurrencyGroups = 100
 
+const maxRunsCreatedInSpan = 100
+
 const runsByStatus = `CREATE INDEX IF NOT EXISTS runs_by_status ON runs (repository_id, status)`
+
+const runsByCreation = `CREATE INDEX IF NOT EXISTS runs_by_creation ON runs (repository_id, created_at)`
+
+var indexesOfThisVersion = []string{runsByStatus, runsByCreation}
+
+const candidateRunColumns = `runs.head_sha, runs.id, runs.attempt, runs.run_name, runs.workflow_name, runs.workflow_path, runs.workflow_blob_sha, runs.event, runs.head_branch, runs.actor, runs.status, runs.conclusion, runs.url,
+	runs.created_at, runs.started_at, runs.ended_at, repositories.owner, repositories.name AS repository_name`
+
+const candidatesWithJobs = `SELECT candidates.head_sha, candidates.id, candidates.attempt, candidates.run_name, candidates.workflow_name, candidates.workflow_path, candidates.workflow_blob_sha, candidates.event, candidates.head_branch, candidates.actor, candidates.status, candidates.conclusion, candidates.url,
+		candidates.created_at, candidates.started_at, candidates.ended_at, candidates.owner, candidates.repository_name,
+		jobs.id, coalesce(jobs.name, ''), coalesce(jobs.status, ''), coalesce(jobs.conclusion, ''), coalesce(jobs.created_at, ''), coalesce(jobs.started_at, ''), coalesce(jobs.ended_at, ''),
+		coalesce(jobs.failed_step_number, 0), coalesce(jobs.failed_step_name, ''), coalesce(jobs.step_count, 0)
+	FROM candidates LEFT JOIN jobs ON jobs.run_id = candidates.id AND jobs.run_attempt = candidates.attempt`
 
 const trimmedDeployments = `SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2
 	AND id NOT IN (SELECT id FROM deployments WHERE repository_id = ?1 AND environment = ?2 ORDER BY id DESC LIMIT 100)
@@ -110,6 +125,7 @@ var schema = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS runs_of_commit ON runs (repository_id, head_sha)`,
 	runsByStatus,
+	runsByCreation,
 	`CREATE TABLE IF NOT EXISTS jobs (
 		id INTEGER PRIMARY KEY,
 		run_id INTEGER NOT NULL,
@@ -1125,21 +1141,74 @@ func (s *Store) RunsThatCanHoldConcurrencyGroups(ctx context.Context, repository
 
 func (s *Store) runsThatCanHoldConcurrencyGroups(ctx context.Context, repositoryID int64) ([]github.RunOfCommit, error) {
 	statuses, _ := json.Marshal(pipeline.StatusesThatHoldConcurrencyGroups())
-	rows, err := s.db.QueryContext(ctx,
+	return s.runsWithConcurrencyGroups(ctx, repositoryID,
 		`WITH candidates AS (
-				SELECT runs.head_sha, runs.id, runs.attempt, runs.run_name, runs.workflow_name, runs.workflow_path, runs.workflow_blob_sha, runs.event, runs.head_branch, runs.actor, runs.status, runs.conclusion, runs.url,
-					runs.created_at, runs.started_at, runs.ended_at, repositories.owner, repositories.name AS repository_name
+				SELECT `+candidateRunColumns+`
 				FROM runs JOIN repositories ON repositories.id = runs.repository_id
 				WHERE runs.repository_id = ? AND runs.status IN (SELECT value FROM json_each(?)) ORDER BY runs.created_at DESC, runs.id DESC LIMIT ?
 			)
-			SELECT candidates.head_sha, candidates.id, candidates.attempt, candidates.run_name, candidates.workflow_name, candidates.workflow_path, candidates.workflow_blob_sha, candidates.event, candidates.head_branch, candidates.actor, candidates.status, candidates.conclusion, candidates.url,
-				candidates.created_at, candidates.started_at, candidates.ended_at, candidates.owner, candidates.repository_name,
-				jobs.id, coalesce(jobs.name, ''), coalesce(jobs.status, ''), coalesce(jobs.conclusion, ''), coalesce(jobs.created_at, ''), coalesce(jobs.started_at, ''), coalesce(jobs.ended_at, ''),
-				coalesce(jobs.failed_step_number, 0), coalesce(jobs.failed_step_name, ''), coalesce(jobs.step_count, 0)
-			FROM candidates LEFT JOIN jobs ON jobs.run_id = candidates.id AND jobs.run_attempt = candidates.attempt
+			`+candidatesWithJobs+`
 			ORDER BY candidates.created_at DESC, candidates.id DESC, jobs.position`,
 		repositoryID, string(statuses), maxRunsThatCanHoldConcurrencyGroups,
 	)
+}
+
+func (s *Store) RunsCreatedIn(ctx context.Context, repositoryID int64, spans []Span) ([]github.RunOfCommit, error) {
+	runs, err := s.runsCreatedIn(ctx, repositoryID, spans)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the runs created in the spans of the repository %d: %w", repositoryID, err)
+	}
+	return runs, nil
+}
+
+func (s *Store) runsCreatedIn(ctx context.Context, repositoryID int64, spans []Span) ([]github.RunOfCommit, error) {
+	var rowIDs []int64
+	for _, span := range spans {
+		ofSpan, err := s.newestRowIDsCreatedIn(ctx, repositoryID, span)
+		if err != nil {
+			return nil, err
+		}
+		rowIDs = append(rowIDs, ofSpan...)
+	}
+	if len(rowIDs) == 0 {
+		return nil, nil
+	}
+	listed, _ := json.Marshal(rowIDs)
+	return s.runsWithConcurrencyGroups(ctx, repositoryID,
+		`WITH candidates AS (
+				SELECT `+candidateRunColumns+`
+				FROM runs JOIN repositories ON repositories.id = runs.repository_id
+				WHERE runs.rowid IN (SELECT value FROM json_each(?))
+			)
+			`+candidatesWithJobs+`
+			ORDER BY candidates.created_at, candidates.id, jobs.position`,
+		string(listed),
+	)
+}
+
+func (s *Store) newestRowIDsCreatedIn(ctx context.Context, repositoryID int64, span Span) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT rowid FROM runs WHERE repository_id = ? AND created_at BETWEEN ? AND ? ORDER BY created_at DESC, id DESC LIMIT ?`,
+		repositoryID, s.timeText(span.From), s.timeText(span.To), maxRunsCreatedInSpan,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var rowIDs []int64
+	for rows.Next() {
+		var rowID int64
+		if err := rows.Scan(&rowID); err != nil {
+			return nil, err
+		}
+		rowIDs = append(rowIDs, rowID)
+	}
+	return rowIDs, rows.Err()
+}
+
+func (s *Store) runsWithConcurrencyGroups(ctx context.Context, repositoryID int64, query string, args ...any) ([]github.RunOfCommit, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -2244,8 +2313,12 @@ func (s *Store) rebuildOlderTablesIn(ctx context.Context, conn *sql.Conn) error 
 		return fmt.Errorf("a newer server made its tables, of version %d, and this server knows the tables up to version %d", stored, version)
 	}
 	if stored == version {
-		_, err := conn.ExecContext(ctx, runsByStatus)
-		return err
+		for _, index := range indexesOfThisVersion {
+			if _, err := conn.ExecContext(ctx, index); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 
 	var statements []string
@@ -2260,6 +2333,11 @@ func (s *Store) rebuildOlderTablesIn(ctx context.Context, conn *sql.Conn) error 
 		}
 	}
 	return nil
+}
+
+type Span struct {
+	From time.Time
+	To   time.Time
 }
 
 type statement struct {

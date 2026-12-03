@@ -83,11 +83,11 @@ Story acceptance criterion that this change covers:
 with its head SHA, its head branch, its jobs and the concurrency groups of its workflow file. The read is bounded.
 
 **Acceptance Criteria:**
-- [ ] The read gives each run of the repository, on any commit and in any state, whose creation is at or after the
+- [x] The read gives each run of the repository, on any commit and in any state, whose creation is at or after the
   start of the span and at or before its end, oldest first by creation, and no run of another repository.
-- [ ] Each run has its head SHA, its head branch, its jobs, and the concurrency groups that the workflow file kept for
+- [x] Each run has its head SHA, its head branch, its jobs, and the concurrency groups that the workflow file kept for
   it gives the run and its jobs.
-- [ ] The read gives at most 100 runs, and a test holds 101 runs in the span.
+- [x] The read gives at most 100 runs, and a test holds 101 runs in the span.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the new read, after the read of the runs that can hold a concurrency group
