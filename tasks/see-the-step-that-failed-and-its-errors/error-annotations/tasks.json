@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the error annotations of a job from GitHub",
       "language": "Go",
       "testable": true,
@@ -63,7 +63,9 @@
         "internal/store/store_test.go:2381-2709",
         "internal/store/run_of_kept_job.go:1-10"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/pipeline/run.go",
         "internal/store/store.go",
@@ -87,7 +89,10 @@
         "internal/server/worker_test.go:3837-3870",
         "internal/server/setup_test.go:1218-1255"
       ],
-      "depends_on": [1, 3],
+      "depends_on": [
+        1,
+        3
+      ],
       "affected_files": [
         "internal/server/keeper.go",
         "internal/server/worker_test.go",
@@ -112,7 +117,10 @@
         "docs/design.md:254-282",
         "docs/design.md:409-449"
       ],
-      "depends_on": [2, 4],
+      "depends_on": [
+        2,
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

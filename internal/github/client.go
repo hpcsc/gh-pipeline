@@ -24,6 +24,10 @@ const (
 	maxReviewTimes       = 10
 
 	maxNewestCommitsBehind = 100
+
+	maxErrorAnnotations = 10
+	maxAnnotationText   = 1000
+	pathOfNoFile        = ".github"
 )
 
 var (
@@ -530,6 +534,45 @@ func (c *Client) Job(ctx context.Context, jobID int64) (job JobChange, found boo
 	}
 
 	return jobChange(read), true, nil
+}
+
+func (c *Client) ErrorAnnotations(ctx context.Context, jobID int64) (pipeline.JobAnnotations, error) {
+	var listed []struct {
+		Path      string `json:"path"`
+		StartLine int    `json:"start_line"`
+		Level     string `json:"annotation_level"`
+		Message   string `json:"message"`
+		BlobHRef  string `json:"blob_href"`
+	}
+	// GitHub gives the check run of a job the ID of the job
+	_, err := c.getIfChanged(ctx, fmt.Sprintf("repos/%v/%v/check-runs/%d/annotations?per_page=100", c.owner, c.name, jobID), "", &listed)
+	if err != nil {
+		return pipeline.JobAnnotations{}, err
+	}
+
+	read := pipeline.JobAnnotations{JobID: jobID}
+	for _, listedAnnotation := range listed {
+		if listedAnnotation.Level != "failure" {
+			continue
+		}
+		if len(read.Annotations) == maxErrorAnnotations {
+			read.More++
+			continue
+		}
+		annotation := pipeline.Annotation{Message: c.annotationText(listedAnnotation.Message)}
+		if listedAnnotation.Path != pathOfNoFile {
+			annotation.Path = c.annotationText(listedAnnotation.Path)
+			annotation.Line = listedAnnotation.StartLine
+			annotation.URL = fmt.Sprintf("%s#L%d", listedAnnotation.BlobHRef, listedAnnotation.StartLine)
+		}
+		read.Annotations = append(read.Annotations, annotation)
+	}
+	return read, nil
+}
+
+func (c *Client) annotationText(text string) string {
+	characters := []rune(text)
+	return string(characters[:min(len(characters), maxAnnotationText)])
 }
 
 func (c *Client) NewestRunsIfChanged(ctx context.Context, etag string) ([]RunOfCommit, string, error) {

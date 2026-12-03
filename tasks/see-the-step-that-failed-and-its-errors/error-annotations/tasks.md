@@ -99,18 +99,18 @@ names, and its address on GitHub, and the error annotations of one job, with the
 reads the annotations of the check run of a job and gives its error annotations.
 
 **Acceptance Criteria:**
-- [ ] The read costs one call: `GET /repos/{owner}/{repo}/check-runs/{job ID}/annotations?per_page=100`.
-- [ ] Only the annotations of the level `failure` count: an answer with annotations of the levels `notice`, `warning`
+- [x] The read costs one call: `GET /repos/{owner}/{repo}/check-runs/{job ID}/annotations?per_page=100`.
+- [x] Only the annotations of the level `failure` count: an answer with annotations of the levels `notice`, `warning`
   and `failure` gives only those of `failure`.
-- [ ] The read gives the first 10 error annotations in the order of GitHub, and the count of the other error
+- [x] The read gives the first 10 error annotations in the order of GitHub, and the count of the other error
   annotations of the answer: 13 error annotations give 10 and the count 3, and 4 give 4 and the count 0.
-- [ ] An annotation whose path is not `.github` names a file: it gives the path, the start line, and the address
+- [x] An annotation whose path is not `.github` names a file: it gives the path, the start line, and the address
   `blob_href` with `#L` and the start line, for example
   `https://github.com/golangci/golangci-lint/blob/bd81376ac3e56d3acba0f2f22b4bc70b1fddae97/pkg/golinters/depguard/depguard.go#L43`.
-- [ ] An annotation with the path `.github` names no file: it gives its message, and no path, no line and no address.
-- [ ] Each message and each path is cut to its first 1,000 characters, by character, not by byte.
-- [ ] An empty answer gives no annotation and the count 0.
-- [ ] A refusal gives the error that `explain` gives: a rate limit as a `RateLimitRefusal`, 401 as `ErrTokenRefused`,
+- [x] An annotation with the path `.github` names no file: it gives its message, and no path, no line and no address.
+- [x] Each message and each path is cut to its first 1,000 characters, by character, not by byte.
+- [x] An empty answer gives no annotation and the count 0.
+- [x] A refusal gives the error that `explain` gives: a rate limit as a `RateLimitRefusal`, 401 as `ErrTokenRefused`,
   403 as `ErrForbidden`, for example for an App with no Checks permission on a private repository, and 404 as
   `ErrNotFound`.
 

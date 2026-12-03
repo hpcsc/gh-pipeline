@@ -3297,6 +3297,192 @@ func TestClient(t *testing.T) {
 		})
 	})
 
+	t.Run("error annotations", func(t *testing.T) {
+		annotationsURL := "https://api.github.com/repos/octo-org/payments/check-runs/86201103/annotations?per_page=100"
+		withNoFile := func(level, message string) map[string]any {
+			return map[string]any{
+				"path": ".github", "blob_href": "https://github.com/octo-org/payments/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/.github",
+				"start_line": 371, "end_line": 371, "start_column": nil, "end_column": nil,
+				"annotation_level": level, "title": "", "message": message, "raw_details": "",
+			}
+		}
+		errorAnnotationsWith := func(t *testing.T, gitHub *fakeGitHub) (pipeline.JobAnnotations, *github.Client, error) {
+			client, err := github.NewClient(gitHub.httpClient(), "github.com", "octo-org", "payments")
+			require.NoError(t, err)
+			annotations, err := client.ErrorAnnotations(context.Background(), 86201103)
+			return annotations, client, err
+		}
+
+		t.Run("gives only the annotations of the level failure of the check run of the job, in the order of GitHub, at a cost of one call", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(annotationsURL, []map[string]any{
+				withNoFile("failure", "undefined: depguard (typecheck)"),
+				withNoFile("notice", "1 issue was found"),
+				withNoFile("failure", "Process completed with exit code 1."),
+				withNoFile("warning", "Node.js 16 actions are deprecated."),
+				withNoFile("failure", "missing return (typecheck)"),
+			}, nil)
+
+			annotations, client, err := errorAnnotationsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.JobAnnotations{
+				JobID: 86201103,
+				Annotations: []pipeline.Annotation{
+					{Message: "undefined: depguard (typecheck)"},
+					{Message: "Process completed with exit code 1."},
+					{Message: "missing return (typecheck)"},
+				},
+			}, annotations)
+			require.Equal(t, []string{annotationsURL}, gitHub.requests)
+			require.Equal(t, 1, client.CallsCountedSoFar())
+		})
+
+		t.Run("gives the first 10 error annotations in the order of GitHub and the count of the other error annotations of the answer", func(t *testing.T) {
+			for _, given := range []struct {
+				name     string
+				failures int
+				kept     int
+				more     int
+			}{
+				{name: "13 error annotations give 10 and the count 3", failures: 13, kept: 10, more: 3},
+				{name: "4 error annotations give 4 and the count 0", failures: 4, kept: 4, more: 0},
+			} {
+				t.Run(given.name, func(t *testing.T) {
+					listed := []map[string]any{withNoFile("notice", "1 issue was found")}
+					var kept []pipeline.Annotation
+					for n := 1; n <= given.failures; n++ {
+						listed = append(listed, withNoFile("failure", fmt.Sprintf("test %d failed", n)), withNoFile("warning", "Node.js 16 actions are deprecated."))
+						if n <= given.kept {
+							kept = append(kept, pipeline.Annotation{Message: fmt.Sprintf("test %d failed", n)})
+						}
+					}
+					gitHub := newFakeGitHub(t).answerJSON(annotationsURL, listed, nil)
+
+					annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+					require.NoError(t, err)
+					require.Equal(t, pipeline.JobAnnotations{JobID: 86201103, Annotations: kept, More: given.more}, annotations)
+				})
+			}
+		})
+
+		t.Run("an annotation whose path is not .github names a file, also a file under .github/: it gives the path, the start line, and its address on GitHub at the start line", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(annotationsURL, []map[string]any{
+				{
+					"path": "internal/invoices/retry.go", "blob_href": "https://github.com/octo-org/payments/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/internal/invoices/retry.go",
+					"start_line": 43, "end_line": 47, "start_column": 2, "end_column": 10,
+					"annotation_level": "failure", "title": "typecheck", "message": "undefined: backoff (typecheck)", "raw_details": "exit status 1",
+				},
+				{
+					"path": ".github/workflows/ci.yml", "blob_href": "https://github.com/octo-org/payments/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/.github/workflows/ci.yml",
+					"start_line": 12, "end_line": 12, "annotation_level": "failure", "message": "Unexpected value 'runs-on'",
+				},
+			}, nil)
+
+			annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.JobAnnotations{
+				JobID: 86201103,
+				Annotations: []pipeline.Annotation{{
+					Message: "undefined: backoff (typecheck)",
+					Path:    "internal/invoices/retry.go",
+					Line:    43,
+					URL:     "https://github.com/octo-org/payments/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/internal/invoices/retry.go#L43",
+				}, {
+					Message: "Unexpected value 'runs-on'",
+					Path:    ".github/workflows/ci.yml",
+					Line:    12,
+					URL:     "https://github.com/octo-org/payments/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/.github/workflows/ci.yml#L12",
+				}},
+			}, annotations)
+		})
+
+		t.Run("an annotation with the path .github names no file: it gives its message, and no path, no line and no address", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(annotationsURL, []map[string]any{withNoFile("failure", "Process completed with exit code 1.")}, nil)
+
+			annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.JobAnnotations{
+				JobID:       86201103,
+				Annotations: []pipeline.Annotation{{Message: "Process completed with exit code 1."}},
+			}, annotations)
+		})
+
+		t.Run("each message and each path is cut to its first 1,000 characters, by character and not by byte", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(annotationsURL, []map[string]any{{
+				"path": strings.Repeat("ü", 1000) + "/retry.go", "blob_href": "https://github.com/octo-org/payments/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/retry.go",
+				"start_line": 12, "end_line": 12, "annotation_level": "failure", "message": strings.Repeat("→", 1000) + " and the rest",
+			}}, nil)
+
+			annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.JobAnnotations{
+				JobID: 86201103,
+				Annotations: []pipeline.Annotation{{
+					Message: strings.Repeat("→", 1000),
+					Path:    strings.Repeat("ü", 1000),
+					Line:    12,
+					URL:     "https://github.com/octo-org/payments/blob/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d/retry.go#L12",
+				}},
+			}, annotations)
+		})
+
+		t.Run("an answer with no annotation gives no error annotation and the count 0", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answerJSON(annotationsURL, []map[string]any{}, nil)
+
+			annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+			require.NoError(t, err)
+			require.Equal(t, pipeline.JobAnnotations{JobID: 86201103}, annotations)
+		})
+
+		t.Run("a refusal for the rate limit gives a RateLimitRefusal until the time of the reset that GitHub gives", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(annotationsURL, http.StatusForbidden, "rate_limit.json", http.Header{
+				"X-Ratelimit-Limit":     {"5000"},
+				"X-Ratelimit-Remaining": {"0"},
+				"X-Ratelimit-Reset":     {"1795588200"},
+			})
+
+			annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+			require.Empty(t, annotations)
+			refusal, limited := errors.AsType[*github.RateLimitRefusal](err)
+			require.True(t, limited)
+			require.Equal(t, time.Unix(1795588200, 0), refusal.Until)
+		})
+
+		t.Run("a token that GitHub refuses gives ErrTokenRefused", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(annotationsURL, http.StatusUnauthorized, "bad_credentials.json", nil)
+
+			annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+			require.Empty(t, annotations)
+			require.ErrorIs(t, err, github.ErrTokenRefused)
+		})
+
+		t.Run("a 403 that is not a rate limit, as GitHub gives an App with no Checks permission on a private repository, gives ErrForbidden", func(t *testing.T) {
+			gitHub := newFakeGitHub(t)
+			gitHub.answers[annotationsURL] = answer{status: http.StatusForbidden, body: []byte(`{"message":"Resource not accessible by integration"}`)}
+
+			annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+			require.Empty(t, annotations)
+			require.ErrorIs(t, err, github.ErrForbidden)
+		})
+
+		t.Run("a check run that GitHub answers with 404 gives ErrNotFound", func(t *testing.T) {
+			gitHub := newFakeGitHub(t).answer(annotationsURL, http.StatusNotFound, "not_found.json", nil)
+
+			annotations, _, err := errorAnnotationsWith(t, gitHub)
+
+			require.Empty(t, annotations)
+			require.ErrorIs(t, err, github.ErrNotFound)
+		})
+	})
+
 	t.Run("refusals of the reads of the deployments", func(t *testing.T) {
 		reads := []struct {
 			name string
