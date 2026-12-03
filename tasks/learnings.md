@@ -1540,3 +1540,10 @@
 - Observed: task 2 — see-the-step-that-failed-and-its-errors/failed-steps
 - Learning: In failed-steps, two new poll tests copied the test 'a changed answer ... that holds only what the store holds ... keeps nothing and sends no update' and the test of the newer state of each job, with only the failed step and the count of steps added; the audit raised them as redundant tests (round 1, low, quality), because the poll has no branch on the new field and Store.JobAsKept is the only place that can drop it. Commit 4906126 had done it right for the creation time: it gave a job of the existing fixture the field and added the field to the test name. A by-hand break of JobAsKept still fails the folded test, as long as the fixture gives the field a value that is not zero.
 - Apply when: Decomposing or building a task of gh-pipeline that adds a field to pipeline.Job or pipeline.Run that store.Store keeps and internal/poll compares with Store.JobAsKept or ==, such as a time, a count or a step of a job; write in the breakdown which existing poll test takes the field, rather than 'tests in the group passes with answers that hold what the store holds'
+
+## In gh-pipeline, failed names the state failure only, and a set of failed and cancelled jobs names both
+- Type: convention
+- Recorded: 2026-12-03
+- Observed: task 2 — us-025-failed-step-details
+- Learning: pipeline.Failure, Job.FailedStep and Job.FailedBeforeFirstStep use failed for the state failure only, and the design of failed-step-details gave the word failed job that meaning. Its plan still named the list of the jobs that failed or that GitHub cancelled shownFailedJob and jobBoxDetails.FailedJobs, and the audit raised one word for two concepts; the code says shownFailedOrCancelledJob and FailedOrCancelledJobs. Unsuccessful is no fix: a skipped job is not a success either.
+- Apply when: Naming a type, a field, a template class, a test helper or a docs word of gh-pipeline for a set of jobs or runs that holds more than the state failure, such as the failed and cancelled jobs of the details of a box of jobs, or planning one in a design.yaml
