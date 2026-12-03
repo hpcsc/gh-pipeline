@@ -35,6 +35,7 @@ type Run struct {
 	EndedAt           time.Time
 	Jobs              []Job
 	Approvals         []Approval
+	JobAnnotations    []JobAnnotations
 	UpstreamWorkflows []string
 	Rule              Rule
 	Downstream        []Run

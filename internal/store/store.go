@@ -23,7 +23,9 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 13
+const version = 14
+
+const maxJobsWithAnnotations = 20
 
 const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NULL AND backfill_asked_at IS NULL`
 
@@ -43,7 +45,12 @@ const reviewSinceJobCreated = `EXISTS (SELECT 1 FROM approvals WHERE run_id = ru
 
 const approvalsToRead = `(` + waitingJob + `) != (` + pendingApproval + `)`
 
-var backfillTables = []string{"branch_commits", "branches", "newest_commits_behind", "deployments", "workflow_files", "pull_requests", "approvals", "jobs", "runs", "commits", "backfills"}
+const annotationsOfJobHeld = `EXISTS (SELECT 1 FROM job_annotations WHERE job_id = jobs.id)`
+
+const jobsWithAnnotationsOfAttempt = `(SELECT count(*) FROM job_annotations JOIN jobs AS annotated ON annotated.id = job_annotations.job_id
+	WHERE annotated.run_id = jobs.run_id AND annotated.run_attempt = jobs.run_attempt)`
+
+var backfillTables = []string{"branch_commits", "branches", "newest_commits_behind", "deployments", "workflow_files", "pull_requests", "approvals", "job_annotations", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -115,6 +122,11 @@ var schema = []string{
 		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
 	)`,
 	`CREATE INDEX IF NOT EXISTS jobs_of_run ON jobs (run_id, run_attempt)`,
+	`CREATE TABLE IF NOT EXISTS job_annotations (
+		job_id INTEGER PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+		annotations TEXT NOT NULL,
+		more INTEGER NOT NULL
+	)`,
 	`CREATE TABLE IF NOT EXISTS approvals (
 		run_id INTEGER NOT NULL,
 		run_attempt INTEGER NOT NULL,
@@ -701,14 +713,15 @@ func (s *Store) KeepJob(ctx context.Context, runID int64, runAttempt int, job pi
 func (s *Store) runOfKeptJob(ctx context.Context, conn *sql.Conn, job, held pipeline.Job, written bool) (RunOfKeptJob, error) {
 	var run RunOfKeptJob
 	repository := &run.Repository
-	var toRead, pending, reviewedSince bool
+	var toRead, pending, reviewedSince, annotationsHeld bool
+	var jobsWithAnnotations int
 	err := conn.QueryRowContext(ctx,
 		`SELECT repositories.id, repositories.installation_id, repositories.owner, repositories.name, runs.head_sha,
-				`+approvalsToRead+`, `+pendingApproval+`, `+reviewSinceJobCreated+`
+				`+approvalsToRead+`, `+pendingApproval+`, `+reviewSinceJobCreated+`, `+annotationsOfJobHeld+`, `+jobsWithAnnotationsOfAttempt+`
 			FROM jobs JOIN runs ON runs.id = jobs.run_id AND runs.attempt = jobs.run_attempt JOIN repositories ON repositories.id = runs.repository_id
 			WHERE jobs.id = ?`,
 		job.ID,
-	).Scan(&repository.ID, &repository.InstallationID, &repository.Owner, &repository.Name, &run.HeadSHA, &toRead, &pending, &reviewedSince)
+	).Scan(&repository.ID, &repository.InstallationID, &repository.Owner, &repository.Name, &run.HeadSHA, &toRead, &pending, &reviewedSince, &annotationsHeld, &jobsWithAnnotations)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RunOfKeptJob{}, nil
 	}
@@ -718,6 +731,7 @@ func (s *Store) runOfKeptJob(ctx context.Context, conn *sql.Conn, job, held pipe
 	run.Held = true
 	leftWaiting := held.WaitsForApproval() && !job.WaitsForApproval()
 	run.MustReadApprovals = written && (toRead || leftWaiting && (pending || !reviewedSince))
+	run.MustReadAnnotations = s.failedWithNoAnnotations(job, annotationsHeld) && jobsWithAnnotations < maxJobsWithAnnotations
 	return run, nil
 }
 
@@ -805,6 +819,67 @@ func (s *Store) MustReadApprovals(ctx context.Context, runID int64, runAttempt i
 		return false, fmt.Errorf("the server cannot read whether the run %d waits for its approvals to be read: %w", runID, err)
 	}
 	return toRead, nil
+}
+
+func (s *Store) KeepAnnotations(ctx context.Context, annotations pipeline.JobAnnotations) error {
+	held := []heldAnnotation{}
+	for _, annotation := range annotations.Annotations {
+		held = append(held, heldAnnotation(annotation))
+	}
+	heldText, _ := json.Marshal(held)
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO job_annotations (job_id, annotations, more) SELECT id, ?, ? FROM jobs
+			WHERE id = ? AND (`+annotationsOfJobHeld+` OR `+jobsWithAnnotationsOfAttempt+` < ?)
+			ON CONFLICT (job_id) DO UPDATE SET annotations = excluded.annotations, more = excluded.more`,
+		string(heldText), annotations.More, annotations.JobID, maxJobsWithAnnotations,
+	)
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the error annotations of the job %d: %w", annotations.JobID, err)
+	}
+	return nil
+}
+
+func (s *Store) AnnotationsToRead(ctx context.Context, runID int64, runAttempt int) ([]int64, error) {
+	toRead, err := s.annotationsToRead(ctx, runID, runAttempt)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the jobs of the run %d whose error annotations to read: %w", runID, err)
+	}
+	return toRead, nil
+}
+
+func (s *Store) annotationsToRead(ctx context.Context, runID int64, runAttempt int) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, status, conclusion, `+annotationsOfJobHeld+` FROM jobs WHERE run_id = ? AND run_attempt = ? ORDER BY position`,
+		runID, runAttempt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var toRead []int64
+	jobsWithAnnotations := 0
+	for rows.Next() {
+		var job pipeline.Job
+		var annotationsHeld bool
+		if err := rows.Scan(&job.ID, &job.Status, &job.Conclusion, &annotationsHeld); err != nil {
+			return nil, err
+		}
+		if annotationsHeld {
+			jobsWithAnnotations++
+		}
+		if s.failedWithNoAnnotations(job, annotationsHeld) {
+			toRead = append(toRead, job.ID)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return toRead[:min(len(toRead), maxJobsWithAnnotations-jobsWithAnnotations)], nil
+}
+
+func (s *Store) failedWithNoAnnotations(job pipeline.Job, annotationsHeld bool) bool {
+	return job.State() == pipeline.Failure && !annotationsHeld
 }
 
 func (s *Store) KeepOpenPullRequest(ctx context.Context, repositoryID int64, pullRequest pipeline.PullRequest, head pipeline.Commit, runs []pipeline.Run, files github.WorkflowFiles) error {
@@ -966,6 +1041,10 @@ func (s *Store) Runs(ctx context.Context, repositoryID int64, sha string) ([]pip
 		if err != nil {
 			return nil, fmt.Errorf("the server cannot read the runs of the commit %s: %w", sha, err)
 		}
+		runs[i].JobAnnotations, err = s.jobAnnotations(ctx, runs[i])
+		if err != nil {
+			return nil, fmt.Errorf("the server cannot read the runs of the commit %s: %w", sha, err)
+		}
 	}
 	return runs, nil
 }
@@ -1117,6 +1196,37 @@ func (s *Store) approvals(ctx context.Context, run pipeline.Run) ([]pipeline.App
 		approvals = append(approvals, approval)
 	}
 	return approvals, rows.Err()
+}
+
+func (s *Store) jobAnnotations(ctx context.Context, run pipeline.Run) ([]pipeline.JobAnnotations, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT job_annotations.job_id, job_annotations.annotations, job_annotations.more
+			FROM job_annotations JOIN jobs ON jobs.id = job_annotations.job_id
+			WHERE jobs.run_id = ? AND jobs.run_attempt = ? ORDER BY jobs.position`,
+		run.ID, run.Attempt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var jobAnnotations []pipeline.JobAnnotations
+	for rows.Next() {
+		var read pipeline.JobAnnotations
+		var heldText string
+		if err := rows.Scan(&read.JobID, &heldText, &read.More); err != nil {
+			return nil, err
+		}
+		var held []heldAnnotation
+		if err := json.Unmarshal([]byte(heldText), &held); err != nil {
+			return nil, err
+		}
+		for _, annotation := range held {
+			read.Annotations = append(read.Annotations, pipeline.Annotation(annotation))
+		}
+		jobAnnotations = append(jobAnnotations, read)
+	}
+	return jobAnnotations, rows.Err()
 }
 
 func (s *Store) WorkflowFiles(ctx context.Context, repositoryID int64, sha string) (github.WorkflowFiles, error) {

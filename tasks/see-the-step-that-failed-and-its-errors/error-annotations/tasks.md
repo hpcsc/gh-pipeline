@@ -179,28 +179,28 @@ keeper when to read the annotations of the job, and the store gives the failed j
 must read. The tables take the next version.
 
 **Acceptance Criteria:**
-- [ ] A keep of the error annotations of a job that the store holds keeps them, and the runs of the commit give them
+- [x] A keep of the error annotations of a job that the store holds keeps them, and the runs of the commit give them
   back with the run of the job: each annotation with its message, path, line and address, in the order of the keep,
   and the count of the others. The test keeps three annotations in an order that no sort of their messages, paths or
   lines gives.
-- [ ] A keep replaces the annotations that the store held for the job. A keep with no annotation keeps the read, so the
+- [x] A keep replaces the annotations that the store held for the job. A keep with no annotation keeps the read, so the
   job no longer waits for a read.
-- [ ] A keep for a job that the store does not hold keeps nothing, and the store checks the job in the same write.
-- [ ] The annotations go with their job: a newer attempt of a run removes them with the jobs of the earlier attempt, and
+- [x] A keep for a job that the store does not hold keeps nothing, and the store checks the job in the same write.
+- [x] The annotations go with their job: a newer attempt of a run removes them with the jobs of the earlier attempt, and
   a run that leaves the store takes them, at the deletion of old runs, with a commit that leaves, and with a repository
   that leaves.
-- [ ] The keep of a job tells to read its annotations when the keep wrote the job, the job is completed in the state
+- [x] The keep of a job tells to read its annotations when the keep wrote the job, the job is completed in the state
   failure, the store holds no annotations of it, and the attempt of its run holds the annotations of fewer than 20 jobs.
   So a repeat of a failed job whose read GitHub refused tells to read again.
-- [ ] The keep of a job tells no read for a job that succeeded, was skipped or cancelled, or has not completed, for a
+- [x] The keep of a job tells no read for a job that succeeded, was skipped or cancelled, or has not completed, for a
   job whose annotations the store holds, for a keep that the rank of the held state refuses, for the 21st failed job of
   an attempt, and for a job of a run that the store does not hold.
-- [ ] For an attempt of a run that it holds, the store gives the failed jobs whose annotations it does not hold, in the
+- [x] For an attempt of a run that it holds, the store gives the failed jobs whose annotations it does not hold, in the
   order of the jobs, at most as many as bring the jobs of the attempt with annotations to 20. An attempt that the store
   does not hold gives none.
-- [ ] `Store.KeepJob` and `Store.KeepRun` keep their signatures, so the callers in the tests of internal/server and
+- [x] `Store.KeepJob` and `Store.KeepRun` keep their signatures, so the callers in the tests of internal/server and
   internal/poll do not change.
-- [ ] The tables of the version after the one on main when this task starts are the first with the annotations: a store
+- [x] The tables of the version after the one on main when this task starts are the first with the annotations: a store
   of the version before drops and creates the tables of the backfill, the annotations with them, keeps its
   installations, repositories and deliveries, and every repository backfills again; a store of the new version keeps
   its annotations at open.
