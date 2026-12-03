@@ -1617,3 +1617,10 @@
 - Observed: task 4 — us-025-error-annotations
 - Learning: A retry of a delivery after an error of the store sees the run as held, so mustReadFromGitHub is false and a read gated on a new run or attempt never happens again: the plan of error-annotations gated the read of the annotations of failed jobs that way, against its own criterion that the annotations are kept when the store works again. The fix asks the store after each keep of a run what is left to read (AnnotationsToRead), as MustReadApprovals does. That has a cost to plan for: the first pass of the poll after a start keeps every run of the newest 100 and of the runs in progress, so it makes the read for each of them that the store says is left, at each start, and an App that GitHub refuses pays 1 call and 1 WARN line for each such run.
 - Apply when: Decomposing or building a read of GitHub that keeper.KeepRun of internal/server makes after the keep of a run, such as the annotations, the approvals or a check run of its jobs, or a criterion that a retry after a store error keeps what such a read gives; write the gate from the store and give the cost of the first pass of the poll in the docs task
+
+## A store keep of a JSON list names its held type in the planned design
+- Type: pattern
+- Recorded: 2026-12-03
+- Observed: task 3 — us-025-error-annotations
+- Learning: store.Store keeps a list in one TEXT column as JSON through a held type of its own with JSON tags, such as heldReviewer for the reviewers of an approval and heldAnnotation for the error annotations of a job, and converts it to the pipeline type with a struct conversion. The planned design of error-annotations named the table and the pipeline types but not heldAnnotation, so clerk finish refused task 3 on design-unplanned-type and the run paid a design check for a type that the precedent already called for.
+- Apply when: Planning a design.yaml or a task of gh-pipeline that adds a column of store.Store holding a list or an object as JSON, such as the annotations of a job, the reviewers of an approval or a list of steps; name the held type in the planned design
