@@ -1659,3 +1659,10 @@
 - Observed: task 3 — us-024-group-holders
 - Learning: The page of a commit answers /runs/<id> and /jobs/<id> only for a run of its pipeline at every depth, so a run of the events schedule, issue_comment, pull_request_review, pull_request_review_comment or dynamic, or a run downstream of one, has no details page. In group-holders, audit round 1 reproduced the 404 for a holder of a concurrency group read from the runs of the repository; the fix links a holder with pipeline.Run.HasOtherRunEvent to its run or job on GitHub, and a workflow_run run that such a run started still gets a 404 link, because telling it apart needs the runs of the commit of the holder.
 - Apply when: Planning or building a link of internal/view to the details of a run or a job that the page reads from other commits, such as the holder of a concurrency group, the newer run that replaced a run (replaced-runs), or any run from Store.RunsThatCanHoldConcurrencyGroups or a read of runs across commits; write the other runs on the SHA as a criterion
+
+## A value from the YAML key of a job is one value for all the jobs of a box of jobs
+- Type: pattern
+- Recorded: 2026-12-03
+- Observed: task 4 — us-024-group-holders
+- Learning: The jobs of one box share one YAML job, so a value that the board evaluates from its key, such as the concurrency group, is the same for each job: the evaluator knows no matrix value, so a key with matrix.* gives each job the same group with no name. In group-holders, task 4 planned the groups of a box as a list with each group once in the order of the jobs; clerk mutants showed that no input reaches the dedupe, and the details now show the group of the first waiting job.
+- Apply when: Decomposing or building the details of a box of jobs in internal/view for a value of the YAML key of its jobs, such as a concurrency group, a timeout or runs-on; plan one value for the box, unlike the approvals, whose environment can differ by matrix value
