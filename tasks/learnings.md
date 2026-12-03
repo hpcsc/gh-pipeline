@@ -1631,3 +1631,10 @@
 - Observed: task 2 — us-025-annotation-details
 - Learning: board.css gives .message the red box of the notes of the board (the token problem, the note of failed reads, the lost connection). annotation-details first wrapped the message of an error annotation in class="message": every view test passed, and only a screenshot showed red boxes over the paths. The code says annotation-message and path-and-line.
 - Apply when: Naming a CSS class of a template of internal/view for text from GitHub or a part of a page, such as a message, a path, a title or a comment; search board.css for the class before you use it, and look at the page in a browser
+
+## clerk design corrections does not show a rename of a field or a rename by an audit fix, so check the plan of a later deliverable against the code
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: us-025-annotation-details
+- Learning: The plan of annotation-details named shownFailedJob, jobBoxDetails.FailedJobs and pipeline.Annotation.Address. failed-step-details renamed the first two to shownFailedOrCancelledJob and FailedOrCancelledJobs in an audit fix, and error-annotations wrote the field as URL; clerk design corrections of error-annotations gave only its note heldAnnotation. Search the code for each type and field that the plan names before the bind, and correct the plan in its own commit.
+- Apply when: Adopting or binding a deliverable of gh-pipeline whose tasks.md or design.yaml names types, fields or line references of code that an earlier deliverable of the story added, at the decompose step
