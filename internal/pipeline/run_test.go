@@ -118,6 +118,24 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("waits for a concurrency group", func(t *testing.T) {
+		t.Run("a run with the status pending waits for its concurrency group", func(t *testing.T) {
+			run := pipeline.Run{Event: "push", Status: "pending", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "deploy-production"}}
+
+			require.True(t, run.WaitsForConcurrencyGroup())
+		})
+
+		t.Run("a run with another status does not wait for its concurrency group", func(t *testing.T) {
+			for _, status := range []string{"queued", "requested", "waiting", "in_progress", "completed"} {
+				t.Run(status, func(t *testing.T) {
+					run := pipeline.Run{Event: "push", Status: status, ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "deploy-production"}}
+
+					require.False(t, run.WaitsForConcurrencyGroup())
+				})
+			}
+		})
+	})
+
 	t.Run("upstream run not found", func(t *testing.T) {
 		t.Run("a workflow_run run with no rule has its upstream run not found", func(t *testing.T) {
 			run := pipeline.Run{Event: "workflow_run", Status: "completed", Conclusion: "success"}

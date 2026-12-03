@@ -328,7 +328,7 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 		return selectedCommit{}, false, err
 	}
 
-	p := pipeline.New(held.Commit, files.Give(runs, nil, deployments), nil)
+	p := pipeline.New(held.Commit, files.GiveConcurrencyGroups(files.Give(runs, nil, deployments), repository, sha), nil)
 	selected := selectedCommit{
 		SHA:                 held.SHA,
 		Subject:             held.Subject,
@@ -690,6 +690,7 @@ type shownRunBox struct {
 	CutName          string
 	State            shownState
 	RunTime          shownDuration
+	ConcurrencyWait  string
 	UpstreamNotFound bool
 	Address          string
 	DetailsAddress   string
@@ -713,6 +714,10 @@ func newShownRunBox(box layout.RunBox, selection selection, now time.Time) shown
 		DetailsAddress:   selection.runDetailsAddressOf(box.Run),
 		Selected:         selection.selects(box.Run),
 	}
+	if box.Run.WaitsForConcurrencyGroup() {
+		shown.ConcurrencyWait = concurrencyWaitOf(box.Run.ConcurrencyGroup)
+		shown.RunTime = shownDuration{Text: cut(shown.ConcurrencyWait, workflowNameColumns)}
+	}
 	for _, line := range box.Lines {
 		shown.Lines = append(shown.Lines, newShownLine(line, "from YAML"))
 	}
@@ -723,19 +728,20 @@ func newShownRunBox(box layout.RunBox, selection selection, now time.Time) shown
 }
 
 type shownJobBox struct {
-	X              int
-	Y              int
-	Width          int
-	Height         int
-	Name           string
-	CutName        string
-	KeyLine        string
-	CutKeyLine     string
-	State          shownState
-	RunTime        shownDuration
-	DetailsAddress string
-	Selected       bool
-	Icons          []shownIcon
+	X               int
+	Y               int
+	Width           int
+	Height          int
+	Name            string
+	CutName         string
+	KeyLine         string
+	CutKeyLine      string
+	State           shownState
+	RunTime         shownDuration
+	ConcurrencyWait string
+	DetailsAddress  string
+	Selected        bool
+	Icons           []shownIcon
 }
 
 func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, now time.Time) shownJobBox {
@@ -755,6 +761,10 @@ func newShownJobBox(box layout.JobBox, run pipeline.Run, selection selection, no
 		shown.CutKeyLine = cut(shown.KeyLine, oneJobKeyLineColumns)
 		shown.State = newShownJobState(job)
 		shown.RunTime = newShownJobRunTime(job, run, now)
+		if job.WaitsForConcurrencyGroup() {
+			shown.ConcurrencyWait = concurrencyWaitOf(job.ConcurrencyGroup)
+			shown.RunTime = shownDuration{Text: cut(shown.ConcurrencyWait, jobNameColumns)}
+		}
 		return shown
 	}
 
@@ -806,6 +816,13 @@ func keyLineOf(yamlJob *pipeline.YAMLJob) string {
 func needsShownOf(yamlJob *pipeline.YAMLJob) ([]string, int) {
 	shown := yamlJob.Needs[:min(len(yamlJob.Needs), mostNeedsShown)]
 	return shown, len(yamlJob.Needs) - len(shown)
+}
+
+func concurrencyWaitOf(group *pipeline.ConcurrencyGroup) string {
+	if group == nil || group.Name == "" {
+		return "Waits for a concurrency group"
+	}
+	return "Waits for " + group.Name
 }
 
 func labelOfRunLink(link *layout.RunLink) []string {

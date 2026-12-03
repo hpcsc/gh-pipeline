@@ -115,6 +115,10 @@ func (r Run) StartedByAnotherRun() bool {
 	return r.Event == "workflow_run"
 }
 
+func (r Run) WaitsForConcurrencyGroup() bool {
+	return r.Status == "pending"
+}
+
 func (r Run) upstreamRunIDInRunName() (int64, bool) {
 	match := upstreamRunInRunName.FindStringSubmatch(r.RunName)
 	if match == nil {

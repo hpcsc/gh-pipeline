@@ -278,18 +278,19 @@ has no group or its group has no name. The text is cut to fit the box, and the w
 box.
 
 **Acceptance Criteria:**
-- [ ] `pipeline.Run` and `pipeline.Job` say that they wait for their concurrency group when their status is
+- [x] `pipeline.Run` and `pipeline.Job` say that they wait for their concurrency group when their status is
   `pending`, and only then.
-- [ ] The box of a `pending` run whose workflow file gives the group `deploy-production` shows "Waits for
-  deploy-production" in place of "pending", with the icon of a queued run.
-- [ ] The box of one `pending` job whose YAML job gives a group shows "Waits for" and its name in the same way, and the
+- [x] The box of a `pending` run whose workflow file gives the group `deploy-production` shows "Waits for
+  deploy-production" in place of "pending", with the icon of a queued run: the box cuts it to "Waits for
+  deploy-pro…", and the title of the box gives the whole text.
+- [x] The box of one `pending` job whose YAML job gives a group shows "Waits for" and its name in the same way, and the
   box of a job that waits for approval still shows "Waits for approval".
-- [ ] A `pending` run or job with no group, or whose group has no name, shows "Waits for a concurrency group".
-- [ ] A text too long for its box is cut to fit, and the whole text shows in the title of the box with the name and
+- [x] A `pending` run or job with no group, or whose group has no name, shows "Waits for a concurrency group".
+- [x] A text too long for its box is cut to fit, and the whole text shows in the title of the box with the name and
   the word of the state.
-- [ ] The word of the state stays "queued", in the title of the box and in the label of the icon of a job in a box of
+- [x] The word of the state stays "queued", in the title of the box and in the label of the icon of a job in a box of
   more than one job. The timeline and the rows of the details show the status as before.
-- [ ] A name of a group from a workflow file shows as text, never as markup.
+- [x] A name of a group from a workflow file shows as text, never as markup.
 
 **Affected Files/Modules:**
 - `internal/pipeline/run.go` — the rule that a run waits for its concurrency group, after `StartedByAnotherRun`

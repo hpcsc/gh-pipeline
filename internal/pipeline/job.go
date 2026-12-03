@@ -52,6 +52,10 @@ func (j Job) Skipped() bool {
 	return j.Conclusion == "skipped"
 }
 
+func (j Job) WaitsForConcurrencyGroup() bool {
+	return j.Status == "pending"
+}
+
 func (j Job) WaitsForApproval() bool {
 	return j.Status == "waiting"
 }

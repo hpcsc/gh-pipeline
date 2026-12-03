@@ -2323,6 +2323,168 @@ func TestCommitsView(t *testing.T) {
 			require.Equal(t, []string{"deploy (1) · 1: waits for approval [queued]", "deploy (2) · 2: queued [queued]"}, icons)
 		})
 
+		t.Run("the box of a pending run shows Waits for and the name of its concurrency group in place of its status, cut to fit, or Waits for a concurrency group when its group has no name or it has none, and its title gives the whole text with the word of its state", func(t *testing.T) {
+			for _, box := range []struct {
+				name   string
+				status string
+				key    string
+				text   string
+				titles []string
+			}{
+				{
+					name:   "a name that fits",
+					status: "pending",
+					key:    "concurrency: deploy-${{ github.event_name }}\n",
+					text:   "[queued] Deploy Waits for deploy-push",
+					titles: []string{"Deploy: queued", "Waits for deploy-push", "Open Deploy on GitHub"},
+				},
+				{
+					name:   "a name from the repository and the commit",
+					status: "pending",
+					key:    "concurrency: ${{ github.repository }}@${{ github.sha }}\n",
+					text:   "[queued] Deploy Waits for octo-org/p…",
+					titles: []string{"Deploy: queued", "Waits for octo-org/payments@3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "Open Deploy on GitHub"},
+				},
+				{
+					name:   "a name too long for the box",
+					status: "pending",
+					key:    "concurrency:\n  group: deploy-production\n",
+					text:   "[queued] Deploy Waits for deploy-pro…",
+					titles: []string{"Deploy: queued", "Waits for deploy-production", "Open Deploy on GitHub"},
+				},
+				{
+					name:   "a group with no name",
+					status: "pending",
+					key:    "concurrency: deploy-${{ github.ref }}\n",
+					text:   "[queued] Deploy Waits for a concurre…",
+					titles: []string{"Deploy: queued", "Waits for a concurrency group", "Open Deploy on GitHub"},
+				},
+				{
+					name:   "no group",
+					status: "pending",
+					text:   "[queued] Deploy Waits for a concurre…",
+					titles: []string{"Deploy: queued", "Waits for a concurrency group", "Open Deploy on GitHub"},
+				},
+				{
+					name:   "a queued run with a group",
+					status: "queued",
+					key:    "concurrency: deploy-production\n",
+					text:   "[queued] Deploy queued",
+					titles: []string{"Deploy: queued", "Open Deploy on GitHub"},
+				},
+			} {
+				t.Run(box.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					deploy := runOf(30433701, "Deploy", "push", box.status, "")
+					deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+						".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\n" + box.key + "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+					}))
+
+					page := get(pages, "/repositories/octo-org/payments")
+
+					graph := graphOf(page.Body.String())
+					require.Equal(t, "Push 3f2a1c9 Retry payments "+box.text, visibleTextOf(graph))
+					require.Equal(t, append([]string{"The runs and jobs of this commit", "Push: 3f2a1c9 Retry payments"}, box.titles...), titlesOf(graph))
+				})
+			}
+		})
+
+		t.Run("the box of one pending job shows Waits for and the name of the concurrency group of its YAML job in place of its status, or Waits for a concurrency group, and a job that waits for approval still shows Waits for approval", func(t *testing.T) {
+			for _, box := range []struct {
+				name   string
+				status string
+				key    string
+				text   string
+				titles []string
+			}{
+				{
+					name:   "a name too long for the box",
+					status: "pending",
+					key:    "    concurrency: ${{ github.job }}-production\n",
+					text:   "[queued] deploy Waits for deploy-pro…",
+					titles: []string{"deploy: queued", "Waits for deploy-production", "jobs.deploy"},
+				},
+				{
+					name:   "a name that fits",
+					status: "pending",
+					key:    "    concurrency: production\n",
+					text:   "[queued] deploy Waits for production",
+					titles: []string{"deploy: queued", "Waits for production", "jobs.deploy"},
+				},
+				{
+					name:   "a group with no name",
+					status: "pending",
+					key:    "    concurrency: deploy-${{ matrix.region }}\n",
+					text:   "[queued] deploy Waits for a concurre…",
+					titles: []string{"deploy: queued", "Waits for a concurrency group", "jobs.deploy"},
+				},
+				{
+					name:   "no group",
+					status: "pending",
+					text:   "[queued] deploy Waits for a concurre…",
+					titles: []string{"deploy: queued", "Waits for a concurrency group", "jobs.deploy"},
+				},
+				{
+					name:   "a job that waits for approval",
+					status: "waiting",
+					key:    "    concurrency: production\n",
+					text:   "[queued] deploy Waits for approval",
+					titles: []string{"deploy: waits for approval", "jobs.deploy"},
+				},
+			} {
+				t.Run(box.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					deploy := runOf(30433701, "Deploy", "push", "in_progress", "")
+					deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt = ".github/workflows/deploy.yml", started, started
+					deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "deploy", Status: box.status, CreatedAt: started, StartedAt: started}}
+					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+						".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\nconcurrency: whole-workflow\njobs:\n  deploy:\n" + box.key + "    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+					}))
+
+					page := get(pages, "/repositories/octo-org/payments")
+
+					graph := graphOf(page.Body.String())
+					require.Equal(t, []string{box.text}, jobBoxTextsWithSwitchOff(graph))
+					require.Equal(t, box.titles, titlesOf(regexp.MustCompile(`(?s)<g class="job[ "].*?</g>`).FindString(graph)))
+				})
+			}
+		})
+
+		t.Run("a run and a job that wait for their concurrency group keep the word of the state queued in a box of more than one job, the timeline and the rows of the details show their status as before, and the name of a group shows as text, never as markup", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			ci := runOf(30433701, "CI", "push", "in_progress", "")
+			ci.WorkflowPath, ci.CreatedAt, ci.StartedAt = ".github/workflows/ci.yml", started, started
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "test (1)", Status: "pending", CreatedAt: started, StartedAt: started},
+				{ID: 86201102, Name: "test (2)", Status: "in_progress", CreatedAt: started, StartedAt: started},
+			}
+			deploy := runOf(30433702, "Deploy", "push", "pending", "")
+			deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started.Add(time.Minute)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci, deploy}, github.WorkflowFiles{
+				".github/workflows/ci.yml":     {BlobSHA: "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", Content: "name: CI\non: push\njobs:\n  test:\n    strategy:\n      matrix:\n        shard: [1, 2]\n    concurrency: test-${{ matrix.shard }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"},
+				".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\nconcurrency: <b>deploy</b>\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+			}))
+
+			page := get(pages, "/repositories/octo-org/payments").Body.String()
+			details := partOf(t, get(pages, "/repositories/octo-org/payments/commits/"+retry.SHA+"/jobs/86201101").Body.String(), "details")
+
+			graph := graphOf(page)
+			var icons []string
+			for _, icon := range regexp.MustCompile(`(?s)<g class="job-icon[^"]*".*?</g>`).FindAllString(graph, -1) {
+				icons = append(icons, textOf(icon))
+			}
+			require.Equal(t, []string{"test (1) · 1: queued [queued]", "test (2) · 2: in progress [in-progress]"}, icons)
+			require.Contains(t, rowTextsOf(timelineRowsOf(t, page)), "run: [queued] Deploy pending")
+			require.Contains(t, rowTextsOf(timelineRowsOf(t, page)), "job: [queued] test (1) pending")
+			require.Contains(t, jobRowsOf(details)[0], "pending")
+			require.Contains(t, titlesOf(graph), "Waits for <b>deploy</b>")
+			require.NotContains(t, graph, "<b>")
+		})
+
 		t.Run("each box of a run links to its details and its link ↗ to the address of its run on GitHub, each box of one job links to its details, and the other runs on the SHA get no box", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := pagesOfPayments(t, dataFolder)

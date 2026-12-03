@@ -128,6 +128,20 @@ func TestJob(t *testing.T) {
 		})
 	})
 
+	t.Run("waits for a concurrency group", func(t *testing.T) {
+		t.Run("a job with the status pending waits for its concurrency group", func(t *testing.T) {
+			require.True(t, pipeline.Job{Name: "deploy", Status: "pending", ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "deploy-production"}}.WaitsForConcurrencyGroup())
+		})
+
+		t.Run("a job with another status does not wait for its concurrency group", func(t *testing.T) {
+			for _, status := range []string{"queued", "requested", "waiting", "in_progress", "completed"} {
+				t.Run(status, func(t *testing.T) {
+					require.False(t, pipeline.Job{Name: "deploy", Status: status, ConcurrencyGroup: &pipeline.ConcurrencyGroup{Name: "deploy-production"}}.WaitsForConcurrencyGroup())
+				})
+			}
+		})
+	})
+
 	t.Run("waits for approval", func(t *testing.T) {
 		t.Run("a job with the status waiting waits for approval", func(t *testing.T) {
 			require.True(t, pipeline.Job{Name: "deploy", Status: "waiting", Environment: "production"}.WaitsForApproval())
