@@ -1561,3 +1561,10 @@
 - Observed: task 3 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for-group-names
 - Learning: Workflow.declarationMatching matches a job named "<caller> / <called>" to the declaration of its caller job, so a key of a job read through it gives a job of a reusable workflow the key of the caller. In group-names the audit raised that as medium runtime for concurrency, because a called job can wait for a key of the reusable workflow that the board does not read; the fix returns nothing when matched.calledName is set, and the caller job named alone keeps its key.
 - Apply when: Adding to internal/workflow a value that a job gets from a key of its YAML job, such as concurrency, timeout-minutes, runs-on or if, or planning one; decide what a job of a reusable workflow gets
+
+## A test that a concurrency key gives no name puts text around its expression
+- Type: pattern
+- Recorded: 2026-12-03
+- Observed: task 2 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for-group-names
+- Learning: values.groupOf gives a group with an empty name and a group with no name as the same pipeline.ConcurrencyGroup{}, so a mutant that turns a failed evaluation into null or an empty text passes a test whose key is the expression alone. In group-names twelve such rows lived until each key of the no-name tests got the text deploy- around its expression, and a key of 1,001 bytes of empty expressions needed a letter after them.
+- Apply when: Writing a test of internal/workflow/values.go, or of another evaluator of gh-pipeline where a failed evaluation and an empty result compare equal, such as a new function, a value of a run or a bound
