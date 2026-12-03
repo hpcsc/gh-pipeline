@@ -253,10 +253,10 @@ Task 3 makes the data of a wait.
 how the board finds the run that holds a group.
 
 **Acceptance Criteria:**
-- [ ] "The Details of a Run or a Job" of `docs/server.md` tells what the details of a run and of a box of jobs show
+- [x] "The Details of a Run or a Job" of `docs/server.md` tells what the details of a run and of a box of jobs show
   for a wait for a concurrency group, the link, and each text of what the board cannot find.
-- [ ] "The Graph" of `docs/server.md` tells that the box names the group only when the board finds its holder.
-- [ ] A new section "The Run That Holds a Concurrency Group" under "How gh-pipeline Finds Each Link" of
+- [x] "The Graph" of `docs/server.md` tells that the box names the group only when the board finds its holder.
+- [x] A new section "The Run That Holds a Concurrency Group" under "How gh-pipeline Finds Each Link" of
   `docs/design.md`, after "The Concurrency Group of a Run or a Job", tells the rule of the holder, why it is the
   board's own, the bound of 100 runs, and that a run on a commit that the store does not hold is not found.
 

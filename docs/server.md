@@ -1438,15 +1438,19 @@ The graph shows:
   the icon of a queued job, and the word of its state is "waits for approval" in the title of its box or its icon.
   GitHub gives this status to a job that waits for any protection rule of its environment, also a wait timer or a rule
   of a GitHub App, so such a job shows "Waits for approval" too. A job that waits for a runner shows "queued".
-- A run or a job with the status `pending` waits for its concurrency group: GitHub runs one run or one job of a group
-  at a time, and the others wait. The box of such a run, or of one such job, shows "Waits for" and the name of the
-  group in place of its status, for example "Waits for deploy-production", with the icon of a queued run. It shows
-  "Waits for a concurrency group" when the workflow file gives it no group, or when the board finds no name for the
-  group. The board finds the name with the rule of
-  [The Concurrency Group of a Run or a Job](design.md#the-concurrency-group-of-a-run-or-a-job). The text is cut at 21
-  columns, so the box shows "Waits for deploy-pro…" for that group, and the title of the box gives the whole text on a
-  line after the name and the word of the state, which stays "queued". The title of the icon of such a job in a box of
-  more than one job gives the word "queued", and the timeline and the rows of the details show the status `pending`.
+- A run or a job with the status `pending` waits for its concurrency group: GitHub runs one run or one job of a group at
+  a time, and the others wait. The box of such a run, or of one such job, shows "Waits for" and the name of the group in
+  place of its status, for example "Waits for deploy-production", with the icon of a queued run, when the board finds
+  the run or the job that holds the group. It shows "Waits for a concurrency group" when the workflow file gives it no
+  group, when the board finds no name for the group, or when the board finds no run or job that holds it. The board
+  finds the name with the rule of
+  [The Concurrency Group of a Run or a Job](design.md#the-concurrency-group-of-a-run-or-a-job), and the holder with the
+  rule of [The Run That Holds a Concurrency Group](design.md#the-run-that-holds-a-concurrency-group). The details of
+  the run or of the box of the job tell which, as [The Details of a Run or a Job](#the-details-of-a-run-or-a-job)
+  tells. The text is cut at 21 columns, so the box shows "Waits for deploy-pro…" for that group, and the title of the
+  box gives the whole text on a line after the name and the word of the state, which stays "queued". The title of the
+  icon of such a job in a box of more than one job gives the word "queued", and the timeline and the rows of the
+  details show the status `pending`.
 - A job that ended with no approval shows the word of its state, for example "cancelled", in place of a run time. Such
   a job completed in its wait for approval: it is not skipped, its start is not after its creation, and the approval of
   its environment has a rejected review or no review, as [The Details of a Run or a Job](#the-details-of-a-run-or-a-job)
@@ -1654,6 +1658,32 @@ GitHub" to the run. Then they tell why the run started:
 - For any other run, its event, for example `push` or `workflow_dispatch`, and the login of the person who started it.
   A `workflow_run` run with no upstream run on the commit also shows the mark `upstream run not found`.
 
+Under why it started, the details of a run that waits for its concurrency group show "Waits for the concurrency group",
+the name of the group and the run that holds it: "Held by", the name of the workflow of the holder and "run" with its
+ID, as a link to the details of that run on the page of its commit, with the `branch` of the address of the page. Then
+the icon and the word of its state, "commit" with the short SHA of its commit, and "head branch" with its head branch
+when GitHub gives one. The holder can be on another commit or another branch, and a holder on the same commit links to
+the same page. When a job holds the group, the text is "Held by the job", the name of the job, "of" and the run, the
+state is the state of the job, and the link goes to the details of the box of the job. A holder whose event puts it
+among the other runs on its SHA, for example a run of the event `schedule`, links to its run on GitHub, or to its job on
+GitHub when a job holds the group, because the board shows no details of such a run. The board finds the holder with the
+rule of [The Run That Holds a Concurrency Group](design.md#the-run-that-holds-a-concurrency-group). When it finds none,
+the details say what it cannot find, with no link:
+
+- "The board does not know the value `<value>` in the concurrency key, so it cannot name the group.", for a key whose
+  evaluation reaches a value that the board does not know, for example `vars.region`.
+- "The board cannot name the group from the concurrency key.", for a key that gives no name for another reason, for
+  example a key that gives an empty text.
+- "The board holds no workflow file of this run that it can read.", for a run whose workflow file the store does not
+  hold, or whose file is not YAML.
+- "The board finds no concurrency key in the workflow file of this run.", for a file with no workflow-level key.
+- The name of the group and "The board finds no run that holds the group.", for a group that no run or job holds.
+
+The page reads the runs that can hold a group from the store once, and only when the selected commit has a run or a
+job that waits for its concurrency group. It reads nothing from GitHub for them. A holder that completes leaves the
+details at the next update of the repository, as [Updates With No Reload](#updates-with-no-reload) tells. The details
+of a run with no wait show no concurrency group.
+
 The details of a box of jobs show the icon of the state of its job when the box holds one job, and the name of the box.
 Then they show:
 
@@ -1662,6 +1692,13 @@ Then they show:
 - The `needs` of its YAML job: each key that it needs, in the order of the YAML job, at most 10 of them and then `and N
   more`, or "none" when it needs no job. This is the bound of the key line of the box, as [The Graph](#the-graph) tells.
   A box with no YAML key shows no `needs`.
+- For a box with a job that waits for its concurrency group, "Waits for the concurrency group" with the group of the
+  first such job of the box and its holder, or what the board cannot find, as the details of a run show them. The jobs
+  of one box share one YAML job and so one key, so two jobs of the box that wait for one group show it once. A job shows
+  "The board holds no workflow file of the run that it can read." when the board cannot read the workflow file of its
+  run, and "The board knows no concurrency group of the job from the workflow file of the run." when its YAML job names
+  no key, when its name matches no YAML job, or when it is a job of a called workflow, whose key the board does not
+  read. A box with no job that waits shows no concurrency group.
 - A row for each job of the box, in the order of the run, with the icon of its state, its name as a link to the job on
   GitHub, its matrix values and its environment. A job with no matrix values, or no environment, shows "–" there. The
   environment comes from the workflow file of the run, or from the deployment of the job when the file names none, as

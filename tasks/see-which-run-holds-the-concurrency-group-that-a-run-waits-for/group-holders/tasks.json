@@ -92,7 +92,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md and docs/design.md how the board finds the run that holds a concurrency group",
       "language": "Markdown",
       "testable": false,

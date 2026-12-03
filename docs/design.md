@@ -80,6 +80,7 @@ GitHub records some links. gh-pipeline derives the others from the workflow YAML
 | Job to reusable workflow | `uses` in the workflow file. The run lists each reusable workflow in `referenced_workflows`, with its SHA. | From YAML |
 | Job to environment | `environment` in the workflow file. See [the environment of a reusable workflow](#the-environment-of-a-reusable-workflow). | From YAML |
 | Run or job to concurrency group | `concurrency` in the workflow file, with the values of the run. See [the concurrency group of a run or a job](#the-concurrency-group-of-a-run-or-a-job). | From YAML |
+| Waiting run or job to the run or job that holds its group | The newest run or job of the repository, on any commit, whose group has the same name and whose status is `in_progress`, `queued` or `waiting`. See [the run that holds a concurrency group](#the-run-that-holds-a-concurrency-group). | Derived |
 | Run to run | The run that the text `after run <id>` in the run name of the run names, else the rule in [the upstream run](#the-upstream-run). | Exact, else derived |
 | Push to commits | The `push` webhook lists the commits of the push. Only the newest commit gets runs. | Recorded |
 | Deployment to job | The `log_url` of the newest status of the deployment, or its `target_url` when the `log_url` is empty, names the deploy job by the path `/<owner>/<name>/actions/runs/<run ID>/job/<job ID>`. | Recorded |
@@ -256,6 +257,40 @@ The evaluation follows the expressions of GitHub:
 Any writer of a repository controls its workflow files, and the board evaluates the keys at each read of a page. So a
 key longer than 1,000 bytes gives no name, and an evaluation that makes a text longer than 1,000 bytes stops, and the
 group has no name. A key that actionlint cannot parse, and a key that gives an empty text, give no name either.
+
+### The Run That Holds a Concurrency Group
+
+GitHub records no run that holds a concurrency group. A run or a job that waits has the status `pending`, and no field
+of a run or a job in the REST API or in the GraphQL API names the run or the job that it waits for. The docs of GitHub
+say that one run or one job of a group runs at a time, and that a group name has no regard to case. So the board finds
+the holder with a rule of its own, in `pipeline`:
+
+1. The candidates are the runs of the repository that the store holds, on any commit and any branch, with the status
+   `in_progress`, `queued` or `waiting`: the runs that passed their wait. The store gives the 100 newest of them by
+   creation, each with its jobs and with the groups that the workflow file kept for the run gives the run and its jobs,
+   with the values of the run on its own commit.
+2. A candidate run holds the group of a wait when its workflow-level group has the same name, with no regard to case.
+   A job of a candidate holds it when its own group has that name and its status is `in_progress`, `queued` or
+   `waiting`. The docs of GitHub do not say that a workflow-level group and a job-level group of the same name are one
+   group; the rule takes them as one, so a run can hold the group of a job, and a job the group of a run.
+3. A waiting run never holds its own group, and no job of it does. A waiting job never holds its own group, and its run
+   does not hold it through its workflow-level group, but another job of its run can.
+4. Of more than one run or job that holds the group, the holder is the one that GitHub created last: the creation time
+   of the job for a job, and of the run for a run, then the higher ID.
+5. A group with no name, and a run or a job with no group, have no holder. A job of a reusable workflow has no group,
+   as the section above tells, so it holds none.
+
+The board reads the candidates from its store, once for each read of the page of a commit, and only when the selected
+commit has a run or a job that waits. It reads nothing new from GitHub. So a run that holds the group on a commit that
+the store does not hold, for example on a branch that the board does not keep, is not found, and neither is a run
+beyond the 100 newest runs of the repository that passed their wait. The wait then shows "Waits for a concurrency
+group". A run or a job that GitHub cancelled in its wait shows its state, with no link to another run. `gh pipeline`
+shows no holder.
+
+The board shows no details of the other runs on a SHA, so a holder whose event puts it among them, for example a
+`schedule` run, links to its run on GitHub, or to its job on GitHub when a job holds the group. A `workflow_run` run
+that such a run started is among the other runs too, but the board reads no other run of the commit of a holder, so it
+links such a run, or a job of it, to its details, and the page of its commit answers that address with 404.
 
 ### Runs That Have the SHA but Do Not Belong to the Pipeline
 
