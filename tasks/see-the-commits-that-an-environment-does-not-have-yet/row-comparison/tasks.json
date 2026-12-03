@@ -38,7 +38,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "List the commits that the second row has and the first lacks under their own heading",
       "language": "Go",
       "testable": true,

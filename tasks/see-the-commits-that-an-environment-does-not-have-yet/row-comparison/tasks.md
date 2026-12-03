@@ -167,17 +167,17 @@ the page lists them too, under a heading of their own, from the compare the othe
 board cannot compare says why, and reads nothing from GitHub when it can tell that with no read.
 
 **Acceptance Criteria:**
-- [ ] When the second live commit has commits that the first does not have, the page lists them under a heading that
+- [x] When the second live commit has commits that the first does not have, the page lists them under a heading that
   names the second and the first row, as the first list shows commits, with a link to `compare/{first}...{second}` on
   the host of GitHub of the pages for more than 100 commits; when it has none, the page shows no such heading.
-- [ ] Two live commits that diverged show both lists.
-- [ ] An address that names one row twice asks the viewer to choose two rows, and reads nothing from GitHub.
-- [ ] Two rows that run the same live commit say so, and read nothing from GitHub.
-- [ ] An address that names a row with no live commit, or no row of the page, names that row and says that it has no
+- [x] Two live commits that diverged show both lists.
+- [x] An address that names one row twice asks the viewer to choose two rows, and reads nothing from GitHub.
+- [x] Two rows that run the same live commit say so, and read nothing from GitHub.
+- [x] An address that names a row with no live commit, or no row of the page, names that row and says that it has no
   live commit, and reads nothing from GitHub.
-- [ ] Two live commits with no common ancestor, for which both reads give no commit and neither commit holds the
+- [x] Two live commits with no common ancestor, for which both reads give no commit and neither commit holds the
   other, say that GitHub finds no common ancestor of the two live commits.
-- [ ] A refusal for the rate limit names the time when the board reads from GitHub again.
+- [x] A refusal for the rate limit names the time when the board reads from GitHub again.
 
 **Affected Files/Modules:**
 - `internal/view/environments_view.go` — the second list and the messages of the comparison

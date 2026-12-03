@@ -3,6 +3,7 @@ package view
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/store"
+	"golang.org/x/sync/errgroup"
 )
 
 //go:embed templates/environments.html
@@ -38,22 +40,25 @@ func newEnvironmentsView(config Config, assets *assets, commitsView *commitsView
 
 func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	data := struct {
-		Viewer              ViewerHeader
-		ReadProblem         *shownReadProblem
-		Scripts             []string
-		Tab                 string
-		FullName            string
-		CommitsAddress      string
-		EnvironmentsAddress string
-		FollowPath          string
-		ShownPath           string
-		Message             string
-		Environments        []environmentRow
-		CommitsBehind       *shownCommitsBehind
-		LiveRowNames        []string
-		FirstRowName        string
-		SecondRowName       string
-		Comparison          *shownComparison
+		Viewer                  ViewerHeader
+		ReadProblem             *shownReadProblem
+		Scripts                 []string
+		Tab                     string
+		FullName                string
+		CommitsAddress          string
+		EnvironmentsAddress     string
+		AddressWithNoList       string
+		AddressWithNoComparison string
+		ListedRowName           string
+		FollowPath              string
+		ShownPath               string
+		Message                 string
+		Environments            []environmentRow
+		CommitsBehind           *shownCommitsBehind
+		LiveRowNames            []string
+		FirstRowName            string
+		SecondRowName           string
+		Comparison              *shownComparison
 	}{
 		Viewer:      v.viewers.HeaderOf(r),
 		ReadProblem: newShownReadProblem(v.config.ReadProblem),
@@ -79,8 +84,10 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	}
 	data.FullName = repository.FullName()
 	data.CommitsAddress = v.commitsView.addressOf(repository)
-	chosen := chosenRowsOf(v.commitsView.addressOf(repository, "environments"), r.URL.Query())
-	data.EnvironmentsAddress = chosen.addressWithNoList()
+	pageAddress := v.commitsView.addressOf(repository, "environments")
+	chosen := chosenRowsOf(pageAddress, r.URL.Query())
+	data.EnvironmentsAddress = pageAddress
+	data.AddressWithNoList, data.AddressWithNoComparison, data.ListedRowName = chosen.addressWithNoList(), chosen.addressWithNoComparison(), chosen.listedRowName
 
 	deployments, err := v.store.Deployments(r.Context(), repository.ID)
 	environments := pipeline.Environments(deployments)
@@ -103,6 +110,9 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	}
 	comparison, err := v.comparisonOf(r.Context(), repository, environments, chosen)
 	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
 		v.config.Log.Error("the board cannot read the commits of a comparison", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the commits of this comparison from its store."
 		v.render(w, http.StatusInternalServerError, data)
@@ -191,17 +201,45 @@ func (v *environmentsView) commitsBehindOf(ctx context.Context, repository githu
 }
 
 func (v *environmentsView) comparisonOf(ctx context.Context, repository github.Repository, environments []pipeline.Environment, chosen chosenRows) (*shownComparison, error) {
-	first, second := chosen.comparedLivesOf(environments)
-	if first == nil || second == nil || first.SHA == second.SHA {
+	if !chosen.comparesRows() {
 		return nil, nil
 	}
-
 	shown := &shownComparison{FirstRowName: chosen.firstRowName, SecondRowName: chosen.secondRowName}
-	firstHas, err := v.config.CommitsBehind(ctx, repository, second.SHA, first.SHA)
+	if !chosen.namesTwoRows() {
+		shown.Message = "Choose two rows to compare."
+		return shown, nil
+	}
+	first, second := chosen.comparedLivesOf(environments)
+	switch {
+	case first == nil && second == nil:
+		shown.Message = fmt.Sprintf("%s and %s have no live commit.", chosen.firstRowName, chosen.secondRowName)
+		return shown, nil
+	case first == nil:
+		shown.Message = fmt.Sprintf("%s has no live commit.", chosen.firstRowName)
+		return shown, nil
+	case second == nil:
+		shown.Message = fmt.Sprintf("%s has no live commit.", chosen.secondRowName)
+		return shown, nil
+	case first.SHA == second.SHA:
+		shown.Message = fmt.Sprintf("%s and %s run the same live commit %s.", chosen.firstRowName, chosen.secondRowName, first.Commit().ShortSHA())
+		return shown, nil
+	}
+
+	firstHas, secondHas, err := v.commitsBehindEachOther(ctx, repository, first.SHA, second.SHA)
+	if refusal, refused := errors.AsType[*github.RateLimitRefusal](err); refused {
+		startsAgainAt := newShownTime(refusal.Until)
+		shown.StartsAgainAt = &startsAgainAt
+		return shown, nil
+	}
 	if err != nil {
 		shown.Message = fmt.Sprintf("The board cannot read the comparison of %s and %s from GitHub: %v.", chosen.firstRowName, chosen.secondRowName, err)
 		return shown, nil
 	}
+	if firstHas.Count == 0 && secondHas.Count == 0 {
+		shown.Message = fmt.Sprintf("GitHub finds no common ancestor of the live commits of %s and %s.", chosen.firstRowName, chosen.secondRowName)
+		return shown, nil
+	}
+
 	mergedBy, err := v.mergedPullRequestsOf(ctx, repository)
 	if err != nil {
 		return nil, err
@@ -210,7 +248,25 @@ func (v *environmentsView) comparisonOf(ctx context.Context, repository github.R
 	if err != nil {
 		return nil, err
 	}
+	shown.SecondHas, err = v.commitListOf(ctx, repository, mergedBy, first.SHA, second.SHA, secondHas)
+	if err != nil {
+		return nil, err
+	}
 	return shown, nil
+}
+
+func (v *environmentsView) commitsBehindEachOther(ctx context.Context, repository github.Repository, firstSHA, secondSHA string) (firstHas, secondHas pipeline.CommitsBehind, err error) {
+	var reads errgroup.Group
+	reads.Go(func() (err error) {
+		firstHas, err = v.config.CommitsBehind(ctx, repository, secondSHA, firstSHA)
+		return err
+	})
+	reads.Go(func() (err error) {
+		secondHas, err = v.config.CommitsBehind(ctx, repository, firstSHA, secondSHA)
+		return err
+	})
+	err = reads.Wait()
+	return firstHas, secondHas, err
 }
 
 func (v *environmentsView) mergedPullRequestsOf(ctx context.Context, repository github.Repository) (map[string]pipeline.PullRequest, error) {
@@ -329,7 +385,9 @@ type shownComparison struct {
 	FirstRowName  string
 	SecondRowName string
 	Message       string
+	StartsAgainAt *shownTime
 	FirstHas      shownCommitList
+	SecondHas     shownCommitList
 }
 
 type shownCommitList struct {

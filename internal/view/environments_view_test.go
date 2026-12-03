@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -907,7 +909,7 @@ func TestEnvironmentsView(t *testing.T) {
 			)
 		}
 		stagingHas := func(behind pipeline.CommitsBehind) *fakeComparisons {
-			return comparisonsThatAnswer(map[string]pipeline.CommitsBehind{releaseFix + "..." + addRetry.SHA: behind})
+			return comparisonsThatAnswer(map[string]pipeline.CommitsBehind{releaseFix + "..." + addRetry.SHA: behind, addRetry.SHA + "..." + releaseFix: {}})
 		}
 		comparedPages := func(t *testing.T, dataFolder string, comparisons *fakeComparisons) *pages {
 			installRepositories(t, storeIn(t, dataFolder), payments)
@@ -927,14 +929,6 @@ func TestEnvironmentsView(t *testing.T) {
 				"3f2a1c9 Add a retry to the payment client Ada Lovelace – "+
 				"c4d5e6f Log each declined card Grace Hopper – "+
 				"b3c4d5e Read the card scheme from the token Mona Lisa –", textOf(partOf(t, environments, "comparison")))
-		})
-
-		t.Run("the heading of a comparison of 1 commit names 1 commit", func(t *testing.T) {
-			pages := comparedPages(t, t.TempDir(), stagingHas(pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{addRetry}}))
-
-			page := get(pages, comparisonOfStagingWithProduction)
-
-			require.Contains(t, textOf(partOf(t, page.Body.String(), "comparison")), "staging has 1 commit that production does not have")
 		})
 
 		t.Run("the short SHA of a commit of the comparison that the store holds links to the page of that commit on the board, one that the store does not hold links to the commit on github.com, a commit that a merged pull request of the store merged shows # and the number of that pull request with a link to it, and a link goes to the page with no comparison", func(t *testing.T) {
@@ -1011,6 +1005,19 @@ func TestEnvironmentsView(t *testing.T) {
 			}
 		})
 
+		t.Run("with a list and a comparison open, the link that closes each keeps the other, the count of a row keeps the comparison, and the form keeps the list", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := comparedPages(t, dataFolder, stagingHas(pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{addRetry}}))
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme}})
+
+			page := get(pages, environmentsPath+"?behind=production&first=staging&second=production").Body.String()
+
+			require.Equal(t, "https://board.example.com/repositories/octo-org/payments/environments?first=staging&second=production", linkAddresses(partOf(t, page, "commits-behind"))[0])
+			require.Equal(t, "https://board.example.com/repositories/octo-org/payments/environments?behind=production", linkAddresses(partOf(t, page, "comparison"))[0])
+			require.Contains(t, linkAddresses(partOf(t, page, "environments")), "https://board.example.com/repositories/octo-org/payments/environments?behind=production&first=staging&second=production")
+			require.Equal(t, []string{"behind=production"}, rowFormsOf(page)[0].hidden)
+		})
+
 		t.Run("a page whose address names no row has the form of two rows with no row chosen", func(t *testing.T) {
 			pages := comparedPages(t, t.TempDir(), comparisonsThatAnswer(nil))
 
@@ -1045,7 +1052,9 @@ func TestEnvironmentsView(t *testing.T) {
 			dataFolder := t.TempDir()
 			pages := comparedPages(t, dataFolder, comparisonsThatAnswer(map[string]pipeline.CommitsBehind{
 				releaseFix + "..." + addRetry.SHA:        {Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{addRetry}},
+				addRetry.SHA + "..." + releaseFix:        {},
 				releaseFix + "..." + refundRetryHead.SHA: {Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{refundRetryHead, addRetry}},
+				refundRetryHead.SHA + "..." + releaseFix: {},
 			}))
 			page := get(pages, comparisonOfStagingWithProduction).Body.String()
 			keepDeployments(t, dataFolder, payments, deployed(1805, "staging", refundRetryHead.SHA, "success", morning.Add(2*time.Hour)))
@@ -1063,11 +1072,6 @@ func TestEnvironmentsView(t *testing.T) {
 		}{
 			{name: "names no row", query: ""},
 			{name: "names only the row of a list", query: "?behind=staging"},
-			{name: "names only the first row", query: "?first=staging"},
-			{name: "names one row twice", query: "?first=staging&second=staging"},
-			{name: "names two rows with the same live commit", query: "?first=staging&second=qa"},
-			{name: "names a first row with no live commit", query: "?first=uat&second=staging"},
-			{name: "names a row that the page does not have", query: "?first=staging&second=Production"},
 		}
 		for _, address := range readsNothing {
 			t.Run("a page whose address "+address.name+" reads nothing from GitHub and shows its rows", func(t *testing.T) {
@@ -1087,6 +1091,121 @@ func TestEnvironmentsView(t *testing.T) {
 			})
 		}
 
+		t.Run("two live commits that diverged show the commits that the first row has and the second does not have, and under a heading that names the second row and the first row, the commits that the second row has and the first does not have", func(t *testing.T) {
+			pages := comparedPages(t, t.TempDir(), comparisonsThatAnswer(map[string]pipeline.CommitsBehind{
+				releaseFix + "..." + addRetry.SHA: {Count: 2, NewestCommits: []pipeline.Commit{addRetry, logDeclined}},
+				addRetry.SHA + "..." + releaseFix: {Count: 1, NewestCommits: []pipeline.Commit{readScheme}},
+			}))
+
+			page := get(pages, comparisonOfStagingWithProduction)
+
+			require.Equal(t, "staging has 2 commits that production does not have Close the comparison Commit Subject Author Pull request "+
+				"3f2a1c9 Add a retry to the payment client Ada Lovelace – "+
+				"c4d5e6f Log each declined card Grace Hopper – "+
+				"production has 1 commit that staging does not have Commit Subject Author Pull request "+
+				"b3c4d5e Read the card scheme from the token Mona Lisa –", textOf(partOf(t, page.Body.String(), "comparison")))
+		})
+
+		t.Run("when the live commit of the second row holds the live commit of the first row, the page says that the first row has no commit that the second does not have, and lists the commits that the second row has", func(t *testing.T) {
+			pages := comparedPages(t, t.TempDir(), comparisonsThatAnswer(map[string]pipeline.CommitsBehind{
+				releaseFix + "..." + addRetry.SHA: {},
+				addRetry.SHA + "..." + releaseFix: {Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{readScheme}},
+			}))
+
+			page := get(pages, comparisonOfStagingWithProduction)
+
+			require.Equal(t, "staging has no commit that production does not have Close the comparison "+
+				"production has 1 commit that staging does not have Commit Subject Author Pull request "+
+				"b3c4d5e Read the card scheme from the token Mona Lisa –", textOf(partOf(t, page.Body.String(), "comparison")))
+		})
+
+		t.Run("a list of the commits that the second row has of more than 100 commits shows the 100 newest and links to the compare of the live commit of the first row with the live commit of the second row on github.com", func(t *testing.T) {
+			pages := comparedPages(t, t.TempDir(), comparisonsThatAnswer(map[string]pipeline.CommitsBehind{
+				releaseFix + "..." + addRetry.SHA: {Count: 1, NewestCommits: []pipeline.Commit{addRetry}},
+				addRetry.SHA + "..." + releaseFix: {Count: 101, NewestCommits: hundredNewest()},
+			}))
+
+			page := get(pages, comparisonOfStagingWithProduction)
+
+			comparison := partOf(t, page.Body.String(), "comparison")
+			requireInOrder(t, textOf(comparison), "production has 101 commits that staging does not have", "Change 300", "Change 201", "The list shows the 100 newest of the 101 commits behind. See the comparison on GitHub")
+			links := linkAddresses(comparison)
+			require.Equal(t, "https://github.com/octo-org/payments/compare/"+addRetry.SHA+"..."+releaseFix, links[len(links)-1])
+			require.NotContains(t, links, "https://github.com/octo-org/payments/compare/"+releaseFix+"..."+addRetry.SHA)
+		})
+
+		messages := []struct {
+			name  string
+			query string
+			text  string
+		}{
+			{name: "names one row twice", query: "?first=staging&second=staging", text: "Choose two rows to compare."},
+			{name: "names only the first row", query: "?first=staging", text: "Choose two rows to compare."},
+			{name: "names only the second row", query: "?second=production", text: "Choose two rows to compare."},
+			{name: "names two rows with the same live commit", query: "?first=staging&second=qa", text: "staging and qa run the same live commit 3f2a1c9."},
+			{name: "names a first row with no live commit", query: "?first=uat&second=staging", text: "uat has no live commit."},
+			{name: "names a second row that the page does not have", query: "?first=staging&second=Production", text: "Production has no live commit."},
+			{name: "names two rows with no live commit", query: "?first=uat&second=Production", text: "uat and Production have no live commit."},
+		}
+		for _, address := range messages {
+			t.Run("a page whose address "+address.name+" says so in the place of the comparison, with a link to the page with no comparison, and reads nothing from GitHub", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				comparisons := comparisonsThatAnswer(nil)
+				pages := comparedPages(t, dataFolder, comparisons)
+				keepDeployments(t, dataFolder, payments,
+					deployed(1806, "qa", addRetry.SHA, "success", morning),
+					deployed(1805, "uat", refundRetryHead.SHA, "failure", morning),
+				)
+
+				page := get(pages, environmentsPath+address.query)
+
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Equal(t, address.text+" Close the comparison", textOf(partOf(t, page.Body.String(), "comparison")))
+				require.Equal(t, []string{"https://board.example.com/repositories/octo-org/payments/environments"}, linkAddresses(partOf(t, page.Body.String(), "comparison")))
+				require.Empty(t, comparisons.reads())
+			})
+		}
+
+		for _, failed := range []struct {
+			direction string
+			answers   map[string]pipeline.CommitsBehind
+		}{
+			{direction: "the commits that the first row has", answers: map[string]pipeline.CommitsBehind{addRetry.SHA + "..." + releaseFix: {Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{readScheme}}}},
+			{direction: "the commits that the second row has", answers: map[string]pipeline.CommitsBehind{releaseFix + "..." + addRetry.SHA: {Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{addRetry}}}},
+		} {
+			t.Run("a read of "+failed.direction+" that fails shows the message of a failed read in the place of the comparison, also when the other read gives commits", func(t *testing.T) {
+				pages := comparedPages(t, t.TempDir(), comparisonsThatAnswer(failed.answers))
+
+				page := get(pages, comparisonOfStagingWithProduction)
+
+				comparison := textOf(partOf(t, page.Body.String(), "comparison"))
+				require.Contains(t, comparison, "The board cannot read the comparison of staging and production from GitHub: the test gives no compare of")
+				require.NotContains(t, comparison, "Commit Subject Author")
+			})
+		}
+
+		t.Run("two live commits for which both reads give no commit and neither holds the other say that GitHub finds no common ancestor of the two live commits", func(t *testing.T) {
+			pages := comparedPages(t, t.TempDir(), comparisonsThatAnswer(map[string]pipeline.CommitsBehind{
+				releaseFix + "..." + addRetry.SHA: {},
+				addRetry.SHA + "..." + releaseFix: {},
+			}))
+
+			page := get(pages, comparisonOfStagingWithProduction)
+
+			require.Equal(t, "GitHub finds no common ancestor of the live commits of staging and production. Close the comparison", textOf(partOf(t, page.Body.String(), "comparison")))
+		})
+
+		t.Run("a refusal for the rate limit names the time when the board reads from GitHub again, in UTC, and gives that time to the script of the board", func(t *testing.T) {
+			pages := comparedPages(t, t.TempDir(), comparisonsThatFail(&github.RateLimitRefusal{Until: time.Date(2026, 12, 2, 15, 0, 0, 0, time.FixedZone("AEDT", 11*60*60))}))
+
+			page := get(pages, comparisonOfStagingWithProduction)
+
+			comparison := partOf(t, page.Body.String(), "comparison")
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, "A rate limit stops the reads of the board from GitHub for this comparison until 2026-12-02 04:00 UTC . Close the comparison", textOf(comparison))
+			require.Equal(t, []shownTime{{datetime: "2026-12-02T04:00:00Z", text: "2026-12-02 04:00 UTC"}}, shownTimesOf(comparison))
+		})
+
 		t.Run("a read that fails shows, in the place of the comparison, a message with its cause and a link to the page with no comparison, and the page answers 200 with its rows", func(t *testing.T) {
 			pages := comparedPages(t, t.TempDir(), comparisonsThatFail(errors.New("github.com answered 502: Bad Gateway")))
 
@@ -1096,6 +1215,34 @@ func TestEnvironmentsView(t *testing.T) {
 			require.Equal(t, "The board cannot read the comparison of staging and production from GitHub: github.com answered 502: Bad Gateway. Close the comparison", textOf(partOf(t, page.Body.String(), "comparison")))
 			require.Equal(t, []string{"https://board.example.com/repositories/octo-org/payments/environments"}, linkAddresses(partOf(t, page.Body.String(), "comparison")))
 			require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6")
+		})
+
+		t.Run("a store that cannot read a commit of the list of the second row shows a message, answers 500 and writes the error to the log with the repository", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := comparedPages(t, dataFolder, comparisonsThatAnswer(map[string]pipeline.CommitsBehind{
+				releaseFix + "..." + addRetry.SHA: {Count: 1, NewestCommits: []pipeline.Commit{addRetry}},
+				addRetry.SHA + "..." + releaseFix: {Count: 1, NewestCommits: []pipeline.Commit{readScheme}},
+			}))
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, readScheme, nil, nil))
+			execute(t, asOperator(t, dataFolder), `UPDATE commits SET committed_at = 'the morning of the commit'`)
+
+			page := get(pages, comparisonOfStagingWithProduction)
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read the commits of this comparison from its store.")
+			requireLogged(t, pages.log, `level=ERROR msg="the board cannot read the commits of a comparison" repository=octo-org/payments`)
+		})
+
+		t.Run("when the viewer leaves the page while the board reads the comparison, the board writes no error of the store to the log", func(t *testing.T) {
+			viewing, leave := context.WithCancel(context.Background())
+			comparisons := stagingHas(pipeline.CommitsBehind{Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{addRetry}})
+			comparisons.whileReading = leave
+			pages := comparedPages(t, t.TempDir(), comparisons)
+
+			pages.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(viewing, http.MethodGet, comparisonOfStagingWithProduction, nil))
+
+			require.Equal(t, []string{"octo-org/payments " + addRetry.SHA + "..." + releaseFix, "octo-org/payments " + releaseFix + "..." + addRetry.SHA}, sortedCopy(comparisons.reads()))
+			require.NotContains(t, pages.log.String(), "the board cannot read the commits of a comparison")
 		})
 
 		failedReads := map[string]func(t *testing.T, dataFolder string){
@@ -1217,8 +1364,9 @@ func TestEnvironmentsView(t *testing.T) {
 }
 
 type fakeComparisons struct {
-	answers map[string]pipeline.CommitsBehind
-	err     error
+	answers      map[string]pipeline.CommitsBehind
+	err          error
+	whileReading func()
 
 	mu   sync.Mutex
 	read []string
@@ -1240,6 +1388,9 @@ func (f *fakeComparisons) commitsBehind(_ context.Context, repository github.Rep
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.read = append(f.read, repository.FullName()+" "+base+"..."+head)
+	if f.whileReading != nil {
+		f.whileReading()
+	}
 	if f.err != nil {
 		return pipeline.CommitsBehind{}, f.err
 	}
@@ -1259,7 +1410,14 @@ func (f *fakeComparisons) reads() []string {
 type rowForm struct {
 	method string
 	action string
+	hidden []string
 	lists  []rowList
+}
+
+func sortedCopy(values []string) []string {
+	sorted := append([]string{}, values...)
+	slices.Sort(sorted)
+	return sorted
 }
 
 type rowList struct {
@@ -1285,6 +1443,9 @@ func rowFormsOf(page string) []rowForm {
 			continue
 		}
 		found := rowForm{method: attribute(" "+form[1], "method"), action: attribute(" "+form[1], "action")}
+		for _, input := range regexp.MustCompile(`<input ([^>]*type="hidden"[^>]*)>`).FindAllStringSubmatch(form[2], -1) {
+			found.hidden = append(found.hidden, attribute(" "+input[1], "name")+"="+attribute(" "+input[1], "value"))
+		}
 		for _, list := range lists {
 			listed := rowList{label: strings.TrimSpace(list[1]), name: attribute(" "+list[2], "name")}
 			for _, option := range regexp.MustCompile(`<option ([^>]*)>([^<]*)</option>`).FindAllStringSubmatch(list[3], -1) {

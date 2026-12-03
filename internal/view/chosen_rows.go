@@ -21,6 +21,14 @@ func (c chosenRows) opensList() bool {
 	return c.listedRowName != ""
 }
 
+func (c chosenRows) comparesRows() bool {
+	return c.firstRowName != "" || c.secondRowName != ""
+}
+
+func (c chosenRows) namesTwoRows() bool {
+	return c.firstRowName != "" && c.secondRowName != "" && c.firstRowName != c.secondRowName
+}
+
 func (c chosenRows) listedLiveOf(environments []pipeline.Environment) *pipeline.Deployment {
 	return c.liveOf(environments, c.listedRowName)
 }
@@ -39,8 +47,24 @@ func (c chosenRows) liveOf(environments []pipeline.Environment, rowName string) 
 }
 
 func (c chosenRows) query() string {
+	return c.queryWith(c.listedRowName, c.firstRowName, c.secondRowName)
+}
+
+func (c chosenRows) listAddressOf(rowName string) string {
+	return c.pageAddress + c.queryWith(rowName, c.firstRowName, c.secondRowName)
+}
+
+func (c chosenRows) addressWithNoList() string {
+	return c.pageAddress + c.queryWith("", c.firstRowName, c.secondRowName)
+}
+
+func (c chosenRows) addressWithNoComparison() string {
+	return c.pageAddress + c.queryWith(c.listedRowName, "", "")
+}
+
+func (c chosenRows) queryWith(listedRowName, firstRowName, secondRowName string) string {
 	values := url.Values{}
-	for key, rowName := range map[string]string{"behind": c.listedRowName, "first": c.firstRowName, "second": c.secondRowName} {
+	for key, rowName := range map[string]string{"behind": listedRowName, "first": firstRowName, "second": secondRowName} {
 		if rowName != "" {
 			values.Set(key, rowName)
 		}
@@ -49,16 +73,4 @@ func (c chosenRows) query() string {
 		return ""
 	}
 	return "?" + values.Encode()
-}
-
-func (c chosenRows) listAddressOf(rowName string) string {
-	return c.pageAddress + c.queryOf(rowName)
-}
-
-func (c chosenRows) addressWithNoList() string {
-	return c.pageAddress
-}
-
-func (c chosenRows) queryOf(rowName string) string {
-	return "?" + url.Values{"behind": {rowName}}.Encode()
 }

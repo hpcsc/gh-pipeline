@@ -18,7 +18,8 @@
 <div hx-ext="sse" sse-connect="{{.FollowPath}}">
 <div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#read-problem,#environments,#follow"></div>
 {{if gt (len .LiveRowNames) 1}}<form class="comparison-form" method="get" action="{{.EnvironmentsAddress}}">
-<label>First row <select name="first">{{range .LiveRowNames}}<option value="{{.}}"{{if eq . $.FirstRowName}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+{{with .ListedRowName}}<input type="hidden" name="behind" value="{{.}}">
+{{end}}<label>First row <select name="first">{{range .LiveRowNames}}<option value="{{.}}"{{if eq . $.FirstRowName}} selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Second row <select name="second">{{range .LiveRowNames}}<option value="{{.}}"{{if eq . $.SecondRowName}} selected{{end}}>{{.}}</option>{{end}}</select></label>
 <button class="primary" type="submit">Compare</button>
 </form>
@@ -40,21 +41,24 @@
 </table></div>
 {{else}}<p class="card">The board holds no deployment of this repository.</p>
 {{end}}{{with .CommitsBehind}}<div id="commits-behind" class="environments">
-{{if .Message}}<p class="card">{{.Message}} <a href="{{$.EnvironmentsAddress}}">Close the list</a></p>
+{{if .Message}}<p class="card">{{.Message}} <a href="{{$.AddressWithNoList}}">Close the list</a></p>
 {{else}}<h3>{{.RowName}}: {{.List.Count}} {{if eq .List.Count 1}}commit{{else}}commits{{end}} behind <span class="branch">{{.Branch}}</span></h3>
-<p><a href="{{$.EnvironmentsAddress}}">Close the list</a></p>
+<p><a href="{{$.AddressWithNoList}}">Close the list</a></p>
 {{template "commit-list" .List}}{{end}}</div>
 {{end}}{{with .Comparison}}<div id="comparison" class="environments">
-{{if .Message}}<p class="card">{{.Message}} <a href="{{$.EnvironmentsAddress}}">Close the comparison</a></p>
-{{else}}<h3>{{.FirstRowName}} has {{.FirstHas.Count}} {{if eq .FirstHas.Count 1}}commit{{else}}commits{{end}} that {{.SecondRowName}} does not have</h3>
-<p><a href="{{$.EnvironmentsAddress}}">Close the comparison</a></p>
-{{template "commit-list" .FirstHas}}{{end}}</div>
+{{if .Message}}<p class="card">{{.Message}} <a href="{{$.AddressWithNoComparison}}">Close the comparison</a></p>
+{{else if .StartsAgainAt}}<p class="card">A rate limit stops the reads of the board from GitHub for this comparison until <time datetime="{{.StartsAgainAt.Datetime}}">{{.StartsAgainAt.Text}}</time>. <a href="{{$.AddressWithNoComparison}}">Close the comparison</a></p>
+{{else}}<h3>{{.FirstRowName}} has {{template "commit-count" .FirstHas.Count}} that {{.SecondRowName}} does not have</h3>
+<p><a href="{{$.AddressWithNoComparison}}">Close the comparison</a></p>
+{{if .FirstHas.Count}}{{template "commit-list" .FirstHas}}{{end}}{{if .SecondHas.Count}}<h3>{{.SecondRowName}} has {{template "commit-count" .SecondHas.Count}} that {{.FirstRowName}} does not have</h3>
+{{template "commit-list" .SecondHas}}{{end}}{{end}}</div>
 {{end}}</section>
 </div>
 {{end}}</main>
 </body>
 </html>
 {{end}}
+{{define "commit-count"}}{{if eq . 0}}no commit{{else if eq . 1}}1 commit{{else}}{{.}} commits{{end}}{{end}}
 {{define "commit-list"}}<div class="table-box"><table class="envs">
 <thead><tr><th scope="col">Commit</th><th scope="col">Subject</th><th scope="col">Author</th><th scope="col">Pull request</th></tr></thead>
 <tbody>
