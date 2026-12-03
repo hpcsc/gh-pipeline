@@ -24,6 +24,7 @@ type Run struct {
 	RunName           string
 	WorkflowPath      string
 	Event             string
+	HeadBranch        string
 	Actor             string
 	Status            string
 	Conclusion        string

@@ -79,7 +79,7 @@ Story acceptance criterion that this change covers:
   runs of its lists (`internal/poll/repository_poller_test.go:3756-3770`). The fakes serve `head_branch` from
   `RunOfCommit.Branch` (`internal/server/setup_test.go:1455-1461`, `internal/poll/fake_github_test.go:435-441`), so a
   fixture gives a run a head branch through `Branch`, with no change of the fakes.
-- The values of a concurrency key stand in `internal/workflow/expression.go`, and the push trigger of a file is in the
+- The values of a concurrency key stand in `internal/workflow/values.go`, and the push trigger of a file is in the
   parse of actionlint (`WebhookEvent` with the filters `Branches`, `BranchesIgnore`, `Tags` and `TagsIgnore`), which
   `workflow.Parse` reads for `workflow_run` (`internal/workflow/workflow.go:31-53`).
 - `head_branch` of a `workflow_run` run is the default branch (live: home-assistant/core runs 47092264232 and
@@ -96,11 +96,11 @@ lists of the poll, carries its head branch as GitHub gives it in `head_branch`, 
 branch selector stays as it is.
 
 **Acceptance Criteria:**
-- [ ] `pipeline.Run` holds the head branch of the run, also for a `pull_request` run, a `workflow_run` run and a run
+- [x] `pipeline.Run` holds the head branch of the run, also for a `pull_request` run, a `workflow_run` run and a run
   of a tag push, whose head branch is the tag.
-- [ ] The runs of a commit, a run by its ID, the newest runs, the runs in progress and a `workflow_run` delivery give
+- [x] The runs of a commit, a run by its ID, the newest runs, the runs in progress and a `workflow_run` delivery give
   the head branch, and the full-struct tests of the runs and of a run change hold it.
-- [ ] `RunOfCommit.Branch` still names a branch only for `push` and `workflow_dispatch`.
+- [x] `RunOfCommit.Branch` still names a branch only for `push` and `workflow_dispatch`.
 
 **Affected Files/Modules:**
 - `internal/pipeline/run.go` — the field of the head branch, after `Event` (`:26`)
@@ -187,7 +187,7 @@ branch, and `github.head_ref` of a `pull_request` or `pull_request_target` run. 
   `pull_request` run of the head branch `feature/retry`, and `CI-refs/heads/main` for a push on `main`.
 
 **Affected Files/Modules:**
-- `internal/workflow/expression.go` — the values of the branch of a run
+- `internal/workflow/values.go` — the values of the branch of a run
 - `internal/workflow/workflow.go` — whether the push trigger of the file names only tags
 - `internal/workflow/workflow_test.go` — the group "concurrency group" of `TestWorkflow`
 

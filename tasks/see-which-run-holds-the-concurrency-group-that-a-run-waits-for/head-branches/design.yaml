@@ -1,7 +1,7 @@
 design: planned
 # Time: no type of this design waits, sets a timer or reads the clock.
 #
-# No new type. The values of a concurrency key that internal/workflow/expression.go holds get the branch of a run from
+# No new type. The values of a concurrency key that internal/workflow/values.go holds get the branch of a run from
 # its head branch, and workflow.Workflow keeps whether its push trigger names only tags; both are unexported. The
 # methods that other packages call keep their signatures:
 # - (workflow.Workflow).ConcurrencyGroupOf(run pipeline.Run, repository string, sha string) *pipeline.ConcurrencyGroup

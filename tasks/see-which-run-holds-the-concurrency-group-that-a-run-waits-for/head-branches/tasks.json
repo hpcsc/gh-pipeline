@@ -5,7 +5,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the head branch of each run from GitHub",
       "language": "Go",
       "testable": true,
@@ -40,7 +40,9 @@
         "internal/server/worker_test.go:4250-4264",
         "internal/server/backfiller_test.go:3174-3194"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/store/store.go",
         "internal/store/store_test.go",
@@ -61,9 +63,11 @@
         "internal/workflow/workflow.go:31-53",
         "internal/workflow/workflow_test.go:16-73"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
-        "internal/workflow/expression.go",
+        "internal/workflow/values.go",
         "internal/workflow/workflow.go",
         "internal/workflow/workflow_test.go"
       ]
@@ -81,7 +85,9 @@
         "docs/server.md:620-640",
         "docs/design.md:435"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"
