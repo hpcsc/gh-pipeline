@@ -58,6 +58,7 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | The last commits of a branch, from its newest commit | `GET /repos/{owner}/{repo}/commits?sha={sha}` | `push` |
 | The runs of an event since a time, for the branches of the runs | `GET /repos/{owner}/{repo}/actions/runs?event={event}&created=>={time}` | `workflow_run` |
 | The commits behind the branch of a deploy, and the 100 newest of them | `GET /repos/{owner}/{repo}/compare/{sha}...{branch}` with no page size: the field `ahead_by` for the count, and the newest 250 commits that GitHub lists, in one call | `push`, which moves the branch |
+| The commits between the live commits of two rows of the environments page, and the 100 newest of them, in each direction | `GET /repos/{owner}/{repo}/compare/{base}...{head}` with no page size, once for each direction, when a page asks for it: the field `ahead_by` for the count, and the newest 250 commits that GitHub lists. The board keeps the answers of 200 compares, the two compares of each of 100 pairs of live commits, in memory. | None: two live commits never change, so their comparison never changes |
 | The open pull requests | `GET /repos/{owner}/{repo}/pulls` | `pull_request` |
 | A pull request, by its number | `GET /repos/{owner}/{repo}/pulls/{number}` | `pull_request` |
 
@@ -473,8 +474,8 @@ sends an update to each open page of each repository, as the message of a proble
   rate limit. So a missing token and a refusal of that stop never reach it. A refused token reaches it as an answer of
   401, which changes nothing. A refused token has its own message, and a rate limit is not a failure of the
   connection.
-- The reads of the setup, the sign-in, the list of the repositories of each viewer, the installations and the
-  redelivery stay outside the record. Each has its own message or log line, and a refusal of the token of a viewer or
+- The reads of the setup, the sign-in, the list of the repositories of each viewer, the installations, the
+  redelivery and the comparison of two rows stay outside the record. Each has its own message or log line, and a refusal of the token of a viewer or
   of the App says nothing about the data of a repository.
 - The board has one record for all its repositories, because their reads go to one API host, with one App or one
   token.
@@ -514,8 +515,8 @@ sends an update to each open page of each repository, as the message of a proble
   repositories with. With a GitHub App, `github.RateLimits` keeps the newest rate limit of each installation.
   `clients.ForRepository` puts the transport of that record for the installation of the repository under the transport
   of the installation token, and over the transport of the record of the reads. So the record sees each answer of the
-  backfill, the worker, the poll and `connectionChecker`, with the installation of the client, and the four builders of
-  clients share it. The transport reads the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`
+  backfill, the worker, the poll, `connectionChecker` and `comparisons`, with the installation of the client, and the
+  five builders of clients share it. The transport reads the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`
   headers of each answer by the one rule that `RateLimitStop` also uses, and reads no request header and no body.
 - ghinstallation sends its request for an installation token through the same transport, to
   `/app/installations/{id}/access_tokens`, signed by the key of the App and not with the token of the installation.
@@ -560,7 +561,7 @@ repository. Open the file in a browser to try the views.
 | View | Contents |
 | --- | --- |
 | Commits | The commits of a branch and the open pull requests. A branch selector lists the default branch first, then each branch with a run in the last 30 days. For one commit: the graph, the timeline, and the details of a run or a job. |
-| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. The count of a row opens the list of those commits, newest first, with the pull request that merged each. |
+| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. The count of a row opens the list of those commits, newest first, with the pull request that merged each. A form of two rows opens the comparison of their live commits: the commits that the live commit of each row has and the other does not have, which the board reads from GitHub when a page asks for them. |
 | Setup | The manifest flow of the GitHub App, and the repositories of the installation. The local mode has no setup page. |
 
 `layout` places the graph:

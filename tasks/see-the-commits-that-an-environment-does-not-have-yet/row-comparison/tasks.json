@@ -81,7 +81,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md and docs/design.md how a viewer compares two rows",
       "language": "Markdown",
       "testable": false,

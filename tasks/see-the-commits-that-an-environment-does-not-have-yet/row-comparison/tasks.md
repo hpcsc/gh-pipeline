@@ -245,16 +245,16 @@ the variation is what the board keeps in memory for every viewer, keyed by two c
 **Behavior:** The documents tell the comparison of two rows, the read of GitHub that it makes, and its cost.
 
 **Acceptance Criteria:**
-- [ ] "The Environments Page" of `docs/server.md` tells the form, the address with `first` and `second`, the two
+- [x] "The Environments Page" of `docs/server.md` tells the form, the address with `first` and `second`, the two
   headings and when the second shows, the messages, the links and the 100 newest, and the comparison after a deploy
   with no reload; the sentence that the page reads nothing from GitHub names the comparison as the one read.
-- [ ] It tells that the board reads a pair of live commits once and keeps at most 100 pairs until a stop, that it stops
+- [x] It tells that the board reads a pair of live commits once and keeps at most 100 pairs until a stop, that it stops
   at one half of the rate limit of the installation or of the token of `gh`, that a read waits at most the call timeout,
   and that a failed read of a comparison does not show in the note of failed reads.
-- [ ] "The Calls to GitHub" of `docs/server.md` gives the cost of a pair that the board does not hold: the read of the
+- [x] "The Calls to GitHub" of `docs/server.md` gives the cost of a pair that the board does not hold: the read of the
   rate limit, which GitHub does not count, and one compare for each list; and "The Reads of the Local Mode" names the
   comparison among the reads of the local mode.
-- [ ] `docs/design.md` has a row for the commits between the live commits of two rows in "The Data From GitHub", with
+- [x] `docs/design.md` has a row for the commits between the live commits of two rows in "The Data From GitHub", with
   no webhook, and names the comparison in the row "Environments" of "The Board".
 
 **Affected Files/Modules:**

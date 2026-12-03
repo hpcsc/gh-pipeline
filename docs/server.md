@@ -198,6 +198,10 @@ After the start, the board reads each repository of the local mode with the toke
 - The board reads the rate limit of the token one minute after its newest read that succeeded or failed, as
   [The Note of Failed Reads](#the-note-of-failed-reads) tells. While the poll reads every 15 seconds, it makes no such
   read. The request has a timeout of 10 seconds.
+- A page that compares two rows of the environments page reads the rate limit of the token and the commits between
+  the two live commits, once for each pair of live commits, as
+  [The Comparison of Two Rows](#the-comparison-of-two-rows) tells. The reads of one list share a timeout of 10
+  seconds.
 
 The token of a person has a rate limit of 5,000 calls each hour, and the other `gh` commands of that person use the
 same limit. So the board leaves one half of the limit of the token unused, in two ways:
@@ -214,8 +218,8 @@ same limit. So the board leaves one half of the limit of the token unused, in tw
   answer with no header of the rate limit changes nothing, for example the answer of a GitHub Enterprise Server with
   no rate limit.
 
-The stop holds the backfill, the poll and the reads that the poll makes to keep a change, because they all go through
-one record of the rate limit of the token. A backfill that reaches the stop stops with the line of
+The stop holds the backfill, the poll, the reads that the poll makes to keep a change and the reads of a comparison of
+two rows, because they all go through one record of the rate limit of the token. A backfill that reaches the stop stops with the line of
 [A Backfill That Stops](#a-backfill-that-stops), whose cause names the time of the reset, and starts again within an
 hour:
 
@@ -1121,6 +1125,8 @@ update. The environments page fetches its own address and changes its own parts,
   update either, also for a run of a commit that the store does not hold. A delivery of an older state of a run or a job that the store holds still sends an update, and the page then
   fetches the same state. The backfill of a repository sends no update: a reload shows what it kept. A read of the
   backfill that starts or ends the note of failed reads sends the update of the note.
+- A read of a comparison of two rows sends no update, because the store keeps no comparison. The page that waits for it
+  shows it, and an update of another open page of the pair fetches it from the memory of the board.
 - The backfill of a branch sends an update to each open page of its repository when it finishes, also when GitHub held
   no branch with its name. So the page of the branch shows its pushes, or its note, with no reload. A backfill of a
   branch that stops sends no update of its own. When the read that stops it is a failed read that starts the note of
@@ -1187,8 +1193,9 @@ The note follows the reads of the data of the repositories, which three jobs mak
 
 With a GitHub App, the request of these jobs for an installation token is a read too. The other reads of the board do
 not change the note, and each keeps its own message or log line: the reads of the setup, of the sign-in, of the list of
-the repositories of each viewer, of the installations in the poll mode, and of the passes that ask GitHub to send a
-failed delivery again.
+the repositories of each viewer, of the installations in the poll mode, of the passes that ask GitHub to send a
+failed delivery again, and of the comparison of two rows of the environments page, as
+[The Reads of a Comparison](#the-reads-of-a-comparison) tells.
 
 Each of these reads has one of three outcomes:
 
@@ -1787,7 +1794,9 @@ and [The Poll of the Repositories](#the-poll-of-the-repositories) tell. So each 
 with its runs. A short SHA links to the commit on GitHub, on github.com with a public address or on the host of the
 local mode, when the store does not hold its commit: a newer deploy whose commit the store holds for no other reason,
 and a live commit that the board did not read, for example after a refused read, or a SHA that GitHub does not know. A live commit that the
-store does not hold shows no subject. The page reads nothing from GitHub.
+store does not hold shows no subject. The rows read nothing from GitHub. The one read of the data of a repository that
+the page makes from GitHub is the comparison of two rows, as [The Comparison of Two Rows](#the-comparison-of-two-rows)
+tells.
 
 A repository with no deployment in the store shows that the board holds no deployment of it. When the store gives an
 error, the page shows a message and answers 500, and the log names the repository and the cause:
@@ -1805,7 +1814,7 @@ live deployment, as [The Poll of the Repositories](#the-poll-of-the-repositories
 its repository, as [Updates With No Reload](#updates-with-no-reload) tells. On each update, it fetches its own address
 and changes four parts: the message of a problem with the token of `gh`, which only the local mode shows, the note of
 failed reads from GitHub, as [The Note of Failed Reads](#the-note-of-failed-reads) tells, the table of the environments
-with the list of the commits behind, and the address that it fetches on the next update. So a push that brings a live
+with the list of the commits behind and the comparison of two rows, and the address that it fetches on the next update. So a push that brings a live
 commit to the store gives its row the subject and the link to the board.
 
 ### The List of the Commits Behind
@@ -1814,12 +1823,13 @@ The count "1 commit behind" or "N commits behind" of a row links to the environm
 `behind`, which names the row by the name that the page shows for it. For example,
 `/repositories/octo-org/payments/environments?behind=production` names the row `production`, and
 `?behind=workers+%C2%B7+invoices` names the row `workers · invoices`. Only that exact name opens the list. "Up to
-date" and "Not on the branch" are not links.
+date" and "Not on the branch" are not links. The count of a row keeps an open comparison of two rows, as
+[The Comparison of Two Rows](#the-comparison-of-two-rows) tells.
 
 That page shows the list of the commits that the branch holds after the live commit of the row, newest first, in the
 part of the environments below the table. A heading names the row, the count and the branch, for example
-"production: 3 commits behind release/1.2", and the link "Close the list" goes to the page with no list. Each commit
-shows:
+"production: 3 commits behind release/1.2", and the link "Close the list" goes to the page with no list, which keeps an
+open comparison of two rows. Each commit shows:
 
 - Its short SHA. It links to the page of the commit on the board when the store holds the commit, and to the commit on
   GitHub when it does not: on github.com with a public address, or on the host of the local mode. The board keeps no
@@ -1843,7 +1853,7 @@ github.com, or on the host of the local mode, for example
 page for the older commits: the comparison on GitHub shows them.
 
 The list comes from the same read of GitHub as the count. The compare of the live commit with its branch gives the
-count and the newest commits behind, as [The Backfill](#the-backfill) tells, and the store keeps both. So the page still
+count and the newest commits behind, as [The Backfill](#the-backfill) tells, and the store keeps both. So the list
 reads nothing from GitHub. The page reads the count of the heading, the list and the need for the link to the
 comparison in one read of the store, so the three agree, also when a keep of a new count comes during the load of the
 page.
@@ -1882,6 +1892,119 @@ level=ERROR msg="the board cannot read the newest commits behind of a repository
 
 The store keeps the list of a deployment that is no longer live until the trim of the deployments removes it, as
 [The Store](#the-store) tells.
+
+### The Comparison of Two Rows
+
+Above the table, a form with the two lists "First row" and "Second row" and the button "Compare" lets a viewer choose
+two rows, for example `staging` and `production`. Each list names each row with a live commit by the name that the
+page shows for it. The page shows the form when it has two rows or more with a live commit. The form sends the query
+values `first` and `second` to the environments page with a GET, for example
+`/repositories/octo-org/payments/environments?first=staging&second=production`, and its lists choose the rows that the
+address names. When a list of the commits behind is open, the form also sends its query value `behind`, so the list
+stays open. The form stands outside the parts that an update changes, so an update does not reset a choice that a
+viewer has not sent yet.
+
+That page shows the comparison of the live commits of the two rows in the part of the environments, below the table
+and the list of the commits behind. A heading names the two rows and a count, for example "staging has 3 commits that
+production does not have", and the link "Close the comparison" goes to the page with no comparison, which keeps an open
+list of the commits behind. Below it, the page
+lists the commits that the live commit of the first row has and the live commit of the second row does not have,
+newest first. When the live commit of the second row has commits that the live commit of the first row does not have,
+a second heading lists them too, for example "production has 1 commit that staging does not have":
+
+- Two live commits that diverged show both lists.
+- When the live commit of the first row holds the live commit of the second row, the page shows no second heading.
+- When the live commit of the second row holds the live commit of the first row, the first heading says so, for
+  example "staging has no commit that production does not have", and the second heading lists the commits.
+
+Each list shows its commits as [The List of the Commits Behind](#the-list-of-the-commits-behind) tells: the short SHA,
+which links to the page of the commit on the board when the store holds the commit and to the commit on GitHub when it
+does not, the subject, the author and the pull request that merged the commit. A list of more than 100 commits shows
+the 100 newest, the sentence "The list shows the 100 newest of the N commits behind.", and the link "See the comparison
+on GitHub". The link goes to the compare on github.com, or on the host of the local mode: the compare of the live
+commit of the second row with the live commit of the first row for the first list, for example
+`https://github.com/octo-org/payments/compare/9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d...3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b`,
+and the other way round for the second list.
+
+The board compares only the live commits of two rows. It compares no newer deploy, no commit of the commits page and no
+branch. The address that the updates fetch keeps `first` and `second`, so the comparison stays open. A deploy that
+changes the live commit of either row gives the page a new pair of live commits, and the next update shows the
+comparison of that pair with no reload, as for the rows. A push changes no comparison, because a comparison names two
+commits and no branch.
+
+#### The Reads of a Comparison
+
+The comparison is the one read of the data of a repository from GitHub that a page of the board waits for. With a
+GitHub App, a page also waits for the list of the repositories of its viewer when the board read that list more than
+10 minutes before, as [The Repositories on the Board](#the-repositories-on-the-board) tells. Each list is one compare
+of the two live
+commits, `GET /repos/{owner}/{repo}/compare/{base}...{head}` with no page size: the first list is the compare of the
+live commit of the second row with the live commit of the first row, and the second list is the compare the other way
+round. The board makes the two reads at the same time, with the installation token of the repository, or with the token
+of `gh` in the local mode.
+
+Two live commits are two fixed commits, so their comparison never changes. The board keeps in memory what GitHub gave
+for each compare of a repository, at most 200 compares for the whole board: the two compares of each of 100 pairs of
+live commits.
+
+- A second page of a pair, also of another viewer, and each update of a page of it, read nothing from GitHub.
+- A new compare beyond the 200 compares drops the compare that the board kept first, so a new pair drops the pair that
+  the board kept first, and the next page of a dropped pair reads it again. When one compare of a pair failed and a
+  later page read it again, or when two pages of two pairs read at the same time, the two compares of one pair are not
+  next to each other, and the board can drop one compare of a pair and keep the other.
+- The board keeps no read that failed, so the next page of the pair reads it again.
+- The store keeps no comparison, so after a stop the board reads each pair again.
+- Two pages that read a pair that the board does not hold at the same time each read it from GitHub.
+
+Before a read that it does not hold, the board reads the rate limit of the token, which GitHub counts against no
+limit. When one half of the calls of the limit or more is used, the board reads no compare, and the page shows "A rate
+limit stops the reads of the board from GitHub for this comparison until 2026-12-02 15:00 UTC.", with the time of the
+reset in the time zone of the viewer, and in UTC in a browser that runs no script. The board counts each compare that
+it sent and that GitHub did not answer yet as a call that the limit of its installation, or of the token of `gh` in
+the local mode, already lost, so pages of new pairs at the same time also stop at one half. For example, from 2,502
+calls left of a limit of 5,000, pages that read the rate limit before any of their compares ends send 2 compares. A read
+of the rate limit that GitHub answers after it counted the compare of another page, but before that compare ends on
+the board, gives one more compare, so the stop can let a few compares through below one half while many pages ask at
+the same time. This stop holds with a GitHub App, so the calls that viewers can cause leave one half of the
+limit of the installation to the jobs of the board, and in the local mode, where it leaves one half of the limit of the
+token to the other `gh` commands, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. A GitHub
+Enterprise Server with no rate limit answers the read of the rate limit with 404, and the board then reads the compare.
+
+The read of the rate limit and the compare of one list share a timeout of 10 seconds, below the 20 seconds that a stop of
+the board gives the pages in progress. The two lists read at the same time, so a page waits at most 10 seconds for its
+comparison. A read whose page the viewer leaves goes on until GitHub answers or the timeout ends it, so the board keeps
+the answer for the next page of the pair.
+
+The reads of a comparison do not count in the note of failed reads: a read that fails does not show the note, a read
+that succeeds does not end it, and neither moves the time of the data that the note gives. A read of a comparison that
+fails marks no repository to backfill.
+
+#### The Messages of a Comparison
+
+In place of the comparison, an address that the board cannot compare shows a message with the link "Close the
+comparison", and reads nothing from GitHub:
+
+| The address | The message |
+| --- | --- |
+| Names one row twice, or only one row | `Choose two rows to compare.` |
+| Names two rows that run the same live commit | `staging and qa run the same live commit 3f2a1c9.` |
+| Names a row with no live commit, or a name that no row has | `uat has no live commit.`, or `uat and Production have no live commit.` for two such rows |
+
+A read from GitHub can also end in a message in place of the comparison:
+
+| The read | The message |
+| --- | --- |
+| Both compares give no commit | `GitHub finds no common ancestor of the live commits of staging and production.` GitHub answers a compare of two commits with no common ancestor, and a compare of a commit that it does not know, with 404. |
+| A refusal for the rate limit, from GitHub or from the stop at one half | `A rate limit stops the reads of the board from GitHub for this comparison until 2026-12-02 15:00 UTC.` |
+| GitHub gives no answer within 10 seconds | `The board cannot read the comparison of staging and production from GitHub: GitHub gave no answer within 10s.` |
+| Any other refusal of GitHub, of either compare | `The board cannot read the comparison of staging and production from GitHub:` and the cause, for example `github.com answered 502: Bad Gateway.` |
+
+These pages answer 200 with their rows. When the store cannot read a commit of a list or the pull requests, the page
+shows a message and answers 500, and the log names the repository and the cause:
+
+```
+level=ERROR msg="the board cannot read the commits of a comparison" repository=octo-org/payments error="the server cannot read the pull requests of the repository 718302541: database is locked"
+```
 
 ## Webhooks
 
@@ -3063,6 +3186,21 @@ read. A name of which GitHub holds no branch costs 1 call. Each branch costs its
 open the page of the repository can start the backfill of each branch of its selector. So the first selection of each
 of the 100 branches of a selector can cost about 45,200 calls in all.
 
+A comparison of two rows of the environments page costs these calls for a pair of live commits that the board does not
+hold, through the installation token of the repository, or the token of `gh` in the local mode, as
+[The Reads of a Comparison](#the-reads-of-a-comparison) tells:
+
+| Read | Calls |
+| --- | --- |
+| The rate limit of the token, before each compare | None: GitHub counts no call for it |
+| The commits that the live commit of the first row has and the live commit of the second row does not have | 1 |
+| The commits that the live commit of the second row has and the live commit of the first row does not have | 1 |
+
+So a pair costs 2 calls, once until the board drops the pair or stops. Each page of a pair that the board holds, each
+update of such a page and each other viewer of the pair cost no call. The board holds 200 compares, the compares of 100
+pairs, so they cost 200 calls, and the stop at one half of the rate limit bounds the calls that viewers can cause
+beyond them.
+
 A push costs these calls, through the same installation token. Only a push to the default branch, or to a backfilled
 branch that does not wait for its backfill, reads its commits and their runs:
 
@@ -3354,8 +3492,9 @@ The lines of a rate limit give the rate limits that the board reads the data of 
   installation share one limit. In the local mode, the board has one rate limit, the one of the token that `gh` holds
   for the host.
 - The board learns each number from the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers
-  of the answers of GitHub to the reads that it makes anyway: the reads of the backfill, the worker, the poll, and the
-  read of the rate limit after each minute with no other read. A read of the metrics makes no call to GitHub, and the
+  of the answers of GitHub to the reads that it makes anyway: the reads of the backfill, the worker, the poll, a
+  comparison of two rows of the environments page, and the read of the rate limit after each minute with no other
+  read. A read of the metrics makes no call to GitHub, and the
   board makes no read to learn a rate limit.
 - The App as itself, the read of the installations and the user token of each viewer give no line: the list of the
   installations of the App, the list of the repositories of each installation in the poll mode, the request for an
