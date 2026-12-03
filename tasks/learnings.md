@@ -1603,3 +1603,10 @@
 - Observed: task 3 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for
 - Learning: head-branches tested the head branch in the client, the store and internal/workflow, and no test followed it from the store through internal/view to the graph; the match-request step added the case 'a name from the head branch of the run' to TestCommitsView, which fails when the store drops head_branch or the values lose github.ref.
 - Apply when: Decomposing a deliverable of gh-pipeline that adds a field of a run or a job from GitHub for a rule that an existing page part shows, such as the name of a concurrency group, a holder or a replacement; plan one internal/view test case with the field set beside the unit tests of each layer
+
+## In the zsh of the runs, an unquoted variable is one word
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: see-which-run-holds-the-concurrency-group-that-a-run-waits-for
+- Learning: zsh does not split an unquoted $pkgs into words, so 'go test -tags=unit $pkgs' with a list of packages fails with '[setup failed]' for the whole list as one path; use ${=pkgs}, or an array.
+- Apply when: Passing a list of packages, files or commits held in a shell variable to a command in a run of gh-pipeline, such as the check of each commit in a scratch worktree before the land
