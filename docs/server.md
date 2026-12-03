@@ -1640,7 +1640,21 @@ Then they show:
   that ended with no approval. The label and the title of the icon of a job that waits for approval are "waits for
   approval". The wait of a queued job and the run time of a job in progress count up each second. A table wider than
   the page scrolls sideways inside its frame.
-- Under the rows, each approval of the jobs of the box, once, in the order of the jobs: two jobs of one environment
+- Under the rows, one entry for each job of the box that failed or that GitHub cancelled, in the order of the jobs,
+  named by the name of the job. A job fails when its state is failure: its conclusion is any conclusion other than
+  `success`, `skipped`, `neutral` and `cancelled`, for example `failure` or `timed_out`. A failed job shows "Step", the
+  number and the name of its failed step, as a link to the log of the job on GitHub at that step: the address of the
+  job and the anchor `#step:{number}:1`. The failed step is the first step of the completed job, in the order of
+  GitHub, whose conclusion is `failure`. Its number is the number that GitHub gives the step, which is not always its
+  place in the list of the steps. A failed job that GitHub gave no step shows "The job failed before its first step.".
+  A failed job with steps and no failed step, for example a job whose running step a time limit stopped, shows "GitHub
+  names no step of the job that failed.". A job that GitHub cancelled shows "GitHub cancelled the job.", and no step.
+  The store keeps the failed step and the count of steps with each job, as [The Store](#the-store) tells. They come
+  with each read of a job at no extra call, so the details make no read of GitHub. A job that succeeded, was skipped,
+  or has not completed shows no entry. The details of a run, the graph, the timeline and the header show no failed
+  step, and `gh pipeline`, its JSON document and its watch show none.
+- Under the rows and the entries of the failed and cancelled jobs, each approval of the jobs of the box, once, in the
+  order of the jobs: two jobs of one environment
   show it once, as the approval of the job of that environment that waits, when one waits. A job takes the approval of its run whose environment is the environment of the job, with no regard to
   case. An approval names its environment, and links to the run on GitHub, where a reviewer approves the deploy. While
   its job has the status `waiting`, it shows "Waits for approval" and who can approve: each person by login, then each
@@ -1670,7 +1684,8 @@ the one that GitHub lists first. The backfill reads no approval, so a job that t
 after the next keep of a job of its run by the worker or the poll. The details of a run show no approval, and `gh pipeline`, its JSON document and its watch show none.
 
 Each clock time of the details is a time of the board, in the time zone of the viewer, as [The Graph](#the-graph)
-tells. The details show no logs, no steps and no annotations of a job: their links to GitHub open them.
+tells. The details show no logs, no annotations, and no step of a job other than its failed step: their links to
+GitHub open them.
 
 A selection is a link to the address of the selection. With the script of the board, a click on a link to a page of the
 shown commit, in the graph, in the details or in the list, loads no page. The script fetches the page of the link,

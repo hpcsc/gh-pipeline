@@ -164,14 +164,14 @@ jobs, from the run of the box.
 step with its link, and the sentence in its place.
 
 **Acceptance Criteria:**
-- [ ] The list of what the details of a box of jobs show has an item for the entries: which jobs get one, in which
+- [x] The list of what the details of a box of jobs show has an item for the entries: which jobs get one, in which
   order and where, the step with its number and its name as a link to the log of the job on GitHub at that step, and the
   three sentences in place of a step.
-- [ ] It says that the failed step is the first step whose conclusion is `failure`, in the order of GitHub, that the
+- [x] It says that the failed step is the first step whose conclusion is `failure`, in the order of GitHub, that the
   store keeps it with each job at no extra call, and which conclusions make a job fail.
-- [ ] The sentence "The details show no logs, no steps and no annotations of a job: their links to GitHub open them."
+- [x] The sentence "The details show no logs, no steps and no annotations of a job: their links to GitHub open them."
   says that the details show no logs, no annotations, and no step other than the failed step.
-- [ ] It says that `gh pipeline`, its JSON document and its watch show no failed step.
+- [x] It says that `gh pipeline`, its JSON document and its watch show no failed step.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Details of a Run or a Job"

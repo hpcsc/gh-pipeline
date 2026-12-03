@@ -52,7 +52,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md what the details of a box of jobs show of a failed or cancelled job",
       "language": "Markdown",
       "testable": false,
