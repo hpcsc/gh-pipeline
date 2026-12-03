@@ -1575,3 +1575,10 @@
 - Observed: task 2 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for-group-names
 - Learning: group-names planned the evaluation of GitHub expressions over the ExprNode tree of actionlint as low certainty, because no code of the repository evaluated one; it went green on the first attempt with a clean lint. The work was in the tests: about 20 mutant rows to close, and three audit findings about bounds and values, not about the evaluation.
 - Apply when: Assessing the certainty of a task of gh-pipeline that extends internal/workflow/values.go, such as the branch values of head-branches, a new function or a new operator
+
+## clerk finish does not check gofmt, so run gofmt -l before it
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: task 5 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for-group-names
+- Learning: clerk finish of group-names task 5 passed its lint with a struct of internal/view whose fields a new longer field had left unaligned, and only the commit agent saw it; the fix needed a fold into the task commit. A new field longer than the others re-aligns the whole struct.
+- Apply when: Adding a field to a struct, or any Go change, in a task of an implement run of gh-pipeline, before clerk finish
