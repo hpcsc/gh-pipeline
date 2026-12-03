@@ -1610,3 +1610,10 @@
 - Observed: see-which-run-holds-the-concurrency-group-that-a-run-waits-for
 - Learning: zsh does not split an unquoted $pkgs into words, so 'go test -tags=unit $pkgs' with a list of packages fails with '[setup failed]' for the whole list as one path; use ${=pkgs}, or an array.
 - Apply when: Passing a list of packages, files or commits held in a shell variable to a command in a run of gh-pipeline, such as the check of each commit in a scratch worktree before the land
+
+## A read that keeper.KeepRun makes only for a new run is lost after a store error, and a read after each keep costs calls at each poll start
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: task 4 — us-025-error-annotations
+- Learning: A retry of a delivery after an error of the store sees the run as held, so mustReadFromGitHub is false and a read gated on a new run or attempt never happens again: the plan of error-annotations gated the read of the annotations of failed jobs that way, against its own criterion that the annotations are kept when the store works again. The fix asks the store after each keep of a run what is left to read (AnnotationsToRead), as MustReadApprovals does. That has a cost to plan for: the first pass of the poll after a start keeps every run of the newest 100 and of the runs in progress, so it makes the read for each of them that the store says is left, at each start, and an App that GitHub refuses pays 1 call and 1 WARN line for each such run.
+- Apply when: Decomposing or building a read of GitHub that keeper.KeepRun of internal/server makes after the keep of a run, such as the annotations, the approvals or a check run of its jobs, or a criterion that a retry after a store error keeps what such a read gives; write the gate from the store and give the cost of the first pass of the poll in the docs task
