@@ -10,15 +10,16 @@ import (
 )
 
 type jobBoxDetails struct {
-	Name              string
-	State             shownState
-	WorkflowName      string
-	RunDetailsAddress string
-	YAMLKey           string
-	Needs             []string
-	MoreNeeds         int
-	Rows              []jobRow
-	Approvals         []shownApproval
+	Name                  string
+	State                 shownState
+	WorkflowName          string
+	RunDetailsAddress     string
+	YAMLKey               string
+	Needs                 []string
+	MoreNeeds             int
+	Rows                  []jobRow
+	Approvals             []shownApproval
+	FailedOrCancelledJobs []shownFailedOrCancelledJob
 }
 
 func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, now time.Time) jobBoxDetails {
@@ -48,6 +49,11 @@ func newJobBoxDetails(box layout.JobBox, run pipeline.Run, selection selection, 
 	}
 	for _, approval := range approvals {
 		details.Approvals = append(details.Approvals, newShownApproval(approval, jobsOfEnvironment[approval.EnvironmentKey()], run, now))
+	}
+	for _, job := range box.Jobs {
+		if failedOrCancelledJob, failedOrCancelled := newShownFailedOrCancelledJob(job, run); failedOrCancelled {
+			details.FailedOrCancelledJobs = append(details.FailedOrCancelledJobs, failedOrCancelledJob)
+		}
 	}
 	return details
 }
@@ -137,4 +143,32 @@ func newShownApprovalWaitTime(jobs []pipeline.Job, run pipeline.Run, now time.Ti
 		}
 	}
 	return nil
+}
+
+type shownStep struct {
+	Number  int
+	Name    string
+	Address string
+}
+
+type shownFailedOrCancelledJob struct {
+	Name            string
+	Cancelled       bool
+	BeforeFirstStep bool
+	Step            *shownStep
+}
+
+func newShownFailedOrCancelledJob(job pipeline.Job, run pipeline.Run) (shownFailedOrCancelledJob, bool) {
+	shown := shownFailedOrCancelledJob{Name: job.Name}
+	switch {
+	case job.State() == pipeline.Cancelled:
+		shown.Cancelled = true
+	case job.State() != pipeline.Failure:
+		return shownFailedOrCancelledJob{}, false
+	case job.FailedStep != (pipeline.Step{}):
+		shown.Step = &shownStep{Number: job.FailedStep.Number, Name: job.FailedStep.Name, Address: run.StepURL(job, job.FailedStep)}
+	default:
+		shown.BeforeFirstStep = job.FailedBeforeFirstStep()
+	}
+	return shown, true
 }

@@ -109,6 +109,10 @@
 {{range .Rows}}<tr><td><span class="run {{.State.Class}}" role="img" aria-label="{{.State.Text}}" title="{{.State.Text}}">{{template "icon" .State}}</span> <a href="{{.Address}}" title="Open {{.Name}} on GitHub">{{.Name}} ↗</a></td><td>{{with .MatrixValues}}{{.}}{{else}}–{{end}}</td><td>{{with .Environment}}{{.}}{{else}}–{{end}}</td><td>{{with .StartedAt}}<time datetime="{{.Datetime}}">{{.Text}}</time>{{else}}–{{end}}</td><td>{{with .RunnerWaitTime}}{{template "run-time" .}}{{else}}–{{end}}</td><td>{{template "run-time" .RunTime}}</td></tr>
 {{end}}</tbody>
 </table></div>
+{{with .FailedOrCancelledJobs}}<dl class="failed-or-cancelled-jobs">
+{{range .}}<dt>{{.Name}}</dt>
+<dd>{{if .Cancelled}}GitHub cancelled the job.{{else if .Step}}<a href="{{.Step.Address}}">Step {{.Step.Number}}: {{.Step.Name}} ↗</a>{{else if .BeforeFirstStep}}The job failed before its first step.{{else}}GitHub names no step of the job that failed.{{end}}</dd>
+{{end}}</dl>{{end}}
 {{with .Approvals}}<dl class="approvals">
 {{range .}}<dt>Approval of {{.Environment}}</dt>
 <dd>{{with .Review}}{{if .Approved}}Approved by{{else}}Rejected by{{end}} {{.ReviewedBy}}{{with .ReviewedAt}} at <time datetime="{{.Datetime}}">{{.Text}}</time>{{end}}{{with .Comment}}: <q>{{.}}</q>{{end}}{{else}}{{if .Waits}}Waits for approval. {{if or .People .Teams}}{{$people := .People}}Can approve: {{range $i, $person := .People}}{{if $i}}, {{end}}{{$person}}{{end}}{{range $i, $team := .Teams}}{{if or $i $people}}, {{end}}the team {{$team}}{{end}}.{{else}}GitHub names no reviewer that the board can read.{{end}}{{else if .EndedWithNoReview}}The wait ended with no review.{{end}}{{end}} <a href="{{.Address}}">Open the run on GitHub ↗</a></dd>

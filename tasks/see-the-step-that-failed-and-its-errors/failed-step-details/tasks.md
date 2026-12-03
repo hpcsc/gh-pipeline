@@ -117,20 +117,20 @@ job of the box that failed or that GitHub cancelled, in the order of the jobs, n
 failed step as a link, or the reason that it has none.
 
 **Acceptance Criteria:**
-- [ ] A failed job with a failed step shows "Step 5: Run unit and integration tests", with the number and the name of
+- [x] A failed job with a failed step shows "Step 5: Run unit and integration tests", with the number and the name of
   the step, as a link to the address of the step on GitHub.
-- [ ] A failed job that failed before its first step shows "The job failed before its first step."
-- [ ] A failed job with steps and no failed step shows "GitHub names no step of the job that failed."
-- [ ] A job that GitHub cancelled shows "GitHub cancelled the job.", and no step.
-- [ ] A box of more than one job shows one entry for each job that failed or that GitHub cancelled, in the order of the
+- [x] A failed job that failed before its first step shows "The job failed before its first step."
+- [x] A failed job with steps and no failed step shows "GitHub names no step of the job that failed."
+- [x] A job that GitHub cancelled shows "GitHub cancelled the job.", and no step.
+- [x] A box of more than one job shows one entry for each job that failed or that GitHub cancelled, in the order of the
   jobs, and none for a job of another state: a matrix of three jobs with one success, one failure and one cancelled job
   shows two entries in their order.
-- [ ] A box whose jobs neither failed nor were cancelled shows no entry, and its details show what they show when this
+- [x] A box whose jobs neither failed nor were cancelled shows no entry, and its details show what they show when this
   change starts.
-- [ ] The entries stand between the rows of the jobs and the approvals, so a failed deploy job with a rejected review
+- [x] The entries stand between the rows of the jobs and the approvals, so a failed deploy job with a rejected review
   shows both.
-- [ ] Each name of a job and of a step from GitHub shows as text, never as markup.
-- [ ] The entries stand in the details, which each update swaps, so a job that fails after the page loaded shows its
+- [x] Each name of a job and of a step from GitHub shows as text, never as markup.
+- [x] The entries stand in the details, which each update swaps, so a job that fails after the page loaded shows its
   entry at the next update.
 
 **Affected Files/Modules:**

@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Show the failed step of each failed job, or why it has none, in the details of its box",
       "language": "Go",
       "testable": true,

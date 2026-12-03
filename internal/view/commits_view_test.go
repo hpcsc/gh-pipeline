@@ -4942,6 +4942,136 @@ jobs:
 				})
 			})
 		})
+
+		t.Run("failed step", func(t *testing.T) {
+			keepCIWith := func(t *testing.T, opened *store.Store, status, conclusion string, jobs ...pipeline.Job) {
+				ci := runOf(30433642, "CI", "push", status, conclusion)
+				ci.WorkflowPath, ci.CreatedAt, ci.StartedAt = ".github/workflows/ci.yml", started, started
+				ci.Jobs = jobs
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{ci}, github.WorkflowFiles{
+					".github/workflows/ci.yml": {BlobSHA: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b", Content: "name: CI\non: push\njobs:\n  test:\n    name: Test ${{ matrix.go }}\n    strategy:\n      matrix:\n        go: [\"1.25\", \"1.26\", \"1.27\"]\n    runs-on: ubuntu-latest\n    steps:\n      - run: go test ./...\n"},
+				}))
+			}
+
+			for _, box := range []struct {
+				name  string
+				job   pipeline.Job
+				text  string
+				links []string
+			}{
+				{
+					name:  "a failed job with a failed step shows the number and the name of the step as a link to the log of the job on GitHub at that step",
+					job:   pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(4 * time.Minute), FailedStep: pipeline.Step{Number: 5, Name: "Run unit and integration tests"}, StepCount: 7},
+					text:  "Test 1.27 Step 5: Run unit and integration tests ↗",
+					links: []string{"Step 5: Run unit and integration tests ↗ → https://github.com/octo-org/payments/actions/runs/30433642/job/86200950#step:5:1"},
+				},
+				{
+					name: "a failed job that GitHub gave no step says that it failed before its first step",
+					job:  pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(4 * time.Second), StepCount: 0},
+					text: "Test 1.27 The job failed before its first step.",
+				},
+				{
+					name: "a failed job with steps and no failed step, such as a job that a time limit stopped, says that GitHub names no step of the job that failed",
+					job:  pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "timed_out", StartedAt: started, EndedAt: started.Add(6 * time.Hour), StepCount: 4},
+					text: "Test 1.27 GitHub names no step of the job that failed.",
+				},
+				{
+					name: "a job that GitHub cancelled says so, and names no step, also when GitHub names a failed step of it",
+					job:  pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "cancelled", StartedAt: started, EndedAt: started.Add(2 * time.Minute), FailedStep: pipeline.Step{Number: 3, Name: "Run go vet"}, StepCount: 4},
+					text: "Test 1.27 GitHub cancelled the job.",
+				},
+			} {
+				t.Run(box.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					pages := pagesOfPayments(t, dataFolder)
+					keepCIWith(t, storeIn(t, dataFolder), "completed", box.job.Conclusion, box.job)
+
+					page := get(pages, commitPath+"/jobs/86200950")
+
+					failedOrCancelledJobs := failedOrCancelledJobsOf(partOf(t, page.Body.String(), "details"))
+					require.Equal(t, box.text, textOf(failedOrCancelledJobs))
+					require.Equal(t, box.links, linksOf(failedOrCancelledJobs))
+				})
+			}
+
+			t.Run("a box of more than one job shows one entry for each job that failed or that GitHub cancelled, in the order of the jobs, and none for a job of another state", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				keepCIWith(t, storeIn(t, dataFolder), "completed", "failure",
+					pipeline.Job{ID: 86200948, Name: "Test 1.25", Status: "completed", Conclusion: "cancelled", StartedAt: started, EndedAt: started.Add(2 * time.Minute), StepCount: 4},
+					pipeline.Job{ID: 86200949, Name: "Test 1.26", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(3 * time.Minute), StepCount: 7},
+					pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(4 * time.Minute), FailedStep: pipeline.Step{Number: 5, Name: "Run unit and integration tests"}, StepCount: 7},
+				)
+
+				page := get(pages, commitPath+"/jobs/86200949")
+
+				require.Equal(t, "Test 1.25 GitHub cancelled the job. Test 1.27 Step 5: Run unit and integration tests ↗", textOf(failedOrCancelledJobsOf(partOf(t, page.Body.String(), "details"))))
+			})
+
+			t.Run("a box whose jobs neither failed nor were cancelled shows its rows and no entry", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				keepCIWith(t, storeIn(t, dataFolder), "in_progress", "",
+					pipeline.Job{ID: 86200948, Name: "Test 1.25", Status: "completed", Conclusion: "success", StartedAt: started, EndedAt: started.Add(2 * time.Minute), StepCount: 7},
+					pipeline.Job{ID: 86200949, Name: "Test 1.26", Status: "completed", Conclusion: "skipped", StepCount: 0},
+					pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "in_progress", StartedAt: started},
+				)
+
+				details := partOf(t, get(pages, commitPath+"/jobs/86200948").Body.String(), "details")
+
+				require.Len(t, jobRowsOf(details), 3)
+				require.Empty(t, failedOrCancelledJobsOf(details))
+			})
+
+			t.Run("the entries stand between the rows of the jobs and the approvals, so a failed deploy job with a rejected review shows both", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				deploy := runOf(30433701, "Deploy", "push", "completed", "failure")
+				deploy.WorkflowPath, deploy.CreatedAt, deploy.StartedAt, deploy.EndedAt = ".github/workflows/deploy.yml", started, started, started.Add(3*time.Minute)
+				deploy.Jobs = []pipeline.Job{{ID: 86201101, Name: "deploy", Status: "completed", Conclusion: "failure", CreatedAt: started, StartedAt: started, EndedAt: started.Add(3 * time.Minute), StepCount: 0}}
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
+					".github/workflows/deploy.yml": {BlobSHA: "2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c", Content: "name: Deploy\non: push\njobs:\n  deploy:\n    environment: production\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
+				}))
+				require.NoError(t, opened.KeepApprovals(context.Background(), deploy.ID, deploy.Attempt, []pipeline.Approval{{Environment: "production", Review: &pipeline.Review{Approved: false, ReviewedBy: "hubot"}}}))
+
+				details := partOf(t, get(pages, commitPath+"/jobs/86201101").Body.String(), "details")
+
+				require.Regexp(t, regexp.QuoteMeta("[failure] deploy ↗")+".* "+regexp.QuoteMeta("deploy The job failed before its first step. Approval of production Rejected by hubot Open the run on GitHub ↗"), textOf(details))
+			})
+
+			t.Run("each name of a job and of a step from GitHub shows as text, never as markup", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				keepCIWith(t, storeIn(t, dataFolder), "completed", "failure",
+					pipeline.Job{ID: 86200950, Name: "<i>Test 1.27</i>", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(4 * time.Minute), FailedStep: pipeline.Step{Number: 5, Name: "<script>alert(1)</script>"}, StepCount: 7},
+				)
+
+				details := partOf(t, get(pages, commitPath+"/jobs/86200950").Body.String(), "details")
+
+				require.Equal(t, "<i>Test 1.27</i> Step 5: <script>alert(1)</script> ↗", textOf(failedOrCancelledJobsOf(details)))
+				for _, markup := range []string{"<i>Test 1.27</i>", "<script>alert(1)</script>"} {
+					require.NotContains(t, details, markup)
+				}
+			})
+
+			t.Run("a job that fails after the page loaded shows its entry in the details that the next update swaps", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				keepCIWith(t, opened, "in_progress", "", pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "in_progress", StartedAt: started})
+				loaded := get(pages, commitPath+"/jobs/86200950").Body.String()
+				_, err := opened.KeepJob(context.Background(), 30433642, 1, pipeline.Job{ID: 86200950, Name: "Test 1.27", Status: "completed", Conclusion: "failure", StartedAt: started, EndedAt: started.Add(4 * time.Minute), FailedStep: pipeline.Step{Number: 5, Name: "Run unit and integration tests"}, StepCount: 7})
+				require.NoError(t, err)
+
+				follow := followOf(t, loaded)
+				fetched := get(pages, follow.fetch).Body.String()
+
+				require.Empty(t, failedOrCancelledJobsOf(partOf(t, loaded, "details")))
+				require.Contains(t, strings.Split(follow.parts, ","), "#details")
+				require.Equal(t, "Test 1.27 Step 5: Run unit and integration tests ↗", textOf(failedOrCancelledJobsOf(partOf(t, fetched, "details"))))
+			})
+		})
 	})
 
 	t.Run("updates", func(t *testing.T) {
@@ -5532,6 +5662,10 @@ func approvalWaitsOf(details string) []string {
 		waits = append(waits, textOf(wait))
 	}
 	return waits
+}
+
+func failedOrCancelledJobsOf(details string) string {
+	return regexp.MustCompile(`(?s)<dl class="failed-or-cancelled-jobs">.*?</dl>`).FindString(details)
 }
 
 func linksOf(part string) []string {
