@@ -1666,3 +1666,10 @@
 - Observed: task 4 — us-024-group-holders
 - Learning: The jobs of one box share one YAML job, so a value that the board evaluates from its key, such as the concurrency group, is the same for each job: the evaluator knows no matrix value, so a key with matrix.* gives each job the same group with no name. In group-holders, task 4 planned the groups of a box as a list with each group once in the order of the jobs; clerk mutants showed that no input reaches the dedupe, and the details now show the group of the first waiting job.
 - Apply when: Decomposing or building the details of a box of jobs in internal/view for a value of the YAML key of its jobs, such as a concurrency group, a timeout or runs-on; plan one value for the box, unlike the approvals, whose environment can differ by matrix value
+
+## A page read of the runs in the time span of each of several items keeps the newest runs of each span and reads each run once
+- Type: recurring-finding
+- Recorded: 2026-12-03
+- Observed: task 1 — us-024-replaced-runs
+- Learning: In replaced-runs, the page read the runs created in the replacement span of each cancelled run. A read for each span read the same runs again for each run of one commit (audit round 1, medium), and one bounded read of the merged spans cut the replacement of an earlier run when a busy later span filled the bound (round 2, medium). Store.RunsCreatedIn takes every span in one call, finds the 100 newest row IDs of each span, then reads each run once with its jobs and groups; each span keeps its newest runs because GitHub creates the newer run 1 to 2 seconds before the cancel.
+- Apply when: Planning or building a read of store.Store that a page makes for each run, job or other item over a span of time, such as the runs created before the end of each cancelled run, or a window around each deployment; write in the store task the bound of each span, which end of the span the rule needs, and the one read of each run
