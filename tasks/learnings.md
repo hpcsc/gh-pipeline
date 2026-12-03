@@ -1547,3 +1547,10 @@
 - Observed: task 2 — us-025-failed-step-details
 - Learning: pipeline.Failure, Job.FailedStep and Job.FailedBeforeFirstStep use failed for the state failure only, and the design of failed-step-details gave the word failed job that meaning. Its plan still named the list of the jobs that failed or that GitHub cancelled shownFailedJob and jobBoxDetails.FailedJobs, and the audit raised one word for two concepts; the code says shownFailedOrCancelledJob and FailedOrCancelledJobs. Unsuccessful is no fix: a skipped job is not a success either.
 - Apply when: Naming a type, a field, a template class, a test helper or a docs word of gh-pipeline for a set of jobs or runs that holds more than the state failure, such as the failed and cancelled jobs of the details of a box of jobs, or planning one in a design.yaml
+
+## A text in place of the status of a box of the graph shows at most 21 columns
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: task 5 — see-which-run-holds-the-concurrency-group-that-a-run-waits-for-group-names
+- Learning: The box of a run and the box of one job cut the text in place of their status or run time at 21 columns (workflowNameColumns, jobNameColumns), and their time line has no room for more beside the link ↗. In group-names, "Waits for deploy-production" (27) showed as "Waits for deploy-pro…" with the whole text only in the title, the story's own example, and the audit raised it as medium runtime; "Replaced by a newer run" has 23.
+- Apply when: Planning or building a text that a box of the graph of internal/view shows in place of its status or run time, such as a wait, a replacement or a new state; count its columns, and write the cut form in the criterion and the docs when it passes 21
