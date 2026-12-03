@@ -1451,6 +1451,15 @@ The graph shows:
   box gives the whole text on a line after the name and the word of the state, which stays "queued". The title of the
   icon of such a job in a box of more than one job gives the word "queued", and the timeline and the rows of the
   details show the status `pending`.
+- A run that completed `cancelled` with no job ended in its wait for its concurrency group: by default, GitHub keeps
+  one run of a group waiting, and a newer run of the group cancels it. The box of such a run shows "Replaced by a
+  newer run" in place of its run time, with the icon of a cancelled run, when the board finds the newer run with the
+  rule of [A Run That a Newer Run Replaced](design.md#a-run-that-a-newer-run-replaced). The text is cut at 21
+  columns, so the box shows "Replaced by a newer …", and the title of the box gives the whole text on a line after the
+  name and the word of the state, which stays "cancelled". The details of the run link to the newer run, as
+  [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. A cancelled run with no newer run of its group
+  shows its run time, and so does a run that a newer run cancelled after GitHub created a job of it, for example with
+  `cancel-in-progress`. The timeline shows the run time of a replaced run.
 - A job that ended with no approval shows the word of its state, for example "cancelled", in place of a run time. Such
   a job completed in its wait for approval: it is not skipped, its start is not after its creation, and the approval of
   its environment has a rejected review or no review, as [The Details of a Run or a Job](#the-details-of-a-run-or-a-job)
@@ -1681,8 +1690,22 @@ the details say what it cannot find, with no link:
 
 The page reads the runs that can hold a group from the store once, and only when the selected commit has a run or a
 job that waits for its concurrency group. It reads nothing from GitHub for them. A holder that completes leaves the
-details at the next update of the repository, as [Updates With No Reload](#updates-with-no-reload) tells. The details
-of a run with no wait show no concurrency group.
+details at the next update of the repository, as [Updates With No Reload](#updates-with-no-reload) tells.
+
+Under why it started, the details of a run that a newer run of its concurrency group replaced show "Waited for the
+concurrency group", the name of the group and the newer run: "Replaced by", the name of the workflow of the newer run
+and "run" with its ID, as a link to the details of that run on the page of its commit, with the `branch` of the address
+of the page. Then the icon and the word of its state, "commit" with the short SHA of its commit, and "head branch" with
+its head branch when GitHub gives one. A newer run whose event puts it among the other runs on its SHA, for example a
+run of the event `schedule`, links to its run on GitHub. The board finds the newer run with the rule of
+[A Run That a Newer Run Replaced](design.md#a-run-that-a-newer-run-replaced). For the runs of the selected commit
+that completed `cancelled` with no job and whose group has a name, the page reads from the store the runs of the
+repository that GitHub created in the minute before the end of each run, each of them once, and it reads nothing from
+GitHub for them.
+
+The details of a run with no wait show no concurrency group, and neither do the details of a cancelled run with no
+newer run of its group, of a run that a newer run cancelled after GitHub created a job of it, or of a run whose newer
+run is on a commit that the store does not hold.
 
 The details of a box of jobs show the icon of the state of its job when the box holds one job, and the name of the box.
 Then they show:

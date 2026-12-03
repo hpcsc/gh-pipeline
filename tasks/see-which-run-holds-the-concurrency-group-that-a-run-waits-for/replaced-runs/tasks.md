@@ -193,9 +193,9 @@ that completed, whose box shows a text in place of its run time.
 its limits.
 
 **Acceptance Criteria:**
-- [ ] "The Graph" and "The Details of a Run or a Job" of `docs/server.md` tell what a replaced run shows, and that a
+- [x] "The Graph" and "The Details of a Run or a Job" of `docs/server.md` tell what a replaced run shows, and that a
   run that a newer run cancelled after a job of it started shows "cancelled".
-- [ ] "The Run That Holds a Concurrency Group" of `docs/design.md` tells the rule of the replacement, why it is the
+- [x] "The Run That Holds a Concurrency Group" of `docs/design.md` tells the rule of the replacement, why it is the
   board's own, the minute, and the gap of a group with `queue: max`.
 
 **Affected Files/Modules:**

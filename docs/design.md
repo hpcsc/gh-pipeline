@@ -81,6 +81,7 @@ GitHub records some links. gh-pipeline derives the others from the workflow YAML
 | Job to environment | `environment` in the workflow file. See [the environment of a reusable workflow](#the-environment-of-a-reusable-workflow). | From YAML |
 | Run or job to concurrency group | `concurrency` in the workflow file, with the values of the run. See [the concurrency group of a run or a job](#the-concurrency-group-of-a-run-or-a-job). | From YAML |
 | Waiting run or job to the run or job that holds its group | The newest run or job of the repository, on any commit, whose group has the same name and whose status is `in_progress`, `queued` or `waiting`. See [the run that holds a concurrency group](#the-run-that-holds-a-concurrency-group). | Derived |
+| Run cancelled in its wait to the newer run that replaced it | The first run of the repository, on any commit, whose workflow-level group has the same name, created after the run and in the minute before its end. See [a run that a newer run replaced](#a-run-that-a-newer-run-replaced). | Derived |
 | Run to run | The run that the text `after run <id>` in the run name of the run names, else the rule in [the upstream run](#the-upstream-run). | Exact, else derived |
 | Push to commits | The `push` webhook lists the commits of the push. Only the newest commit gets runs. | Recorded |
 | Deployment to job | The `log_url` of the newest status of the deployment, or its `target_url` when the `log_url` is empty, names the deploy job by the path `/<owner>/<name>/actions/runs/<run ID>/job/<job ID>`. | Recorded |
@@ -284,13 +285,47 @@ The board reads the candidates from its store, once for each read of the page of
 commit has a run or a job that waits. It reads nothing new from GitHub. So a run that holds the group on a commit that
 the store does not hold, for example on a branch that the board does not keep, is not found, and neither is a run
 beyond the 100 newest runs of the repository that passed their wait. The wait then shows "Waits for a concurrency
-group". A run or a job that GitHub cancelled in its wait shows its state, with no link to another run. `gh pipeline`
-shows no holder.
+group". A job that GitHub cancelled in its wait shows its state, with no link to another run. A run that GitHub
+cancelled in its wait links to the newer run that replaced it, as the next section tells. `gh pipeline` shows no holder.
 
 The board shows no details of the other runs on a SHA, so a holder whose event puts it among them, for example a
 `schedule` run, links to its run on GitHub, or to its job on GitHub when a job holds the group. A `workflow_run` run
 that such a run started is among the other runs too, but the board reads no other run of the commit of a holder, so it
 links such a run, or a job of it, to its details, and the page of its commit answers that address with 404.
+
+#### A Run That a Newer Run Replaced
+
+By default, GitHub keeps at most one run of a concurrency group in the status `pending`, and a newer run of the group
+cancels it. GitHub records no reason for that cancel. The cancelled run has the conclusion `cancelled` and no job, so
+it has no check run and no annotation, and no field of the run names the newer run. So the board finds the newer run,
+the replacement, with a rule of its own, in `pipeline`, from the times that GitHub gives the runs:
+
+1. A run that completed `cancelled` with no job ended in its wait for its concurrency group. A run with a job, a run
+   that did not end `cancelled`, and a run whose group has no name have no replacement.
+2. The replacement is the first run of the repository by creation, on any commit and in any state, whose
+   workflow-level group has the same name with no regard to case, that GitHub created after the run, at or before its
+   end, and at most one minute before its end. Of two runs created at the same time, the one with the lower ID comes
+   first, and it comes after the run only when its ID is higher. A job-level group of the same name does not make a
+   run the replacement.
+3. The span of a run that ended in its wait and whose group has a name goes from one minute before its end, or from
+   its creation when that is later, to its end. For the runs of the selected commit that have a span, the board reads
+   the candidates from its store: the 100 newest runs of the repository that GitHub created in the span of each run.
+   It reads each candidate once, also a run in the spans of two runs, each with the groups that the workflow file kept
+   for it gives it, with the values of the run on its own commit.
+
+The minute is the board's own bound, from the runs that GitHub cancelled in their wait on PostHog/posthog on
+2026-12-03: each ended 1 to 2 seconds after GitHub created the next run of its group. A newer run on a commit that the
+store does not hold is not found, and neither is a newer run beyond the 100 newest runs of the span of the run. The
+run then shows its run time, with no link.
+
+The board does not read the key `queue`. With `queue: max`, GitHub keeps up to 100 runs of a group `pending` and
+cancels none for a newer run, so a run of such a group that a person cancelled in its wait, in the minute after GitHub
+created a newer run of its group, shows "Replaced by a newer run" all the same. A run that a newer run cancelled after
+GitHub created a job of it, for example with `cancel-in-progress`, has a job, so it shows "cancelled": the board reads
+no annotation of its jobs. The board shows no details of the other runs on a SHA, so a replacement whose event puts it
+among them, for example a `schedule` run, links to its run on GitHub. A `workflow_run` run that such a run started links
+to its details, and the page of its commit answers that address with 404, as for a holder. `gh pipeline` shows no
+replacement.
 
 ### Runs That Have the SHA but Do Not Belong to the Pipeline
 
