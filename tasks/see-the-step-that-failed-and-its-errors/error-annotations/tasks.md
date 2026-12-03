@@ -291,28 +291,28 @@ attempt, and a refusal that GitHub gives an App with no Checks permission.
 why the App asks for the Checks permission, and how an operator gives that permission to an App that has none.
 
 **Acceptance Criteria:**
-- [ ] The table of "The App" in `docs/server.md` has the row Checks, Read. A paragraph tells the operator of an App
+- [x] The table of "The App" in `docs/server.md` has the row Checks, Read. A paragraph tells the operator of an App
   with no Checks permission to open **Developer settings**, then **GitHub Apps**, then the App, and under **Permissions &
   events**, **Repository permissions**, to give **Checks** the access **Read-only** and save; and that the owner of each
   installation then accepts the new permission on the page of the installation. Until then GitHub answers 403 to the
   read of the annotations of a private repository, the board logs it, and the other reads work as before.
-- [ ] The sentence of "The Pushes" that says the App has no Checks permission for the check suites says that the board
+- [x] The sentence of "The Pushes" that says the App has no Checks permission for the check suites says that the board
   reads no check suite.
-- [ ] "The Store" has the row of the table `job_annotations`, names it among the tables of the backfill in the versions
+- [x] "The Store" has the row of the table `job_annotations`, names it among the tables of the backfill in the versions
   sentence and among the rows that leave with a job, a run and a repository, and says that the tables of the new version
   are the first with the annotations, so the first start on it backfills each repository again and a server of the
   version before refuses the store.
-- [ ] "The Work of a Delivery" says that a `workflow_job` delivery that completes a job in the state failure reads the
+- [x] "The Work of a Delivery" says that a `workflow_job` delivery that completes a job in the state failure reads the
   error annotations of the job, at 1 call, with the bound of 20 jobs for each attempt, with no stop at a share of the rate
   limit, that the server sends an update after the keep, and gives the log line of a refused read. "A New Run" says the
   same for the failed jobs of a new run or attempt. The poll keeps each job "as for a `workflow_job` delivery", so "The
   Poll of the Repositories" needs no change.
-- [ ] The docs say that the backfill reads no annotation, so "The Calls to GitHub" stays as it is.
-- [ ] "The Data From GitHub" of `docs/design.md` has the row of the annotations of a job, with its endpoint and the
+- [x] The docs say that the backfill reads no annotation, so "The Calls to GitHub" stays as it is.
+- [x] "The Data From GitHub" of `docs/design.md` has the row of the annotations of a job, with its endpoint and the
   `workflow_job` delivery whose completion in the state failure starts the read; "The GitHub App" has the row Checks;
   and "The Store" has the row `job_annotations`.
-- [ ] The sentence "The details show no logs ... and no annotations" of "The Details of a Run or a Job" stays true.
-- [ ] Each list of docs/server.md that names every table, or what a repository or a run takes with it when it leaves
+- [x] The sentence "The details show no logs ... and no annotations" of "The Details of a Run or a Job" stays true.
+- [x] Each list of docs/server.md that names every table, or what a repository or a run takes with it when it leaves
   the store, names the annotations (learning "A new page or table of the board makes the lists of docs/server.md
   short").
 

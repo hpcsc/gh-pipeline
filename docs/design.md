@@ -53,6 +53,7 @@ values. The CLI and the server give them the same input, from the REST API or fr
 | The newest status of a deployment | `GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses?per_page=1` | `deployment_status` |
 | The environments that a run waits for, with the people and the teams that can approve each | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments` | `workflow_job`, whose status `waiting` starts the read |
 | The reviews of a run: approved or rejected, the reviewer, the comment and the environments, with no time | `GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals` | `workflow_job`, whose end of `waiting` starts the read |
+| The error annotations of a job: the annotations of the level `failure` of the check run of the job, whose ID is the job ID | `GET /repos/{owner}/{repo}/check-runs/{job_id}/annotations?per_page=100` | `workflow_job`, whose completion in the state failure starts the read |
 | The statuses of the newest deployment of an environment on a commit, for the time of a review | `GET /repos/{owner}/{repo}/deployments?sha={sha}&environment={name}&per_page=1`, then `GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses` | None |
 | The newest commit of a branch | `GET /repos/{owner}/{repo}/commits/heads/{branch}`, as a SHA | `push` |
 | The last commits of a branch, from its newest commit | `GET /repos/{owner}/{repo}/commits?sha={sha}` | `push` |
@@ -330,6 +331,7 @@ Each board with an address uses its own GitHub App. The App has read-only permis
 | Permission | Use |
 | --- | --- |
 | Actions | Runs, jobs, and the `workflow_run` and `workflow_job` webhooks |
+| Checks | The error annotations of a failed job, from the check run of the job |
 | Contents | Workflow files, compares, and the `push` webhook |
 | Deployments | Deployments, and the `deployment_status` webhook |
 | Pull requests | Open pull requests, and the `pull_request` webhook |
@@ -506,6 +508,7 @@ decisions, so an event log is then a good record for them.
 | `workflows` | repository, path, SHA of the file | The parsed workflow file |
 | `runs` | run ID, attempt | The workflow path, `head_sha`, event, head branch, status, conclusion, times, run name, actor |
 | `jobs` | job ID | The run and attempt, the name, status, conclusion, the time that GitHub created the job, the times of its start and its end, and of a completed job the number and the name of its failed step and the count of its steps |
+| `job_annotations` | job ID | The first 10 error annotations that the board read for the job, each with its message, and its path, line and address when it names a file, and the count of the other error annotations of the read |
 | `approvals` | run ID, attempt, environment | The people and the teams that can approve the deploy, whether the newest read lists the environment as pending, and the newest review: approved or rejected, the reviewer, the comment and the time |
 | `deployments` | repository, deployment ID | `environment`, `sha`, `ref`, `created_at`; of the newest status, `status`, `status_id` and `status_at`; of the commits behind the branch, `commits_behind` and `on_branch`; and of the deploy job, `job_id`, `job_name`, `run_id`, `workflow_path` and `workflow_blob_sha` |
 | `newest_commits_behind` | repository, deployment ID, position | The SHA, the subject and the author of one of the 100 newest commits behind of the deployment, newest first, from the read that counted them |

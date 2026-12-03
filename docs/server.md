@@ -420,10 +420,19 @@ repository:
 | Permission | Access |
 | --- | --- |
 | Actions | Read |
+| Checks | Read |
 | Contents | Read |
 | Deployments | Read |
 | Pull requests | Read |
 | Metadata | Read |
+
+The board reads the error annotations of a failed job from the check run of the job, and GitHub gives the check runs
+of a private repository only to an App with the Checks permission. An App that an earlier version of the setup created
+has no Checks permission. To give it the permission, open **Developer settings**, then **GitHub Apps**, then the App,
+and under **Permissions & events**, **Repository permissions**, give **Checks** the access **Read-only** and save. The
+owner of each installation then accepts the new permission on the page of the installation. Until then, GitHub
+answers 403 to the read of the error annotations of a private repository, and the board logs it, as
+[The Work of a Delivery](#the-work-of-a-delivery) tells. The other reads work as before.
 
 With webhooks, GitHub sends the webhooks `workflow_run`, `workflow_job`, `push`, `deployment_status` and
 `pull_request` to `/webhooks` at the public address. GitHub also sends `installation` and `installation_repositories`
@@ -504,6 +513,7 @@ these tables:
 | `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request or as the commit of a deployment |
 | `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `run_name`, the run name that GitHub gives as `display_title`; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`; `head_branch`, the head branch that GitHub gives the run, which is the tag for a run of a tag push; `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; in UTC `created_at`, the time that GitHub created the job, `started_at` and `ended_at`; `failed_step_number` and `failed_step_name`, the number and the name that GitHub gives the failed step of a completed job, which is the first step, in the order of GitHub, whose conclusion is `failure`, or 0 and empty when no step failed; and `step_count`, the count of the steps that GitHub gives a completed job, 0 for a job that has not completed. The number of a step is not always its place in the list of the steps |
+| `job_annotations` | `job_id`, the job ID | `annotations`, the first 10 error annotations that the board read for the job, in the order of GitHub, as a JSON list of objects with `message`, `path`, `line` and `url`, the address of the line on GitHub, where an annotation that names no file has an empty `path` and `url` and the `line` 0; and `more`, the count of the other error annotations of the read. A row says that the board read the error annotations of the job, also when the read gave none. A row goes with its job |
 | `approvals` | `run_id` and `run_attempt`, the attempt of a run, and `environment`, the name of an environment that the attempt waits for, with no regard to case | `reviewers`, the people and the teams that can approve the deploy, in the order of GitHub, as a JSON list of objects with `name`, the login of a person or the name of a team, and `team`, true for a team; `pending`, 1 while the newest read of GitHub lists the environment as one that the attempt waits for, and 0 after a read that does not; and of the newest review, once a reviewer answered, `approved`, 1 for an approval and 0 for a rejection, `reviewed_by`, the login of the reviewer, `comment`, and `reviewed_at`, the time of the review in UTC. `approved` is NULL while no reviewer answered |
 | `workflow_files` | `repository_id`, `path` and `blob_sha`, the SHA that GitHub gives the content of the file | `content`, the content of the workflow file as GitHub gives it |
 | `pull_requests` | `repository_id` and `number` | `title` and `url`, the address of the pull request on GitHub; `head_sha`, the head commit of an open pull request, empty for a merged one; and `merge_commit_sha`, the commit that the merge of a merged pull request put on its base branch, empty for an open one |
@@ -522,10 +532,10 @@ the store keeps for a deployment and did not hold before is not a commit of the 
 not decide whether the default branch holds it, and a commit that it held keeps its flag. A commit that the backfill of
 a branch keeps follows the same rule. The store gives the pull requests of a repository by number, newest first. The
 store keeps each workflow file once for its repository, path and blob SHA: the runs of many commits and the deploy jobs
-with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs and the
-approvals of those runs, its workflow files, its pull requests, its deployments with their newest commits behind, its
-branches, the commits of its branches and its backfill with it. The store keeps a delivery for 14 days, and a run for
-the days to keep runs, except a run of a commit that a deployment names, as
+with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs, the error
+annotations of the jobs and the approvals of those runs, its workflow files, its pull requests, its deployments with
+their newest commits behind, its branches, the commits of its branches and its backfill with it. The store keeps a
+delivery for 14 days, and a run for the days to keep runs, except a run of a commit that a deployment names, as
 [Old Runs and Deliveries](#old-runs-and-deliveries) tells.
 
 The store keeps one default branch for each repository. A keep of another default branch keeps the branch that was the
@@ -547,7 +557,7 @@ The store keeps each commit that a deployment of the store names, with its runs.
 a pull request, the removal of the head commits that no open pull request needs, the trim of old deployments and the
 deletion of old runs leave such a commit and its runs. When the trim removes the last deployment that names a commit
 that is not a commit of the default branch, and no open pull request names it either, the commit leaves the store with
-its runs, their jobs and their approvals.
+its runs, their jobs with their error annotations, and their approvals.
 
 The store keeps the approvals of the attempt of a run that it holds, one for each environment. A keep of the approvals
 of a run that the store does not hold, or holds at another attempt, keeps nothing. A keep holds what one read of GitHub
@@ -565,6 +575,15 @@ gave for the attempt, and the store matches the environments with no regard to c
 A newer attempt of a run removes the approvals of the earlier attempt, as it
 removes its jobs, and a run that leaves the store takes its approvals with it: the deletion of old runs, a commit that
 leaves the store and a repository that leaves the store remove them.
+
+The store keeps the error annotations that the board read for a job that it holds, in one row for the job. A keep
+replaces the row that the store held for the job, and a keep for a job that the store does not hold keeps nothing: the
+store checks the job in the same write. The error annotations go with their job: a newer attempt of a run removes them
+with the jobs of the earlier attempt, and a run that leaves the store takes them with its jobs. The keep of a job tells
+the server to read the error annotations of the job when the job is in the state failure, the store holds no error
+annotations of it, and the store holds the error annotations of fewer than 20 jobs of the attempt of its run. After
+the keep of a run, the store gives the failed jobs of the attempt whose error annotations it does not hold, in the
+order of the jobs, at most as many as bring the jobs of the attempt with error annotations to 20.
 
 The removal of the old head commit of a pull request, the removal of the head commits that no open pull request needs
 and the removal of the commits of the trimmed deployments also leave each commit of a branch, with its runs. The store
@@ -626,8 +645,8 @@ the version of the tables that the server makes:
 
 - A store of the same version keeps all of its rows.
 - A store that an earlier version of the server made drops and creates again the tables that the backfill fills:
-  `commits`, `runs`, `jobs`, `approvals`, `workflow_files`, `pull_requests`, `deployments`, `newest_commits_behind`,
-  `backfills`, `branches` and `branch_commits`. The store keeps its
+  `commits`, `runs`, `jobs`, `job_annotations`, `approvals`, `workflow_files`, `pull_requests`, `deployments`,
+  `newest_commits_behind`, `backfills`, `branches` and `branch_commits`. The store keeps its
   installations, repositories and deliveries, and the backfill reads each repository again, as
   [The Backfill](#the-backfill) tells. The server makes this change in one step, so an error during the change leaves the
   store as it was, and the start stops with a message that names the file. The tables of version 4 are the first with
@@ -636,15 +655,17 @@ the version of the tables that the server makes:
   name of a run, the tables of version 8 are the first with the branches of a repository and the commits of a
   branch, the tables of version 9 are the first with the creation time of a job, the tables of version 10 are the
   first with the approvals of a run, the tables of version 11 are the first with the newest commits behind of a
-  deployment, the tables of version 12 are the first with the failed step and the count of steps of a job, and the
-  tables of version 13 are the first with the head branch of a run. So the first start of a server with version 13 on
-  a store of version 12 or older backfills each repository again, and the backfill reads the head branch of each run,
-  which comes with the runs, the failed step and the count of steps of each job, which come with the jobs, the
-  creation time of each job, the default branch and the branches of the runs of each repository, the run name of
-  each run, the deploy job of each deployment and the commit, the runs and the commits behind of each live deployment
-  with their newest commits, at the cost that [The Calls to GitHub](#the-calls-to-github) gives. The backfill reads
-  no approval, as [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. A server of version 12 then
-  refuses the store, as the next item tells.
+  deployment, the tables of version 12 are the first with the failed step and the count of steps of a job, the
+  tables of version 13 are the first with the head branch of a run, and the tables of version 14 are the first with
+  the error annotations of a job. So the first start of a server with version 14 on a store of version 13 or older
+  backfills each repository again, and the backfill reads the head branch of each run, which comes with the runs, the
+  failed step and the count of steps of each job, which come with the jobs, the creation time of each job, the default
+  branch and the branches of the runs of each repository, the run name of each run, the deploy job of each deployment
+  and the commit, the runs and the commits behind of each live deployment with their newest commits, at the cost that
+  [The Calls to GitHub](#the-calls-to-github) gives. The backfill reads no approval, as
+  [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells, and no error annotation, as
+  [The Work of a Delivery](#the-work-of-a-delivery) tells. A server of version 13 then refuses the store, as the next
+  item tells.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -663,7 +684,8 @@ With a public address, at each start the server reads `app.json`. When the file 
 link to its log, and the setup page shows a signed-in viewer the App and its install link, with no button. The
 sign-ins do not stay: after a restart, each viewer signs in again.
 
-The store stays: the installations, the repositories, the commits, runs, jobs, approvals and workflow files, the pull requests, the
+The store stays: the installations, the repositories, the commits, runs, jobs with their error annotations,
+approvals and workflow files, the pull requests, the
 deployments, the branches, the backfills that finished, and the deliveries. A repository whose backfill finished is not read again, unless the worker
 or the poll marked it to backfill, as [A New Run](#a-new-run) and [The Poll of the Repositories](#the-poll-of-the-repositories)
 tell. The first start of a server that makes a newer version of the
@@ -1036,7 +1058,7 @@ The selector has these limits:
 ### The Pushes
 
 The store keeps no record of which commits came in one push: the worker keeps the commits of a `push` delivery as
-commits of the default branch, or of a backfilled branch, not as one push, and the App has no Checks permission for the check suites. The page
+commits of the default branch, or of a backfilled branch, not as one push, and the board reads no check suite. The page
 finds the pushes from the runs and the parents of the 50 newest commits of the shown branch that the store holds: the
 default branch, or a backfilled branch, as [The Branch Selector](#the-branch-selector) tells.
 
@@ -1077,11 +1099,13 @@ The rule has these limits:
 An open page of a repository, of a commit or of the environments of a repository follows the updates of its
 repository. After the worker keeps the change of a run, a job, a push, also a push to a backfilled branch, a pull
 request or a deployment status of the repository, the server sends an update to each open page of that repository. It does the same after the worker reads
-again the commits behind of the live deployments of the branch of a push, and after it keeps the approvals of a run. In
-the poll mode and the local mode, the poll sends the update after it keeps the change of a run, a job, a push, also a
+again the commits behind of the live deployments of the branch of a push, after it keeps the approvals of a run, and
+after it keeps the error annotations of a job. In the poll mode and the local mode, the poll sends the update after it
+keeps the change of a run, a job, a push, also a
 push to a backfilled branch, a pull request or a deployment, after it reads
-again the commits behind of the live deployments of a branch whose newest commit changed, and after it keeps the
-approvals of a run. In the poll mode and in the local mode, a change shows
+again the commits behind of the live deployments of a branch whose newest commit changed, after it keeps the
+approvals of a run, and after it keeps the error annotations of a job. In the poll mode and in the local mode, a
+change shows
 after the next pass of the poll that reads the repository: a pass of 20 repositories whose reads take a second each
 shows a change within 60 seconds while the poll waits 15 seconds between two passes, as
 [The Wait Between Two Passes](#the-wait-between-two-passes) tells. An update
@@ -1119,7 +1143,8 @@ update. The environments page fetches its own address and changes its own parts,
 - A `workflow_job` delivery that reads the approvals of its run sends an update after the store keeps the job, before
   the read of GitHub, and one more after the store keeps the approvals, as
   [The Work of a Delivery](#the-work-of-a-delivery) tells. So an open page shows the new state of the job, and then
-  the review, with no reload.
+  the review, with no reload. A `workflow_job` delivery that reads the error annotations of a failed job sends an update
+  after the store keeps the job, before the read of GitHub, and one more after the store keeps the error annotations.
 - A delivery of a run of a commit that the store does not hold, of a job of a run that the store does not hold, of
   a push whose compare lists no commit, or to a branch that the board did not backfill or that waits for its backfill,
   when its branch has no live deployment that the worker reads again, or of a
@@ -2140,7 +2165,7 @@ These deliveries change the runs and the jobs of the commits that the store hold
 | Event | Change |
 | --- | --- |
 | `workflow_run` | Keeps the run at the newer state, with its ID, attempt, run name, workflow name and path, event, head branch, actor, status, conclusion, address and times. A completed run ends at the time when GitHub last updated it. A run that the store did not hold gets its jobs and its workflow file from GitHub, as [A New Run](#a-new-run) tells. |
-| `workflow_job` | Keeps the job at the newer state in its run, with its ID, name, status, conclusion and times, and with the failed step and the count of steps of a completed job. A job that the store did not hold comes after the jobs of its run that the store holds. A job that starts or ends a wait for approval reads the approvals of its run, as the text under this table tells. |
+| `workflow_job` | Keeps the job at the newer state in its run, with its ID, name, status, conclusion and times, and with the failed step and the count of steps of a completed job. A job that the store did not hold comes after the jobs of its run that the store holds. A job that starts or ends a wait for approval reads the approvals of its run, and a job that completes in the state failure reads its error annotations, as the text under this table tells. |
 
 A `push` delivery changes the commits of the default branch, the commits of a backfilled branch and the commits behind
 of the live deployments:
@@ -2231,6 +2256,32 @@ log names the repository, the run and the cause:
 level=WARN msg="the board cannot read the approvals of a run from GitHub, and keeps the run and its jobs as it read them" repository=octo-org/payments run=30433642 error="github.com answered 500: Server Error"
 ```
 
+The error annotations of a job are the annotations of the level `failure` that its steps wrote, for example with the
+command `::error::`. The keep of a job reads them from GitHub when the store tells it to, as [The Store](#the-store)
+keeps them: the job is in the state failure, the store holds no error annotations of it, and the store holds the error
+annotations of fewer than 20 jobs of the attempt of its run. So a job that succeeded, was skipped or cancelled, or has
+not completed reads nothing, a delivery that repeats a failed job whose error annotations the store holds reads
+nothing, and the 21st failed job of an attempt reads nothing. The read is of the check run of the job, whose ID is the
+ID of the job, and costs 1 call: `GET /repos/{owner}/{repo}/check-runs/{job ID}/annotations?per_page=100`. The board
+keeps the first 10 error annotations in the order of GitHub, each with its message and, when it names a file, its path,
+its line and its address on GitHub at that line, and the count of the other error annotations of the answer. An
+annotation whose path is `.github` names no file. The board cuts each message and each path to its first 1,000
+characters. It reads one page of 100 annotations, so a job with more than 100 annotations counts only the error
+annotations of that page. It keeps no annotation of the level `notice` or `warning`, and no title or raw details of an
+annotation. The read has no stop at a share of the rate limit. After the keep of the error annotations, the server
+sends one more update to each open page of the repository. The poll keeps each job as for a `workflow_job` delivery,
+so it reads the error annotations in the same way. The backfill reads no error annotation, so a failed job that the
+backfill keeps has none until a later keep of the job or of its run by the worker or the poll.
+
+When GitHub refuses the read of the error annotations, or does not answer within 10 seconds, the worker keeps the job
+as the delivery gives it, and counts the delivery as worked. It marks no backfill, because the backfill reads no error
+annotation. A later keep of the job reads again. An App with no Checks permission gets 403 for each private repository,
+as [The App](#the-app) tells. The log names the repository, the run, the job and the cause:
+
+```
+level=WARN msg="the board cannot read the error annotations of a job from GitHub, and keeps the job as it read it" repository=octo-org/payments run=30433642 job=86200950 error="github.com answered 403: Resource not accessible by integration"
+```
+
 A delivery of another event, for example `ping`, changes nothing, and so does another action of
 an installation delivery, for example `suspend`, or of a `pull_request` delivery, for example `labeled`, `assigned`,
 `review_requested` or `ready_for_review`. The worker counts the delivery as worked. A
@@ -2268,6 +2319,14 @@ the status `waiting` reads them in the same keep, at a cost of 2 calls and 2 mor
 most 10, and a try of the delivery again after an error of the store, or after a stop of the server, reads them too.
 A refused read of the approvals keeps the run with its jobs, marks no backfill, and gives the log line that
 [The Work of a Delivery](#the-work-of-a-delivery) shows.
+
+After each keep of a run, the worker then asks the store for the failed jobs of the attempt whose error annotations it
+does not hold, at most as many as bring the jobs of the attempt with error annotations to 20, and reads the error
+annotations of each, in the order of the jobs, at a cost of 1 call for each job. So a new run or attempt whose jobs
+hold failed jobs reads them in the same keep. A later keep of the run, and a try of the delivery again after an error
+of the store or after a stop of the server, reads again each failed job whose error annotations the store does not
+hold. The first read that GitHub refuses ends the reads of that keep, keeps the run with its jobs, marks no backfill,
+and gives the log line that [The Work of a Delivery](#the-work-of-a-delivery) shows.
 
 The worker reads through an installation token of the App, as the backfill does, and keeps one client for each
 repository. So the deliveries of a repository ask GitHub for one installation token for each hour, not one for each
@@ -2525,7 +2584,8 @@ store keeps the listed set:
   its name. A repository that the operator renames, or moves to another account on which the App is installed, keeps
   its commits, runs and pull requests.
 - Each repository that GitHub no longer lists leaves the store, and so does each installation that GitHub no longer
-  lists, with its repositories. A repository that leaves takes its commits, runs, jobs, approvals, workflow files, pull
+  lists, with its repositories. A repository that leaves takes its commits, runs, jobs with their error annotations,
+  approvals, workflow files, pull
   requests, deployments with their newest commits behind, branches, commits of branches and backfill with it, as after
   an installation delivery.
 - A suspended installation keeps the repositories that the store holds for it, because GitHub lists no repositories of
@@ -2664,7 +2724,15 @@ board was stopped. A pull request that opened
 and merged while the board was stopped is kept as merged when it is among the 100 closed pull requests that GitHub
 updated last. A run that someone ran again while the board was stopped, and that is older than the newest 100 runs,
 shows its new attempt only when a pass reads it in progress. Every row of the store stays, and each run and job
-is kept at the newer state, as [The Work of a Delivery](#the-work-of-a-delivery) tells.
+is kept at the newer state, as [The Work of a Delivery](#the-work-of-a-delivery) tells. The first pass keeps each run
+of those lists, so it also reads the error annotations of each failed job of their attempts whose error annotations the
+store does not hold, as [A New Run](#a-new-run) tells: 1 call for each such job, at most 20 calls for each attempt. A
+job whose read GitHub refused is such a job, and so is each failed job that a backfill kept, because the backfill reads
+no error annotation. So after the backfill of a store of a new version, the first pass that keeps those runs, at the
+latest the first pass after the next start, reads the failed jobs of the newest 100 runs and of the runs in progress,
+at most 20 calls for each of their attempts. A job whose read gave no error annotation holds its read and costs no
+call at a later pass. With an App that has no Checks permission, each such run of a private repository costs 1 refused
+call and 1 log line at each start, because the first read that GitHub refuses ends the reads of the keep of its run.
 
 A run that the store holds as not completed and that GitHub no longer gives, for example a run that someone deleted on
 GitHub, gets the answer 404. The poll reads it no more until the next start, and the store keeps it as it is. The log

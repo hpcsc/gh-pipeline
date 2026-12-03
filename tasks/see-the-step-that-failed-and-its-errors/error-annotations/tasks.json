@@ -101,7 +101,7 @@
     },
     {
       "n": 5,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md and docs/design.md how the board reads and keeps the error annotations",
       "language": "Markdown",
       "testable": false,
