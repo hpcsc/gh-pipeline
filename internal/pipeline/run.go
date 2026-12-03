@@ -5,12 +5,15 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
 var upstreamRunInRunName = regexp.MustCompile(`after run (\d+)`)
 
 var otherRunEvents = []string{"issue_comment", "pull_request_review", "pull_request_review_comment", "schedule", "dynamic"}
+
+const maxEndAfterReplacementCreated = time.Minute
 
 type Rule string
 
@@ -186,6 +189,39 @@ func (r Run) holderCandidates() []Holder {
 		candidates = append(candidates, Holder{Run: r, Job: &job})
 	}
 	return candidates
+}
+
+func (r Run) ReplacementSpan() (from, to time.Time, canBeReplaced bool) {
+	if !r.cancelledWithNoJob() || r.ConcurrencyGroup == nil || r.ConcurrencyGroup.Name == "" {
+		return time.Time{}, time.Time{}, false
+	}
+	from = r.EndedAt.Add(-maxEndAfterReplacementCreated)
+	if r.CreatedAt.After(from) {
+		from = r.CreatedAt
+	}
+	return from, r.EndedAt, true
+}
+
+func (r Run) ReplacementAmong(runs []Run) (Run, bool) {
+	from, to, canBeReplaced := r.ReplacementSpan()
+	if !canBeReplaced {
+		return Run{}, false
+	}
+	var replacements []Run
+	for _, run := range runs {
+		if run.ConcurrencyGroup != nil && strings.EqualFold(run.ConcurrencyGroup.Name, r.ConcurrencyGroup.Name) &&
+			r.CompareCreation(run) < 0 && !run.CreatedAt.Before(from) && !run.CreatedAt.After(to) {
+			replacements = append(replacements, run)
+		}
+	}
+	if len(replacements) == 0 {
+		return Run{}, false
+	}
+	return slices.MinFunc(replacements, Run.CompareCreation), true
+}
+
+func (r Run) cancelledWithNoJob() bool {
+	return r.Status == "completed" && r.Conclusion == "cancelled" && len(r.Jobs) == 0
 }
 
 func (r Run) JobURL(job Job) string {

@@ -116,13 +116,13 @@ first run, by creation, whose group has the same name with no regard to case, th
 the minute before its end.
 
 **Acceptance Criteria:**
-- [ ] A run that completed `cancelled` with no job, whose group has a name, takes as its replacement the first other
+- [x] A run that completed `cancelled` with no job, whose group has a name, takes as its replacement the first other
   run by creation whose workflow-level group has the same name with no regard to case, created after the run, at or
   before its end, and at most one minute before its end. The four runs of the Story Reference each find the next run of
   their row.
-- [ ] A run with a job, a run that did not end `cancelled`, a run whose group has no name, and a run with no group have
+- [x] A run with a job, a run that did not end `cancelled`, a run whose group has no name, and a run with no group have
   no replacement.
-- [ ] A run of the group created more than one minute before the end, or after the end, and a run of a group with
+- [x] A run of the group created more than one minute before the end, or after the end, and a run of a group with
   another name, are not a replacement.
 
 **Affected Files/Modules:**
@@ -148,7 +148,8 @@ of the times is the board's own, seen live on four runs of one repository.
 ### Task 3: Show that a newer run replaced a run in its box and its details
 
 **Behavior:** When the selected commit has a run that completed `cancelled` with no job, the page reads the runs of
-the repository created in the minute before its end, once for each such run, and finds its replacement. The box of a
+the repository created in the span that `Run.ReplacementSpan` gives it (the minute before its end, from its creation
+at the earliest), once for each such run whose group has a name, and finds its replacement. The box of a
 replaced run shows "Replaced by a newer run" in place of its run time, and the details of the run tell, under why the
 run started, the group and the newer run as a link to its details on the page of its commit.
 

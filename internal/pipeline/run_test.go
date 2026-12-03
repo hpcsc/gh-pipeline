@@ -396,6 +396,166 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("replacement", func(t *testing.T) {
+		group := func(name string) *pipeline.ConcurrencyGroup {
+			return &pipeline.ConcurrencyGroup{Name: name}
+		}
+		at := func(hour, minute, second int) time.Time {
+			return time.Date(2026, 12, 3, hour, minute, second, 0, time.UTC)
+		}
+		cancelledInWait := func(id int64, createdAt, endedAt time.Time) pipeline.Run {
+			return pipeline.Run{ID: id, WorkflowName: "Python CI", Event: "push", HeadBranch: "master", Status: "completed", Conclusion: "cancelled", CreatedAt: createdAt, StartedAt: createdAt, EndedAt: endedAt, ConcurrencyGroup: group("Python CI-refs/heads/master")}
+		}
+		ofGroup := func(id int64, name string, createdAt time.Time) pipeline.Run {
+			return pipeline.Run{ID: id, WorkflowName: "Python CI", Event: "push", HeadBranch: "master", Status: "pending", CreatedAt: createdAt, ConcurrencyGroup: group(name)}
+		}
+		replaced := cancelledInWait(47090962199, at(10, 56, 0), at(10, 56, 12))
+
+		t.Run("each run of PostHog/posthog that GitHub cancelled in its wait takes as its replacement the next run of its group, which GitHub created in the 2 seconds before its end", func(t *testing.T) {
+			runs := []pipeline.Run{
+				cancelledInWait(47090877663, at(10, 55, 29), at(10, 55, 40)),
+				cancelledInWait(47090904232, at(10, 55, 39), at(10, 55, 51)),
+				cancelledInWait(47090932459, at(10, 55, 49), at(10, 56, 2)),
+				cancelledInWait(47090962199, at(10, 56, 0), at(10, 56, 12)),
+				ofGroup(47090991426, "Python CI-refs/heads/master", at(10, 56, 11)),
+			}
+
+			replacements := map[int64]int64{}
+			for _, run := range runs[:4] {
+				replacement, ok := run.ReplacementAmong(runs)
+				require.True(t, ok)
+				replacements[run.ID] = replacement.ID
+			}
+
+			require.Equal(t, map[int64]int64{
+				47090877663: 47090904232,
+				47090904232: 47090932459,
+				47090932459: 47090962199,
+				47090962199: 47090991426,
+			}, replacements)
+		})
+
+		t.Run("the replacement is the first run of the group by creation after the run, with no regard to the case of the name, in any state, and of two runs created at the same time the one with the lower ID", func(t *testing.T) {
+			later := ofGroup(47090991440, "python ci-refs/heads/master", at(10, 56, 11))
+			later.Status, later.Conclusion = "completed", "success"
+			higherID := ofGroup(47090991430, "PYTHON CI-REFS/HEADS/MASTER", at(10, 56, 5))
+			higherID.Status = "in_progress"
+			lowerID := ofGroup(47090991420, "python ci-refs/heads/master", at(10, 56, 5))
+
+			replacement, ok := replaced.ReplacementAmong([]pipeline.Run{later, higherID, lowerID})
+
+			require.True(t, ok)
+			require.Equal(t, lowerID, replacement)
+		})
+
+		t.Run("a run of the group created one minute before the end, at the end, or in the second of the creation of the run with a higher ID can replace it", func(t *testing.T) {
+			longWait := cancelledInWait(47090962199, at(10, 50, 0), at(10, 56, 12))
+			cases := map[string]struct {
+				replaced  pipeline.Run
+				candidate pipeline.Run
+			}{
+				"one minute before the end": {replaced: longWait, candidate: ofGroup(47090991426, "Python CI-refs/heads/master", at(10, 55, 12))},
+				"at the end":                {replaced: replaced, candidate: ofGroup(47090991426, "Python CI-refs/heads/master", at(10, 56, 12))},
+				"in the second of the creation with a higher ID": {replaced: replaced, candidate: ofGroup(47090991426, "Python CI-refs/heads/master", at(10, 56, 0))},
+			}
+			for name, given := range cases {
+				t.Run(name, func(t *testing.T) {
+					replacement, ok := given.replaced.ReplacementAmong([]pipeline.Run{given.candidate})
+
+					require.True(t, ok)
+					require.Equal(t, given.candidate, replacement)
+				})
+			}
+		})
+
+		t.Run("a run created more than one minute before the end, after the end, before the run, or in its second with a lower ID, a run of a group with another name or no name, a run with no group, the run itself, and a run whose job alone has the group do not replace it", func(t *testing.T) {
+			longWait := cancelledInWait(47090962199, at(10, 50, 0), at(10, 56, 12))
+			withJobOfGroup := ofGroup(47090991426, "Python CI-refs/pull/7/merge", at(10, 56, 5))
+			withJobOfGroup.Jobs = []pipeline.Job{{ID: 144193336563, Name: "test", Status: "pending", ConcurrencyGroup: group("Python CI-refs/heads/master")}}
+			withNoGroup := ofGroup(47090991426, "", at(10, 56, 5))
+			withNoGroup.ConcurrencyGroup = nil
+			itself := replaced
+			itself.Status, itself.Conclusion = "pending", ""
+			cases := map[string]struct {
+				replaced  pipeline.Run
+				candidate pipeline.Run
+			}{
+				"more than one minute before the end":           {replaced: longWait, candidate: ofGroup(47090991426, "Python CI-refs/heads/master", at(10, 55, 11))},
+				"after the end":                                 {replaced: replaced, candidate: ofGroup(47090991426, "Python CI-refs/heads/master", at(10, 56, 13))},
+				"before the run":                                {replaced: replaced, candidate: ofGroup(47090932459, "Python CI-refs/heads/master", at(10, 55, 59))},
+				"in the second of the creation with a lower ID": {replaced: replaced, candidate: ofGroup(47090962190, "Python CI-refs/heads/master", at(10, 56, 0))},
+				"a group with another name":                     {replaced: replaced, candidate: ofGroup(47090991426, "Python CI-refs/heads/main", at(10, 56, 5))},
+				"a group with no name":                          {replaced: replaced, candidate: pipeline.Run{ID: 47090991426, Status: "pending", CreatedAt: at(10, 56, 5), ConcurrencyGroup: &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}}},
+				"no group":                                      {replaced: replaced, candidate: withNoGroup},
+				"the run itself":                                {replaced: replaced, candidate: itself},
+				"a job alone of the group":                      {replaced: replaced, candidate: withJobOfGroup},
+			}
+			for name, given := range cases {
+				t.Run(name, func(t *testing.T) {
+					_, ok := given.replaced.ReplacementAmong([]pipeline.Run{given.candidate})
+
+					require.False(t, ok)
+				})
+			}
+		})
+
+		t.Run("a run with a job, a run that did not end cancelled, a run that has not completed, a run whose group has no name, and a run with no group have no replacement, also beside a run whose group has no name", func(t *testing.T) {
+			candidates := []pipeline.Run{
+				ofGroup(47090991426, "Python CI-refs/heads/master", at(10, 56, 11)),
+				{ID: 47090991440, Status: "pending", CreatedAt: at(10, 56, 11), ConcurrencyGroup: &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}},
+			}
+			withJob := replaced
+			withJob.Jobs = []pipeline.Job{{ID: 144193336563, Name: "test", Status: "completed", Conclusion: "cancelled", CreatedAt: at(10, 56, 1)}}
+			failed := replaced
+			failed.Conclusion = "failure"
+			pending := replaced
+			pending.Status = "pending"
+			noName := replaced
+			noName.ConcurrencyGroup = &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}
+			noGroup := replaced
+			noGroup.ConcurrencyGroup = nil
+			runs := map[string]pipeline.Run{
+				"a run with a job":                 withJob,
+				"a run that did not end cancelled": failed,
+				"a run that has not completed, also with the conclusion cancelled": pending,
+				"a run whose group has no name":                                    noName,
+				"a run with no group":                                              noGroup,
+			}
+			for name, run := range runs {
+				t.Run(name, func(t *testing.T) {
+					_, ok := run.ReplacementAmong(candidates)
+
+					require.False(t, ok)
+				})
+			}
+		})
+
+		t.Run("the span in which GitHub created the replacement of a run starts one minute before its end, or at its creation when that is later, and ends at its end", func(t *testing.T) {
+			longWait := cancelledInWait(47090962199, at(10, 50, 0), at(10, 56, 12))
+
+			shortFrom, shortTo, shortOK := replaced.ReplacementSpan()
+			longFrom, longTo, longOK := longWait.ReplacementSpan()
+
+			require.Equal(t,
+				[]any{at(10, 56, 0), at(10, 56, 12), true, at(10, 55, 12), at(10, 56, 12), true},
+				[]any{shortFrom, shortTo, shortOK, longFrom, longTo, longOK})
+		})
+
+		t.Run("a run that can have no replacement has no span", func(t *testing.T) {
+			withJob := replaced
+			withJob.Jobs = []pipeline.Job{{ID: 144193336563, Name: "test", Status: "completed", Conclusion: "cancelled"}}
+			noName := replaced
+			noName.ConcurrencyGroup = &pipeline.ConcurrencyGroup{Unknown: "inputs.region"}
+			for name, run := range map[string]pipeline.Run{"a run with a job": withJob, "a run whose group has no name": noName} {
+				t.Run(name, func(t *testing.T) {
+					_, _, ok := run.ReplacementSpan()
+
+					require.False(t, ok)
+				})
+			}
+		})
+	})
+
 	t.Run("job address", func(t *testing.T) {
 		t.Run("a job of a run has the address of the run, /job/ and the ID of the job", func(t *testing.T) {
 			run := pipeline.Run{ID: 30433701, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433701"}
