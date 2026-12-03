@@ -1645,3 +1645,10 @@
 - Observed: task 2 — us-025-annotation-details
 - Learning: The view test of the error annotations kept 'import …' at line 43 before 'undefined …' at line 118, and case_01 to case_10: a sort by message in newShownFailedOrCancelledJob passed every test (audit of annotation-details, medium). The fixture now puts first the item that is last by message, by path and by line. See [[A store test of the order of a kept list uses three items that no sort of their fields orders]].
 - Apply when: Writing a test of internal/view or internal/cli that a page or an output shows a list in the order of GitHub or of the store, such as the error annotations of a job, the reviewers of an approval or the needs of a job
+
+## A new index of store.Store needs CREATE INDEX IF NOT EXISTS at each open, because the schema runs only at a new version
+- Type: constraint
+- Recorded: 2026-12-03
+- Observed: task 1 — us-024-group-holders
+- Learning: rebuildOlderTablesIn runs the statements of schema only when PRAGMA user_version differs from const version, so an index added to schema alone never reaches a store of the current version, and a new version drops the backfill tables and reads every repository again. In group-holders, the read of the runs that can hold a concurrency group filtered runs by status, which only runs_of_commit (repository_id, head_sha) indexed, and audit round 2 measured a scan of every run of the repository on each page with a wait (1.4 s at 300k runs under -race); the fix keeps runs_by_status in schema and runs the same CREATE INDEX IF NOT EXISTS at each open of a store of this version, with a store test of the query plan.
+- Apply when: Planning or building a read of store.Store that filters or orders a table by a column that no index of schema starts with, such as runs by status or by created_at (replaced-runs: runs created between two times), or adding an index to the store without a new version
