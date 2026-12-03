@@ -1638,3 +1638,10 @@
 - Observed: us-025-annotation-details
 - Learning: The plan of annotation-details named shownFailedJob, jobBoxDetails.FailedJobs and pipeline.Annotation.Address. failed-step-details renamed the first two to shownFailedOrCancelledJob and FailedOrCancelledJobs in an audit fix, and error-annotations wrote the field as URL; clerk design corrections of error-annotations gave only its note heldAnnotation. Search the code for each type and field that the plan names before the bind, and correct the plan in its own commit.
 - Apply when: Adopting or binding a deliverable of gh-pipeline whose tasks.md or design.yaml names types, fields or line references of code that an earlier deliverable of the story added, at the decompose step
+
+## A page test of a list in the order of GitHub keeps items that no sort of their fields orders
+- Type: pattern
+- Recorded: 2026-12-03
+- Observed: task 2 — us-025-annotation-details
+- Learning: The view test of the error annotations kept 'import …' at line 43 before 'undefined …' at line 118, and case_01 to case_10: a sort by message in newShownFailedOrCancelledJob passed every test (audit of annotation-details, medium). The fixture now puts first the item that is last by message, by path and by line. See [[A store test of the order of a kept list uses three items that no sort of their fields orders]].
+- Apply when: Writing a test of internal/view or internal/cli that a page or an output shows a list in the order of GitHub or of the store, such as the error annotations of a job, the reviewers of an approval or the needs of a job
