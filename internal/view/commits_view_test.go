@@ -2355,7 +2355,7 @@ func TestCommitsView(t *testing.T) {
 				{
 					name:   "a group with no name",
 					status: "pending",
-					key:    "concurrency: deploy-${{ github.ref }}\n",
+					key:    "concurrency: deploy-${{ vars.REGION }}\n",
 					text:   "[queued] Deploy Waits for a concurre…",
 					titles: []string{"Deploy: queued", "Waits for a concurrency group", "Open Deploy on GitHub"},
 				},
