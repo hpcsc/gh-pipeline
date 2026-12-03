@@ -142,6 +142,33 @@ func TestJob(t *testing.T) {
 		})
 	})
 
+	t.Run("failed before its first step", func(t *testing.T) {
+		t.Run("a completed job of a failed conclusion that GitHub gave no step failed before its first step", func(t *testing.T) {
+			for _, conclusion := range []string{"failure", "timed_out"} {
+				t.Run(conclusion, func(t *testing.T) {
+					job := pipeline.Job{Name: "test", Status: "completed", Conclusion: conclusion, StepCount: 0}
+
+					require.True(t, job.FailedBeforeFirstStep())
+				})
+			}
+		})
+
+		t.Run("a failed job with steps, a cancelled job with no step, a job that succeeded with no step and a job that has not completed did not fail before their first step", func(t *testing.T) {
+			for name, job := range map[string]pipeline.Job{
+				"failed with steps":          {Name: "test", Status: "completed", Conclusion: "failure", FailedStep: pipeline.Step{Number: 5, Name: "Run unit and integration tests"}, StepCount: 7},
+				"failed with no failed step": {Name: "test", Status: "completed", Conclusion: "timed_out", StepCount: 4},
+				"cancelled with no step":     {Name: "test", Status: "completed", Conclusion: "cancelled", StepCount: 0},
+				"success with no step":       {Name: "test", Status: "completed", Conclusion: "success", StepCount: 0},
+				"in progress":                {Name: "test", Status: "in_progress", StepCount: 0},
+				"queued":                     {Name: "test", Status: "queued", StepCount: 0},
+			} {
+				t.Run(name, func(t *testing.T) {
+					require.False(t, job.FailedBeforeFirstStep())
+				})
+			}
+		})
+	})
+
 	t.Run("environment with matrix values", func(t *testing.T) {
 		t.Run("a deploy job of a matrix gives its environment with its matrix values, named with the matrix values after a dot", func(t *testing.T) {
 			job := pipeline.Job{Name: "Deploy invoices, eu", Environment: "workers", MatrixValues: "invoices, eu"}

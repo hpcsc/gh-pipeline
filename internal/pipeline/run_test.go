@@ -226,6 +226,23 @@ func TestRun(t *testing.T) {
 		})
 	})
 
+	t.Run("step address", func(t *testing.T) {
+		t.Run("a step of a job has the address of the job, #step:, the number of the step and :1", func(t *testing.T) {
+			run := pipeline.Run{ID: 30433642, Attempt: 1, URL: "https://github.com/octo-org/payments/actions/runs/30433642"}
+			job := pipeline.Job{ID: 86200950, Name: "test", Status: "completed", Conclusion: "failure"}
+
+			require.Equal(t, []string{
+				"https://github.com/octo-org/payments/actions/runs/30433642/job/86200950#step:5:1",
+				"https://github.com/octo-org/payments/actions/runs/30433642/job/86200950#step:2:1",
+				"https://github.com/octo-org/payments/actions/runs/30433642/job/86200950#step:44:1",
+			}, []string{
+				run.StepURL(job, pipeline.Step{Number: 5, Name: "Run unit and integration tests"}),
+				run.StepURL(job, pipeline.Step{Number: 2, Name: "Set up Go"}),
+				run.StepURL(job, pipeline.Step{Number: 44, Name: "Post Run actions/checkout@v4"}),
+			})
+		})
+	})
+
 	t.Run("state", func(t *testing.T) {
 		t.Run("a completed run takes its state from its conclusion, with neutral as skipped and every conclusion other than success, skipped, neutral and cancelled as failure", func(t *testing.T) {
 			states := map[string]pipeline.State{

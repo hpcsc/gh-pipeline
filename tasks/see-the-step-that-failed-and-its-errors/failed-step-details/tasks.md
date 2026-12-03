@@ -79,13 +79,13 @@ run gives the address of a step of one of its jobs on GitHub: the address of the
 step and `:1`.
 
 **Acceptance Criteria:**
-- [ ] A completed job with the conclusion `failure` and the count of steps 0 failed before its first step, and so does a
+- [x] A completed job with the conclusion `failure` and the count of steps 0 failed before its first step, and so does a
   job of another failed conclusion, such as `timed_out`, with no step.
-- [ ] A failed job with steps, a cancelled job with no step, a job that succeeded with no step, and a job that has not
+- [x] A failed job with steps, a cancelled job with no step, a job that succeeded with no step, and a job that has not
   completed did not fail before their first step.
-- [ ] The address of step 5 of job 86200950 of a run at `https://github.com/octo-org/payments/actions/runs/30433642` is
+- [x] The address of step 5 of job 86200950 of a run at `https://github.com/octo-org/payments/actions/runs/30433642` is
   `https://github.com/octo-org/payments/actions/runs/30433642/job/86200950#step:5:1`.
-- [ ] A step whose number is not its place keeps its number in the address: step 44 gives `#step:44:1`.
+- [x] A step whose number is not its place keeps its number in the address: step 44 gives `#step:44:1`.
 
 **Affected Files/Modules:**
 - `internal/pipeline/job.go` — whether a job failed before its first step

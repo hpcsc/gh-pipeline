@@ -55,6 +55,10 @@ func (j Job) WaitsForApproval() bool {
 	return j.Status == "waiting"
 }
 
+func (j Job) FailedBeforeFirstStep() bool {
+	return j.State() == Failure && j.StepCount == 0
+}
+
 func (j Job) endedWithNoApproval(approval Approval) bool {
 	return j.Status == "completed" && !j.Skipped() && !j.CreatedAt.IsZero() && !j.StartedAt.After(j.CreatedAt) && !approval.approved()
 }

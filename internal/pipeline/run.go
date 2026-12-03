@@ -138,6 +138,10 @@ func (r Run) JobURL(job Job) string {
 	return r.URL + "/job/" + strconv.FormatInt(job.ID, 10)
 }
 
+func (r Run) StepURL(job Job, step Step) string {
+	return r.JobURL(job) + "#step:" + strconv.Itoa(step.Number) + ":1"
+}
+
 func (r Run) ApprovalOf(job Job) (Approval, bool) {
 	environmentKey := Environment{Name: job.Environment}.nameKey()
 	for _, approval := range r.Approvals {
