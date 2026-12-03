@@ -29,7 +29,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Ask for the Checks permission in the manifest of the App",
       "language": "Go",
       "testable": true,

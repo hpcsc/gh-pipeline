@@ -12,7 +12,7 @@ import (
 
 func TestManifest(t *testing.T) {
 	t.Run("new", func(t *testing.T) {
-		t.Run("asks for a private App that reads actions, contents, deployments, pull requests and metadata, with the webhooks of the board and its returns under the public address", func(t *testing.T) {
+		t.Run("asks for a private App that reads actions, checks, contents, deployments, pull requests and metadata, and writes nothing, with the webhooks of the board and its returns under the public address", func(t *testing.T) {
 			manifest := github.NewManifest(&url.URL{Scheme: "https", Host: "board.example.com"})
 
 			_, encoded, err := manifest.Form("", "7QK2MZ")
@@ -28,6 +28,7 @@ func TestManifest(t *testing.T) {
 				"public": false,
 				"default_permissions": {
 					"actions": "read",
+					"checks": "read",
 					"contents": "read",
 					"deployments": "read",
 					"pull_requests": "read",
@@ -53,6 +54,7 @@ func TestManifest(t *testing.T) {
 				"public": false,
 				"default_permissions": {
 					"actions": "read",
+					"checks": "read",
 					"contents": "read",
 					"deployments": "read",
 					"pull_requests": "read",

@@ -145,10 +145,10 @@ live answers.
 poll mode.
 
 **Acceptance Criteria:**
-- [ ] The manifest of a board with webhooks asks for `checks: read`, and `actions`, `contents`, `deployments`,
+- [x] The manifest of a board with webhooks asks for `checks: read`, and `actions`, `contents`, `deployments`,
   `pull_requests` and `metadata` as before, all `read`.
-- [ ] The manifest of the poll mode asks for the same permissions, with the webhook turned off and no event.
-- [ ] The App asks for no write permission and no new event.
+- [x] The manifest of the poll mode asks for the same permissions, with the webhook turned off and no event.
+- [x] The App asks for no write permission and no new event.
 
 **Affected Files/Modules:**
 - `internal/github/manifest.go` — the permission `checks: read`

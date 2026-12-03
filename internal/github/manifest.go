@@ -37,6 +37,7 @@ func NewManifest(publicAddress *url.URL) Manifest {
 		Public:       false,
 		DefaultPermissions: map[string]string{
 			"actions":       "read",
+			"checks":        "read",
 			"contents":      "read",
 			"deployments":   "read",
 			"pull_requests": "read",
