@@ -262,13 +262,16 @@ func TestRepositoryPoller(t *testing.T) {
 			})
 		})
 
-		t.Run("each run not completed among the newest runs gets the jobs of its last attempt, with no read of the run alone, and the store keeps each job at the newer state", func(t *testing.T) {
+		t.Run("each run not completed among the newest runs gets the jobs of its last attempt, with no read of the run alone, and the store keeps each job at the newer state, a failed job with its failed step and its count of steps", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
 				endedCI := notCompleted(ci)
 				endedCI.Jobs = []pipeline.Job{completed(endedCI.Jobs[0])}
+				failedProduction := completed(deploy.Jobs[1])
+				failedProduction.Conclusion = "failure"
+				failedProduction.FailedStep, failedProduction.StepCount = pipeline.Step{Number: 4, Name: "Run ./deploy production"}, 6
 				endedDeploy := deploy
-				endedDeploy.Jobs = []pipeline.Job{deploy.Jobs[0], completed(deploy.Jobs[1])}
+				endedDeploy.Jobs = []pipeline.Job{deploy.Jobs[0], failedProduction}
 				gitHub := gitHubOfPolledPayments().
 					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, ofRetry(notCompleted(ci)), ofRetry(deploy)).
 					answerJobsOf(paymentsOfOctoOrg, tokenOfOctoOrg, endedCI, `W/"jobs-of-ci"`).
@@ -2051,24 +2054,29 @@ func TestRepositoryPoller(t *testing.T) {
 	})
 
 	t.Run("passes with answers that hold what the store holds", func(t *testing.T) {
-		t.Run("a changed answer of the newest runs or of the jobs of a run that holds only what the store holds, the creation time of each job included, keeps nothing and sends no update", func(t *testing.T) {
+		t.Run("a changed answer of the newest runs or of the jobs of a run that holds only what the store holds, the creation time, the failed step and the count of steps of each job included, keeps nothing and sends no update", func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
-				deployWithCreatedJobs := deploy
-				deployWithCreatedJobs.Jobs = nil
+				heldDeploy := deploy
+				heldDeploy.Jobs = nil
 				for _, job := range deploy.Jobs {
 					job.CreatedAt = job.StartedAt.Add(-4 * time.Second)
-					deployWithCreatedJobs.Jobs = append(deployWithCreatedJobs.Jobs, job)
+					heldDeploy.Jobs = append(heldDeploy.Jobs, job)
 				}
+				heldDeploy.Jobs[0].StepCount = 3
+				failedProduction := completed(heldDeploy.Jobs[1])
+				failedProduction.Conclusion = "failure"
+				failedProduction.FailedStep, failedProduction.StepCount = pipeline.Step{Number: 4, Name: "Run ./deploy production"}, 6
+				heldDeploy.Jobs[1] = failedProduction
 				gitHub := gitHubOfPolledPayments().
 					answerNewestRuns(paymentsOfOctoOrg, tokenOfOctoOrg, `W/"newest-1"`, ofRetry(ci), ofRetry(deploy)).
 					answerWithHeader(newestRunsRequest(paymentsOfOctoOrg, tokenOfOctoOrg)+` If-None-Match W/"newest-1"`, http.StatusOK, mustJSON(map[string]any{"total_count": 2, "workflow_runs": []any{runJSON(ofRetry(ci)), runJSON(ofRetry(deploy))}}), http.Header{"Etag": {`W/"newest-2"`}}).
-					answerJobsOf(paymentsOfOctoOrg, tokenOfOctoOrg, deployWithCreatedJobs, `W/"jobs-1"`)
+					answerJobsOf(paymentsOfOctoOrg, tokenOfOctoOrg, heldDeploy, `W/"jobs-1"`)
 				gitHub.answerWithHeader(jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, deploy.ID)+` If-None-Match W/"jobs-1"`, http.StatusOK, gitHub.answers[jobsRequest(paymentsOfOctoOrg, tokenOfOctoOrg, deploy.ID)].body, http.Header{"Etag": {`W/"jobs-2"`}})
 				board := pollingBoardWithCommit(t, dataFolder, gitHub.httpClient(), io.Discard)
 				keepRun(t, dataFolder, ci)
-				keepRun(t, dataFolder, deployWithCreatedJobs)
+				keepRun(t, dataFolder, heldDeploy)
 				stream := openStream(board, paymentsUpdates, signIn(t, board, "a1b2c3"))
 				defer stream.close(t)
 				waitOneSecondAfterTheFirstUpdate(t, stream)
@@ -2083,7 +2091,7 @@ func TestRepositoryPoller(t *testing.T) {
 				require.Equal(t, []string{"", `W/"newest-1"`}, gitHub.ifNoneMatchOf(newestRunsOfPayments))
 				require.Equal(t, []string{"", `W/"jobs-1"`}, gitHub.ifNoneMatchOf(jobsOfPayments(deploy.ID)))
 				require.Empty(t, updatesAfter(stream, afterTheFirstPass))
-				requireRuns(t, dataFolder, []pipeline.Run{ci, deployWithCreatedJobs})
+				requireRuns(t, dataFolder, []pipeline.Run{ci, heldDeploy})
 			})
 		})
 
@@ -3780,6 +3788,7 @@ func completedBuild() pipeline.Job {
 		CreatedAt:  time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC),
 		StartedAt:  time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC),
 		EndedAt:    time.Date(2026, 11, 26, 10, 8, 41, 0, time.UTC),
+		StepCount:  2,
 	}
 }
 

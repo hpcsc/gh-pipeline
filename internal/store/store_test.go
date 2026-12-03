@@ -78,7 +78,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, 1, rowsIn(t, path, "branch_commits"))
 		})
 
-		t.Run("a store of the current version keeps every row at open, also its commits, runs with their approvals, workflow files, pull requests, deployments with their commits behind and their newest commits behind, deployed commits and deploy jobs, backfills and branches", func(t *testing.T) {
+		t.Run("a store of the current version keeps every row at open, also its commits, runs with their approvals and the failed steps of their jobs, workflow files, pull requests, deployments with their commits behind and their newest commits behind, deployed commits and deploy jobs, backfills and branches", func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "board.db")
 			first, err := store.Open(context.Background(), path)
 			require.NoError(t, err)
@@ -90,6 +90,11 @@ func TestStore(t *testing.T) {
 				Review:      &pipeline.Review{Approved: true, ReviewedBy: "octocat", Comment: "Ship it", ReviewedAt: time.Date(2026, 11, 20, 9, 38, 25, 0, time.UTC)},
 			}
 			require.NoError(t, first.KeepApprovals(context.Background(), deployRun().ID, 2, []pipeline.Approval{production}))
+			failedStaging := deployRun().Jobs[1]
+			failedStaging.Status, failedStaging.Conclusion, failedStaging.EndedAt = "completed", "failure", time.Date(2026, 11, 20, 9, 36, 40, 0, time.UTC)
+			failedStaging.FailedStep, failedStaging.StepCount = pipeline.Step{Number: 4, Name: "Run ./deploy staging"}, 6
+			_, err = first.KeepJob(context.Background(), deployRun().ID, 2, failedStaging)
+			require.NoError(t, err)
 			require.NoError(t, first.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, []pipeline.Run{ciRun()}, nil))
 			invoicesToWorkers := workersDeployment(1810, 86210001)
 			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment, releaseDeployment, invoicesToWorkers}))
@@ -112,6 +117,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []pipeline.Commit{retryCommit}, commitsIn(t, opened, payments.ID))
 			withApproval := deployRun()
 			withApproval.Approvals = []pipeline.Approval{production}
+			withApproval.Jobs[1] = failedStaging
 			require.Equal(t, []pipeline.Run{withApproval}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, []pipeline.PullRequest{refundRetry}, pullRequestsIn(t, opened, payments.ID))
@@ -139,7 +145,7 @@ func TestStore(t *testing.T) {
 			}, keptDeliveries(t, path))
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1, before the pull requests, opens with its installations, repositories and deliveries as they were, no commit, run, job, pull request or backfill, and every repository to backfill", func(t *testing.T) {
@@ -156,7 +162,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of an earlier version that holds pull requests opens with none, because the rebuild drops the table of pull requests too", func(t *testing.T) {
@@ -173,7 +179,7 @@ func TestStore(t *testing.T) {
 
 			require.Empty(t, pullRequestsIn(t, opened, payments.ID))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 2, before the workflow files, opens with no workflow file, its installations and repositories as they were, and every repository to backfill", func(t *testing.T) {
@@ -193,7 +199,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
 			require.Equal(t, []github.Repository{payments}, repositoriesIn(t, opened))
 			require.Equal(t, []github.Repository{payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 3, before the deployments, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, because the rebuild drops the table of deployments too", func(t *testing.T) {
@@ -216,7 +222,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 4, before the commits behind, opens with no deployment, no commit, run or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the commits of the live deployments", func(t *testing.T) {
@@ -240,7 +246,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 5, before the deploy jobs, opens with no deployment, no commit, run, workflow file or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the deploy job of each deployment", func(t *testing.T) {
@@ -264,7 +270,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 6, before the run names, opens with no commit, run, job, workflow file, deployment or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the run name of each run", func(t *testing.T) {
@@ -288,7 +294,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 7, before the branches, opens with no commit, run, job, workflow file, pull request, deployment, branch, commit of a branch or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the branches of each repository", func(t *testing.T) {
@@ -321,7 +327,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 8, before the creation time of jobs, opens with no commit, run, job, workflow file, pull request, deployment, branch, commit of a branch or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the creation time of each job", func(t *testing.T) {
@@ -354,7 +360,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 9, before the approvals, opens with no commit, run, job, approval, workflow file, pull request, deployment, branch, commit of a branch or backfill, its installations, repositories and deliveries as they were, and every repository to backfill", func(t *testing.T) {
@@ -389,7 +395,7 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 10, before the newest commits behind, opens with no commit, run, job, approval, workflow file, pull request, deployment, newest commit behind, branch, commit of a branch or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the newest commits behind of each live deployment", func(t *testing.T) {
@@ -426,7 +432,44 @@ func TestStore(t *testing.T) {
 			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
 			require.Len(t, keptDeliveries(t, path), 1)
 			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
-			require.Equal(t, 11, versionOf(t, path))
+			require.Equal(t, 12, versionOf(t, path))
+		})
+
+		t.Run("a store of version 11, before the failed steps of jobs, opens with no commit, run, job, approval, workflow file, pull request, deployment, newest commit behind, branch, commit of a branch or backfill, its installations, repositories and deliveries as they were, and every repository to backfill, so that the backfill reads the failed step and the count of steps of each job", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			first, err := store.Open(context.Background(), path)
+			require.NoError(t, err)
+			installRepositories(t, first, payments, ledger)
+			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun(), ciRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			require.NoError(t, first.KeepApprovals(context.Background(), deployRun().ID, 2, []pipeline.Approval{{Environment: "production", Reviewers: []pipeline.Reviewer{{Name: "octocat"}}}}))
+			require.NoError(t, first.KeepOpenPullRequest(context.Background(), payments.ID, refundRetry, refundRetryHead, nil, nil))
+			require.NoError(t, first.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{productionDeployment}))
+			require.NoError(t, first.KeepCommitsBehind(context.Background(), payments.ID, productionDeployment.ID, pipeline.CommitsBehind{Count: 3, OnBranch: true, NewestCommits: newestCommitsBehindProduction}))
+			require.NoError(t, first.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, first.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{{Name: "release/1.2", NewestRunAt: time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC)}}))
+			require.NoError(t, first.MarkBackfilled(context.Background(), payments.ID, []string{retryCommit.SHA}))
+			require.NoError(t, first.Close())
+			_, err = asOperator(t, path).Exec(`INSERT INTO branch_commits (repository_id, branch, sha) VALUES (718302541, 'release/1.2', '3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b'); PRAGMA user_version = 11`)
+			require.NoError(t, err)
+
+			opened := openStore(t, path)
+
+			require.Equal(t, map[string]int{"commits": 0, "runs": 0, "jobs": 0}, rowsOfCommits(t, path))
+			require.Equal(t, map[string]int{"approvals": 0, "workflow_files": 0, "pull_requests": 0, "deployments": 0, "newest_commits_behind": 0, "branches": 0, "branch_commits": 0, "backfills": 0}, map[string]int{
+				"approvals":             rowsIn(t, path, "approvals"),
+				"workflow_files":        rowsIn(t, path, "workflow_files"),
+				"pull_requests":         rowsIn(t, path, "pull_requests"),
+				"deployments":           rowsIn(t, path, "deployments"),
+				"newest_commits_behind": rowsIn(t, path, "newest_commits_behind"),
+				"branches":              rowsIn(t, path, "branches"),
+				"branch_commits":        rowsIn(t, path, "branch_commits"),
+				"backfills":             rowsIn(t, path, "backfills"),
+			})
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesIn(t, opened))
+			require.Equal(t, map[int64]string{52817394: "octo-org"}, installationsIn(t, path))
+			require.Len(t, keptDeliveries(t, path), 1)
+			require.Equal(t, []github.Repository{ledger, payments}, repositoriesToBackfillIn(t, opened))
+			require.Equal(t, 12, versionOf(t, path))
 		})
 
 		t.Run("a store of version 1 keeps a pull request with its head commit and its runs after the open", func(t *testing.T) {
@@ -486,17 +529,17 @@ func TestStore(t *testing.T) {
 			installRepositories(t, first, payments)
 			require.NoError(t, first.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
 			require.NoError(t, first.Close())
-			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 12`)
+			_, err = asOperator(t, path).Exec(`PRAGMA user_version = 13`)
 			require.NoError(t, err)
 			tables := tablesOf(t, path)
 
 			_, err = store.Open(context.Background(), path)
 
 			require.ErrorContains(t, err, "the server cannot open the store "+path)
-			require.ErrorContains(t, err, "version 12")
+			require.ErrorContains(t, err, "version 13")
 			require.Equal(t, tables, tablesOf(t, path))
 			require.Equal(t, map[string]int{"commits": 1, "runs": 1, "jobs": 2}, rowsOfCommits(t, path))
-			require.Equal(t, 12, versionOf(t, path))
+			require.Equal(t, 13, versionOf(t, path))
 		})
 
 		failedRebuilds := []struct {
@@ -1418,6 +1461,17 @@ func TestStore(t *testing.T) {
 			require.Equal(t, []pipeline.Run{deployRun(), ciRun()}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
+		t.Run("keeps the failed step and the count of steps of each job of its runs, and gives them back", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			failedCI := ciRunWithFailedJobs()
+
+			err := opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{failedCI}, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{failedCI}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
 		t.Run("a commit with no runs is kept, and has no runs", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			installRepositories(t, opened, payments)
@@ -1725,6 +1779,18 @@ func TestStore(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Run{ciRun(), deploy}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 			require.Equal(t, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}, workflowFilesIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a run that the store did not hold is kept with the failed step and the count of steps of each of its jobs", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, nil, nil))
+			failedCI := ciRunWithFailedJobs()
+
+			err := opened.KeepRun(context.Background(), payments.ID, retryCommit.SHA, failedCI, nil)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{failedCI}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
 		t.Run("a run that the store did not hold, kept with no workflow file, shares the file that another run of the commit has for its path", func(t *testing.T) {
@@ -2066,14 +2132,14 @@ func TestStore(t *testing.T) {
 	t.Run("keep job", func(t *testing.T) {
 		production := pipeline.Job{ID: 86201099, Name: "production", Status: "queued", StartedAt: time.Date(2026, 11, 20, 9, 31, 16, 0, time.UTC)}
 
-		t.Run("a job as kept is the job that the runs give back after the keep, with its creation time and with no environment or matrix values", func(t *testing.T) {
+		t.Run("a job as kept is the job that the runs give back after the keep, with its creation time, its failed step and its count of steps, and with no environment or matrix values", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
 			installRepositories(t, opened, payments)
 			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
 			read := pipeline.Job{
-				ID: 86201099, Name: "Deploy invoices", Status: "completed", Conclusion: "success",
+				ID: 86201099, Name: "Deploy invoices", Status: "completed", Conclusion: "failure",
 				CreatedAt: time.Date(2026, 11, 20, 9, 31, 12, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 16, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 34, 2, 0, time.UTC),
-				Environment: "workers", MatrixValues: "invoices",
+				Environment: "workers", MatrixValues: "invoices", FailedStep: pipeline.Step{Number: 5, Name: "Run ./deploy invoices"}, StepCount: 7,
 			}
 
 			_, err := opened.KeepJob(context.Background(), deployRun().ID, 2, read)
@@ -2095,6 +2161,54 @@ func TestStore(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, []pipeline.Job{deployRun().Jobs[0], completed}, runsIn(t, opened, payments.ID, retryCommit.SHA)[0].Jobs)
+		})
+
+		t.Run("a new job is kept with its failed step and its count of steps, and the runs give them back", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			failedProduction := pipeline.Job{
+				ID: 86201099, Name: "production", Status: "completed", Conclusion: "failure",
+				StartedAt: time.Date(2026, 11, 20, 9, 31, 16, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 34, 2, 0, time.UTC),
+				FailedStep: pipeline.Step{Number: 6, Name: "Run ./deploy production"}, StepCount: 8,
+			}
+
+			_, err := opened.KeepJob(context.Background(), deployRun().ID, 2, failedProduction)
+
+			require.NoError(t, err)
+			expected := deployRun()
+			expected.Jobs = append(expected.Jobs, failedProduction)
+			require.Equal(t, []pipeline.Run{expected}, runsIn(t, opened, payments.ID, retryCommit.SHA))
+		})
+
+		t.Run("a newer state of a job replaces its failed step and its count of steps, and the runs give them back", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, nil))
+			failedStaging := deployRun().Jobs[1]
+			failedStaging.Status, failedStaging.Conclusion, failedStaging.EndedAt = "completed", "failure", time.Date(2026, 11, 20, 9, 36, 40, 0, time.UTC)
+			failedStaging.FailedStep, failedStaging.StepCount = pipeline.Step{Number: 4, Name: "Run ./deploy staging"}, 6
+
+			_, err := opened.KeepJob(context.Background(), deployRun().ID, 2, failedStaging)
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Job{deployRun().Jobs[0], failedStaging}, runsIn(t, opened, payments.ID, retryCommit.SHA)[0].Jobs)
+		})
+
+		t.Run("a keep that the rank of the held state refuses keeps the failed step and the count of steps that the store holds", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			failedStaging := deployRun().Jobs[1]
+			failedStaging.Status, failedStaging.Conclusion, failedStaging.EndedAt = "completed", "failure", time.Date(2026, 11, 20, 9, 36, 40, 0, time.UTC)
+			failedStaging.FailedStep, failedStaging.StepCount = pipeline.Step{Number: 4, Name: "Run ./deploy staging"}, 6
+			withFailedStaging := deployRun()
+			withFailedStaging.Jobs[1] = failedStaging
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{withFailedStaging}, nil))
+
+			_, err := opened.KeepJob(context.Background(), deployRun().ID, 2, deployRun().Jobs[1])
+
+			require.NoError(t, err)
+			require.Equal(t, []pipeline.Run{withFailedStaging}, runsIn(t, opened, payments.ID, retryCommit.SHA))
 		})
 
 		t.Run("a job of a run that the store does not hold changes nothing, with no error", func(t *testing.T) {
@@ -2972,6 +3086,7 @@ func TestStore(t *testing.T) {
 			{name: "a creation time of a job that does not parse", change: `UPDATE jobs SET created_at = 'yesterday' WHERE id = 86201102`},
 			{name: "a start time of a job that does not parse", change: `UPDATE jobs SET started_at = 'yesterday' WHERE id = 86201102`},
 			{name: "an end time of a job that does not parse", change: `UPDATE jobs SET ended_at = 'yesterday' WHERE id = 86201102`},
+			{name: "a count of steps of a job that is not a number", change: `UPDATE jobs SET step_count = 'six' WHERE id = 86201102`},
 			{name: "an approval whose review is neither approved nor rejected", change: `UPDATE approvals SET approved = 'maybe' WHERE environment = 'production'`},
 			{name: "reviewers of an approval that are not a JSON list", change: `UPDATE approvals SET reviewers = 'octocat' WHERE environment = 'production'`},
 			{name: "a time of a review that does not parse", change: `UPDATE approvals SET reviewed_at = 'yesterday' WHERE environment = 'production'`},
@@ -6930,6 +7045,17 @@ func deployRun() pipeline.Run {
 			{ID: 86201102, Name: "staging", Status: "in_progress", CreatedAt: time.Date(2026, 11, 20, 9, 31, 11, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 31, 14, 0, time.UTC)},
 		},
 	}
+}
+
+func ciRunWithFailedJobs() pipeline.Run {
+	failed := ciRun()
+	failed.Conclusion = "failure"
+	failed.Jobs = []pipeline.Job{
+		{ID: 86200950, Name: "build", Status: "completed", Conclusion: "failure", CreatedAt: time.Date(2026, 11, 20, 9, 14, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 14, 15, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 17, 4, 0, time.UTC), FailedStep: pipeline.Step{Number: 6, Name: "Run go test ./..."}, StepCount: 7},
+		{ID: 86200951, Name: "lint", Status: "completed", Conclusion: "failure", CreatedAt: time.Date(2026, 11, 20, 9, 14, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 14, 16, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 15, 30, 0, time.UTC), FailedStep: pipeline.Step{Number: 3, Name: "Run golangci-lint"}, StepCount: 4},
+		{ID: 86200952, Name: "vet", Status: "completed", Conclusion: "success", CreatedAt: time.Date(2026, 11, 20, 9, 14, 13, 0, time.UTC), StartedAt: time.Date(2026, 11, 20, 9, 14, 17, 0, time.UTC), EndedAt: time.Date(2026, 11, 20, 9, 15, 2, 0, time.UTC), StepCount: 5},
+	}
+	return failed
 }
 
 func ciRun() pipeline.Run {

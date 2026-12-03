@@ -76,6 +76,34 @@ func TestBackfiller(t *testing.T) {
 			})
 		})
 
+		t.Run("the backfill keeps the failed step and the count of steps of each job of the runs that it reads", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				failedCI := ciRunAt(30433642, yesterday)
+				failedCI.Conclusion = "failure"
+				failedCI.Jobs = []pipeline.Job{
+					{ID: 304336421, Name: "build", Status: "completed", Conclusion: "failure", CreatedAt: yesterday.Add(3 * time.Second), StartedAt: yesterday.Add(5 * time.Second), EndedAt: yesterday.Add(5 * time.Minute), FailedStep: pipeline.Step{Number: 6, Name: "Run go test ./..."}, StepCount: 7},
+					{ID: 304336422, Name: "lint", Status: "completed", Conclusion: "success", CreatedAt: yesterday.Add(3 * time.Second), StartedAt: yesterday.Add(6 * time.Second), EndedAt: yesterday.Add(2 * time.Minute), StepCount: 4},
+				}
+				gitHub := newFakeGitHub().
+					answerInstallationToken(52817394, tokenOfOctoOrg).
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfOctoOrg, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, failedCI).
+					answerOpenPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerMergedPullRequests(paymentsOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0`)
+				require.Equal(t, []pipeline.Run{failedCI}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, addRetry.SHA))
+			})
+		})
+
 		t.Run("the backfill keeps the workflow files of the runs of the head commit of an open pull request, read at that commit", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()

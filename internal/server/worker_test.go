@@ -403,6 +403,31 @@ func TestWorker(t *testing.T) {
 			})
 		})
 
+		t.Run("a workflow_job delivery of a completed job that failed keeps the job with its failed step and the count of its steps", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := runningBoardWithCommit(t, dataFolder, gitHubOfPayments(), io.Discard)
+				createdAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+				postRun(t, board, "delivery-1", "workflow_run_requested.json", createdAt)
+
+				postJobWith(t, board, "delivery-2", "workflow_job_completed.json", map[string]any{
+					"conclusion": "failure",
+					"steps": []any{
+						map[string]any{"number": 1, "name": "Set up job", "status": "completed", "conclusion": "success"},
+						map[string]any{"number": 2, "name": "Run go test ./...", "status": "completed", "conclusion": "failure"},
+						map[string]any{"number": 3, "name": "Complete job", "status": "completed", "conclusion": "success"},
+					},
+				})
+
+				failedBuild := completedBuild()
+				failedBuild.Conclusion = "failure"
+				failedBuild.FailedStep, failedBuild.StepCount = pipeline.Step{Number: 2, Name: "Run go test ./..."}, 3
+				requested := recordedCI(createdAt)
+				requested.Jobs = []pipeline.Job{failedBuild}
+				requireRuns(t, dataFolder, []pipeline.Run{requested})
+			})
+		})
+
 		t.Run("deliveries of one job that come out of order end at the newest state", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
@@ -649,7 +674,7 @@ func TestWorker(t *testing.T) {
 
 					postJobWith(t, board, "delivery-4", "workflow_job_completed.json", map[string]any{"started_at": "2026-11-26T10:09:32Z"})
 
-					ci.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: waitingBuild.CreatedAt, StartedAt: time.Date(2026, 11, 26, 10, 9, 32, 0, time.UTC), EndedAt: completedBuild().EndedAt}}
+					ci.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: waitingBuild.CreatedAt, StartedAt: time.Date(2026, 11, 26, 10, 9, 32, 0, time.UTC), EndedAt: completedBuild().EndedAt, StepCount: 2}}
 					ci.Approvals = []pipeline.Approval{{Environment: "production", Reviewers: production.Reviewers, Review: approvedProduction.Review}}
 					requireRuns(t, dataFolder, []pipeline.Run{ci})
 					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 3)
@@ -724,7 +749,7 @@ func TestWorker(t *testing.T) {
 
 					migrate := waitingBuild
 					migrate.ID, migrate.Name = 86200951, "migrate"
-					ci.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: waitingBuild.CreatedAt, StartedAt: time.Date(2026, 11, 26, 10, 9, 32, 0, time.UTC), EndedAt: completedBuild().EndedAt}, migrate}
+					ci.Jobs = []pipeline.Job{{ID: 86200950, Name: "build", Status: "completed", Conclusion: "success", CreatedAt: waitingBuild.CreatedAt, StartedAt: time.Date(2026, 11, 26, 10, 9, 32, 0, time.UTC), EndedAt: completedBuild().EndedAt, StepCount: 2}, migrate}
 					ci.Approvals = []pipeline.Approval{{Environment: "production", Reviewers: secondWait.Reviewers, Review: untimedReview}}
 					requireRuns(t, dataFolder, []pipeline.Run{ci})
 					require.Len(t, requestsOf(gitHub, "/pending_deployments"), 3)
@@ -4281,6 +4306,7 @@ func completedBuild() pipeline.Job {
 		CreatedAt:  time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC),
 		StartedAt:  time.Date(2026, 11, 26, 10, 2, 18, 0, time.UTC),
 		EndedAt:    time.Date(2026, 11, 26, 10, 8, 41, 0, time.UTC),
+		StepCount:  2,
 	}
 }
 

@@ -30,7 +30,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep the failed step and the count of steps of each job in the store",
       "language": "Go",
       "testable": true,

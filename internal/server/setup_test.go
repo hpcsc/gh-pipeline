@@ -1461,7 +1461,22 @@ func runJSON(run github.RunOfCommit) map[string]any {
 }
 
 func jobJSON(runID int64, runAttempt int, job pipeline.Job) map[string]any {
-	return map[string]any{"id": job.ID, "run_id": runID, "run_attempt": runAttempt, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "created_at": job.CreatedAt, "started_at": job.StartedAt, "completed_at": job.EndedAt}
+	return map[string]any{
+		"id": job.ID, "run_id": runID, "run_attempt": runAttempt, "name": job.Name, "status": job.Status, "conclusion": job.Conclusion, "created_at": job.CreatedAt, "started_at": job.StartedAt, "completed_at": job.EndedAt,
+		"steps": stepsJSON(job),
+	}
+}
+
+func stepsJSON(job pipeline.Job) []any {
+	steps := []any{}
+	for number := 1; number <= job.StepCount; number++ {
+		step := map[string]any{"number": number, "name": fmt.Sprintf("Run step %d", number), "status": "completed", "conclusion": "success"}
+		if number == job.FailedStep.Number {
+			step["name"], step["conclusion"] = job.FailedStep.Name, "failure"
+		}
+		steps = append(steps, step)
+	}
+	return steps
 }
 
 func pullRequestJSON(pullRequest pipeline.PullRequest, state string) map[string]any {

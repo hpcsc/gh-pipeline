@@ -133,21 +133,21 @@ the runs of a commit give them back. A newer state of a job replaces them, and `
 keeps a failed job once. The worker, the backfill and the poll each keep them. The tables take the next version.
 
 **Acceptance Criteria:**
-- [ ] A keep of a job keeps its failed step and its count of steps, through `KeepJob` and through the jobs of
+- [x] A keep of a job keeps its failed step and its count of steps, through `KeepJob` and through the jobs of
   `KeepRun` and `KeepCommit`, and the runs of the commit give them back.
-- [ ] A newer state of a job replaces its failed step and its count, and a keep that the rank of the held state refuses
+- [x] A newer state of a job replaces its failed step and its count, and a keep that the rank of the held state refuses
   keeps the ones that the store holds.
-- [ ] A job as kept is the job that the runs give back after the keep, with its failed step and its count of steps.
-- [ ] The tables of version 12 are the first with the failed step: a store of version 11 or older drops and creates the
+- [x] A job as kept is the job that the runs give back after the keep, with its failed step and its count of steps.
+- [x] The tables of version 12 are the first with the failed step: a store of version 11 or older drops and creates the
   tables of the backfill, keeps its installations, repositories and deliveries, and every repository backfills again; a
   store of version 12 keeps its jobs with their failed steps at open. When the version on main is above 11 when this
   task starts, the failed step takes the next version instead, and the version tests say so.
-- [ ] A `workflow_job` delivery of a completed job with the conclusion `failure` and a failed step keeps the job with
+- [x] A `workflow_job` delivery of a completed job with the conclusion `failure` and a failed step keeps the job with
   that step and its count, and the completed delivery of the recorded payload keeps the count 2.
-- [ ] The backfill keeps the failed step and the count of each job of the runs that it reads.
-- [ ] A pass of the poll keeps a failed job with its failed step and its count. A later changed answer of the jobs that
+- [x] The backfill keeps the failed step and the count of each job of the runs that it reads.
+- [x] A pass of the poll keeps a failed job with its failed step and its count. A later changed answer of the jobs that
   holds only what the store holds, the failed step and the count included, keeps nothing and sends no update.
-- [ ] The fakes of GitHub of internal/server and internal/poll give each job as many steps as its count, with its failed
+- [x] The fakes of GitHub of internal/server and internal/poll give each job as many steps as its count, with its failed
   step at its number and the conclusion `failure`, so the tests of the worker, the backfill and the poll serve the
   steps as GitHub does.
 

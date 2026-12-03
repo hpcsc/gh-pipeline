@@ -23,7 +23,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 11
+const version = 12
 
 const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NULL AND backfill_asked_at IS NULL`
 
@@ -108,6 +108,9 @@ var schema = []string{
 		created_at TEXT NOT NULL,
 		started_at TEXT NOT NULL,
 		ended_at TEXT NOT NULL,
+		failed_step_number INTEGER NOT NULL,
+		failed_step_name TEXT NOT NULL,
+		step_count INTEGER NOT NULL,
 		FOREIGN KEY (run_id, run_attempt) REFERENCES runs (id, attempt) ON DELETE CASCADE
 	)`,
 	`CREATE INDEX IF NOT EXISTS jobs_of_run ON jobs (run_id, run_attempt)`,
@@ -721,10 +724,10 @@ func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAtt
 	err = conn.QueryRowContext(ctx, `SELECT status FROM jobs WHERE id = ?`, job.ID).Scan(&held.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err := conn.ExecContext(ctx,
-			`INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, created_at, started_at, ended_at)
-				SELECT ?, id, attempt, (SELECT coalesce(max(position) + 1, 0) FROM jobs WHERE run_id = runs.id AND run_attempt = runs.attempt), ?, ?, ?, ?, ?, ?
+			`INSERT INTO jobs (id, run_id, run_attempt, position, name, status, conclusion, created_at, started_at, ended_at, failed_step_number, failed_step_name, step_count)
+				SELECT ?, id, attempt, (SELECT coalesce(max(position) + 1, 0) FROM jobs WHERE run_id = runs.id AND run_attempt = runs.attempt), ?, ?, ?, ?, ?, ?, ?, ?, ?
 				FROM runs WHERE id = ? AND attempt = ?`,
-			job.ID, job.Name, job.Status, job.Conclusion, s.timeText(job.CreatedAt), s.timeText(job.StartedAt), s.timeText(job.EndedAt), runID, runAttempt,
+			job.ID, job.Name, job.Status, job.Conclusion, s.timeText(job.CreatedAt), s.timeText(job.StartedAt), s.timeText(job.EndedAt), job.FailedStep.Number, job.FailedStep.Name, job.StepCount, runID, runAttempt,
 		)
 		return pipeline.Job{}, true, err
 	}
@@ -735,8 +738,8 @@ func (s *Store) keepJob(ctx context.Context, conn *sql.Conn, runID int64, runAtt
 		return held, false, nil
 	}
 	_, err = conn.ExecContext(ctx,
-		`UPDATE jobs SET name = ?, status = ?, conclusion = ?, created_at = ?, started_at = ?, ended_at = ? WHERE id = ?`,
-		job.Name, job.Status, job.Conclusion, s.timeText(job.CreatedAt), s.timeText(job.StartedAt), s.timeText(job.EndedAt), job.ID,
+		`UPDATE jobs SET name = ?, status = ?, conclusion = ?, created_at = ?, started_at = ?, ended_at = ?, failed_step_number = ?, failed_step_name = ?, step_count = ? WHERE id = ?`,
+		job.Name, job.Status, job.Conclusion, s.timeText(job.CreatedAt), s.timeText(job.StartedAt), s.timeText(job.EndedAt), job.FailedStep.Number, job.FailedStep.Name, job.StepCount, job.ID,
 	)
 	return held, true, err
 }
@@ -1040,12 +1043,15 @@ func (s *Store) readRunTimes(run *pipeline.Run, createdAt, startedAt, endedAt st
 }
 
 func (s *Store) JobAsKept(job pipeline.Job) pipeline.Job {
-	return pipeline.Job{ID: job.ID, Name: job.Name, Status: job.Status, Conclusion: job.Conclusion, CreatedAt: job.CreatedAt, StartedAt: job.StartedAt, EndedAt: job.EndedAt}
+	return pipeline.Job{
+		ID: job.ID, Name: job.Name, Status: job.Status, Conclusion: job.Conclusion, CreatedAt: job.CreatedAt, StartedAt: job.StartedAt, EndedAt: job.EndedAt,
+		FailedStep: job.FailedStep, StepCount: job.StepCount,
+	}
 }
 
 func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, status, conclusion, created_at, started_at, ended_at FROM jobs WHERE run_id = ? AND run_attempt = ? ORDER BY position`,
+		`SELECT id, name, status, conclusion, created_at, started_at, ended_at, failed_step_number, failed_step_name, step_count FROM jobs WHERE run_id = ? AND run_attempt = ? ORDER BY position`,
 		run.ID, run.Attempt,
 	)
 	if err != nil {
@@ -1057,7 +1063,7 @@ func (s *Store) jobs(ctx context.Context, run pipeline.Run) ([]pipeline.Job, err
 	for rows.Next() {
 		var job pipeline.Job
 		var createdAt, startedAt, endedAt string
-		if err := rows.Scan(&job.ID, &job.Name, &job.Status, &job.Conclusion, &createdAt, &startedAt, &endedAt); err != nil {
+		if err := rows.Scan(&job.ID, &job.Name, &job.Status, &job.Conclusion, &createdAt, &startedAt, &endedAt, &job.FailedStep.Number, &job.FailedStep.Name, &job.StepCount); err != nil {
 			return nil, err
 		}
 		if job.CreatedAt, err = s.timeOf(createdAt); err != nil {
