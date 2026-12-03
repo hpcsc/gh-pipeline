@@ -2325,11 +2325,12 @@ func TestCommitsView(t *testing.T) {
 
 		t.Run("the box of a pending run shows Waits for and the name of its concurrency group in place of its status, cut to fit, or Waits for a concurrency group when its group has no name or it has none, and its title gives the whole text with the word of its state", func(t *testing.T) {
 			for _, box := range []struct {
-				name   string
-				status string
-				key    string
-				text   string
-				titles []string
+				name       string
+				status     string
+				headBranch string
+				key        string
+				text       string
+				titles     []string
 			}{
 				{
 					name:   "a name that fits",
@@ -2344,6 +2345,14 @@ func TestCommitsView(t *testing.T) {
 					key:    "concurrency: ${{ github.repository }}@${{ github.sha }}\n",
 					text:   "[queued] Deploy Waits for octo-org/p…",
 					titles: []string{"Deploy: queued", "Waits for octo-org/payments@3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b", "Open Deploy on GitHub"},
+				},
+				{
+					name:       "a name from the head branch of the run",
+					status:     "pending",
+					headBranch: "main",
+					key:        "concurrency: ${{ github.workflow }}-${{ github.head_ref || github.ref }}\n",
+					text:       "[queued] Deploy Waits for Deploy-ref…",
+					titles:     []string{"Deploy: queued", "Waits for Deploy-refs/heads/main", "Open Deploy on GitHub"},
 				},
 				{
 					name:   "a name too long for the box",
@@ -2377,7 +2386,7 @@ func TestCommitsView(t *testing.T) {
 					dataFolder := t.TempDir()
 					pages := pagesOfPayments(t, dataFolder)
 					deploy := runOf(30433701, "Deploy", "push", box.status, "")
-					deploy.WorkflowPath, deploy.CreatedAt = ".github/workflows/deploy.yml", started
+					deploy.WorkflowPath, deploy.CreatedAt, deploy.HeadBranch = ".github/workflows/deploy.yml", started, box.headBranch
 					require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, retry, []pipeline.Run{deploy}, github.WorkflowFiles{
 						".github/workflows/deploy.yml": {BlobSHA: "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a", Content: "name: Deploy\non: push\n" + box.key + "jobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./deploy\n"},
 					}))
