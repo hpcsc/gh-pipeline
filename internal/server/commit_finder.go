@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -13,14 +12,13 @@ import (
 )
 
 type commitFinder struct {
-	log     *slog.Logger
-	store   *store.Store
-	mu      sync.Mutex
-	clients repositoryClients
+	log   *slog.Logger
+	store *store.Store
+	calls *onDemandCalls
 }
 
-func newCommitFinder(log *slog.Logger, clients repositoryClients, store *store.Store) *commitFinder {
-	return &commitFinder{log: log, store: store, clients: clients}
+func newCommitFinder(log *slog.Logger, store *store.Store, calls *onDemandCalls) *commitFinder {
+	return &commitFinder{log: log, store: store, calls: calls}
 }
 
 func (f *commitFinder) find(ctx context.Context, repository github.Repository, raw string) (pipeline.Commit, error) {
@@ -35,36 +33,36 @@ func (f *commitFinder) find(ctx context.Context, repository github.Repository, r
 		}
 	}
 
-	client, err := f.clientFor(repository)
-	if err != nil {
-		return pipeline.Commit{}, err
-	}
 	call, cancel := context.WithTimeout(ctx, gitHubCallTimeout)
 	defer cancel()
-	commit, err := f.read(call, client, repository, input)
+	commit, err := f.read(call, repository, input)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return pipeline.Commit{}, fmt.Errorf("GitHub gave no answer within %s", gitHubCallTimeout)
 	}
 	return commit, err
 }
 
-func (f *commitFinder) read(ctx context.Context, client *github.Client, repository github.Repository, input commitInput) (pipeline.Commit, error) {
+func (f *commitFinder) read(ctx context.Context, repository github.Repository, input commitInput) (pipeline.Commit, error) {
 	if number, isPullRequest := input.pullRequestNumber(); isPullRequest {
-		return f.readPullRequest(ctx, client, repository, number)
+		return f.readPullRequest(ctx, repository, number)
 	}
 	ref := string(input)
 	if sha, isFullSHA := input.fullSHA(); isFullSHA {
 		ref = sha
 	}
-	commit, err := client.Commit(ctx, ref)
+	commit, err := f.readCommit(ctx, repository, ref)
 	if errors.Is(err, github.ErrUnknownRef) {
 		return pipeline.Commit{}, f.notFound(input)
 	}
 	return commit, err
 }
 
-func (f *commitFinder) readPullRequest(ctx context.Context, client *github.Client, repository github.Repository, number int) (pipeline.Commit, error) {
-	pullRequest, err := client.SelectedPullRequest(ctx, number)
+func (f *commitFinder) readPullRequest(ctx context.Context, repository github.Repository, number int) (pipeline.Commit, error) {
+	var pullRequest pipeline.SelectedPullRequest
+	err := f.calls.call(ctx, repository, func(client *github.Client) (err error) {
+		pullRequest, err = client.SelectedPullRequest(ctx, number)
+		return err
+	})
 	if err != nil {
 		return pipeline.Commit{}, err
 	}
@@ -73,7 +71,15 @@ func (f *commitFinder) readPullRequest(ctx context.Context, client *github.Clien
 	if err != nil || found {
 		return held, err
 	}
-	return client.Commit(ctx, sha)
+	return f.readCommit(ctx, repository, sha)
+}
+
+func (f *commitFinder) readCommit(ctx context.Context, repository github.Repository, ref string) (commit pipeline.Commit, err error) {
+	err = f.calls.call(ctx, repository, func(client *github.Client) (err error) {
+		commit, err = client.Commit(ctx, ref)
+		return err
+	})
+	return commit, err
 }
 
 func (f *commitFinder) heldCommit(ctx context.Context, repository github.Repository, sha string) (pipeline.Commit, bool, error) {
@@ -96,10 +102,4 @@ func (f *commitFinder) notFound(input commitInput) error {
 	default:
 		return errors.New("GitHub finds no commit, tag or branch with this name in this repository")
 	}
-}
-
-func (f *commitFinder) clientFor(repository github.Repository) (*github.Client, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.clients.ForRepository(repository)
 }

@@ -252,16 +252,16 @@ or more is used. The count of the calls that GitHub has not answered, which the 
 moves into a stop that the finds and the comparisons share, so pages of both at the same time also stop at one half.
 
 **Acceptance Criteria:**
-- [ ] With a GitHub App and in the local mode, a find reads the rate limit before its first read, and when one half of
+- [x] With a GitHub App and in the local mode, a find reads the rate limit before its first read, and when one half of
   the calls of the limit or more is used, reads nothing more and shows the message with the time of the reset.
-- [ ] The full SHA of a commit that the store holds reads no rate limit.
-- [ ] Each call of a find or of a comparison that GitHub has not answered counts as a used call of the installation of
+- [x] The full SHA of a commit that the store holds reads no rate limit.
+- [x] Each call of a find or of a comparison that GitHub has not answered counts as a used call of the installation of
   its repository, or of the token of `gh` in the local mode, so finds and comparisons at the same time send no more calls
   than the calls left above one half.
-- [ ] A call that GitHub has not answered counts only against the rate limit of its own installation.
-- [ ] A GitHub Enterprise Server that answers the read of the rate limit with 404 lets the find read on.
-- [ ] A read of the rate limit that GitHub refuses shows its message, and the find reads nothing more.
-- [ ] The tests of the comparisons pass with no change.
+- [x] A call that GitHub has not answered counts only against the rate limit of its own installation.
+- [x] A GitHub Enterprise Server that answers the read of the rate limit with 404 lets the find read on.
+- [x] A read of the rate limit that GitHub refuses shows its message, and the find reads nothing more.
+- [x] The tests of the comparisons pass with no change.
 
 **Affected Files/Modules:**
 - `internal/server/page_read_stop.go` — new: the stop at one half for the reads that pages start, with the count of the

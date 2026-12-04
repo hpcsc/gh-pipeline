@@ -91,7 +91,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Stop the reads of a find at one half of the rate limit, counted with the reads of the comparisons",
       "language": "Go",
       "testable": true,

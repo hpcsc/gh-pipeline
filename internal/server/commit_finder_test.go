@@ -16,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/stretchr/testify/require"
 )
@@ -53,6 +54,15 @@ func TestCommitFinder(t *testing.T) {
 	findPath := func(input string) string {
 		return repositoryPath + "?" + url.Values{"commit": {input}}.Encode()
 	}
+	const comparisonPath = repositoryPath + "/environments?first=staging&second=production"
+	holdTwoLiveCommits := func(t *testing.T, dataFolder string, repository github.Repository) {
+		deployedAt := fakeClockStart.Add(-time.Hour)
+		require.NoError(t, storeIn(t, dataFolder).KeepDeployments(context.Background(), repository.ID, []pipeline.Deployment{
+			{ID: 1804, Environment: "staging", SHA: addRetryToPayments.SHA, Ref: "main", CreatedAt: deployedAt, Status: "success", StatusID: 52005804, StatusAt: deployedAt},
+			{ID: 1803, Environment: "production", SHA: retryHead.SHA, Ref: "main", CreatedAt: deployedAt.Add(-time.Hour), Status: "success", StatusID: 52005803, StatusAt: deployedAt.Add(-time.Hour)},
+		}))
+	}
+	refusedUntilTheReset := " now: a rate limit stops its reads from GitHub. The board reads from GitHub again at 2000-01-01 00:30 UTC."
 	holdRelease := func(t *testing.T, dataFolder string) {
 		opened := storeIn(t, dataFolder)
 		require.NoError(t, opened.KeepDefaultBranch(context.Background(), paymentsOfOctoOrg.ID, "main"))
@@ -460,6 +470,205 @@ func TestCommitFinder(t *testing.T) {
 			})
 		})
 	})
+
+	t.Run("rate limit", func(t *testing.T) {
+		for _, mode := range modes {
+			t.Run(mode.name+", before its first read a find reads the rate limit, and when one half of the calls of the limit or more is used, it reads nothing more and shows the message with the time of the reset", func(t *testing.T) {
+				for _, input := range []string{"v1.2.3", "#482"} {
+					t.Run(input, func(t *testing.T) {
+						synctest.Test(t, func(t *testing.T) {
+							dataFolder := t.TempDir()
+							gitHub := mode.gitHub().
+								answerRateLimit(mode.token, 5000, 2500, fakeClockStart.Add(30*time.Minute)).
+								answerCommitOfRef(paymentsOfOctoOrg, mode.token, "v1.2.3", retryHead)
+							board := mode.board(t, dataFolder, gitHub)
+
+							page := board.get(findPath(input))
+
+							require.Equal(t, http.StatusOK, page.Code, input)
+							require.Equal(t, `The board cannot open "`+input+`"`+refusedUntilTheReset, commitFormMessageOf(t, page.Body.String()), input)
+							require.Empty(t, requestsOf(gitHub, "/repos/"), input)
+							require.Len(t, gitHub.rateLimitReads(), 1, input)
+						})
+					})
+				}
+			})
+
+			t.Run(mode.name+", with one call left above one half of the limit, finds one after another each read their commit, because a call that GitHub answered no longer counts", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := mode.gitHub().
+						answerRateLimit(mode.token, 5000, 2501, fakeClockStart.Add(30*time.Minute)).
+						answerCommitOfRef(paymentsOfOctoOrg, mode.token, "v1.2.3", retryHead)
+					board := mode.board(t, dataFolder, gitHub)
+
+					first := board.get(findPath("v1.2.3"))
+					second := board.get(findPath("v1.2.3"))
+
+					require.Equal(t, http.StatusSeeOther, first.Code)
+					require.Equal(t, http.StatusSeeOther, second.Code)
+					require.Equal(t, 2, requestCount(gitHub, commitOfRefRequest(paymentsOfOctoOrg, "v1.2.3")))
+				})
+			})
+
+			t.Run(mode.name+", the full SHA of a commit that the store holds reads no rate limit", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := mode.gitHub()
+					board := mode.board(t, dataFolder, gitHub)
+
+					page := board.get(findPath(addRetryToPayments.SHA))
+
+					require.Equal(t, http.StatusSeeOther, page.Code)
+					require.Empty(t, gitHub.rateLimitReads())
+				})
+			})
+		}
+
+		for _, mode := range modes {
+			t.Run(mode.name+", the compares that GitHub has not answered count as used calls of the installation or of the token for a find, which reads nothing while they leave no call above one half, and reads again after they end", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := mode.gitHub().
+						answerRateLimit(mode.token, 5000, 2502, fakeClockStart.Add(30*time.Minute)).
+						answerCommitOfRef(paymentsOfOctoOrg, mode.token, "v1.2.3", retryHead)
+					held := gitHubThatHoldsCompares{gitHub: gitHub, release: make(chan struct{})}
+					board := mode.board(t, dataFolder, held)
+					holdTwoLiveCommits(t, dataFolder, paymentsOfOctoOrg)
+					compared := make(chan *httptest.ResponseRecorder, 1)
+					go func() { compared <- board.get(comparisonPath) }()
+					synctest.Wait()
+
+					refused := board.get(findPath("v1.2.3"))
+					close(held.release)
+					<-compared
+					opened := board.get(findPath("v1.2.3"))
+
+					require.Equal(t, `The board cannot open "v1.2.3"`+refusedUntilTheReset, commitFormMessageOf(t, refused.Body.String()))
+					require.Equal(t, http.StatusSeeOther, opened.Code)
+					require.Equal(t, []string{commitOfRefRequest(paymentsOfOctoOrg, "v1.2.3")}, requestsOf(gitHub, "/commits/"))
+				})
+			})
+
+			t.Run(mode.name+", a call of a find that GitHub has not answered counts as a used call of the installation or of the token for a comparison, which reads no compare while it leaves no call above one half", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := mode.gitHub().answerRateLimit(mode.token, 5000, 2501, fakeClockStart.Add(30*time.Minute))
+					board := mode.board(t, dataFolder, gitHubThatHoldsFinds{gitHub: gitHub})
+					holdTwoLiveCommits(t, dataFolder, paymentsOfOctoOrg)
+					found := make(chan *httptest.ResponseRecorder, 1)
+					go func() { found <- board.get(findPath("v1.2.3")) }()
+					synctest.Wait()
+
+					page := board.get(comparisonPath)
+					<-found
+
+					require.Equal(t, "A rate limit stops the reads of the board from GitHub for this comparison until 2000-01-01 00:30 UTC . Close the comparison", textOf(partOf(t, page.Body.String(), "comparison")))
+					require.Empty(t, requestsOf(gitHub, "/compare/"))
+				})
+			})
+		}
+
+		t.Run("in the local mode, a find whose viewer leaves ends its read at once, so its call no longer counts against the token for the next find", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfLocalPayments().
+					answerRateLimit(tokenOfTheSession, 5000, 2501, fakeClockStart.Add(30*time.Minute)).
+					answerCommitOfRef(paymentsOfOctoOrg, tokenOfTheSession, "v1.2.2", addRetryToPayments)
+				board := localBoardOfLogin(t, dataFolder, gitHubThatHoldsFinds{gitHub: gitHub, held: "/commits/v1.2.3"}, &ghLogin{token: tokenOfTheSession}, io.Discard)
+				viewerLeaves, leave := context.WithCancel(context.Background())
+				left := make(chan struct{})
+				go func() {
+					board.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, atLoopback+findPath("v1.2.3"), nil).WithContext(viewerLeaves))
+					close(left)
+				}()
+				synctest.Wait()
+				leave()
+				synctest.Wait()
+
+				page := get(board, atLoopback+findPath("v1.2.2"))
+
+				require.Equal(t, http.StatusSeeOther, page.Code)
+				select {
+				case <-left:
+				default:
+					require.Fail(t, "the find of the viewer who left still waits on GitHub")
+				}
+			})
+		})
+
+		t.Run("with a GitHub App, a call of a find that GitHub has not answered counts only against the rate limit of its own installation", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				dotfiles := github.Repository{ID: 802144967, InstallationID: 49120386, Owner: "octocat", Name: "dotfiles"}
+				const tokenOfOctocat = "ghs_29D4f61B3a8c7E5d9F0b2A4c6E8d0F1a3B5c"
+				gitHub := gitHubOfPayments().
+					answer("GET https://api.github.com/user/installations?per_page=100 Bearer ghu_octocat", http.StatusOK, `{"total_count":2,"installations":[{"id":52817394},{"id":49120386}]}`).
+					answer("GET https://api.github.com/user/installations/49120386/repositories?per_page=100 Bearer ghu_octocat", http.StatusOK, `{"total_count":1,"repositories":[{"id":802144967,"name":"dotfiles","full_name":"octocat/dotfiles","owner":{"login":"octocat"}}]}`).
+					answerInstallationToken(49120386, tokenOfOctocat).
+					answerRateLimit(tokenOfOctoOrg, 5000, 2501, fakeClockStart.Add(30*time.Minute)).
+					answerRateLimit(tokenOfOctocat, 5000, 2501, fakeClockStart.Add(30*time.Minute)).
+					answerCommitOfRef(dotfiles, tokenOfOctocat, "v1.2.3", retryHead)
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: gitHubThatHoldsFinds{gitHub: gitHub, held: "/repos/octo-org/payments/commits/"}}, io.Discard, 90)
+				holdCommit(t, dataFolder)
+				installRepositories(t, storeIn(t, dataFolder), dotfiles)
+				viewer := signIn(t, board, "a1b2c3")
+				found := make(chan *httptest.ResponseRecorder, 1)
+				go func() { found <- getAs(board, findPath("v1.2.3"), viewer) }()
+				synctest.Wait()
+
+				page := getAs(board, "/repositories/octocat/dotfiles?commit=v1.2.3", viewer)
+				<-found
+
+				require.Equal(t, http.StatusSeeOther, page.Code)
+				require.Equal(t, "https://board.example.com/repositories/octocat/dotfiles/commits/"+retryHead.SHA, page.Header().Get("Location"))
+			})
+		})
+
+		t.Run("with a GitHub App, a GitHub Enterprise Server that answers the read of the rate limit with 404 lets the find read on", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().
+					answer(rateLimitRequest+" Bearer "+tokenOfOctoOrg, http.StatusNotFound, `{"message":"Rate limiting is not enabled.","status":"404"}`).
+					answerCommitOfRef(paymentsOfOctoOrg, tokenOfOctoOrg, "v1.2.3", retryHead)
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+
+				page := getAs(board, findPath("v1.2.3"), signIn(t, board, "a1b2c3"))
+
+				require.Equal(t, http.StatusSeeOther, page.Code)
+				require.Equal(t, "https://board.example.com"+repositoryPath+"/commits/"+retryHead.SHA, page.Header().Get("Location"))
+			})
+		})
+
+		t.Run("with a GitHub App, a read of the rate limit that GitHub refuses shows its message, and the find reads nothing more", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().
+					answer(rateLimitRequest+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error"}`).
+					answerCommitOfRef(paymentsOfOctoOrg, tokenOfOctoOrg, "v1.2.3", retryHead)
+				board := boardWithCommit(t, dataFolder, gitHub, io.Discard)
+
+				page := getAs(board, findPath("v1.2.3"), signIn(t, board, "a1b2c3"))
+
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Contains(t, commitFormMessageOf(t, page.Body.String()), "answered 500: Server Error")
+				require.Empty(t, requestsOf(gitHub, "/repos/"))
+			})
+		})
+
+		t.Run("in the local mode, a read of the rate limit and a read of a commit that GitHub holds end together within the call timeout of 10 seconds", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				board := localBoardOfLogin(t, dataFolder, gitHubThatHoldsFinds{gitHub: gitHubOfLocalPayments(), rateLimitTakes: 6 * time.Second}, &ghLogin{token: tokenOfTheSession}, io.Discard)
+				start := time.Now()
+
+				page := get(board, atLoopback+findPath("v1.2.3"))
+
+				require.Equal(t, 10*time.Second, time.Since(start))
+				require.Equal(t, `The board cannot open "v1.2.3": GitHub gave no answer within 10s.`, commitFormMessageOf(t, page.Body.String()))
+			})
+		})
+	})
 }
 
 func commitFormMessageOf(t *testing.T, page string) string {
@@ -469,16 +678,28 @@ func commitFormMessageOf(t *testing.T, page string) string {
 
 type gitHubThatHoldsFinds struct {
 	gitHub           http.RoundTripper
+	rateLimitTakes   time.Duration
 	pullRequestTakes time.Duration
+	held             string
 }
 
 func (g gitHubThatHoldsFinds) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == "/rate_limit" {
+		time.Sleep(g.rateLimitTakes)
+	}
 	if strings.Contains(r.URL.Path, "/pulls/") {
 		time.Sleep(g.pullRequestTakes)
 	}
-	if strings.Contains(r.URL.Path, "/commits/") {
+	if g.holds(r.URL.Path) {
 		<-r.Context().Done()
 		return nil, r.Context().Err()
 	}
 	return g.gitHub.RoundTrip(r)
+}
+
+func (g gitHubThatHoldsFinds) holds(path string) bool {
+	if g.held == "" {
+		return strings.Contains(path, "/commits/")
+	}
+	return strings.Contains(path, g.held)
 }
