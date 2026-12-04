@@ -273,8 +273,10 @@ version 15 of the tables.
   Delivery" names the find among the ways that a commit comes into the store.
 - [ ] "The Store" of `docs/design.md` has a row for the table of the opened commits, and "The Board" names the opened
   commit in the row of the view Commits.
-- [ ] A search of `docs/server.md` for "takes its commits", "keeps no commits", "comes into the store only", "sends no
-  update" and "the page of each" finds no list that the opened commits make false.
+- [ ] The sentence of "The Store" that lists the ways that the store holds the commit of a deployment, for the subject of
+  the deployment, names an opened commit.
+- [ ] A search of `docs/server.md` for "takes its commits", "keeps no commits", "comes into the store only", "holds for
+  its SHA", "sends no update" and "the page of each" finds no list that the opened commits make false.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Page of a Repository", "The Page of a Commit", "The Header", "The Store", "Updates With No

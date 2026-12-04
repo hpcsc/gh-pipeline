@@ -94,42 +94,35 @@
 # - A POST form: the board has no token against a request from another site, and a find only reads and keeps a bounded
 #   number of commits.
 #
-# Files that the plan of gh-pipeline/US-027 "See the deploy history of an environment" can also change. Its plan did not
-# exist when this one was written; the list comes from its story. Each deliverable rebases onto what landed before it.
-# The line numbers are those of main at 7dfe6aa.
+# Files that this plan shares with the plan of gh-pipeline/US-027 "See the deploy history of an environment"
+# (tasks/see-the-deploy-history-of-an-environment/plan.yaml, deliverables deploy-history and live-before-commits), from
+# the list of files that its planner sent. Each deliverable rebases onto what landed before it. The line numbers are those
+# of main at 7dfe6aa.
 # - internal/store/store.go and store_test.go: opened-commits task 1 adds the table opened_commits at version 15 (const
 #   version :26, schema :74-236, backfillTables :72), changes Store.Commit (:1002-1022), and adds a clause to the three
-#   removals of commits (:2256-2286); one of them, unneededCommitsOfTrimmedDeploymentsStatement (:2277-2286), runs in
-#   KeepDeployments (:1490). US-027 reads the deployments of one environment and can change the read of the deployments
-#   (:1634-1700) or the trim (trimmedDeployments :51-53). If US-027 also moves the version, the story that lands second
-#   takes the next number and changes its rebuild test (store_test.go:519-557 is the precedent), the refusal of a newer
-#   version (:608-624), and the versions sentence of "The Store" in docs/server.md (:643-670).
-# - internal/view/assets/board.css: commit-box task 1 adds the look of the box, beside the rules of the branch selector
-#   (:116-122). US-027 can add the look of the history.
-# - internal/view/view.go: commit-box task 1 adds Config.FindCommit, opened-commits task 2 adds Config.KeepOpenedCommit
-#   (:24-39). US-027 changes it only when its page needs a func of the server.
-# - internal/server/server.go: commit-box tasks 1 and 4 change handleViews (:329-346) and the two calls of it with the
-#   readers of the pages (:157-159, :226-228); opened-commits task 2 changes handleViews. US-027 changes it only with a
-#   new func of view.Config.
-# - internal/view/commits_view.go: commit-box task 1 changes show (:60-232); opened-commits task 2 changes show,
-#   selectedCommitOf (:318-372) and selectedCommit (:588-604). US-027 links each run of a deploy to the run on the page of
-#   its commit, so it can use or change commitAddressOf and detailsAddressesOf (:402-408).
-# - internal/view/templates/commits.html: commit-box task 1 adds the box above the branch selector (:22-28);
-#   opened-commits task 2 changes the header (:51-61). US-027 does not change this page.
-# - internal/server/setup_test.go: commit-box tasks 2 and 3 add helpers of fakeGitHub beside answerCommit
-#   (:1042-1048). US-027 can add helpers there too.
-# - docs/server.md: commit-box task 5 changes "The Reads of the Local Mode" (:184-245), "The Page of a Repository"
-#   (:874-968), "The Page of a Commit" (:1306-1333), "The Reads of a Comparison" (:2066-2112) and "The Calls to GitHub"
-#   (:3264-3515); opened-commits task 4 changes "The Store" (:503-680), "Updates With No Reload" (:1097-1195), "The Page
-#   of a Commit", "The Header" (:1334-1391), "The Work of a Delivery" (:2226-2378), "The Backfill" (:2977-3177), adds a
-#   section after "The Backfill of a Branch" (:3178-3263), and changes "The Calls to GitHub" and "A Backfill That Stops"
-#   (:3516-3544). US-027 changes "The Environments Page" (:1834-1950), and likely "Updates With No Reload" and "The
-#   Store".
-# - docs/design.md: commit-box task 5 changes "The Data From GitHub" (:39-66) and "The Board" (:684-736);
-#   opened-commits task 4 changes "The Store" (:553-594) and "The Board". US-027 likely changes the row Environments of
-#   "The Board".
-# - Avoided: internal/view/environments_view.go, environments.html, chosen_rows.go and environments_view_test.go,
-#   internal/server/keeper.go, deploy_jobs.go and live_commits.go, the deployment methods of the store, and board.js.
+#   removals of commits (:2256-2286). deploy-history adds only the read Store.RunsOfDeployments beside Store.Deployments
+#   (:1634-1700), with its tests. It does not change the version, Store.Commit, the trim or the removals, so no version
+#   number collides and the two changes touch different functions.
+# - internal/server/backfiller.go and backfiller_test.go: opened-commits tasks 2 and 3 add keepOpenedCommit and the
+#   backfill of the opened commits, and change backfillEach (:98-116). live-before-commits changes only backfiller.keep
+#   (:337-355). Both add tests to backfiller_test.go, in different groups.
+# - docs/server.md: the sentence "a commit comes into the store only from" in "The Work of a Delivery" (:2292-2296),
+#   which live-before-commits changes, and to which opened-commits task 4 adds the find. "The Store", where
+#   deploy-history changes :590-600, and opened-commits task 4 changes the table list, the versions sentence (:643-670)
+#   and the list of what a repository takes when it leaves. "The Backfill" and "The Calls to GitHub", which
+#   live-before-commits and both deliverables of this plan change. Also: commit-box task 5 changes "The Reads of the
+#   Local Mode" (:184-245), "The Page of a Repository" (:874-968), "The Page of a Commit" (:1306-1333) and "The Reads of
+#   a Comparison" (:2066-2112); opened-commits task 4 changes "Updates With No Reload" (:1097-1195), "The Page of a
+#   Commit", "The Header" (:1334-1391), adds a section after "The Backfill of a Branch" (:3178-3263), and changes "A
+#   Backfill That Stops" (:3516-3544). US-027 changes "The Environments Page", adds "The Deploy History", and changes "Old
+#   Runs and Deliveries"; this plan changes none of those.
+# - docs/design.md: the table of views in "The Board". commit-box task 5 and opened-commits task 4 change the row
+#   Commits (:708), and deploy-history changes the row Environments (:709), the next line. Each also changes other
+#   sections: commit-box "The Data From GitHub" (:39-66), opened-commits "The Store" (:553-594).
+# - Not shared: US-027 changes no internal/view/view.go, internal/server/server.go, internal/view/commits_view.go,
+#   templates/commits.html, board.css, board.js, internal/server/setup_test.go or internal/github/client.go. This plan
+#   changes no internal/pipeline file, internal/view/chosen_rows.go, environments_view.go, environments.html,
+#   environments_view_test.go, internal/server/server_test.go or live_commits.go.
 #
 # Rate limit (each new read, with its cost):
 # - commit-box: a full SHA that the store holds costs nothing. A ref costs one call of commits/{ref}; a pull request one

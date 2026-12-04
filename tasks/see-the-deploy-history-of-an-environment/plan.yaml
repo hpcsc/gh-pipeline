@@ -88,9 +88,10 @@
 #   (:2256-2286). No deliverable of this story changes const version, Store.Commit, the trim or the removals. The
 #   history reads Store.Commit through environmentsView.addressOfCommit, so an opened commit that the store holds
 #   after US-022 lands links to its page on the board with no change here.
-# - internal/server/backfiller.go: live-before-commits task 1 changes only backfiller.keep (:337-355), where the live
-#   commits are read. US-022 opened-commits reads the runs of opened commits in the backfiller loop (:98-133) and adds
-#   its stop at one half of the rate limit: other functions of the same file.
+# - internal/server/backfiller.go and internal/server/backfiller_test.go: live-before-commits task 1 changes only
+#   backfiller.keep (:337-355), where the live commits are read, and adds its tests beside the tests of the live commits
+#   (backfiller_test.go:769-1130). US-022 opened-commits adds keepOpenedCommit and the backfill of opened commits, and
+#   changes backfillEach (:98-116), with tests of its own in backfiller_test.go: other functions of the same files.
 # - internal/server/server_test.go: deploy-history task 2 changes one expectation, the links of the part environments
 #   in the local mode (:1111), because the name of each row becomes a link. The plan of US-022 names no change there.
 # - Avoided, and named by the plan of US-022: internal/view/view.go and internal/server/server.go (no route and no
