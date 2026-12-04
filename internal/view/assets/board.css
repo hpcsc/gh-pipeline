@@ -113,6 +113,11 @@ span.run { display: inline-flex; vertical-align: middle; }
 .commits .bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.72rem; color: var(--muted); }
 .runs { display: inline-flex; gap: 3px; }
 .runs .ic { width: 13px; height: 13px; }
+.commit-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 14px 4px; }
+.commit-form input[name="commit"] { flex: 1 1 0; min-width: 0; padding: 5px 10px; font: inherit; font-family: var(--font-mono); font-size: 0.82rem; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; }
+.commit-form button { padding: 5px 12px; font-size: 0.82rem; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+.commit-form button:hover { color: var(--fg); }
+.commit-form-message { flex-basis: 100%; font-size: 0.8rem; color: var(--fail); overflow-wrap: anywhere; }
 .branch-selector { margin: 12px 14px 4px; border: 1px solid var(--line); border-radius: 7px; font-size: 0.82rem; background: var(--panel); }
 .branch-selector summary { padding: 5px 10px; cursor: pointer; overflow-wrap: anywhere; color: var(--muted); }
 .branch-selector summary b { color: var(--fg); font-weight: 500; }

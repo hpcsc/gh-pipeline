@@ -20,6 +20,11 @@
 <div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#read-problem,#commits,#commit-header,#graph,#timeline,#details,#other-runs,#follow"></div>
 <div class="split">
 <aside class="commits">
+<form class="commit-form" id="commit-form" method="get">
+{{with .CommitForm.Branch}}<input type="hidden" name="branch" value="{{.}}">
+{{end}}<input type="text" name="commit" value="{{.CommitForm.Input}}" aria-label="A SHA, a pull request such as #482, or a tag" placeholder="SHA, #482 or tag" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="submit">Open</button>
+{{with .CommitForm.Message}}<p class="commit-form-message" role="alert">{{.}}{{with $.CommitForm.StartsAgainAt}} The board reads from GitHub again at <time datetime="{{.Datetime}}">{{.Text}}</time>.{{end}}</p>
+{{end}}</form>
 {{with .Branches}}<details class="branch-selector" id="branch-selector"><summary>Branch <b>{{$.ShownBranch}}</b></summary>
 <ul>
 {{range .}}  <li><a href="{{.Address}}"{{if .Shown}} aria-current="true"{{end}}>{{.Name}}</a></li>

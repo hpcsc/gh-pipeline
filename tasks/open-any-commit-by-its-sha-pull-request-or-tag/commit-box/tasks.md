@@ -102,22 +102,22 @@ commit through a new field of `view.Config`, which the server gives in both mode
 answers a full SHA of the store with no read of GitHub.
 
 **Acceptance Criteria:**
-- [ ] The page of a repository, the page of a commit, and the page of a run or of a box of jobs of a commit show the
+- [x] The page of a repository, the page of a commit, and the page of a run or of a box of jobs of a commit show the
   box outside the parts that an update swaps. Its form sends the query value `commit` with a GET to the path of the
   shown page, and the query value `branch` when the page shows a branch other than the default branch. A page whose
   message takes the place of its data shows no box.
-- [ ] An address whose `commit` value is the full SHA of a commit that the store holds for the repository, in lower or
+- [x] An address whose `commit` value is the full SHA of a commit that the store holds for the repository, in lower or
   upper case and with spaces at its ends, answers 303 to the page of that commit with the query value `branch` of the
   address.
-- [ ] An address whose find fails shows the page that the address names as it shows with no `commit` value, with a
+- [x] An address whose find fails shows the page that the address names as it shows with no `commit` value, with a
   message beside the box that names the input and the cause, and the input in the box. The page answers 200.
-- [ ] A refusal of the rate limit gives a message with the time when the board reads from GitHub again, in the time zone
+- [x] A refusal of the rate limit gives a message with the time when the board reads from GitHub again, in the time zone
   of the viewer, and in UTC in a browser that runs no script.
-- [ ] The address that the updates fetch holds no `commit` value.
-- [ ] A viewer who cannot read the repository gets 404 with no data of it, and the page calls no find.
-- [ ] With a GitHub App and in the local mode, the full SHA of a commit that the store holds opens its page through the
+- [x] The address that the updates fetch holds no `commit` value.
+- [x] A viewer who cannot read the repository gets 404 with no data of it, and the page calls no find.
+- [x] With a GitHub App and in the local mode, the full SHA of a commit that the store holds opens its page through the
   finder of the server, with no request to GitHub.
-- [ ] The message does not take the class `message`, which is the note of the board.
+- [x] The message does not take the class `message`, which is the note of the board.
 
 **Affected Files/Modules:**
 - `internal/view/view.go` — the field of `Config` that finds the commit of an input in one repository

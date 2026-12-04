@@ -73,6 +73,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		ShowsOtherBranch    bool
 		Backfilled          bool
 		Branches            []selectorEntry
+		CommitForm          commitForm
 		Pushes              []pushRow
 		OpenPullRequests    []pullRequestRow
 		Selected            *selectedCommit
@@ -131,6 +132,19 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := branches.queryOf(shown)
+	input := r.URL.Query().Get("commit")
+	var findFailure error
+	if r.URL.Query().Has("commit") {
+		found, err := v.config.FindCommit(r.Context(), repository, input)
+		if err == nil {
+			http.Redirect(w, r, v.commitAddressOf(repository, found.SHA)+query, http.StatusSeeOther)
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		findFailure = err
+	}
 	data.ShownBranch = shown
 	data.ShowsOtherBranch = !branches.isDefault(shown)
 	data.Branches = v.branchSelectorOf(repository, branches, shown)
@@ -213,6 +227,11 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	if selectedSHA != "" {
 		data.ShownPath = v.pathOf(repository, append([]string{"commits", selectedSHA}, selection.belowCommit()...)...) + query
 	}
+	formBranch := ""
+	if data.ShowsOtherBranch {
+		formBranch = shown
+	}
+	data.CommitForm = newCommitForm(formBranch, input, findFailure)
 
 	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA, liveIn, query)
 	if err != nil {

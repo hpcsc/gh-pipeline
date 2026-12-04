@@ -156,7 +156,8 @@ func newWithGitHubApp(config Config) (*Server, error) {
 	rateLimits := github.NewRateLimits()
 	backfiller := newBackfiller(config, setup.ended, newClients(recordingConfig, setup, rateLimits, backfillCallTimeout), s.store, s.updates)
 	comparisons := newComparisons(newClients(config, setup, rateLimits, gitHubCallTimeout))
-	s.handleViews(s.signIns, publicAddress, "github.com", setup.installAddress, backfiller, comparisons, reads.Problem)
+	finder := newCommitFinder(config.Log, s.store)
+	s.handleViews(s.signIns, publicAddress, "github.com", setup.installAddress, backfiller, comparisons, finder, reads.Problem)
 	s.routes.HandleFunc(healthRoute, newHealth(s.store, reads).answer)
 	s.routes.HandleFunc("GET /setup", setup.show)
 	s.routes.HandleFunc("GET /setup/{value}", setup.show)
@@ -225,7 +226,8 @@ func newInLocalMode(config Config) (*Server, error) {
 	rateLimitStop := github.NewRateLimitStop(unusedShareOfTheLocalMode)
 	backfiller = newBackfiller(config, alwaysReady, newSessionClients(recordingConfig, session, rateLimitStop, backfillCallTimeout), s.store, s.updates)
 	comparisons := newComparisons(newSessionClients(config, session, rateLimitStop, gitHubCallTimeout))
-	s.handleViews(viewer, &url.URL{Path: "/"}, config.Host, nil, backfiller, comparisons, reads.Problem)
+	finder := newCommitFinder(config.Log, s.store)
+	s.handleViews(viewer, &url.URL{Path: "/"}, config.Host, nil, backfiller, comparisons, finder, reads.Problem)
 	s.routes.HandleFunc(healthRoute, newHealth(s.store, reads).answer)
 	s.routes.HandleFunc(metricsRoute, newMetricsInLocalMode(reads, rateLimitStop).answer)
 	clients := newSessionClients(recordingConfig, session, rateLimitStop, gitHubCallTimeout)
@@ -326,7 +328,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.routes.ServeHTTP(w, r)
 }
 
-func (s *Server) handleViews(viewers view.Viewers, linksFrom *url.URL, gitHubHost string, installAddress func() string, backfiller *backfiller, comparisons *comparisons, readProblem func() (github.ReadProblem, bool)) {
+func (s *Server) handleViews(viewers view.Viewers, linksFrom *url.URL, gitHubHost string, installAddress func() string, backfiller *backfiller, comparisons *comparisons, finder *commitFinder, readProblem func() (github.ReadProblem, bool)) {
 	view.Handle(s.routes, view.Config{
 		Log:                  s.config.Log,
 		Store:                s.store,
@@ -340,6 +342,7 @@ func (s *Server) handleViews(viewers view.Viewers, linksFrom *url.URL, gitHubHos
 		OldestRunToKeep:      s.config.oldestRunToKeep,
 		MarkBranchToBackfill: backfiller.markBranchToBackfill,
 		CommitsBehind:        comparisons.commitsBehind,
+		FindCommit:           finder.find,
 		InstallAddress:       installAddress,
 		ReadProblem:          readProblem,
 	})

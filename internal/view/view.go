@@ -35,6 +35,7 @@ type Config struct {
 	OldestRunToKeep      func(now time.Time) time.Time
 	MarkBranchToBackfill func(ctx context.Context, repositoryID int64, branch string) error
 	CommitsBehind        func(ctx context.Context, repository github.Repository, base, head string) (pipeline.CommitsBehind, error)
+	FindCommit           func(ctx context.Context, repository github.Repository, input string) (pipeline.Commit, error)
 	InstallAddress       func() string
 	ReadProblem          func() (github.ReadProblem, bool)
 }

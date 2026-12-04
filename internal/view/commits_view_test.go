@@ -7,9 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -1033,7 +1035,7 @@ func TestCommitsView(t *testing.T) {
 
 			page := get(pages, "/repositories/octo-org/payments").Body.String()
 
-			require.Regexp(t, `<aside class="commits">\s*<details class="branch-selector" id="branch-selector"><summary>`, page)
+			require.Contains(t, rowsOf(page), `<details class="branch-selector" id="branch-selector"><summary>`)
 			require.Equal(t, 1, strings.Count(page, "<details"))
 			for _, part := range parts {
 				require.NotContains(t, partOf(t, page, part), "branch-selector", part)
@@ -1109,6 +1111,199 @@ func TestCommitsView(t *testing.T) {
 				requireLogged(t, pages.log, `level=ERROR msg="the board cannot read the branches of a repository" repository=octo-org/payments`)
 			})
 		}
+	})
+
+	t.Run("commit form", func(t *testing.T) {
+		const paymentsPath = "/repositories/octo-org/payments"
+		retryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
+		release := pipeline.Branch{Name: "release/1.2", NewestRunAt: time.Now().Add(-time.Hour)}
+		parts := []string{"token-problem", "read-problem", "commits", "commit-header", "graph", "timeline", "details", "other-runs", "follow"}
+		holdCommitOnTwoBranches := func(t *testing.T, dataFolder string) {
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, payments)
+			ci := runOf(30433701, "CI", "push", "completed", "failure")
+			ci.CreatedAt, ci.StartedAt, ci.EndedAt = addRetry.CommittedAt, addRetry.CommittedAt.Add(5*time.Second), addRetry.CommittedAt.Add(6*time.Minute)
+			ci.Jobs = []pipeline.Job{
+				{ID: 86201101, Name: "build", Status: "completed", Conclusion: "success", StartedAt: ci.StartedAt, EndedAt: addRetry.CommittedAt.Add(3 * time.Minute)},
+				{ID: 86201102, Name: "test", Status: "completed", Conclusion: "failure", StartedAt: ci.StartedAt, EndedAt: ci.EndedAt},
+			}
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{ci}, nil))
+			require.NoError(t, opened.KeepDefaultBranch(context.Background(), payments.ID, "main"))
+			require.NoError(t, opened.KeepBranches(context.Background(), payments.ID, []pipeline.Branch{release}))
+		}
+
+		t.Run("the page of a repository, of a commit, of a run and of a box of jobs show the form with a button outside the parts that an update swaps, and its form names no address, so a browser sends the input as the query value commit with a GET to the address that the page shows, also after the script selects a run or a job", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			pages := newPages(t, dataFolder, viewersOf(payments))
+
+			for _, path := range []string{paymentsPath, paymentsPath + "/commits/" + addRetry.SHA, paymentsPath + "/commits/" + addRetry.SHA + "/runs/30433701", paymentsPath + "/commits/" + addRetry.SHA + "/jobs/86201101"} {
+				page := get(pages, path)
+
+				body := page.Body.String()
+				require.Equal(t, http.StatusOK, page.Code, path)
+				require.Equal(t, shownCommitForm{method: "get", fields: []string{"commit="}, button: "Open"}, commitFormOf(t, body), path)
+				for _, part := range parts {
+					require.NotContains(t, partOf(t, body, part), "commit-form", path)
+				}
+				require.NotContains(t, followOf(t, body).parts, "commit-form", path)
+			}
+		})
+
+		t.Run("on a branch other than the default branch, the form also sends that branch, and on the default branch it sends no branch; the form stands in the card of the list above the branch selector", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			pages := newPages(t, dataFolder, viewersOf(payments))
+
+			onRelease := get(pages, paymentsPath+"/commits/"+addRetry.SHA+"?branch=release%2F1.2").Body.String()
+			onMain := get(pages, paymentsPath+"?branch=main").Body.String()
+
+			require.Equal(t, shownCommitForm{method: "get", fields: []string{"branch=release/1.2", "commit="}, button: "Open"}, commitFormOf(t, onRelease))
+			require.Equal(t, shownCommitForm{method: "get", fields: []string{"commit="}, button: "Open"}, commitFormOf(t, onMain))
+			requireInOrder(t, rowsOf(onRelease), `id="commit-form"`, `id="branch-selector"`, `id="commits"`)
+		})
+
+		t.Run("a find that gives a commit answers 303 to the page of that commit with the shown branch, and the find gets the repository and the input as the form sent it", func(t *testing.T) {
+			cases := []struct {
+				name     string
+				path     string
+				change   func(*view.Config)
+				location string
+			}{
+				{name: "from the page of a run on another branch", path: paymentsPath + "/commits/" + addRetry.SHA + "/runs/30433701?branch=release%2F1.2&commit=+%23482+", change: func(*view.Config) {}, location: "https://board.example.com/repositories/octo-org/payments/commits/" + retryHead.SHA + "?branch=release%2F1.2"},
+				{name: "from the page of the repository on the default branch", path: paymentsPath + "?commit=+%23482+", change: func(*view.Config) {}, location: "https://board.example.com/repositories/octo-org/payments/commits/" + retryHead.SHA},
+				{name: "in the local mode", path: paymentsPath + "?commit=+%23482+", change: inLocalMode, location: "/repositories/octo-org/payments/commits/" + retryHead.SHA},
+			}
+			for _, c := range cases {
+				t.Run(c.name, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					holdCommitOnTwoBranches(t, dataFolder)
+					finds := &fakeFinds{commit: retryHead}
+					pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig, c.change)
+
+					page := get(pages, c.path)
+
+					require.Equal(t, http.StatusSeeOther, page.Code)
+					require.Equal(t, c.location, page.Header().Get("Location"))
+					require.Equal(t, []askedFind{{repository: payments, input: " #482 "}}, finds.askedSoFar())
+				})
+			}
+		})
+
+		t.Run("a find that fails shows the page that the address names as it shows with no commit value, with a message beside the form that names the input and the cause, and the input in the form, and the page answers 200", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{err: errors.New("GitHub finds no commit with this ref")}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+			runPath := paymentsPath + "/commits/" + addRetry.SHA + "/runs/30433701"
+			usual := get(pages, runPath+"?branch=release%2F1.2").Body.String()
+
+			failed := get(pages, runPath+"?branch=release%2F1.2&commit=v1.2.3")
+
+			body := failed.Body.String()
+			require.Equal(t, http.StatusOK, failed.Code)
+			require.Equal(t, shownCommitForm{method: "get", fields: []string{"branch=release/1.2", "commit=v1.2.3"}, button: "Open", message: `The board cannot open "v1.2.3": GitHub finds no commit with this ref.`}, commitFormOf(t, body))
+			require.Equal(t, strings.Replace(usual, partOf(t, usual, "commit-form"), "", 1), strings.Replace(body, partOf(t, body, "commit-form"), "", 1))
+		})
+
+		t.Run("a find whose viewer leaves before it ends gets no page, and the page writes no error to the log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			viewerLeaves, leave := context.WithCancel(context.Background())
+			pages := newPages(t, dataFolder, viewersOf(payments), func(config *view.Config) {
+				config.FindCommit = func(ctx context.Context, repository github.Repository, input string) (pipeline.Commit, error) {
+					leave()
+					return pipeline.Commit{}, ctx.Err()
+				}
+			})
+			response := httptest.NewRecorder()
+
+			pages.ServeHTTP(response, httptest.NewRequest(http.MethodGet, paymentsPath+"?commit=v1.2.3", nil).WithContext(viewerLeaves))
+
+			require.Empty(t, response.Body.String())
+			require.NotContains(t, pages.log.String(), "level=ERROR")
+		})
+
+		t.Run("a refusal of the rate limit shows the time when the board reads from GitHub again, which a browser that runs no script shows in UTC", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{err: fmt.Errorf("the board stops its reads: %w", &github.RateLimitRefusal{Until: time.Date(2026, 12, 4, 10, 15, 0, 0, time.UTC)})}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+			page := get(pages, paymentsPath+"?commit=3f2a1c9").Body.String()
+
+			require.Equal(t, `The board cannot open "3f2a1c9" now: a rate limit stops its reads from GitHub. The board reads from GitHub again at 2026-12-04 10:15 UTC.`, commitFormOf(t, page).message)
+			require.Equal(t, []shownTime{{datetime: "2026-12-04T10:15:00Z", text: "2026-12-04 10:15 UTC"}}, shownTimesOf(partOf(t, page, "commit-form")))
+		})
+
+		t.Run("the message of a find that fails is not the note of the board", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{err: errors.New("GitHub finds no commit with this ref")}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+			page := get(pages, paymentsPath+"?commit=v1.2.3").Body.String()
+
+			messageTag := regexp.MustCompile(`<p [^>]*>The board cannot open`).FindString(page)
+			require.NotEmpty(t, messageTag)
+			require.NotContains(t, strings.Fields(attributeOf(messageTag, "class")), "message")
+		})
+
+		t.Run("a long input wraps inside the message of the form, so the page does not get wider", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{err: errors.New("GitHub finds no commit with this ref")}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+			page := get(pages, paymentsPath+"?commit="+strings.Repeat("a1b2c3d4e5", 20)).Body.String()
+
+			messageTag := regexp.MustCompile(`<p [^>]*>The board cannot open`).FindString(page)
+			require.Contains(t, strings.Fields(attributeOf(messageTag, "class")), "commit-form-message")
+			require.Regexp(t, `\.commit-form-message \{[^}]*overflow-wrap: anywhere;`, stylesheetOf(t, pages, page))
+		})
+
+		t.Run("a viewer who cannot read the repository gets 404 with no data of it, and the page asks for no find", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{commit: retryHead}
+			ledger := github.Repository{ID: 718302588, InstallationID: 51234567, Owner: "octo-org", Name: "ledger"}
+			pages := newPages(t, dataFolder, viewersOf(ledger), finds.inConfig)
+
+			page := get(pages, paymentsPath+"?commit="+retryHead.SHA)
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.Contains(t, page.Body.String(), "The board has no repository with this name that you can read")
+			require.NotContains(t, page.Body.String(), "Add a retry to the payment client")
+			require.NotContains(t, page.Body.String(), `id="commit-form"`)
+			require.Empty(t, finds.askedSoFar())
+		})
+
+		t.Run("a branch that the board does not list gets 404, and the page asks for no find", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{commit: retryHead}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+			page := get(pages, paymentsPath+"?branch=nosuch&commit="+retryHead.SHA)
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.Contains(t, page.Body.String(), "The board lists no branch with this name in this repository.")
+			require.Empty(t, finds.askedSoFar())
+		})
+
+		t.Run("a page whose message takes the place of its data shows no form, also after a find that fails", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{err: errors.New("GitHub finds no commit with this ref")}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+			page := get(pages, paymentsPath+"/commits/"+retryHead.SHA+"?commit=v1.2.3")
+
+			require.Equal(t, http.StatusNotFound, page.Code)
+			require.Contains(t, page.Body.String(), "The board holds no commit with this SHA in this repository.")
+			require.NotContains(t, page.Body.String(), `id="commit-form"`)
+			require.NotContains(t, page.Body.String(), "v1.2.3")
+		})
 	})
 
 	t.Run("backfill of a branch", func(t *testing.T) {
@@ -6437,7 +6632,7 @@ func keepNumberedCommits(t *testing.T, opened *store.Store, repository github.Re
 
 func iconTexts(page string) []string {
 	var texts []string
-	for _, shown := range regexp.MustCompile(`aria-label="([^"]*)"`).FindAllStringSubmatch(page, -1) {
+	for _, shown := range regexp.MustCompile(`role="img" aria-label="([^"]*)"`).FindAllStringSubmatch(page, -1) {
 		texts = append(texts, shown[1])
 	}
 	return texts
@@ -6500,6 +6695,62 @@ func elementOf(t *testing.T, page, attribute string) string {
 	}
 	require.Fail(t, "the element with "+attribute+" does not end")
 	return ""
+}
+
+type shownCommitForm struct {
+	method  string
+	action  string
+	fields  []string
+	button  string
+	message string
+}
+
+func commitFormOf(t *testing.T, page string) shownCommitForm {
+	part := partOf(t, page, "commit-form")
+	form := regexp.MustCompile(`^<form [^>]*>`).FindString(part)
+	shown := shownCommitForm{method: attributeOf(form, "method"), action: attributeOf(form, "action"), button: textOf(regexp.MustCompile(`(?s)<button[^>]*>.*?</button>`).FindString(part))}
+	for _, input := range regexp.MustCompile(`<input [^>]*>`).FindAllString(part, -1) {
+		shown.fields = append(shown.fields, attributeOf(input, "name")+"="+attributeOf(input, "value"))
+	}
+	message := regexp.MustCompile(`(?s)<p [^>]*>.*?</p>`).FindString(part)
+	shown.message = strings.Join(strings.Fields(html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(message, ""))), " ")
+	return shown
+}
+
+func attributeOf(tag, name string) string {
+	found := regexp.MustCompile(` ` + name + `="([^"]*)"`).FindStringSubmatch(tag)
+	if found == nil {
+		return ""
+	}
+	return html.UnescapeString(found[1])
+}
+
+type askedFind struct {
+	repository github.Repository
+	input      string
+}
+
+type fakeFinds struct {
+	commit pipeline.Commit
+	err    error
+
+	mu    sync.Mutex
+	asked []askedFind
+}
+
+func (f *fakeFinds) inConfig(config *view.Config) {
+	config.FindCommit = func(ctx context.Context, repository github.Repository, input string) (pipeline.Commit, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.asked = append(f.asked, askedFind{repository: repository, input: input})
+		return f.commit, f.err
+	}
+}
+
+func (f *fakeFinds) askedSoFar() []askedFind {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]askedFind(nil), f.asked...)
 }
 
 type selectorEntry struct {

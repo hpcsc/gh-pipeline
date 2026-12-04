@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Open the page of a commit that the store holds from a box on the page of a repository",
       "language": "Go",
       "testable": true,
@@ -56,7 +56,9 @@
         "internal/server/comparisons_test.go:92-223",
         "internal/server/setup_test.go:1042-1048"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/server/commit_finder.go",
         "internal/server/commit_finder_test.go",
@@ -78,7 +80,9 @@
         "internal/github/client.go:254-275",
         "internal/cli/root_test.go:977-990"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/commit_finder.go",
         "internal/server/commit_finder_test.go",
@@ -98,7 +102,9 @@
         "internal/server/comparisons.go:59-88",
         "internal/server/comparisons_test.go:398-608"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "internal/server/page_read_stop.go",
         "internal/server/comparisons.go",
@@ -123,7 +129,9 @@
         "docs/design.md:39-66",
         "docs/design.md:684-736"
       ],
-      "depends_on": [4],
+      "depends_on": [
+        4
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"
