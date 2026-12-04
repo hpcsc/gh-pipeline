@@ -353,6 +353,16 @@ func (b *backfiller) keep(ctx context.Context, repository github.Repository) (ke
 		return kept, err
 	}
 
+	liveBeforeToRead, err := b.liveCommits.liveBeforeToRead(ctx, repository)
+	if err != nil {
+		return kept, err
+	}
+	liveBeforeRuns, readErr, err := b.liveCommits.keepDeployedCommits(ctx, client, repository.ID, liveBeforeToRead)
+	kept.runs += liveBeforeRuns
+	if err := cmp.Or(err, readErr); err != nil {
+		return kept, err
+	}
+
 	if err := b.keepBranches(ctx, client, repository); err != nil {
 		return kept, err
 	}

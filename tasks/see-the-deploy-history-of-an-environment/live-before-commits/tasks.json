@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Read the commit of the deploy that was live before the live one in the backfill",
       "language": "Go",
       "testable": true,

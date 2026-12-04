@@ -12,7 +12,7 @@ import (
 	"github.com/hpcsc/gh-pipeline/internal/store"
 )
 
-const liveDeploymentsToRead = 50
+const deploymentsToRead = 50
 
 type liveCommits struct {
 	config Config
@@ -37,6 +37,28 @@ func (l *liveCommits) toRead(ctx context.Context, repository github.Repository) 
 	return l.newestToRead(toRead, "the board reads the commits of only some live deployments of a repository: the newest first", "repository", repository.FullName()), nil
 }
 
+func (l *liveCommits) liveBeforeToRead(ctx context.Context, repository github.Repository) ([]pipeline.Deployment, error) {
+	deployments, err := l.store.Deployments(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	var toRead []pipeline.Deployment
+	for _, environment := range pipeline.Environments(deployments) {
+		liveBefore := environment.LiveBefore
+		if liveBefore == nil {
+			continue
+		}
+		_, _, withRuns, err := l.heldCommit(ctx, repository.ID, liveBefore.SHA)
+		if err != nil {
+			return nil, err
+		}
+		if !withRuns {
+			toRead = append(toRead, *liveBefore)
+		}
+	}
+	return l.newestToRead(toRead, "the backfill reads the commits of only some deployments that were live before the live deployments of a repository: the newest first", "repository", repository.FullName()), nil
+}
+
 func (l *liveCommits) toReadAgain(ctx context.Context, repository github.Repository, branch string) ([]pipeline.Deployment, error) {
 	deployments, err := l.store.Deployments(ctx, repository.ID)
 	if err != nil {
@@ -53,23 +75,31 @@ func (l *liveCommits) toReadAgain(ctx context.Context, repository github.Reposit
 
 func (l *liveCommits) newestToRead(deployments []pipeline.Deployment, warning string, attributes ...any) []pipeline.Deployment {
 	slices.SortFunc(deployments, func(a, b pipeline.Deployment) int { return cmp.Compare(b.ID, a.ID) })
-	if leftOut := deployments[min(len(deployments), liveDeploymentsToRead):]; len(leftOut) > 0 {
-		l.config.Log.Warn(warning, append(attributes, "read", liveDeploymentsToRead, "left_out", len(leftOut))...)
-		deployments = deployments[:liveDeploymentsToRead]
+	if leftOut := deployments[min(len(deployments), deploymentsToRead):]; len(leftOut) > 0 {
+		l.config.Log.Warn(warning, append(attributes, "read", deploymentsToRead, "left_out", len(leftOut))...)
+		deployments = deployments[:deploymentsToRead]
 	}
 	return deployments
 }
 
 func (l *liveCommits) keep(ctx context.Context, client *github.Client, repositoryID int64, deployments []pipeline.Deployment) (keptRuns int, readErr, err error) {
-	for _, live := range deployments {
-		runs, readErr, err := l.keepDeployedCommit(ctx, client, repositoryID, live)
+	keptRuns, readErr, err = l.keepDeployedCommits(ctx, client, repositoryID, deployments)
+	if readErr != nil || err != nil {
+		return keptRuns, readErr, err
+	}
+	readErr, err = l.keepCommitsBehind(ctx, client, repositoryID, deployments)
+	return keptRuns, readErr, err
+}
+
+func (l *liveCommits) keepDeployedCommits(ctx context.Context, client *github.Client, repositoryID int64, deployments []pipeline.Deployment) (keptRuns int, readErr, err error) {
+	for _, deployed := range deployments {
+		runs, readErr, err := l.keepDeployedCommit(ctx, client, repositoryID, deployed)
 		keptRuns += runs
 		if readErr != nil || err != nil {
 			return keptRuns, readErr, err
 		}
 	}
-	readErr, err = l.keepCommitsBehind(ctx, client, repositoryID, deployments)
-	return keptRuns, readErr, err
+	return keptRuns, nil, nil
 }
 
 func (l *liveCommits) keepCommitsBehind(ctx context.Context, client *github.Client, repositoryID int64, deployments []pipeline.Deployment) (readErr, err error) {
@@ -91,22 +121,16 @@ func (l *liveCommits) keepCommitsBehind(ctx context.Context, client *github.Clie
 	return nil, nil
 }
 
-func (l *liveCommits) keepDeployedCommit(ctx context.Context, client *github.Client, repositoryID int64, live pipeline.Deployment) (keptRuns int, readErr, err error) {
-	held, found, err := l.store.Commit(ctx, repositoryID, live.SHA)
+func (l *liveCommits) keepDeployedCommit(ctx context.Context, client *github.Client, repositoryID int64, deployed pipeline.Deployment) (keptRuns int, readErr, err error) {
+	commit, found, withRuns, err := l.heldCommit(ctx, repositoryID, deployed.SHA)
 	if err != nil {
 		return 0, nil, err
 	}
-	commit := held.Commit
-	if found {
-		heldRuns, err := l.store.Runs(ctx, repositoryID, live.SHA)
-		if err != nil {
-			return 0, nil, err
-		}
-		if len(heldRuns) > 0 {
-			return 0, nil, nil
-		}
-	} else {
-		commit, readErr = client.Commit(ctx, live.SHA)
+	if withRuns {
+		return 0, nil, nil
+	}
+	if !found {
+		commit, readErr = client.Commit(ctx, deployed.SHA)
 		if errors.Is(readErr, github.ErrUnknownRef) || errors.Is(readErr, github.ErrNotFound) {
 			return 0, nil, nil
 		}
@@ -116,7 +140,7 @@ func (l *liveCommits) keepDeployedCommit(ctx context.Context, client *github.Cli
 	}
 
 	var everyRun time.Time
-	runs, readErr := client.Runs(ctx, live.SHA, everyRun)
+	runs, readErr := client.Runs(ctx, deployed.SHA, everyRun)
 	if readErr != nil {
 		return 0, readErr, nil
 	}
@@ -124,11 +148,11 @@ func (l *liveCommits) keepDeployedCommit(ctx context.Context, client *github.Cli
 	for _, run := range runs {
 		paths = append(paths, run.WorkflowPath)
 	}
-	files, readErr := client.WorkflowFiles(ctx, live.SHA, paths)
+	files, readErr := client.WorkflowFiles(ctx, deployed.SHA, paths)
 	if readErr != nil {
 		return 0, readErr, nil
 	}
-	kept, err := l.store.KeepDeployedCommit(ctx, repositoryID, live.ID, commit, runs, files)
+	kept, err := l.store.KeepDeployedCommit(ctx, repositoryID, deployed.ID, commit, runs, files)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -136,4 +160,19 @@ func (l *liveCommits) keepDeployedCommit(ctx context.Context, client *github.Cli
 		return 0, nil, nil
 	}
 	return len(runs), nil, nil
+}
+
+func (l *liveCommits) heldCommit(ctx context.Context, repositoryID int64, sha string) (commit pipeline.Commit, found, withRuns bool, err error) {
+	held, found, err := l.store.Commit(ctx, repositoryID, sha)
+	if err != nil {
+		return pipeline.Commit{}, false, false, err
+	}
+	if !found {
+		return pipeline.Commit{}, false, false, nil
+	}
+	runs, err := l.store.Runs(ctx, repositoryID, sha)
+	if err != nil {
+		return pipeline.Commit{}, false, false, err
+	}
+	return held.Commit, true, len(runs) > 0, nil
 }

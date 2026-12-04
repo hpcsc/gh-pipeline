@@ -85,24 +85,24 @@ deployment. The store keeps them as the commit of that deployment. The backfill 
 reads at most 50 such deployments, the newest first, and logs how many it left out.
 
 **Acceptance Criteria:**
-- [ ] After a backfill, the deployment that was live before the live deployment of a row has its commit, every run of
+- [x] After a backfill, the deployment that was live before the live deployment of a row has its commit, every run of
   its SHA with its jobs, also a run that GitHub created before the days to keep runs, and the workflow file of each path
   of those runs in the store, when the store did not hold the commit before.
-- [ ] A commit of the deployment that was live before that the store holds with no run gets every run of its SHA read,
+- [x] A commit of the deployment that was live before that the store holds with no run gets every run of its SHA read,
   and stays a commit of the default branch when it was one.
-- [ ] A commit of the deployment that was live before that the store holds with runs costs no read.
-- [ ] The backfill reads no compare for a deployment that was live before, and keeps no commits behind for it.
-- [ ] A commit that is live in one row and live before in another, or live before in two rows, is read once, and its
+- [x] A commit of the deployment that was live before that the store holds with runs costs no read.
+- [x] The backfill reads no compare for a deployment that was live before, and keeps no commits behind for it.
+- [x] A commit that is live in one row and live before in another, or live before in two rows, is read once, and its
   runs count once in the count of runs of the backfill.
-- [ ] The backfill reads the commits of at most 50 deployments that were live before, the newest first, and the log
+- [x] The backfill reads the commits of at most 50 deployments that were live before, the newest first, and the log
   names the repository, the number read and the number left out.
-- [ ] A deployment that leaves the store while the backfill reads its commit keeps no commit, its runs do not count, and
+- [x] A deployment that leaves the store while the backfill reads its commit keeps no commit, its runs do not count, and
   the backfill finishes.
-- [ ] A commit that GitHub does not know is not kept, and the backfill goes on.
-- [ ] A refusal of GitHub ends the backfill as a refusal of the read of a live commit does, so the backfill starts again
+- [x] A commit that GitHub does not know is not kept, and the backfill goes on.
+- [x] A refusal of GitHub ends the backfill as a refusal of the read of a live commit does, so the backfill starts again
   within an hour. In the local mode, the reads stop at one half of the rate limit of the token, as the other reads of
   the backfill do.
-- [ ] The reads of the deploy jobs and of the live commits, and their order, do not change.
+- [x] The reads of the deploy jobs and of the live commits, and their order, do not change.
 
 **Affected Files/Modules:**
 - `internal/server/live_commits.go` — the deployments that were live before, to read, and the read of their commits

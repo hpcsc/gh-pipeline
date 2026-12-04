@@ -1139,6 +1139,298 @@ func TestBackfiller(t *testing.T) {
 			})
 		})
 
+		compareOfAddRetry := "GET https://api.github.com/repos/octo-org/payments/compare/" + addRetry.SHA + "...trunk"
+		commitOfAddRetry := "GET https://api.github.com/repos/octo-org/payments/commits/" + addRetry.SHA + "?per_page=1"
+
+		t.Run("after the live commits, the backfill reads the commit of the deployment that was live before the live deployment of a row when the store does not hold it, every run of its SHA with its jobs, also a run that GitHub created before the days to keep runs, and the workflow file of each path of those runs, the store keeps them all, and the deployment gets no commits behind", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				live := deployment(1808, "staging", "success")
+				liveBefore := ofRelease(1806, "staging")
+				liveBefore.Status = "inactive"
+				build := ciRunAt(30434001, beforeTheDaysToKeepRuns)
+				deploy := deployRunAt(30434003, yesterday)
+				gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"staging"}, live, liveBefore), build, deploy)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=INFO msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=3 open_pull_requests=0 deployments=2`)
+				opened := storeIn(t, dataFolder)
+				held, found, err := opened.Commit(context.Background(), paymentsOfOctoOrg.ID, releaseCommit.SHA)
+				require.NoError(t, err)
+				require.True(t, found)
+				require.Equal(t, store.HeldCommit{Commit: releaseCommit, OnDefaultBranch: false}, held)
+				require.Equal(t, []pipeline.Run{build, deploy}, runsIn(t, opened, paymentsOfOctoOrg, releaseCommit.SHA))
+				require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciFile, ".github/workflows/deploy.yml": deployFile}, workflowFilesIn(t, opened, paymentsOfOctoOrg, releaseCommit.SHA))
+				live.Subject, live.Behind = addRetry.Subject, &pipeline.CommitsBehind{Count: 0, OnBranch: true}
+				liveBefore.Subject = releaseCommit.Subject
+				require.Equal(t, []pipeline.Deployment{live, liveBefore}, deploymentsIn(t, opened, paymentsOfOctoOrg))
+				requests := gitHub.requests()
+				require.NotContains(t, requests, compareOfRelease)
+				require.Less(t, slices.Index(requests, compareOfAddRetry), slices.Index(requests, commitOfRelease))
+			})
+		})
+
+		t.Run("a commit of the deployment that was live before that the store holds with no run gets every run of its SHA read, with no bound by the days to keep runs, and stays a commit of the default branch", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				old := ciRunAt(30433642, beforeTheDaysToKeepRuns)
+				gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production"}, ofRelease(1808, "production"), deployment(1806, "production", "success")), ciRunAt(30434001, yesterday)).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, addRetry.SHA, old)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=0 deployments=2`)
+				opened := storeIn(t, dataFolder)
+				require.Equal(t, []pipeline.Commit{addRetry}, commitsIn(t, opened, paymentsOfOctoOrg))
+				require.Equal(t, []pipeline.Run{old}, runsIn(t, opened, paymentsOfOctoOrg, addRetry.SHA))
+				require.NotContains(t, gitHub.requests(), commitOfAddRetry)
+			})
+		})
+
+		t.Run("a commit of the deployment that was live before that the store holds with runs costs no read, and its runs count once", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production"}, ofRelease(1808, "production"), deployment(1806, "production", "success")), ciRunAt(30434001, yesterday))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=0 deployments=2`)
+				require.NotContains(t, gitHub.requests(), commitOfAddRetry)
+				require.Equal(t, 1, requestCount(gitHub, "GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha="+addRetry.SHA+"&per_page=100"))
+			})
+		})
+
+		readOnce := []struct {
+			commit      string
+			newestFirst []pipeline.Deployment
+		}{
+			{commit: "a commit that is live in one row and live before in another", newestFirst: []pipeline.Deployment{deployment(1808, "production", "success"), ofRelease(1807, "staging"), ofRelease(1806, "production")}},
+			{commit: "a commit that is live before in two rows", newestFirst: []pipeline.Deployment{deployment(1808, "production", "success"), deployment(1807, "staging", "success"), ofRelease(1806, "production"), ofRelease(1805, "staging")}},
+		}
+		for _, once := range readOnce {
+			t.Run(once.commit+" is read once, and its runs count once", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production", "staging"}, once.newestFirst...), ciRunAt(30434001, yesterday))
+					board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+					requireLogged(t, log, fmt.Sprintf(`msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=0 deployments=%d`, len(once.newestFirst)))
+					require.Equal(t, 1, requestCount(gitHub, commitOfRelease))
+					require.Equal(t, 1, requestCount(gitHub, runsOfRelease))
+				})
+			})
+		}
+
+		t.Run("the backfill reads the commits of at most 50 deployments that were live before, of those whose commit the store does not hold with runs, the newest first, and logs how many it left out", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubWithDeployments(nil)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				var deployments, liveBefore []pipeline.Deployment
+				for n := int64(0); n <= 51; n++ {
+					environment := fmt.Sprintf("preview-%02d", n)
+					before := deployment(2000+2*n, environment, "inactive")
+					if n < 51 {
+						before.SHA = fmt.Sprintf("%040x", n+1)
+					}
+					liveBefore = append(liveBefore, before)
+					deployments = append(deployments, deployment(2001+2*n, environment, "success"), before)
+				}
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, deployments))
+				require.NoError(t, opened.MarkToBackfill(context.Background(), paymentsOfOctoOrg.ID))
+
+				time.Sleep(time.Hour)
+				synctest.Wait()
+
+				requireLogged(t, log, `level=WARN msg="the backfill reads the commits of only some deployments that were live before the live deployments of a repository: the newest first" repository=octo-org/payments read=50 left_out=1`)
+				requests := strings.Join(gitHub.requests(), "\n")
+				require.Equal(t, 50, strings.Count(requests, "/commits/0000"))
+				require.NotContains(t, requests, "/commits/"+liveBefore[0].SHA)
+				require.Contains(t, requests, "/commits/"+liveBefore[1].SHA)
+			})
+		})
+
+		t.Run("a deployment that was live before and leaves the store while the backfill reads the runs of its commit keeps no commit, its runs do not count, and the backfill finishes", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production"}, deployment(1808, "production", "success"), ofRelease(1806, "production")), ciRunAt(30434001, yesterday))
+				held := &holdingGitHub{gitHub: gitHub, held: "actions/runs?head_sha=" + releaseCommit.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				run(t, board)
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+				within(t, held.arrived)
+				execute(t, asOperator(t, dataFolder), `DELETE FROM deployments WHERE id = 1806`)
+
+				close(held.release)
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=2`)
+				_, found, err := storeIn(t, dataFolder).Commit(context.Background(), paymentsOfOctoOrg.ID, releaseCommit.SHA)
+				require.NoError(t, err)
+				require.False(t, found)
+			})
+		})
+
+		for status, body := range unknownCommits {
+			t.Run(fmt.Sprintf("a commit of the deployment that was live before that GitHub does not know, which it answers with %d, is not kept, and the backfill finishes", status), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := gitHubWithDeployments([]string{"production"}, deployment(1808, "production", "success"), ofRelease(1806, "production")).
+						answer(commitOfRelease+" Bearer "+tokenOfOctoOrg, status, body)
+					board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+					requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=2`)
+					_, found, err := storeIn(t, dataFolder).Commit(context.Background(), paymentsOfOctoOrg.ID, releaseCommit.SHA)
+					require.NoError(t, err)
+					require.False(t, found)
+					require.NotContains(t, gitHub.requests(), runsOfRelease)
+					require.Empty(t, repositoriesToBackfillIn(t, dataFolder))
+				})
+			})
+		}
+
+		refusedLiveBeforeReads := []struct{ read, request string }{
+			{read: "the commit of a deployment that was live before", request: commitOfRelease},
+			{read: "a workflow file of the commit of a deployment that was live before", request: "GET https://api.github.com/repos/octo-org/payments/contents/.github/workflows/ci.yml?ref=" + releaseCommit.SHA},
+		}
+		for _, refused := range refusedLiveBeforeReads {
+			t.Run("a refusal of "+refused.read+" stops the backfill, the log counts the runs that the store kept, and the backfill starts again within an hour", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					build := ciRunAt(30434001, yesterday)
+					gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production"}, deployment(1808, "production", "success"), ofRelease(1806, "production")), build).
+						answer(refused.request+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+					board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+					run(t, board)
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+					requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=1 open_pull_requests=0 deployments=2 error="github.com answered 500: Server Error"`)
+					require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+					answerReleaseCommit(gitHub, build)
+
+					time.Sleep(time.Hour)
+					synctest.Wait()
+
+					require.Contains(t, log.String(), `msg="the backfill of a repository finished" repository=octo-org/payments commits=1 runs=2 open_pull_requests=0 deployments=2`)
+					require.Equal(t, []pipeline.Run{build}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, releaseCommit.SHA))
+				})
+			})
+		}
+
+		t.Run("a refusal of the commit of a deployment that was live before stops the backfill, and the log counts the runs of the commit of a newer deployment that was live before, which the store kept", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				refusedSHA := "4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e"
+				olderLiveBefore := deployment(1805, "staging", "success")
+				olderLiveBefore.SHA = refusedSHA
+				gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production", "staging"}, deployment(1808, "production", "success"), deployment(1807, "staging", "success"), ofRelease(1806, "production"), olderLiveBefore), ciRunAt(30434001, yesterday)).
+					answer("GET https://api.github.com/repos/octo-org/payments/commits/"+refusedSHA+"?per_page=1 Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				run(t, board)
+
+				postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=2 open_pull_requests=0 deployments=4 error="github.com answered 500: Server Error"`)
+			})
+		})
+
+		refusedLiveBeforeStoreReads := []struct {
+			read        string
+			newestFirst []pipeline.Deployment
+			trigger     string
+			error       string
+			runs        int
+		}{
+			{
+				read:        "a read of the deployments after the live commits that the store cannot parse",
+				newestFirst: []pipeline.Deployment{deployment(1808, "production", "success"), ofRelease(1806, "production")},
+				trigger:     `CREATE TRIGGER spoil AFTER UPDATE OF commits_behind ON deployments BEGIN UPDATE deployments SET status_at = 'the morning of the deploy' WHERE id = NEW.id; END`,
+				error:       "the server cannot read the deployments of the repository 718302541",
+				runs:        1,
+			},
+			{
+				read:        "a read of the commit of a deployment that was live before that the store holds and cannot parse",
+				newestFirst: []pipeline.Deployment{ofRelease(1808, "production"), deployment(1806, "production", "success")},
+				trigger: `CREATE TRIGGER spoil AFTER INSERT ON commits WHEN NEW.sha = '` + addRetry.SHA + `' BEGIN UPDATE commits SET committed_at = 'the morning of the commit' WHERE sha = NEW.sha; END;
+					CREATE TRIGGER spoil_again AFTER UPDATE OF committed_at ON commits WHEN NEW.sha = '` + addRetry.SHA + `' AND NEW.committed_at != 'the morning of the commit' BEGIN UPDATE commits SET committed_at = 'the morning of the commit' WHERE sha = NEW.sha; END`,
+				error: "the server cannot read the commit " + addRetry.SHA + " of the repository 718302541",
+				runs:  2,
+			},
+			{
+				read:        "a keep of the commit of a deployment that was live before that the store refuses",
+				newestFirst: []pipeline.Deployment{deployment(1808, "production", "success"), ofRelease(1806, "production")},
+				trigger:     `CREATE TRIGGER refuse BEFORE INSERT ON commits WHEN NEW.sha = '` + releaseCommit.SHA + `' BEGIN SELECT RAISE(ABORT, 'the store refuses the commit'); END`,
+				error:       "the server cannot keep the commit " + releaseCommit.SHA + " of the deployment 1806 of the repository 718302541",
+				runs:        1,
+			},
+		}
+		for _, refused := range refusedLiveBeforeStoreReads {
+			t.Run(refused.read+" stops the backfill with a log line that names the cause, and the repository needs a backfill again", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := answerReleaseCommit(gitHubWithDeployments([]string{"production"}, refused.newestFirst...), ciRunAt(30434001, yesterday))
+					board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+					execute(t, asOperator(t, dataFolder), refused.trigger)
+					run(t, board)
+
+					postRecorded(t, board, "delivery-1", "installation", "installation_created.json")
+
+					requireLogged(t, log, fmt.Sprintf(`level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=%d open_pull_requests=0 deployments=2 error="%s`, refused.runs, refused.error))
+					require.Equal(t, []github.Repository{paymentsOfOctoOrg}, repositoriesToBackfillIn(t, dataFolder))
+				})
+			})
+		}
+
+		t.Run("in the local mode, the reads of the commits of the deployments that were live before stop at one half of the rate limit of the token, as the other reads of the backfill do", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				reset := time.Now().Add(30 * time.Minute)
+				gitHub := newFakeGitHub().
+					answerDefaultBranch(paymentsOfOctoOrg, tokenOfTheSession, "trunk").
+					answerCommits(paymentsOfOctoOrg, tokenOfTheSession, "trunk", addRetry).
+					answerRuns(paymentsOfOctoOrg, tokenOfTheSession, addRetry.SHA).
+					answerNoPullRequests(paymentsOfOctoOrg, tokenOfTheSession).
+					answerDeployments(paymentsOfOctoOrg, tokenOfTheSession, []string{"production"}, deployment(1808, "production", "success"), ofRelease(1806, "production")).
+					answerCommitsBehind(paymentsOfOctoOrg, tokenOfTheSession, addRetry.SHA, "trunk", "identical", 0).
+					answerWithHeader(commitOfRelease+" Bearer "+tokenOfTheSession, http.StatusOK, mustJSON(map[string]any{"sha": releaseCommit.SHA, "commit": map[string]any{"message": releaseCommit.Subject}}), http.Header{
+						"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"2500"}, "X-Ratelimit-Reset": {strconv.FormatInt(reset.Unix(), 10)},
+					})
+				board := localBackfillingBoard(t, dataFolder, gitHub, "github.com", log, paymentsOfOctoOrg)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="the backfill of a repository stopped, and starts again within an hour" repository=octo-org/payments commits=1 runs=0 open_pull_requests=0 deployments=2 error="the token has no calls left above the 50% of its rate limit`)
+				require.Contains(t, gitHub.requests(), compareOfAddRetry)
+				require.NotContains(t, gitHub.requests(), runsOfRelease)
+			})
+		})
+
 		t.Run("in the local mode, the reads of the deployments stop at one half of the rate limit of the token, as the other reads of the backfill do", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				dataFolder := t.TempDir()
