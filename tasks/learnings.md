@@ -1729,3 +1729,10 @@
 - Observed: task 1 — us-022-commit-box
 - Learning: box names a box of the graph (layout.RunBox, layout.JobBox, a box of jobs), so the control that opens a commit is a form (commitForm, as comparison-form), although the story US-022 says box; viewer names the signed-in person and github.Viewer, so the type for the calls that pages make is onDemandCalls; page read means a page load in the docs and a page of a GitHub list in internal/github. The audit and two design checks raised these after the plan's word list chose box and pageReadStop, and the renames touched every commit of the run.
 - Apply when: Writing the words list of a design.yaml of gh-pipeline, or naming a type, a field, an HTML id, a CSS class or a docs word for a control of a page, for the calls that pages make, or for anything that a story names with box, viewer or page
+
+## A reader of GitHub that a page waits for makes its calls through onDemandCalls, which owns the clients
+- Type: pattern
+- Recorded: 2026-12-04
+- Observed: task 4 — us-022-commit-box
+- Learning: The plan of commit-box gave the stop at one half start and end and left the comparisons and the commit finder each with their own clients, lock and clientFor; the design check found two copies and a caller that could count a call against another installation. onDemandCalls (internal/server/on_demand_calls.go) holds the clients, their lock and the count of unanswered calls of each installation, and its one method call(ctx, repository, oneCall func(*github.Client) error) takes the client of the repository, reads the rate limit, counts one call and ends it; the callback makes exactly one request.
+- Apply when: Planning or building a new read of GitHub in internal/server that a page waits for and that stops at one half of the rate limit, such as a read on demand, a lookup or a later page that reads GitHub
