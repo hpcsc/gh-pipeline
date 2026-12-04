@@ -1,0 +1,51 @@
+{
+  "story": "The backfill reads the commit of the deploy that was live before the live one",
+  "story_id": "gh-pipeline/US-027",
+  "tasks_file": "tasks/see-the-deploy-history-of-an-environment/live-before-commits/tasks.md",
+  "design_file": "tasks/see-the-deploy-history-of-an-environment/live-before-commits/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Read the commit of the deploy that was live before the live one in the backfill",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/server/live_commits.go:26-139",
+        "internal/server/backfiller.go:337-355",
+        "internal/server/backfiller_test.go:769-830",
+        "internal/server/backfiller_test.go:976-1000",
+        "internal/server/backfiller_test.go:1066-1130"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/server/live_commits.go",
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Tell in docs/server.md that the backfill reads the commit of the deploy that was live before",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:3103-3130",
+        "docs/server.md:3280-3292",
+        "docs/server.md:2292-2296",
+        "docs/server.md:3545-3565"
+      ],
+      "depends_on": [
+        1
+      ],
+      "affected_files": [
+        "docs/server.md"
+      ]
+    }
+  ]
+}

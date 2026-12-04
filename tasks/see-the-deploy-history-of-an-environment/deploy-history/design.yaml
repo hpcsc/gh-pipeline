@@ -1,0 +1,110 @@
+design: planned
+# Time: no type of this design waits or reads the clock. The history shows times that the store holds; the view tests
+# give fixed times, as the tests of the rows do.
+types:
+  - name: Environment
+    package: internal/pipeline
+    change: changed
+    does: one row of the environments page, its deployments and the deployments that matter to it
+    owns:
+      - Deployments are the deployments of the row whose deploy job the board read, newest first by ID
+      - LiveBefore is the newest deployment of the row older than Live whose result is success, and is nil when the row has no Live or no such deployment
+      - Live and Newer keep their rules
+    fields: [Name, MatrixValues, Live, Newer, Deployments, LiveBefore]
+    methods: [NameWithMatrixValues]
+  - name: Deployment
+    package: internal/pipeline
+    change: changed
+    does: the record that GitHub keeps of one deploy of a commit to an environment
+    owns:
+      - Result gives success for the statuses success and inactive, because GitHub writes inactive only on a deployment that succeeded; failure for failure and error; in progress for in_progress; queued for queued, pending and waiting; and no result for no status or a status that the board does not know
+      - DeployedAt gives the time of the newest status, and the time when GitHub created the deployment for the status inactive and for no status
+    fields: []
+    methods: [Result, DeployedAt]
+  - name: RunOfDeployment
+    package: internal/store
+    change: new
+    does: the run of the deploy job of one deployment, and whether the store holds that run
+    owns:
+      - Run holds only the ID when Held is false
+      - HeadSHA is the commit of the run, which can differ from the commit of the deployment, and is empty when Held is false
+    fields: [DeploymentID, Held, HeadSHA, Run]
+    methods: []
+  - name: Store
+    package: internal/store
+    change: changed
+    does: reads and writes the SQLite database of the board
+    owns:
+      - RunsOfDeployments gives the run of the deploy job of each deployment of a repository whose deploy job names a run, newest deployment first, with the run and its head SHA when the store holds the run
+      - RunsOfDeployments is a read of its own, so Deployments and its callers do not change
+    fields: []
+    methods: [RunsOfDeployments]
+  - name: chosenRows
+    package: internal/view
+    change: changed
+    does: holds the rows of the environments page that the query of its address names
+    owns:
+      - the query value history names the row whose deploy history shows, by the name that the page shows for the row, and matches only that exact name
+      - it gives the address that opens the history of a row and the address with no history, and every other address that it gives keeps the history
+    fields: [pageAddress, listedRowName, firstRowName, secondRowName, historyRowName]
+    methods: [historyAddressOf, addressWithNoHistory]
+  - name: environmentRow
+    package: internal/view
+    change: changed
+    does: one row of the environments page, as the template shows it
+    owns:
+      - HistoryAddress is the address that opens the deploy history of the row, and the name of the row links to it
+    fields: [Name, Live, Newer, HistoryAddress]
+    methods: []
+  - name: shownDeployHistory
+    package: internal/view
+    change: new
+    does: the deploy history of the row that the address names, as the template shows it
+    owns:
+      - Message names the row that the page does not have, and Deploys is empty then
+      - Deploys are the deploys of the row, newest first
+      - OldestAt is the time of the oldest deploy of the history
+    fields: [RowName, Message, Deploys, OldestAt]
+    methods: []
+  - name: shownDeploy
+    package: internal/view
+    change: new
+    does: one deploy of the deploy history, as the template shows it
+    owns:
+      - DeployedAt is the time that the row shows for a live commit
+      - CommitAddress comes from environmentsView.addressOfCommit, the rule of every commit link of the page
+      - Result and ResultClass are the words and the chip class of the result of the deployment
+      - Live and LiveBefore mark the live deployment of the row and the deployment that was live before it
+      - RunAddress is the run on the page of its head commit for a run that the store holds, the run on GitHub for a run with the event of an other run or a run that the store does not hold, and empty for a deployment with no run
+      - RunName is the workflow name of a run that the store holds, and empty for any other run
+    fields: [DeployedAt, ShortSHA, CommitAddress, Subject, Result, ResultClass, Live, LiveBefore, RunName, RunAddress]
+    methods: []
+  - name: environmentsView
+    package: internal/view
+    change: changed
+    does: serves the environments page of a repository
+    owns:
+      - the deploy history of the named row comes from the one read of Store.Deployments that makes the rows, and its runs from Store.RunsOfDeployments, read only when the address names a history
+    fields: []
+    methods: [show, deployHistoryOf]
+functions: []
+words:
+  - concept: the deploys of one row of the environments page, newest first, as the page shows them
+    word: deploy history
+    not: [deployment log, deploy log, timeline, audit trail]
+  - concept: one deployment as the deploy history shows it
+    word: deploy
+    not: [release, rollout]
+  - concept: the deployment that was live before the live deployment of a row
+    word: live before
+    not: [previous, previously live, rollback target, last good]
+  - concept: the outcome of a deploy, where inactive counts as success
+    word: result
+    not: [outcome, conclusion, status]
+  - concept: the run of the deploy job of a deployment
+    word: run of a deployment
+    not: [deploy run, deployment run]
+  - concept: a label on a deploy of the history, such as Live or Live before
+    word: chip
+    not: [mark, badge, tag]
+dependencies: []

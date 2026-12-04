@@ -1,0 +1,31 @@
+design: planned
+# Time: no type of this design waits or reads the clock. The read runs in the backfill, whose tests run in
+# testing/synctest on an in-memory listener, as the tests of the live commits do.
+types:
+  - name: liveCommits
+    package: internal/server
+    change: changed
+    does: reads from GitHub the commits of the deployments of the rows that the environments page shows, with their runs
+    owns:
+      - liveBeforeToRead gives the deployment that was live before the live deployment of each row, when the store does not hold its commit or holds it with no run, newest first, at most 50, and logs how many it left out
+      - keepDeployedCommits reads and keeps the commit, the runs and the workflow files of each deployment that it gets, as for a live deployment, and reads no commits behind
+      - toRead and keep read the live deployments as they do now
+    fields: []
+    methods: [toRead, keep, liveBeforeToRead, keepDeployedCommits]
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads the data of a repository from GitHub into the store
+    owns:
+      - keep reads the commits of the deployments that were live before after the live commits, and counts their runs once in the count of runs
+    fields: []
+    methods: [keep]
+functions: []
+words:
+  - concept: the deployment that was live before the live deployment of a row
+    word: live before
+    not: [previous, previously live, rollback target, last good]
+  - concept: the commit that a deployment deployed
+    word: deployed commit
+    not: [deploy commit, target commit]
+dependencies: []

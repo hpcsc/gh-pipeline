@@ -1,0 +1,140 @@
+{
+  "story": "A row of the environments page opens the deploy history of the row",
+  "story_id": "gh-pipeline/US-027",
+  "tasks_file": "tasks/see-the-deploy-history-of-an-environment/deploy-history/tasks.md",
+  "design_file": "tasks/see-the-deploy-history-of-an-environment/deploy-history/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Give each row its deployments and the deployment that was live before its live one",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/pipeline/environment.go:45-75",
+        "internal/pipeline/deployment.go:34-58",
+        "internal/pipeline/environment_test.go:106-178",
+        "internal/pipeline/environment_test.go:223-300",
+        "internal/pipeline/deployment_test.go:51-121"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/pipeline/environment.go",
+        "internal/pipeline/environment_test.go",
+        "internal/pipeline/deployment.go",
+        "internal/pipeline/deployment_test.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Open the deploy history of a row from its name",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/chosen_rows.go:16-76",
+        "internal/view/environments_view.go:131-201",
+        "internal/view/environments_view.go:315-325",
+        "internal/view/environments_view.go:354-407",
+        "internal/view/templates/environments.html:20-47",
+        "internal/view/environments_view_test.go:540-564",
+        "internal/view/environments_view_test.go:637-700",
+        "internal/view/environments_view_test.go:1008-1020",
+        "internal/view/environments_view_test.go:1290-1310",
+        "internal/view/environments_view_test.go:578-636",
+        "task:1"
+      ],
+      "depends_on": [
+        1
+      ],
+      "affected_files": [
+        "internal/view/chosen_rows.go",
+        "internal/view/environments_view.go",
+        "internal/view/deploy_history.go",
+        "internal/view/templates/environments.html",
+        "internal/view/environments_view_test.go",
+        "internal/server/server_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the run of the deploy job of each deployment",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/store/store.go:1098-1132",
+        "internal/store/run_of_kept_job.go:1-11",
+        "internal/store/store.go:1521-1541",
+        "internal/store/store.go:1634-1698",
+        "internal/store/store_test.go:5750-5770",
+        "internal/store/store_test.go:5852-5910",
+        "internal/store/store_test.go:5915-5950"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/run_of_deployment.go",
+        "internal/store/store.go",
+        "internal/store/store_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Show the run that made each deploy, with a link to the run",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/group_run_finder.go:78-101",
+        "internal/view/details_addresses.go:15-17",
+        "internal/view/commits_view.go:402-408",
+        "internal/view/environments_view.go:315-325",
+        "internal/view/environments_view_test.go:1466-1480",
+        "internal/view/environments_view_test.go:845-900",
+        "task:2",
+        "task:3"
+      ],
+      "depends_on": [
+        2,
+        3
+      ],
+      "affected_files": [
+        "internal/view/environments_view.go",
+        "internal/view/deploy_history.go",
+        "internal/view/templates/environments.html",
+        "internal/view/environments_view_test.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how a row opens its deploy history",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:1951-2026",
+        "docs/server.md:1834-1950",
+        "docs/server.md:590-600",
+        "docs/design.md:704-710"
+      ],
+      "depends_on": [
+        2,
+        4
+      ],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ]
+}
