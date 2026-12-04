@@ -1701,3 +1701,10 @@
 - Observed: task 2 — us-027-deploy-history
 - Learning: Audit round 1 of deploy-history raised one Store.Commit read for each deploy of the history, and a second read of every deployment of the repository, as medium runtime performance findings, which earn a further round. Both have a precedent on the same page, commitListOf reads Store.Commit for each of 100 commits behind and Store.Deployments reads every deployment at each load, but the tasks did not list them in patterns_to_follow, so no lens compared them; the run declined both with those precedents.
 - Apply when: Decomposing a page part of internal/view that reads the store once for each listed item, or reads every row of a repository to show some of them, such as links through environmentsView.addressOfCommit or a read beside Store.Deployments; put the method of the page that makes the same read, such as commitListOf, in patterns_to_follow of that task
+
+## A new read of the backfill that ends in a store keep needs a test where the store refuses that keep
+- Type: recurring-finding
+- Recorded: 2026-12-04
+- Observed: task 1 — us-027-live-before-commits
+- Learning: live-before-commits added a backfill read that ends in Store.KeepDeployedCommit and tested each GitHub refusal, but no store refusal of its keep; audit round 1 (medium) showed that backfiller.keep can drop the err of the new read and the suite stays green, so a regression marks the repository backfilled without the commit. clerk mutants made no such mutant, because its operators do not remove err from cmp.Or(err, readErr); a SQLite trigger that refuses the insert of that one SHA kills it.
+- Apply when: Planning or building a new read of the backfill, the poll or the keeper of internal/server whose result a store keep writes, such as the commit of a deployment, an opened commit or a deploy job; name a store refusal of that keep as a criterion beside the GitHub refusals
