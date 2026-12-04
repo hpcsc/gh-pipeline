@@ -3450,6 +3450,20 @@ func TestBackfiller(t *testing.T) {
 		const repositoryPath = "/repositories/octo-org/payments"
 		const readsRunsNote = "The board reads the runs of this commit from GitHub, and shows them when the read ends."
 		roundRefunds := pipeline.Commit{SHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Subject: "Round each refund to the cent"}
+		logRefunds := pipeline.Commit{SHA: "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c", Subject: "Log each refund"}
+		yesterday := fakeClockStart.Add(-24 * time.Hour)
+		keepOpenedCommit := func(t *testing.T, dataFolder string, repository github.Repository, commit pipeline.Commit) {
+			kept, err := storeIn(t, dataFolder).KeepOpenedCommit(context.Background(), repository.ID, commit)
+			require.NoError(t, err)
+			require.True(t, kept)
+		}
+		backfilledRepositories := func(t *testing.T, dataFolder string, repositories ...github.Repository) {
+			opened := storeIn(t, dataFolder)
+			installRepositories(t, opened, repositories...)
+			for _, repository := range repositories {
+				require.NoError(t, opened.MarkBackfilled(context.Background(), repository.ID, nil))
+			}
+		}
 		modes := []struct {
 			name   string
 			token  string
@@ -3492,6 +3506,27 @@ func TestBackfiller(t *testing.T) {
 					require.Equal(t, store.HeldCommit{Commit: roundRefunds, ToBackfill: true}, heldCommitIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, roundRefunds.SHA))
 				})
 			})
+
+			t.Run(mode.name+", an opened commit that waits gets its backfill at start: the runs of the commit that GitHub created in the days to keep runs, the jobs of each run and the workflow file of each path at the commit, which the store keeps, and the log names the repository, the SHA and the count of runs", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					ciAtRoundRefunds := github.WorkflowFile{BlobSHA: "6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c", Content: "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"}
+					gitHub := mode.gitHub().
+						answerRuns(paymentsOfOctoOrg, mode.token, roundRefunds.SHA, ciRunAt(30600002, yesterday), deployRunAt(30600003, yesterday)).
+						answerWorkflowFile(paymentsOfOctoOrg, mode.token, roundRefunds.SHA, ".github/workflows/ci.yml", ciAtRoundRefunds)
+					board := mode.board(t, dataFolder, gitHub, log)
+					keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+
+					run(t, board.board)
+
+					requireLogged(t, log, `level=INFO msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+roundRefunds.SHA+` runs=2`+"\n")
+					opened := storeIn(t, dataFolder)
+					require.Equal(t, []pipeline.Run{ciRunAt(30600002, yesterday), deployRunAt(30600003, yesterday)}, runsIn(t, opened, paymentsOfOctoOrg, roundRefunds.SHA))
+					require.Equal(t, github.WorkflowFiles{".github/workflows/ci.yml": ciAtRoundRefunds}, workflowFilesIn(t, opened, paymentsOfOctoOrg, roundRefunds.SHA))
+					require.Equal(t, store.HeldCommit{Commit: roundRefunds}, heldCommitIn(t, opened, paymentsOfOctoOrg, roundRefunds.SHA))
+				})
+			})
 		}
 
 		t.Run("a keep of the found commit that the store refuses shows a message in place of the data of the page, which answers 500, and the log names the repository, the SHA and the cause", func(t *testing.T) {
@@ -3509,6 +3544,383 @@ func TestBackfiller(t *testing.T) {
 				require.Equal(t, http.StatusInternalServerError, page.Code)
 				require.Contains(t, page.Body.String(), "The board cannot keep this commit in its store.")
 				requireLogged(t, log, `level=ERROR msg="the board cannot keep an opened commit" repository=octo-org/payments sha=`+roundRefunds.SHA+` error="the server cannot keep the opened commit `+roundRefunds.SHA+` of the repository 718302541: constraint failed: the store refuses the keep`)
+			})
+		})
+
+		t.Run("the open pages of the repository get an update when the backfill of an opened commit finishes, and the next page of the commit shows its header with its stats, its graph and its timeline, and no note", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				held := &holdingGitHub{gitHub: gitHubOfPayments().answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday)), held: "head_sha=" + roundRefunds.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+				run(t, board)
+				viewer := signIn(t, board, "a1b2c3")
+				stream := openStream(board, repositoryPath+"/updates", viewer)
+				defer stream.close(t)
+				within(t, held.arrived)
+				waitOneSecondAfterTheFirstUpdate(t, stream)
+				releasedAt := time.Now()
+
+				close(held.release)
+
+				requireLogged(t, log, `msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+roundRefunds.SHA+` runs=1`+"\n")
+				requireUpdateWithin(t, stream, releasedAt, time.Second)
+				page := getAs(board, repositoryPath+"/commits/"+roundRefunds.SHA, viewer).Body.String()
+				header := textOf(partOf(t, page, "commit-header"))
+				require.Contains(t, header, "1 Run 1 Job")
+				require.NotContains(t, header, readsRunsNote)
+				require.Contains(t, textOf(partOf(t, page, "graph")), "CI")
+				require.Contains(t, textOf(partOf(t, page, "timeline")), "CI")
+			})
+		})
+
+		t.Run("a find of a commit that the store does not hold starts the backfill of the opened commit at once, with no wait for the next pass", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().
+					answerCommitOfRef(paymentsOfOctoOrg, tokenOfOctoOrg, "v1.1.0", roundRefunds).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				holdCommit(t, dataFolder)
+				run(t, board)
+				viewer := signIn(t, board, "a1b2c3")
+				synctest.Wait()
+
+				found := getAs(board, repositoryPath+"?commit=v1.1.0", viewer)
+
+				require.Equal(t, http.StatusSeeOther, found.Code)
+				requireLogged(t, log, `msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+roundRefunds.SHA+` runs=1`+"\n")
+				require.Less(t, time.Since(fakeClockStart), time.Hour)
+			})
+		})
+
+		t.Run("a find of a commit that the store holds starts no backfill, so the backfill of an opened commit that stopped starts again only within its hour", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				runsOfRoundRefunds := "GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha=" + roundRefunds.SHA + "&per_page=100"
+				gitHub := gitHubOfPayments().answer(runsOfRoundRefunds+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+				run(t, board)
+				viewer := signIn(t, board, "a1b2c3")
+				requireLogged(t, log, `msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=`+roundRefunds.SHA)
+				synctest.Wait()
+
+				found := getAs(board, repositoryPath+"?commit="+addRetryToPayments.SHA, viewer)
+
+				require.Equal(t, http.StatusSeeOther, found.Code)
+				synctest.Wait()
+				require.Equal(t, 1, requestCount(gitHub, runsOfRoundRefunds))
+			})
+		})
+
+		t.Run("the backfill of an opened commit keeps no run that GitHub created before the days to keep runs, and reads neither its jobs nor its workflow file", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				now := time.Now().UTC().Truncate(time.Second)
+				gitHub := gitHubOfPayments().
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, now.Add(-29*24*time.Hour)), deployRunAt(30600003, now.Add(-31*24*time.Hour)))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 30)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+
+				run(t, board)
+
+				requireLogged(t, log, `msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+roundRefunds.SHA+` runs=1`+"\n")
+				require.Equal(t, []pipeline.Run{ciRunAt(30600002, now.Add(-29*24*time.Hour))}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, roundRefunds.SHA))
+				require.Empty(t, requestsOf(gitHub, "/actions/runs/30600003/jobs"))
+				require.Empty(t, requestsOf(gitHub, "/contents/.github/workflows/deploy.yml"))
+			})
+		})
+
+		t.Run("the backfill of an opened commit first reads the rate limit of the token, and with one half of the limit or less left it reads nothing of the commit, the log says so, the commit keeps waiting, and the backfill starts again within an hour", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				reset := time.Now().Add(30 * time.Minute)
+				gitHub := gitHubOfPayments().
+					answerRateLimit(tokenOfOctoOrg, 5000, 2500, reset).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+				run(t, board)
+				requireLogged(t, log, `level=WARN msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=`+roundRefunds.SHA+` error="the token has no calls left above the 50% of its rate limit that the board leaves to the other users of the token until the reset at `+reset.Local().Format("15:04:05 MST")+`"`+"\n")
+				require.Empty(t, requestsOf(gitHub, "head_sha="))
+				require.True(t, heldCommitIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, roundRefunds.SHA).ToBackfill)
+				gitHub.answerRateLimit(tokenOfOctoOrg, 5000, 5000, reset.Add(time.Hour))
+
+				time.Sleep(time.Hour)
+				synctest.Wait()
+
+				requireLogged(t, log, `msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+roundRefunds.SHA+` runs=1`+"\n")
+			})
+		})
+
+		t.Run("a GitHub Enterprise Server that answers the read of the rate limit with 404 lets the backfill of an opened commit read on", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().
+					answer(rateLimitRequest+" Bearer "+tokenOfOctoOrg, http.StatusNotFound, `{"message":"Rate limiting is not enabled.","status":"404"}`).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+
+				run(t, board)
+
+				requireLogged(t, log, `msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+roundRefunds.SHA+` runs=1`+"\n")
+			})
+		})
+
+		t.Run("a read that GitHub refuses stops the backfill of that opened commit with a log line that names the repository, the SHA and the cause, the commit keeps waiting, the other opened commits go on, and a pass an hour later reads the commit again", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().
+					answer("GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha="+roundRefunds.SHA+"&per_page=100 Bearer "+tokenOfOctoOrg, http.StatusForbidden, `{"message":"Resource not accessible by integration","status":"403"}`).
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, logRefunds.SHA, ciRunAt(30600004, yesterday))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+				time.Sleep(time.Second)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, logRefunds)
+				run(t, board)
+				requireLogged(t, log, `level=WARN msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=`+roundRefunds.SHA+` error="github.com answered 403: Resource not accessible by integration"`+"\n")
+				requireLogged(t, log, `msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+logRefunds.SHA+` runs=1`+"\n")
+				require.True(t, heldCommitIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, roundRefunds.SHA).ToBackfill)
+				gitHub.answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday))
+
+				time.Sleep(time.Hour)
+				synctest.Wait()
+
+				requireLogged(t, log, `msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+roundRefunds.SHA+` runs=1`+"\n")
+				require.Equal(t, []pipeline.Run{ciRunAt(30600002, yesterday)}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, roundRefunds.SHA))
+			})
+		})
+
+		t.Run("a run that the store holds at a newer state than the read of the backfill keeps its newer state", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				completed := deployRunAt(30600003, yesterday)
+				completed.Status, completed.Conclusion, completed.EndedAt = "completed", "success", yesterday.Add(20*time.Minute)
+				completed.Jobs[1].Status, completed.Jobs[1].Conclusion, completed.Jobs[1].EndedAt = "completed", "success", yesterday.Add(19*time.Minute)
+				gitHub := gitHubOfPayments().answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, deployRunAt(30600003, yesterday))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+				require.NoError(t, storeIn(t, dataFolder).KeepRun(context.Background(), paymentsOfOctoOrg.ID, roundRefunds.SHA, completed, nil))
+
+				run(t, board)
+
+				requireLogged(t, log, `msg="the backfill of an opened commit finished" repository=octo-org/payments sha=`+roundRefunds.SHA+` runs=1`+"\n")
+				require.Equal(t, []pipeline.Run{completed}, runsIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, roundRefunds.SHA))
+			})
+		})
+
+		for _, read := range []struct {
+			name   string
+			answer func(gitHub *fakeGitHub) *fakeGitHub
+		}{
+			{name: "GitHub gives the runs that the read asked for", answer: func(gitHub *fakeGitHub) *fakeGitHub {
+				return gitHub.answerRuns(ledgerOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday))
+			}},
+			{name: "GitHub refuses the read, because the App lost the repository", answer: func(gitHub *fakeGitHub) *fakeGitHub {
+				return gitHub.answer("GET https://api.github.com/repos/octo-org/ledger/actions/runs?head_sha="+roundRefunds.SHA+"&per_page=100 Bearer "+tokenOfOctoOrg, http.StatusNotFound, `{"message":"Not Found","status":"404"}`)
+			}},
+		} {
+			t.Run("an opened commit whose repository leaves the store during its backfill keeps nothing, and the log says that its backfill ended, also when "+read.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					log := &runningLog{}
+					gitHub := read.answer(newFakeGitHub().answerInstallationToken(52817394, tokenOfOctoOrg))
+					held := &holdingGitHub{gitHub: gitHub, held: "head_sha=" + roundRefunds.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+					board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+					backfilledRepositories(t, dataFolder, ledgerOfOctoOrg, paymentsOfOctoOrg)
+					keepOpenedCommit(t, dataFolder, ledgerOfOctoOrg, roundRefunds)
+					run(t, board)
+					within(t, held.arrived)
+					postRecorded(t, board, "delivery-1", "installation_repositories", "installation_repositories_removed.json")
+					requireRepositories(t, dataFolder, []github.Repository{paymentsOfOctoOrg})
+
+					close(held.release)
+
+					requireLogged(t, log, `level=INFO msg="the backfill of an opened commit ended, because the opened commit left the store" repository=octo-org/ledger sha=`+roundRefunds.SHA+"\n")
+					require.NotContains(t, log.String(), `msg="the backfill of an opened commit stopped`)
+					require.Equal(t, 0, rowsIn(t, dataFolder, "commits"))
+					require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
+				})
+			})
+		}
+
+		t.Run("a refusal of a workflow file stops the backfill of the opened commit, keeps no run, and the commit keeps waiting", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday)).
+					answer(workflowFileRequest(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ".github/workflows/ci.yml"), http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=`+roundRefunds.SHA+` error="github.com answered 500: Server Error"`+"\n")
+				opened := storeIn(t, dataFolder)
+				require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, roundRefunds.SHA))
+				require.True(t, heldCommitIn(t, opened, paymentsOfOctoOrg, roundRefunds.SHA).ToBackfill)
+			})
+		})
+
+		t.Run("a stop of the server during the backfill of an opened commit ends it with no line in the log, and the commit keeps waiting", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday))
+				held := &holdingGitHub{gitHub: gitHub, held: "head_sha=" + roundRefunds.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+				stop := runUntilStopped(t, board)
+				within(t, held.arrived)
+
+				stop()
+
+				require.NotContains(t, log.String(), "the backfill of an opened commit")
+				require.True(t, heldCommitIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, roundRefunds.SHA).ToBackfill)
+			})
+		})
+
+		t.Run("a private key of the App that does not parse stops the backfill of the opened commit, and the log says so without the key", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := boardAfterSetupWith(t, dataFolder, newFakeGitHub(), log)
+				backfilledRepositories(t, dataFolder, paymentsOfOctoOrg)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=`+roundRefunds.SHA+` error="the private key of the App 1042117 does not parse`)
+				require.NotContains(t, log.String(), "private key of the test App")
+			})
+		})
+
+		t.Run("an opened commit that a keep of 100 newer opened commits removes during its backfill keeps nothing, and the log says that its backfill ended", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday))
+				held := &holdingGitHub{gitHub: gitHub, held: "head_sha=" + roundRefunds.SHA, arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+				run(t, board)
+				within(t, held.arrived)
+				for n := 1; n <= 100; n++ {
+					keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, pipeline.Commit{SHA: fmt.Sprintf("%040d", n), Subject: fmt.Sprintf("Change %d of the refunds", n)})
+				}
+
+				close(held.release)
+
+				requireLogged(t, log, `level=INFO msg="the backfill of an opened commit ended, because the opened commit left the store" repository=octo-org/payments sha=`+roundRefunds.SHA+"\n")
+				require.NotContains(t, log.String(), `msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=`+roundRefunds.SHA)
+				_, found, err := storeIn(t, dataFolder).Commit(context.Background(), paymentsOfOctoOrg.ID, roundRefunds.SHA)
+				require.NoError(t, err)
+				require.False(t, found)
+				require.Equal(t, 0, rowsIn(t, dataFolder, "runs"))
+			})
+		})
+
+		t.Run("an opened commit whose backfill stopped is read again only at the next pass, also when the pass backfills more repositories after the stop", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				runsOfRoundRefunds := "GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha=" + roundRefunds.SHA + "&per_page=100"
+				gitHub := gitHubOfPayments().
+					answer(runsOfRoundRefunds+" Bearer "+tokenOfOctoOrg, http.StatusInternalServerError, `{"message":"Server Error","status":"500"}`).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(invoicesOfOctoOrg, tokenOfOctoOrg)
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				backfilledRepositories(t, dataFolder, paymentsOfOctoOrg)
+				installRepositories(t, storeIn(t, dataFolder), invoicesOfOctoOrg, ledgerOfOctoOrg)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=`+roundRefunds.SHA+` error="github.com answered 500: Server Error"`+"\n")
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/ledger`)
+				synctest.Wait()
+				require.Equal(t, 1, requestCount(gitHub, runsOfRoundRefunds))
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				require.Equal(t, 2, requestCount(gitHub, runsOfRoundRefunds))
+			})
+		})
+
+		t.Run("an opened commit that a viewer opens during the backfill of a repository is backfilled before the backfill of the next repository", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().
+					answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday)).
+					answerEmptyRepository(ledgerOfOctoOrg, tokenOfOctoOrg).
+					answerEmptyRepository(paymentsOfOctoOrg, tokenOfOctoOrg)
+				held := &holdingGitHub{gitHub: gitHub, held: "/repos/octo-org/ledger/commits?", arrived: make(chan struct{}), release: make(chan struct{})}
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: held}, log, 90)
+				installRepositories(t, storeIn(t, dataFolder), ledgerOfOctoOrg, paymentsOfOctoOrg)
+				run(t, board)
+				within(t, held.arrived)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+
+				close(held.release)
+
+				requireLogged(t, log, `msg="the backfill of a repository finished" repository=octo-org/payments`)
+				requests := gitHub.requests()
+				readOfTheCommit := slices.Index(requests, "GET https://api.github.com/repos/octo-org/payments/actions/runs?head_sha="+roundRefunds.SHA+"&per_page=100")
+				require.Greater(t, readOfTheCommit, slices.Index(requests, "GET https://api.github.com/repos/octo-org/ledger/commits?per_page=50&sha=main"))
+				require.Less(t, readOfTheCommit, slices.Index(requests, "GET https://api.github.com/repos/octo-org/payments"))
+			})
+		})
+
+		t.Run("a store that refuses the end of the backfill of an opened commit stops that backfill with a log line that names the cause, keeps no run, and the commit keeps waiting", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().answerRuns(paymentsOfOctoOrg, tokenOfOctoOrg, roundRefunds.SHA, ciRunAt(30600002, yesterday))
+				board := backfillingBoard(t, dataFolder, gitHub.httpClient(), log, 90)
+				holdCommit(t, dataFolder)
+				keepOpenedCommit(t, dataFolder, paymentsOfOctoOrg, roundRefunds)
+				execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse BEFORE UPDATE ON opened_commits BEGIN SELECT RAISE(ABORT, 'the store refuses the end of the backfill'); END`)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=WARN msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=`+roundRefunds.SHA+` error="the server cannot keep the runs of the opened commit `+roundRefunds.SHA+` of the repository 718302541`)
+				opened := storeIn(t, dataFolder)
+				require.Empty(t, runsIn(t, opened, paymentsOfOctoOrg, roundRefunds.SHA))
+				require.True(t, heldCommitIn(t, opened, paymentsOfOctoOrg, roundRefunds.SHA).ToBackfill)
+			})
+		})
+
+		t.Run("a store that cannot read the opened commits to backfill writes an error to the log", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				board := backfillingBoard(t, dataFolder, newFakeGitHub().httpClient(), log, 90)
+				execute(t, asOperator(t, dataFolder), `ALTER TABLE opened_commits RENAME TO opened_commits_aside`)
+
+				run(t, board)
+
+				requireLogged(t, log, `level=ERROR msg="the server cannot read the opened commits to backfill, and tries again within an hour"`)
 			})
 		})
 	})

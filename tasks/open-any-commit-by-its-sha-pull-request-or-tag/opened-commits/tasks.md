@@ -215,23 +215,23 @@ commit with their jobs and the workflow files of their paths, keeps them with th
 update, so the open pages of the commit show its pipeline.
 
 **Acceptance Criteria:**
-- [ ] With a GitHub App and in the local mode, the backfill of an opened commit reads the runs of the commit that GitHub
+- [x] With a GitHub App and in the local mode, the backfill of an opened commit reads the runs of the commit that GitHub
   created in the days to keep runs, the jobs of each run and the workflow file of each path at the commit, and the
   store keeps them.
-- [ ] The end of the backfill sends an update to the open pages of the repository, and the next page of the commit
+- [x] The end of the backfill sends an update to the open pages of the repository, and the next page of the commit
   shows its header with its stats, its graph and its timeline, with no note.
-- [ ] A log line says that the backfill of an opened commit finished, with the repository, the SHA and the count of
+- [x] A log line says that the backfill of an opened commit finished, with the repository, the SHA and the count of
   runs.
-- [ ] Before its reads, the backfill of an opened commit reads the rate limit. When one half of the calls of the limit
+- [x] Before its reads, the backfill of an opened commit reads the rate limit. When one half of the calls of the limit
   or more is used, it reads nothing more, the log says so, the commit keeps waiting, and the backfill starts again
   within an hour. A GitHub Enterprise Server that answers the read of the rate limit with 404 lets it read on.
-- [ ] A read that fails stops the backfill of that commit with a log line that names the repository, the SHA and the
+- [x] A read that fails stops the backfill of that commit with a log line that names the repository, the SHA and the
   cause. The commit keeps waiting, the backfill starts again within an hour, and the other opened commits, branches and
   repositories go on.
-- [ ] A run that the store holds at a newer state than the read keeps its newer state.
-- [ ] An opened commit that leaves the store during its backfill, because its repository leaves or a keep of newer
+- [x] A run that the store holds at a newer state than the read keeps its newer state.
+- [x] An opened commit that leaves the store during its backfill, because its repository leaves or a keep of newer
   opened commits removes it, keeps nothing, and the log says that its backfill ended.
-- [ ] A pass reads each opened commit once.
+- [x] A pass reads each opened commit once.
 
 **Affected Files/Modules:**
 - `internal/server/backfiller.go` — the backfill of the opened commits in the loop

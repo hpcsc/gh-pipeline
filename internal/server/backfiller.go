@@ -24,7 +24,7 @@ const (
 	deployJobsToBackfill            = statusesOfEnvironmentToBackfill * environmentsToBackfill
 	backfillCallTimeout             = 30 * time.Second
 	branchSelectorPeriod            = 30 * 24 * time.Hour
-	unusedShareOfABranchBackfill    = 0.5
+	unusedShareOfAnAskedBackfill    = 0.5
 )
 
 type backfiller struct {
@@ -119,11 +119,14 @@ func (b *backfiller) backfillEach(ctx context.Context) {
 		return
 	}
 	triedBranches := map[store.BranchToBackfill]bool{}
+	triedOpenedCommits := map[store.OpenedCommitToBackfill]bool{}
 	for _, repository := range repositories {
 		b.backfillBranches(ctx, triedBranches)
+		b.backfillOpenedCommits(ctx, triedOpenedCommits)
 		b.backfill(ctx, repository)
 	}
 	b.backfillBranches(ctx, triedBranches)
+	b.backfillOpenedCommits(ctx, triedOpenedCommits)
 }
 
 func (b *backfiller) backfillBranches(ctx context.Context, tried map[store.BranchToBackfill]bool) {
@@ -170,7 +173,7 @@ func (b *backfiller) keepBranchCommits(ctx context.Context, branch store.BranchT
 	if err != nil {
 		return kept, false, err
 	}
-	if err := client.RefusalForUnusedShare(ctx, unusedShareOfABranchBackfill); err != nil {
+	if err := client.RefusalForUnusedShare(ctx, unusedShareOfAnAskedBackfill); err != nil {
 		return kept, false, err
 	}
 	newest, err := client.NewestCommitOfBranchIfChanged(ctx, branch.Branch, "")
@@ -210,6 +213,62 @@ func (b *backfiller) keepBranchCommits(ctx context.Context, branch store.BranchT
 		kept.commits++
 	}
 	return kept, true, b.store.MarkBranchBackfilled(ctx, repositoryID, branch.Branch, startedAt, keptSHAs)
+}
+
+func (b *backfiller) backfillOpenedCommits(ctx context.Context, tried map[store.OpenedCommitToBackfill]bool) {
+	commits, err := b.store.OpenedCommitsToBackfill(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			b.config.Log.Error("the server cannot read the opened commits to backfill, and tries again within an hour", "error", err)
+		}
+		return
+	}
+	for _, commit := range commits {
+		if tried[commit] {
+			continue
+		}
+		tried[commit] = true
+		b.backfillOpenedCommit(ctx, commit)
+	}
+}
+
+func (b *backfiller) backfillOpenedCommit(ctx context.Context, commit store.OpenedCommitToBackfill) {
+	kept, err := b.keepOpenedCommitBackfill(ctx, commit)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		if errors.Is(err, store.ErrOpenedCommitLeftTheStore) || b.leftTheStore(ctx, commit.Repository) {
+			b.config.Log.Info("the backfill of an opened commit ended, because the opened commit left the store", "repository", commit.Repository.FullName(), "sha", commit.SHA)
+			return
+		}
+		b.config.Log.Warn("the backfill of an opened commit stopped, and starts again within an hour", "repository", commit.Repository.FullName(), "sha", commit.SHA, "error", err)
+		return
+	}
+	b.config.Log.Info("the backfill of an opened commit finished", "repository", commit.Repository.FullName(), "sha", commit.SHA, "runs", len(kept))
+	b.updates.Send(commit.Repository.ID)
+}
+
+func (b *backfiller) keepOpenedCommitBackfill(ctx context.Context, commit store.OpenedCommitToBackfill) ([]pipeline.Run, error) {
+	client, err := b.clients.ForRepository(commit.Repository)
+	if err != nil {
+		return nil, err
+	}
+	if err := client.RefusalForUnusedShare(ctx, unusedShareOfAnAskedBackfill); err != nil {
+		return nil, err
+	}
+	runs, err := client.Runs(ctx, commit.SHA, b.config.oldestRunToKeep(time.Now()))
+	if err != nil {
+		return nil, err
+	}
+	files, err := client.WorkflowFiles(ctx, commit.SHA, b.workflowPathsOf(runs))
+	if err != nil {
+		return nil, err
+	}
+	if err := b.store.KeepOpenedCommitBackfill(ctx, commit.Repository.ID, commit.SHA, runs, files); err != nil {
+		return nil, err
+	}
+	return runs, nil
 }
 
 func (b *backfiller) backfill(ctx context.Context, repository github.Repository) {
