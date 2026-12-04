@@ -38,7 +38,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Keep a found commit that the store does not hold, and show a note on its page until its runs come",
       "language": "Go",
       "testable": true,

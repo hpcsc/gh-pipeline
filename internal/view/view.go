@@ -34,6 +34,7 @@ type Config struct {
 	BranchSelectorPeriod time.Duration
 	OldestRunToKeep      func(now time.Time) time.Time
 	MarkBranchToBackfill func(ctx context.Context, repositoryID int64, branch string) error
+	KeepOpenedCommit     func(ctx context.Context, repositoryID int64, commit pipeline.Commit) error
 	CommitsBehind        func(ctx context.Context, repository github.Repository, base, head string) (pipeline.CommitsBehind, error)
 	FindCommit           func(ctx context.Context, repository github.Repository, input string) (pipeline.Commit, error)
 	InstallAddress       func() string

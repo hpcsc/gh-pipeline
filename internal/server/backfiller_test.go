@@ -3445,6 +3445,73 @@ func TestBackfiller(t *testing.T) {
 			})
 		})
 	})
+
+	t.Run("backfill of an opened commit", func(t *testing.T) {
+		const repositoryPath = "/repositories/octo-org/payments"
+		const readsRunsNote = "The board reads the runs of this commit from GitHub, and shows them when the read ends."
+		roundRefunds := pipeline.Commit{SHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Subject: "Round each refund to the cent"}
+		modes := []struct {
+			name   string
+			token  string
+			gitHub func() *fakeGitHub
+			board  func(t *testing.T, dataFolder string, gitHub http.RoundTripper, log io.Writer) boardOfMode
+		}{
+			{
+				name:   "with a GitHub App",
+				token:  tokenOfOctoOrg,
+				gitHub: gitHubOfPayments,
+				board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper, log io.Writer) boardOfMode {
+					board := backfillingBoard(t, dataFolder, &http.Client{Transport: gitHub}, log, 90)
+					holdCommit(t, dataFolder)
+					return boardOfMode{board: board, viewer: signIn(t, board, "a1b2c3")}
+				},
+			},
+			{
+				name:   "in the local mode",
+				token:  tokenOfTheSession,
+				gitHub: gitHubOfLocalPayments,
+				board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper, log io.Writer) boardOfMode {
+					return boardOfMode{board: localBoardOfLogin(t, dataFolder, gitHub, &ghLogin{token: tokenOfTheSession}, log)}
+				},
+			},
+		}
+
+		for _, mode := range modes {
+			t.Run(mode.name+", a find of a commit that the store does not hold keeps it as an opened commit that waits for its backfill, and the page of the commit answers 200 with the note that the board reads its runs from GitHub", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := mode.gitHub().answerCommitOfRef(paymentsOfOctoOrg, mode.token, "v1.1.0", roundRefunds)
+					board := mode.board(t, dataFolder, gitHub, io.Discard)
+
+					found := board.get(repositoryPath + "?commit=v1.1.0")
+					page := board.get(repositoryPath + "/commits/" + roundRefunds.SHA)
+
+					require.Equal(t, http.StatusSeeOther, found.Code)
+					require.Equal(t, http.StatusOK, page.Code)
+					require.Equal(t, roundRefunds.SHA+" "+roundRefunds.Subject+" "+readsRunsNote, textOf(partOf(t, page.Body.String(), "commit-header")))
+					require.Equal(t, store.HeldCommit{Commit: roundRefunds, ToBackfill: true}, heldCommitIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, roundRefunds.SHA))
+				})
+			})
+		}
+
+		t.Run("a keep of the found commit that the store refuses shows a message in place of the data of the page, which answers 500, and the log names the repository, the SHA and the cause", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				log := &runningLog{}
+				gitHub := gitHubOfPayments().answerCommitOfRef(paymentsOfOctoOrg, tokenOfOctoOrg, "v1.1.0", roundRefunds)
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: gitHub}, log, 90)
+				holdCommit(t, dataFolder)
+				viewer := signIn(t, board, "a1b2c3")
+				execute(t, asOperator(t, dataFolder), `CREATE TRIGGER refuse BEFORE INSERT ON opened_commits BEGIN SELECT RAISE(ABORT, 'the store refuses the keep'); END`)
+
+				page := getAs(board, repositoryPath+"?commit=v1.1.0", viewer)
+
+				require.Equal(t, http.StatusInternalServerError, page.Code)
+				require.Contains(t, page.Body.String(), "The board cannot keep this commit in its store.")
+				requireLogged(t, log, `level=ERROR msg="the board cannot keep an opened commit" repository=octo-org/payments sha=`+roundRefunds.SHA+` error="the server cannot keep the opened commit `+roundRefunds.SHA+` of the repository 718302541: constraint failed: the store refuses the keep`)
+			})
+		})
+	})
 }
 
 const tokenOfOctoOrg = "ghs_16C7e42F292c6912E7710c838347Ae178B4a"
@@ -3629,6 +3696,13 @@ func branchCommitsIn(t *testing.T, opened *store.Store, repository github.Reposi
 	commits, err := opened.BranchCommits(context.Background(), repository.ID, branch, math.MaxInt)
 	require.NoError(t, err)
 	return commits
+}
+
+func heldCommitIn(t *testing.T, opened *store.Store, repository github.Repository, sha string) store.HeldCommit {
+	held, found, err := opened.Commit(context.Background(), repository.ID, sha)
+	require.NoError(t, err)
+	require.True(t, found)
+	return held
 }
 
 func branchIn(t *testing.T, opened *store.Store, repository github.Repository, name string) store.HeldBranch {

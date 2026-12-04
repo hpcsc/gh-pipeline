@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
+	"github.com/hpcsc/gh-pipeline/internal/pipeline"
 	"github.com/hpcsc/gh-pipeline/internal/view"
 	"github.com/stretchr/testify/require"
 )
@@ -87,8 +88,9 @@ type pages struct {
 	updates *view.Updates
 	log     *runningLog
 
-	mu     sync.Mutex
-	marked []string
+	mu          sync.Mutex
+	marked      []string
+	askedToKeep []pipeline.Commit
 }
 
 func newPages(t *testing.T, dataFolder string, viewers *fakeViewers, changes ...func(*view.Config)) *pages {
@@ -111,6 +113,13 @@ func newPages(t *testing.T, dataFolder string, viewers *fakeViewers, changes ...
 			p.mu.Unlock()
 			return opened.MarkBranchToBackfill(ctx, repositoryID, branch)
 		},
+		KeepOpenedCommit: func(ctx context.Context, repositoryID int64, commit pipeline.Commit) error {
+			p.mu.Lock()
+			p.askedToKeep = append(p.askedToKeep, commit)
+			p.mu.Unlock()
+			_, err := opened.KeepOpenedCommit(ctx, repositoryID, commit)
+			return err
+		},
 	}
 	for _, change := range changes {
 		change(&config)
@@ -132,6 +141,12 @@ func (p *pages) markedBranches() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]string{}, p.marked...)
+}
+
+func (p *pages) commitsAskedToKeep() []pipeline.Commit {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]pipeline.Commit{}, p.askedToKeep...)
 }
 
 func inLocalMode(config *view.Config) {

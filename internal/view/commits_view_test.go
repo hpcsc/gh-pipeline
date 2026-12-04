@@ -1190,6 +1190,117 @@ func TestCommitsView(t *testing.T) {
 			}
 		})
 
+		t.Run("a find that gives a commit that the store does not hold keeps it as an opened commit that waits for its backfill, with the subject, the author, the time and the parents that the find read, and answers 303 to the page of the commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{commit: retryHead}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+			page := get(pages, paymentsPath+"?commit=%23482")
+
+			require.Equal(t, http.StatusSeeOther, page.Code)
+			require.Equal(t, "https://board.example.com/repositories/octo-org/payments/commits/"+retryHead.SHA, page.Header().Get("Location"))
+			require.Equal(t, store.HeldCommit{Commit: retryHead, ToBackfill: true}, heldCommitIn(t, storeIn(t, dataFolder), payments, retryHead.SHA))
+		})
+
+		t.Run("a keep of the found commit that the store refuses shows a message in place of the data of the page, which answers 500, and the log names the repository, the SHA and the cause", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{commit: retryHead}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig, func(config *view.Config) {
+				config.KeepOpenedCommit = func(ctx context.Context, repositoryID int64, commit pipeline.Commit) error {
+					return errors.New("the store refuses the keep")
+				}
+			})
+
+			page := get(pages, paymentsPath+"?commit=%23482")
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot keep this commit in its store.")
+			require.NotContains(t, page.Body.String(), `id="commit-form"`)
+			require.Contains(t, pages.log.String(), `level=ERROR msg="the board cannot keep an opened commit" repository=octo-org/payments sha=4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b error="the store refuses the keep"`)
+		})
+
+		t.Run("a find from another site of a commit that the store does not hold, or from another origin of the same site, keeps nothing, and shows the page that the address names with the input in the form and a message that asks to open it with the form, and the page answers 200", func(t *testing.T) {
+			for _, site := range []string{"cross-site", "same-site"} {
+				t.Run(site, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					holdCommitOnTwoBranches(t, dataFolder)
+					finds := &fakeFinds{commit: retryHead}
+					pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+					page := getFromSite(pages, paymentsPath+"?commit=%23482", site)
+
+					require.Equal(t, http.StatusOK, page.Code)
+					require.Equal(t, shownCommitForm{method: "get", fields: []string{"commit=#482"}, button: "Open", message: `The board cannot open "#482": a request from another site cannot keep a commit in the store. Select Open to keep it and read its runs from GitHub.`}, commitFormOf(t, page.Body.String()))
+					require.Empty(t, pages.commitsAskedToKeep())
+					_, held, err := storeIn(t, dataFolder).Commit(context.Background(), payments.ID, retryHead.SHA)
+					require.NoError(t, err)
+					require.False(t, held)
+				})
+			}
+		})
+
+		t.Run("a find from another site of a commit that the store holds answers 303 to the page of the commit", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{commit: addRetry}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+			page := getFromSite(pages, paymentsPath+"?commit=3f2a1c9", "cross-site")
+
+			require.Equal(t, http.StatusSeeOther, page.Code)
+			require.Equal(t, "https://board.example.com/repositories/octo-org/payments/commits/"+addRetry.SHA, page.Header().Get("Location"))
+		})
+
+		t.Run("a find that a page of the board sends, that comes from an address that the viewer typed, or that comes with no header Sec-Fetch-Site keeps the opened commit", func(t *testing.T) {
+			for _, site := range []string{"same-origin", "none", ""} {
+				t.Run(site, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					holdCommitOnTwoBranches(t, dataFolder)
+					finds := &fakeFinds{commit: retryHead}
+					pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+
+					page := getFromSite(pages, paymentsPath+"?commit=%23482", site)
+
+					require.Equal(t, http.StatusSeeOther, page.Code)
+					require.Equal(t, store.HeldCommit{Commit: retryHead, ToBackfill: true}, heldCommitIn(t, storeIn(t, dataFolder), payments, retryHead.SHA))
+				})
+			}
+		})
+
+		t.Run("a find from another site whose store cannot read whether it holds the found commit shows the same message as a refused keep, answers 500, and keeps nothing", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			finds := &fakeFinds{commit: retryHead}
+			pages := newPages(t, dataFolder, viewersOf(payments), finds.inConfig)
+			execute(t, asOperator(t, dataFolder), `ALTER TABLE opened_commits RENAME TO opened_commits_aside`)
+
+			page := getFromSite(pages, paymentsPath+"?commit=%23482", "cross-site")
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot keep this commit in its store.")
+			require.Empty(t, pages.commitsAskedToKeep())
+			require.Contains(t, pages.log.String(), `level=ERROR msg="the board cannot keep an opened commit" repository=octo-org/payments sha=4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b`)
+		})
+
+		t.Run("a find whose viewer leaves after the find ends still keeps the opened commit, and the page writes no error to the log", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			holdCommitOnTwoBranches(t, dataFolder)
+			viewerLeaves, leave := context.WithCancel(context.Background())
+			pages := newPages(t, dataFolder, viewersOf(payments), func(config *view.Config) {
+				config.FindCommit = func(ctx context.Context, repository github.Repository, input string) (pipeline.Commit, error) {
+					leave()
+					return retryHead, nil
+				}
+			})
+
+			pages.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, paymentsPath+"?commit=%23482", nil).WithContext(viewerLeaves))
+
+			require.Equal(t, store.HeldCommit{Commit: retryHead, ToBackfill: true}, heldCommitIn(t, storeIn(t, dataFolder), payments, retryHead.SHA))
+			require.NotContains(t, pages.log.String(), "level=ERROR")
+		})
+
 		t.Run("a find that fails shows the page that the address names as it shows with no commit value, with a message beside the form that names the input and the cause, and the input in the form, and the page answers 200", func(t *testing.T) {
 			dataFolder := t.TempDir()
 			holdCommitOnTwoBranches(t, dataFolder)
@@ -1622,6 +1733,62 @@ func TestCommitsView(t *testing.T) {
 		older := pipeline.Commit{SHA: addRetry.Parents[0], Subject: "Start the payment client", Author: "Grace Hopper", CommittedAt: addRetry.CommittedAt.Add(-time.Hour)}
 		retryHead := pipeline.Commit{SHA: "4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b", Subject: "Retry on a timeout", Author: "Mona Lisa", CommittedAt: addRetry.CommittedAt.Add(time.Hour), Parents: []string{addRetry.SHA}}
 		refundRetry := pipeline.PullRequest{Number: 58, Title: "Retry the refund client on a timeout", URL: "https://github.com/octo-org/payments/pull/58", HeadSHA: retryHead.SHA}
+		roundRefunds := pipeline.Commit{SHA: "0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b", Subject: "Round each refund to the cent", Author: "Margaret Hamilton", CommittedAt: addRetry.CommittedAt.Add(-120 * 24 * time.Hour)}
+		const readsRunsNote = "The board reads the runs of this commit from GitHub, and shows them when the read ends."
+
+		t.Run("the page of an opened commit that waits for its backfill shows its SHA, subject and author, and in its header the note that the board reads its runs from GitHub in place of the stats, also when a delivery kept a run of it; its graph, timeline and details show no run, and it marks no row of the list", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{runOf(30433701, "CI", "push", "completed", "success")}, nil))
+			keepOpenedCommit(t, opened, payments, roundRefunds)
+			delivered := runOf(30433703, "CI", "push", "completed", "failure")
+			delivered.Jobs = []pipeline.Job{{ID: 86201301, Name: "build", Status: "completed", Conclusion: "failure"}}
+			require.NoError(t, opened.KeepRun(context.Background(), payments.ID, roundRefunds.SHA, delivered, nil))
+
+			page := get(pages, "/repositories/octo-org/payments/commits/"+roundRefunds.SHA)
+
+			body := page.Body.String()
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, roundRefunds.SHA+" Round each refund to the cent Margaret Hamilton "+readsRunsNote, textOf(partOf(t, body, "commit-header")))
+			require.Equal(t, []string{"", "", ""}, []string{textOf(partOf(t, body, "graph")), textOf(partOf(t, body, "timeline")), textOf(partOf(t, body, "details"))})
+			require.Empty(t, markedRows(body))
+		})
+
+		t.Run("the page of an opened commit that waits for its backfill names the open pull request whose head commit it is", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepOpenedCommit(t, opened, payments, roundRefunds)
+			roundingPullRequest := pipeline.PullRequest{Number: 61, Title: "Round refunds", URL: "https://github.com/octo-org/payments/pull/61", HeadSHA: roundRefunds.SHA}
+			require.NoError(t, opened.KeepOpenPullRequest(context.Background(), payments.ID, roundingPullRequest, roundRefunds, nil, nil))
+
+			page := get(pages, "/repositories/octo-org/payments/commits/"+roundRefunds.SHA)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.Equal(t, roundRefunds.SHA+" Round each refund to the cent Margaret Hamilton PR #61 Round refunds "+readsRunsNote, textOf(partOf(t, page.Body.String(), "commit-header")))
+		})
+
+		t.Run("the page of an opened commit whose backfill ended shows the stats of its runs, its graph and its timeline, and no note", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepOpenedCommit(t, opened, payments, roundRefunds)
+			read := runOf(30433703, "CI", "push", "completed", "failure")
+			read.CreatedAt, read.StartedAt, read.EndedAt = roundRefunds.CommittedAt, roundRefunds.CommittedAt.Add(5*time.Second), roundRefunds.CommittedAt.Add(4*time.Minute)
+			read.Jobs = []pipeline.Job{{ID: 86201301, Name: "build", Status: "completed", Conclusion: "failure", StartedAt: read.StartedAt, EndedAt: read.EndedAt}}
+			require.NoError(t, opened.KeepOpenedCommitBackfill(context.Background(), payments.ID, roundRefunds.SHA, []pipeline.Run{read}, nil))
+
+			page := get(pages, "/repositories/octo-org/payments/commits/"+roundRefunds.SHA)
+
+			body := page.Body.String()
+			require.Equal(t, http.StatusOK, page.Code)
+			header := textOf(partOf(t, body, "commit-header"))
+			require.Contains(t, header, "1 Run 1 Job")
+			require.NotContains(t, header, readsRunsNote)
+			require.Equal(t, "Push 0a1b2c3 Round each refund to … [failure] CI 3m 55s [failure] build 3m 55s", visibleTextOf(graphOf(body)))
+			require.Contains(t, textOf(partOf(t, body, "timeline")), "CI")
+		})
 
 		t.Run("each row of the pushes and of the open pull requests links to the page of its commit", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -7299,6 +7466,29 @@ func storeIn(t *testing.T, dataFolder string) *store.Store {
 func requireLogged(t *testing.T, log *runningLog, line string) {
 	assert.Eventually(t, func() bool { return strings.Contains(log.String(), line) }, 5*time.Second, 10*time.Millisecond)
 	require.Contains(t, log.String(), line)
+}
+
+func getFromSite(pages http.Handler, target, site string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodGet, target, nil)
+	if site != "" {
+		request.Header.Set("Sec-Fetch-Site", site)
+	}
+	response := httptest.NewRecorder()
+	pages.ServeHTTP(response, request)
+	return response
+}
+
+func keepOpenedCommit(t *testing.T, opened *store.Store, repository github.Repository, commit pipeline.Commit) {
+	kept, err := opened.KeepOpenedCommit(context.Background(), repository.ID, commit)
+	require.NoError(t, err)
+	require.True(t, kept)
+}
+
+func heldCommitIn(t *testing.T, opened *store.Store, repository github.Repository, sha string) store.HeldCommit {
+	held, found, err := opened.Commit(context.Background(), repository.ID, sha)
+	require.NoError(t, err)
+	require.True(t, found)
+	return held
 }
 
 func branchIn(t *testing.T, opened *store.Store, repository github.Repository, name string) store.HeldBranch {

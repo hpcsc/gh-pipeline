@@ -18,6 +18,7 @@ import (
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
+	"github.com/hpcsc/gh-pipeline/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -109,7 +110,7 @@ func TestCommitFinder(t *testing.T) {
 
 	t.Run("find", func(t *testing.T) {
 		for _, mode := range modes {
-			t.Run(mode.name+", a short SHA, a full SHA that the store does not hold, a tag and a branch name each read the commit of the input from GitHub once with the token of the repository, and open the page of the commit that GitHub gives with the shown branch, and the store keeps nothing of it", func(t *testing.T) {
+			t.Run(mode.name+", a short SHA, a full SHA that the store does not hold, a tag and a branch name each read the commit of the input from GitHub once with the token of the repository, and open the page of the commit that GitHub gives with the shown branch, and the store keeps that commit as an opened commit that waits for its backfill", func(t *testing.T) {
 				cases := []struct {
 					input string
 					ref   string
@@ -133,9 +134,7 @@ func TestCommitFinder(t *testing.T) {
 							require.Equal(t, http.StatusSeeOther, page.Code, c.input)
 							require.Equal(t, mode.linksFrom+repositoryPath+"/commits/"+retryHead.SHA+"?branch=release%2F1.2", page.Header().Get("Location"), c.input)
 							require.Equal(t, []string{commitOfRefRequest(paymentsOfOctoOrg, c.ref)}, requestsOf(gitHub, "/repos/"), c.input)
-							_, held, err := storeIn(t, dataFolder).Commit(context.Background(), paymentsOfOctoOrg.ID, retryHead.SHA)
-							require.NoError(t, err)
-							require.False(t, held, c.input)
+							require.Equal(t, store.HeldCommit{Commit: pipeline.Commit{SHA: retryHead.SHA, Subject: retryHead.Subject}, ToBackfill: true}, heldCommitIn(t, storeIn(t, dataFolder), paymentsOfOctoOrg, retryHead.SHA), c.input)
 						})
 					})
 				}

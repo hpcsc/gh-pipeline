@@ -75,6 +75,17 @@ func (b *backfiller) markBranchToBackfill(ctx context.Context, repositoryID int6
 	return nil
 }
 
+func (b *backfiller) keepOpenedCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit) error {
+	kept, err := b.store.KeepOpenedCommit(ctx, repositoryID, commit)
+	if err != nil {
+		return err
+	}
+	if kept {
+		b.loop.Signal()
+	}
+	return nil
+}
+
 func (b *backfiller) markWaitingBranchToBackfill(ctx context.Context, repositoryID int64, branch string) error {
 	marked, err := b.store.MarkWaitingBranchToBackfill(ctx, repositoryID, branch)
 	if err != nil {

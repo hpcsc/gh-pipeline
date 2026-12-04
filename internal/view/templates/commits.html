@@ -55,7 +55,8 @@
 <div class="main">
 <section class="c-head card" id="commit-header">{{with .Selected}}<div class="c-title"><span class="sha">{{.SHA}}</span><h2>{{.Subject}}</h2></div>
 <div class="meta"><span>{{.Author}}</span>{{with .PullRequest}}<a href="{{.URL}}">PR #{{.Number}} {{.Title}}</a>{{end}}</div>
-{{if .RunCount}}<div class="stats">
+{{if .ToBackfill}}<p>The board reads the runs of this commit from GitHub, and shows them when the read ends.</p>
+{{else if .RunCount}}<div class="stats">
   <span class="pill {{.State.Class}}">{{template "icon" .State}}{{.State.Text}}</span>
   <span class="stat"><b{{if .Duration.CountsUp}} data-seconds="{{.Duration.Seconds}}"{{end}}>{{.Duration.Text}}</b><span>{{if .Completed}}First queued run to last job{{else}}Running for{{end}}</span></span>
   <span class="stat"><b>{{.RunCount}}</b><span>{{if eq .RunCount 1}}Run{{else}}Runs{{end}}</span></span>

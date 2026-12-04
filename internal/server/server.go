@@ -343,6 +343,7 @@ func (s *Server) handleViews(viewers view.Viewers, linksFrom *url.URL, gitHubHos
 		BranchSelectorPeriod: branchSelectorPeriod,
 		OldestRunToKeep:      s.config.oldestRunToKeep,
 		MarkBranchToBackfill: backfiller.markBranchToBackfill,
+		KeepOpenedCommit:     backfiller.keepOpenedCommit,
 		CommitsBehind:        comparisons.commitsBehind,
 		FindCommit:           finder.find,
 		InstallAddress:       installAddress,

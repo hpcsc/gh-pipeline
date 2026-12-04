@@ -161,17 +161,17 @@ the backfiller keeps the commit and starts its loop. The page of an opened commi
 note in its header in place of its runs.
 
 **Acceptance Criteria:**
-- [ ] A find that gives a commit that the store does not hold keeps it as an opened commit, with the subject, the
+- [x] A find that gives a commit that the store does not hold keeps it as an opened commit, with the subject, the
   author, the time and the parents that the find read, and answers 303 to the page of the commit.
-- [ ] A find that gives a commit that the store holds keeps nothing.
-- [ ] A keep that the store refuses shows a message, the page answers 500, and a log line names the repository, the
+- [x] A find that gives a commit that the store holds keeps nothing.
+- [x] A keep that the store refuses shows a message, the page answers 500, and a log line names the repository, the
   SHA and the cause.
-- [ ] The page of an opened commit that waits for its backfill shows its SHA, subject and author, and, in the part
+- [x] The page of an opened commit that waits for its backfill shows its SHA, subject and author, and, in the part
   `commit-header`, "The board reads the runs of this commit from GitHub, and shows them when the read ends." in place of
   the stats and of "GitHub has no workflow run for this commit.", also when a delivery kept a run of it. The graph, the
   timeline and the details show no run while the note shows.
-- [ ] The page of an opened commit marks no row of the list.
-- [ ] With a GitHub App and in the local mode, a find of a commit that the store does not hold keeps it through the
+- [x] The page of an opened commit marks no row of the list.
+- [x] With a GitHub App and in the local mode, a find of a commit that the store does not hold keeps it through the
   backfiller, and the page of the commit answers 200 with the note.
 
 **Affected Files/Modules:**

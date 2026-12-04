@@ -3,6 +3,7 @@ package view
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -133,17 +134,27 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	}
 	query := branches.queryOf(shown)
 	input := r.URL.Query().Get("commit")
-	var findFailure error
+	var openFailure error
 	if r.URL.Query().Has("commit") {
 		found, err := v.config.FindCommit(r.Context(), repository, input)
 		if err == nil {
-			http.Redirect(w, r, v.commitAddressOf(repository, found.SHA)+query, http.StatusSeeOther)
-			return
+			opens, openErr := v.openFoundCommit(context.WithoutCancel(r.Context()), r, repository, found)
+			if openErr != nil {
+				v.config.Log.Error("the board cannot keep an opened commit", "repository", repository.FullName(), "sha", found.SHA, "error", openErr)
+				data.Message = "The board cannot keep this commit in its store."
+				v.render(w, http.StatusInternalServerError, data)
+				return
+			}
+			if opens {
+				http.Redirect(w, r, v.commitAddressOf(repository, found.SHA)+query, http.StatusSeeOther)
+				return
+			}
+			err = errors.New("a request from another site cannot keep a commit in the store. Select Open to keep it and read its runs from GitHub")
 		}
 		if r.Context().Err() != nil {
 			return
 		}
-		findFailure = err
+		openFailure = err
 	}
 	data.ShownBranch = shown
 	data.ShowsOtherBranch = !branches.isDefault(shown)
@@ -231,7 +242,7 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	if data.ShowsOtherBranch {
 		formBranch = shown
 	}
-	data.CommitForm = newCommitForm(formBranch, input, findFailure)
+	data.CommitForm = newCommitForm(formBranch, input, openFailure)
 
 	openPullRequests, err := v.openPullRequestRowsOf(r.Context(), repository, pullRequests, selectedSHA, liveIn, query)
 	if err != nil {
@@ -243,6 +254,15 @@ func (v *commitsView) show(w http.ResponseWriter, r *http.Request) {
 	data.Pushes = v.pushRowsOf(repository, pushes, runs, selectedSHA, liveIn, query)
 	data.OpenPullRequests = openPullRequests
 	v.render(w, http.StatusOK, data)
+}
+
+func (v *commitsView) openFoundCommit(ctx context.Context, r *http.Request, repository github.Repository, commit pipeline.Commit) (opens bool, err error) {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+		return true, v.config.KeepOpenedCommit(ctx, repository.ID, commit)
+	}
+	_, held, err := v.store.Commit(ctx, repository.ID, commit.SHA)
+	return held, err
 }
 
 func (v *commitsView) branchesOf(ctx context.Context, repository github.Repository, now time.Time) (selectorBranches, error) {
@@ -342,6 +362,13 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	if !found {
 		return selectedCommit{}, false, nil
 	}
+	selected := selectedCommit{SHA: held.SHA, Subject: held.Subject, Author: held.Author, ToBackfill: held.ToBackfill}
+	if pullRequest, found := pipeline.PullRequestOf(sha, pullRequests); found {
+		selected.PullRequest = &pullRequest
+	}
+	if held.ToBackfill {
+		return selected, true, nil
+	}
 	runs, files, err := v.runsOf(ctx, repository, sha)
 	if err != nil {
 		return selectedCommit{}, false, err
@@ -352,18 +379,10 @@ func (v *commitsView) selectedCommitOf(ctx context.Context, repository github.Re
 	if err != nil {
 		return selectedCommit{}, false, err
 	}
-	selected := selectedCommit{
-		SHA:                 held.SHA,
-		Subject:             held.Subject,
-		Author:              held.Author,
-		RunCount:            p.RunCount(),
-		JobCount:            p.JobCount(),
-		ReachedEnvironments: newShownReachedEnvironments(p.ReachedEnvironments()),
-		OtherRuns:           newOtherRunRows(p.OtherRuns),
-	}
-	if pullRequest, found := pipeline.PullRequestOf(sha, pullRequests); found {
-		selected.PullRequest = &pullRequest
-	}
+	selected.RunCount = p.RunCount()
+	selected.JobCount = p.JobCount()
+	selected.ReachedEnvironments = newShownReachedEnvironments(p.ReachedEnvironments())
+	selected.OtherRuns = newOtherRunRows(p.OtherRuns)
 	if state, ok := p.State(); ok {
 		selected.State = shownStates[state]
 		selected.Completed = state.Completed()
@@ -609,6 +628,7 @@ type selectedCommit struct {
 	Subject             string
 	Author              string
 	PullRequest         *pipeline.PullRequest
+	ToBackfill          bool
 	State               shownState
 	RunCount            int
 	JobCount            int
