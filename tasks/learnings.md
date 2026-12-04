@@ -1736,3 +1736,10 @@
 - Observed: task 4 — us-022-commit-box
 - Learning: The plan of commit-box gave the stop at one half start and end and left the comparisons and the commit finder each with their own clients, lock and clientFor; the design check found two copies and a caller that could count a call against another installation. onDemandCalls (internal/server/on_demand_calls.go) holds the clients, their lock and the count of unanswered calls of each installation, and its one method call(ctx, repository, oneCall func(*github.Client) error) takes the client of the repository, reads the rate limit, counts one call and ends it; the callback makes exactly one request.
 - Apply when: Planning or building a new read of GitHub in internal/server that a page waits for and that stops at one half of the rate limit, such as a read on demand, a lookup or a later page that reads GitHub
+
+## A lock of internal/server that guards only memory is a sync.Mutex, and channelMutex is for a lock under which SQLite waits
+- Type: convention
+- Recorded: 2026-12-04
+- Observed: task 4 — us-022-commit-box
+- Learning: clerk mutants turns make(channelMutex, 1) into a capacity of 2, and no synctest test can hold a lock whose sections only read and write maps, so such a guard row lives with no honest accept; channel_mutex.go exists because SQLite waits on the fake clock of testing/synctest under the lock of the backfiller. commit-box uses sync.Mutex in the finder, in onDemandCalls and in comparisons, where no section waits on the store, the clock or GitHub, and a -race test of two pages at the same time fails when the lock is gone.
+- Apply when: Adding a lock to a type of internal/server of gh-pipeline, or closing a LIVED INTEGER_INCREMENT row of clerk mutants on make(channelMutex, 1)
