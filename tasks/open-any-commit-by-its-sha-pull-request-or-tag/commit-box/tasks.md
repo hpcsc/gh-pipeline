@@ -294,18 +294,18 @@ input, what each message says, what each find costs, and how the stop at one hal
 together.
 
 **Acceptance Criteria:**
-- [ ] "The Page of a Repository" of `docs/server.md` tells the box, the kinds of input and the rule of `gh pipeline`
+- [x] "The Page of a Repository" of `docs/server.md` tells the box, the kinds of input and the rule of `gh pipeline`
   for each, the answer 303, the messages, the short SHA that GitHub does not find, and the page that a commit that the
   store does not hold opens.
-- [ ] The sentences of `docs/server.md` that say that the page of a repository calls GitHub only for the list of the
+- [x] The sentences of `docs/server.md` that say that the page of a repository calls GitHub only for the list of the
   viewer, and for nothing in the local mode, name the find.
-- [ ] "The Page of a Commit" names the box as a way to open a commit by a short SHA, a pull request or a tag.
-- [ ] "The Reads of a Comparison" no longer calls the comparison the one read of data that a page waits for, and tells
+- [x] "The Page of a Commit" names the box as a way to open a commit by a short SHA, a pull request or a tag.
+- [x] "The Reads of a Comparison" no longer calls the comparison the one read of data that a page waits for, and tells
   the count of unanswered calls that the comparisons and the finds share.
-- [ ] "The Reads of the Local Mode" and "The Calls to GitHub" tell the reads of a find and their cost.
-- [ ] "The Data From GitHub" of `docs/design.md` has a row for a commit by a ref, and the row of a pull request by its
+- [x] "The Reads of the Local Mode" and "The Calls to GitHub" tell the reads of a find and their cost.
+- [x] "The Data From GitHub" of `docs/design.md` has a row for a commit by a ref, and the row of a pull request by its
   number names the find; "The Board" names the box in the row of the view Commits.
-- [ ] A search of `docs/server.md` for "the page of each", "only the local mode shows", "sends no update" and "calls
+- [x] A search of `docs/server.md` for "the page of each", "only the local mode shows", "sends no update" and "calls
   GitHub" finds no list that the box makes false.
 
 **Affected Files/Modules:**

@@ -202,6 +202,9 @@ After the start, the board reads each repository of the local mode with the toke
   the two live commits, once for each pair of live commits, as
   [The Comparison of Two Rows](#the-comparison-of-two-rows) tells. The reads of one list share a timeout of 10
   seconds.
+- A find of the form of the page of a repository reads the rate limit of the token and the commit that its input names,
+  or the pull request and its commit, as [The Form That Opens a Commit](#the-form-that-opens-a-commit) tells. The reads
+  of one find share a timeout of 10 seconds.
 
 The token of a person has a rate limit of 5,000 calls each hour, and the other `gh` commands of that person use the
 same limit. So the board leaves one half of the limit of the token unused, in two ways:
@@ -218,8 +221,8 @@ same limit. So the board leaves one half of the limit of the token unused, in tw
   answer with no header of the rate limit changes nothing, for example the answer of a GitHub Enterprise Server with
   no rate limit.
 
-The stop holds the backfill, the poll, the reads that the poll makes to keep a change and the reads of a comparison of
-two rows, because they all go through one record of the rate limit of the token. A backfill that reaches the stop stops with the line of
+The stop holds the backfill, the poll, the reads that the poll makes to keep a change, the reads of a comparison of
+two rows and the reads of a find of the form, because they all go through one record of the rate limit of the token. A backfill that reaches the stop stops with the line of
 [A Backfill That Stops](#a-backfill-that-stops), whose cause names the time of the reset, and starts again within an
 hour:
 
@@ -885,6 +888,8 @@ The page `/repositories/{owner}/{name}`, for example `https://board.example.com/
 the pushes to the shown branch, the default branch when the address names no branch, and the open pull requests of one
 repository, and its newest push as the selected commit, as [The Page of a Commit](#the-page-of-a-commit) tells. A branch
 selector above the list shows the other branches with recent runs, as [The Branch Selector](#the-branch-selector) tells.
+A form above the branch selector opens a commit by its SHA, a pull request number or a tag, as
+[The Form That Opens a Commit](#the-form-that-opens-a-commit) tells.
 With a public address, only a signed-in viewer whose list from GitHub holds the repository can open it: the list of [The
 Repositories on the Board](#the-repositories-on-the-board), which the sign-in keeps for 10 minutes. The owner and the
 name match the list with no regard to case. Any other viewer gets the answer 404 with no data of the repository, also
@@ -899,8 +904,8 @@ in the repositories of the start. A repository that
 changes its name on GitHub opens under its new name, with the commits that the store keeps for its ID. With webhooks,
 the store keeps the old name of the repository. In the poll mode, the store takes the new name at the next read of the
 installations, as [A Repository That Is Not in the Store](#a-repository-that-is-not-in-the-store) tells. With a public
-address, the page calls GitHub only to read the list of the viewer. When GitHub refuses that list, the page shows why,
-as the page `/` does. In the local mode, the page calls GitHub for nothing.
+address, the page calls GitHub only to read the list of the viewer and for a find of the form. When GitHub refuses that
+list, the page shows why, as the page `/` does. In the local mode, the page calls GitHub only for a find of the form.
 
 A bar at the top of the page names the repository and links to the list of repositories. Its tabs "Commits" and
 "Environments" link to the page of the repository and to its environments page, as
@@ -911,7 +916,7 @@ commit.
 
 The page lists the pushes of the 50 newest commits of the shown branch that the store holds, newest first: the
 number of commits that the backfill reads. [The Branch Selector](#the-branch-selector) tells the list of a branch other
-than the default branch. An older commit stays in the store, and its page opens by its address, as
+than the default branch. An older commit stays in the store, and its page opens by its address and by the form, as
 [The Page of a Commit](#the-page-of-a-commit) tells. Each row shows:
 
 - The short SHA, the time and the subject of the newest commit of the push. The time shows in the time zone of the
@@ -1035,8 +1040,8 @@ the selector, and its page still opens by its address, with its list.
 The selector needs no script. It stands outside the parts that an update swaps, so an open selector stays open, and it
 shows the branches of the time of the page. The keep of a branch sends no update, so a new branch shows at the next load
 of the page. A long name wraps inside
-the selector. The page reads the branches and their commits from the store and calls GitHub for nothing more: the
-backfill of a branch reads GitHub. A repository whose store
+the selector. The selector reads the branches and their commits from the store and calls GitHub for nothing more:
+the backfill of a branch reads GitHub. A repository whose store
 holds no default branch yet, for example before its first backfill, shows no selector, and the heading of its list
 reads "Pushes to the default branch". Until the backfill keeps its branches, a name in the query `branch` of its
 address gets the answer 404, also the name of the default branch.
@@ -1062,6 +1067,96 @@ The selector has these limits:
   deletes the branch.
 - Any viewer who can open the page of a repository can start the backfill of each branch of its selector, at the cost
   that [The Calls to GitHub](#the-calls-to-github) gives.
+
+### The Form That Opens a Commit
+
+Above the branch selector, the card of the list holds a form with a text input and the button "Open". The form takes a
+full SHA, a short SHA, a pull request number such as `#482`, or a tag, and opens the page of that commit. The page of a
+repository, the page of a commit and the page of a run or of a box of jobs of a commit show the form, outside the parts
+that an update swaps, so an update does not change what a viewer types. A page whose message takes the place of its
+data, for example the answer 404 of a SHA that the store does not hold, shows no form. The environments page has no
+form.
+
+The form needs no script. It has no address of its own, so the browser sends its input as the query value `commit`
+with a GET to the address that the page shows, for example
+`/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b?commit=v1.2.3`. After the script of the
+board selects a run or a job, the page shows the address of that run or job, and the form sends its input there. When
+the page shows a branch other than the default branch, the form also sends the query value `branch`. Before the
+find, the page checks the viewer and the shown branch as it does with no `commit` value: a viewer who cannot read the
+repository, and a branch that the page does not list, get the answer 404, and the board finds nothing.
+
+The board finds the commit of an input with the reads and the rule of `gh pipeline`. Spaces at the ends of the input do
+not count.
+
+| Input | The commit that the form opens |
+| --- | --- |
+| The full SHA of a commit that the store holds, 40 hexadecimal characters in any case | That commit, with no read of GitHub |
+| Any other full SHA, a short SHA, a tag or a branch name | The commit that GitHub gives for the ref, as `gh pipeline <ref>` reads it. The board sends a full SHA in lower case. |
+| `#` and a whole number of 1 or more, for example `#482` | The commit that `gh pipeline --pr 482` opens: the newest head commit of an open pull request, the commit that the merge put on the base branch of a merged pull request, and the last head commit of a pull request that closed with no merge |
+
+The board does not search its store for a short SHA: GitHub decides which commit a short SHA names. The form takes no
+address of a pull request, and a number with no `#` is a ref, as for `gh pipeline 482`.
+
+A find that gives a commit answers 303 to the page of that commit, with the query value `branch` of the address, so the
+history of the browser holds the page of the commit and not the address of the find. A find keeps nothing in the store.
+So a commit that GitHub finds and that the store does not hold opens its page, which answers 404 with "The board holds
+no commit with this SHA in this repository.", as [The Page of a Commit](#the-page-of-a-commit) tells.
+
+A find that fails shows the page that the address names, as the page shows with no `commit` value, and the page answers
+200. When that page answers with a message in place of its data, for example 404 for a job that a run of GitHub run
+again no longer holds, a find that fails shows that answer, with no form and no message of the find. When the viewer
+leaves the page before the find ends, the board writes no page. Otherwise the form keeps the input, and a message under
+it names the input and the cause:
+
+| The find | The message |
+| --- | --- |
+| An input of spaces only | `The board cannot open " ": the form needs a SHA, a pull request number such as #482, or a tag.` |
+| An input of more than 255 characters | `The board cannot open "…": the form takes at most 255 characters.` |
+| `#` with no number, with a number below 1, or with another character before or after the number | `The board cannot open "#0": a pull request is # and its number, a whole number of 1 or more, such as #482.` |
+| `.`, or an input that holds `..`, which git gives no tag or branch | `The board cannot open "..": git gives the name . and a name with two dots to no tag or branch.` The board reads nothing from GitHub for it. |
+| A short SHA of 4 to 39 hexadecimal characters that GitHub does not find | `The board cannot open "9171": GitHub finds no commit with this SHA in this repository, and a short SHA that matches more than one commit needs more characters.` GitHub answers a short SHA that matches more than one commit with the same answer 422 as a short SHA that matches none, so the board cannot tell the two apart. |
+| A full SHA that GitHub does not find | `The board cannot open "…": GitHub finds no commit with this SHA in this repository.` |
+| Any other ref that GitHub does not find | `The board cannot open "v9.9.9": GitHub finds no commit, tag or branch with this name in this repository.` |
+| A pull request that GitHub does not hold | `The board cannot open "#482": the pull request #482 does not exist in the repository octo-org/payments on github.com, or the token cannot read the repository.` |
+| A refusal for the rate limit, from GitHub or from the stop at one half | `The board cannot open "v1.2.3" now: a rate limit stops its reads from GitHub. The board reads from GitHub again at 2026-12-04 15:00 UTC.`, with the time of the reset in the time zone of the viewer, and in UTC in a browser that runs no script |
+| GitHub gives no answer within 10 seconds | `The board cannot open "v1.2.3": GitHub gave no answer within 10s.` |
+| Any other refusal of GitHub | `The board cannot open "v1.2.3":` and the cause, for example `github.com answered 502: Bad Gateway.` |
+| The store cannot read the commit of a full SHA or of a pull request | `The board cannot open "…": the board cannot read the commits of this repository from its store.` |
+
+The message is not the red note of the board. The address that the updates fetch holds no `commit` value, so an update
+makes no find, and the message stays until the next load of the page. When the store cannot read the commit of a full
+SHA or of a pull request, the log names the repository, the SHA and the cause:
+
+```
+level=ERROR msg="the board cannot read a commit of a repository" repository=octo-org/payments sha=4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b error="the server cannot read the commit 4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b of the repository 718302541: database is locked"
+```
+
+#### The Reads of a Find
+
+A find reads GitHub with the installation token of the repository, or with the token of `gh` in the local mode. A ref
+is one call, `GET /repos/{owner}/{repo}/commits/{ref}?per_page=1`. A pull request is one call,
+`GET /repos/{owner}/{repo}/pulls/{number}`, and one more for its commit when the store does not hold that commit.
+
+Before each of these calls, the board reads the rate limit of the token, which GitHub counts against no limit. When
+one half of the calls of the limit or more is used, the find reads nothing more and shows the message of the rate limit.
+The stop counts each call of a find and each compare of a comparison that GitHub has not answered yet as a call that
+the limit of its installation, or of the token of `gh` in the local mode, already lost, as
+[The Reads of a Comparison](#the-reads-of-a-comparison) tells. So finds and comparisons at the same time stop at one
+half together, and a call of one installation counts only against the limit of that installation. A GitHub Enterprise
+Server with no rate limit answers the read of the rate limit with 404, and the find then reads on. A read of the rate
+limit that GitHub refuses ends the find with its message.
+
+All reads of one find share a timeout of 10 seconds, below the 20 seconds that a stop of the board gives the pages in
+progress. A read whose page the viewer leaves ends at once, because the board keeps no answer of a find, so the stop
+at one half of the rate limit counts its call no longer.
+
+The reads of a find do not count in the note of failed reads: a read that fails does not show the note, a read that
+succeeds does not end it, and neither moves the time of the data that the note gives. A find that fails marks no
+repository to backfill, and a find sends no update, because it keeps nothing in the store.
+
+The find is a GET, as the link of a branch in the selector is, so a link can carry a find. Each find reads GitHub
+again, because the board keeps no answer of a find in memory, and the stop at one half bounds the calls that finds can
+cause.
 
 ### The Pushes
 
@@ -1163,6 +1258,7 @@ update. The environments page fetches its own address and changes its own parts,
   backfill that starts or ends the note of failed reads sends the update of the note.
 - A read of a comparison of two rows sends no update, because the store keeps no comparison. The page that waits for it
   shows it, and an update of another open page of the pair fetches it from the memory of the board.
+- A find of the form sends no update, because it keeps nothing in the store.
 - The backfill of a branch sends an update to each open page of its repository when it finishes, also when GitHub held
   no branch with its name. So the page of the branch shows its pushes, or its note, with no reload. A backfill of a
   branch that stops sends no update of its own. When the read that stops it is a failed read that starts the note of
@@ -1230,8 +1326,9 @@ The note follows the reads of the data of the repositories, which three jobs mak
 With a GitHub App, the request of these jobs for an installation token is a read too. The other reads of the board do
 not change the note, and each keeps its own message or log line: the reads of the setup, of the sign-in, of the list of
 the repositories of each viewer, of the installations in the poll mode, of the passes that ask GitHub to send a
-failed delivery again, and of the comparison of two rows of the environments page, as
-[The Reads of a Comparison](#the-reads-of-a-comparison) tells.
+failed delivery again, of the comparison of two rows of the environments page, as
+[The Reads of a Comparison](#the-reads-of-a-comparison) tells, and of a find of the form of the page of a repository, as
+[The Reads of a Find](#the-reads-of-a-find) tells.
 
 Each of these reads has one of three outcomes:
 
@@ -1319,7 +1416,9 @@ page of the repository with that commit selected. The page of the repository sel
 branch. A repository with no commit of the default branch in the store selects no commit, and so does a branch that
 waits for its backfill. The page `/repositories/{owner}/{name}/commits/{sha}/runs/{run ID}` selects a run of that
 commit, and the page `/repositories/{owner}/{name}/commits/{sha}/jobs/{job ID}` selects a box of jobs, as
-[The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells.
+[The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells. The form above the branch selector opens the page
+of a commit by its full SHA, a short SHA, a pull request number or a tag, as
+[The Form That Opens a Commit](#the-form-that-opens-a-commit) tells.
 
 Each row of the pushes and of the open pull requests links to the page of its commit, and the row of the selected
 commit is marked. An older commit of a push has no row of its own, and neither has a commit older than the 50 newest
@@ -1335,7 +1434,8 @@ pull request that the store still holds, as [A Pull Request](#a-pull-request) te
 commit of a deployment, as [The Environments Page](#the-environments-page) tells. The page of a commit that the store
 keeps only for a deployment, for example a commit of a release branch, shows each run that the store keeps of it, also a
 run that GitHub created before the days to keep runs.
-Any other SHA gets the answer 404, also a SHA that the store holds for another repository. With a public address, a
+Any other SHA gets the answer 404, also a SHA that the store holds for another repository, and the page of a commit
+that a find of the form opens when GitHub finds the commit and the store does not hold it. With a public address, a
 browser with no sign-in goes to /signin, which keeps the path of the page. In each mode, the page asks the browser to
 keep no copy of it.
 
@@ -2166,9 +2266,10 @@ commits and no branch.
 
 #### The Reads of a Comparison
 
-The comparison is the one read of the data of a repository from GitHub that a page of the board waits for. With a
-GitHub App, a page also waits for the list of the repositories of its viewer when the board read that list more than
-10 minutes before, as [The Repositories on the Board](#the-repositories-on-the-board) tells. Each list is one compare
+A page of the board waits for a read of the data of a repository from GitHub in two cases: a comparison, and a find of
+the form, as [The Reads of a Find](#the-reads-of-a-find) tells. With a GitHub App, a page also waits for the list of the
+repositories of its viewer when the board read that list more than 10 minutes before, as
+[The Repositories on the Board](#the-repositories-on-the-board) tells. Each list is one compare
 of the two live
 commits, `GET /repos/{owner}/{repo}/compare/{base}...{head}` with no page size: the first list is the compare of the
 live commit of the second row with the live commit of the first row, and the second list is the compare the other way
@@ -2193,7 +2294,9 @@ limit. When one half of the calls of the limit or more is used, the board reads 
 limit stops the reads of the board from GitHub for this comparison until 2026-12-02 15:00 UTC.", with the time of the
 reset in the time zone of the viewer, and in UTC in a browser that runs no script. The board counts each compare that
 it sent and that GitHub did not answer yet as a call that the limit of its installation, or of the token of `gh` in
-the local mode, already lost, so pages of new pairs at the same time also stop at one half. For example, from 2,502
+the local mode, already lost, so pages of new pairs at the same time also stop at one half. The same count holds the
+calls of the finds of the form, as [The Reads of a Find](#the-reads-of-a-find) tells, so comparisons and finds at the
+same time stop at one half together. For example, from 2,502
 calls left of a limit of 5,000, pages that read the rate limit before any of their compares ends send 2 compares. A read
 of the rate limit that GitHub answers after it counted the compare of another page, but before that compare ends on
 the board, gives one more compare, so the stop can let a few compares through below one half while many pages ask at
@@ -3517,6 +3620,21 @@ update of such a page and each other viewer of the pair cost no call. The board 
 pairs, so they cost 200 calls, and the stop at one half of the rate limit bounds the calls that viewers can cause
 beyond them.
 
+A find of the form of the page of a repository costs these calls, through the installation token of the repository, or
+the token of `gh` in the local mode, as [The Reads of a Find](#the-reads-of-a-find) tells:
+
+| Input | Calls |
+| --- | --- |
+| The full SHA of a commit that the store holds | None, and no read of the rate limit |
+| An input that the form refuses: spaces only, more than 255 characters, `#` with no whole number of 1 or more, `.`, or an input that holds `..` | None |
+| Any other full SHA, a short SHA, a tag or a branch name | 1, also when GitHub finds no commit, because GitHub counts its answer 422 |
+| `#` and the number of a pull request | 1 for the pull request, and 1 more for its commit when the store does not hold it |
+| The rate limit of the token, before each call | None: GitHub counts no call for it |
+
+The board keeps no answer of a find, so each find of a viewer, and each load of an address that carries a find, costs
+its calls again. The stop at one half of the rate limit bounds the calls that finds can cause, together with the
+comparisons.
+
 A push costs these calls, through the same installation token. Only a push to the default branch, or to a backfilled
 branch that does not wait for its backfill, reads its commits and their runs:
 
@@ -3813,8 +3931,8 @@ The lines of a rate limit give the rate limits that the board reads the data of 
   for the host.
 - The board learns each number from the `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset` headers
   of the answers of GitHub to the reads that it makes anyway: the reads of the backfill, the worker, the poll, a
-  comparison of two rows of the environments page, and the read of the rate limit after each minute with no other
-  read. A read of the metrics makes no call to GitHub, and the
+  comparison of two rows of the environments page, a find of the form of the page of a repository, and the read of the
+  rate limit after each minute with no other read. A read of the metrics makes no call to GitHub, and the
   board makes no read to learn a rate limit.
 - The App as itself, the read of the installations and the user token of each viewer give no line: the list of the
   installations of the App, the list of the repositories of each installation in the poll mode, the request for an
