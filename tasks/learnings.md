@@ -1694,3 +1694,10 @@
 - Observed: task 2 — us-027-deploy-history
 - Learning: Pipeline.Result gives the outcome of a pipeline only when every run has ended, RunName is the display title of a run from run-name, and Go names use deploy for the deploy job and Deployment for a shown deployment (shownNewerDeployment). The planned design of deploy-history named Deployment.Result (a state also while in progress), shownDeploy and shownDeploy.RunName (a workflow name); audit round 1 raised all three, and the fixes are Deployment.WasLive, shownDeployment and WorkflowName.
 - Apply when: Naming or planning in a design.yaml a method, a type or a field of internal/pipeline or internal/view for the state or the outcome of a deployment or a run, the name of a run, or one deployment that a page shows
+
+## A store read for each listed item of a page part needs its precedent in patterns_to_follow
+- Type: recurring-finding
+- Recorded: 2026-12-04
+- Observed: task 2 — us-027-deploy-history
+- Learning: Audit round 1 of deploy-history raised one Store.Commit read for each deploy of the history, and a second read of every deployment of the repository, as medium runtime performance findings, which earn a further round. Both have a precedent on the same page, commitListOf reads Store.Commit for each of 100 commits behind and Store.Deployments reads every deployment at each load, but the tasks did not list them in patterns_to_follow, so no lens compared them; the run declined both with those precedents.
+- Apply when: Decomposing a page part of internal/view that reads the store once for each listed item, or reads every row of a repository to show some of them, such as links through environmentsView.addressOfCommit or a read beside Store.Deployments; put the method of the page that makes the same read, such as commitListOf, in patterns_to_follow of that task
