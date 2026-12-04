@@ -1722,3 +1722,10 @@
 - Observed: task 2 — us-022-commit-box
 - Learning: context.WithoutCancel with gitHubCallTimeout fits a handler read whose answer the board keeps, such as a comparison of two rows; a find of commit-box keeps nothing, so its detached read held a call of the shared stop at one half for up to 10 s after the viewer left and refused the next find (audit round 1, medium runtime). Such a read uses context.WithTimeout(r.Context(), gitHubCallTimeout), and the page returns at once when r.Context().Err() is set after the failed read, as environments_view.go does; without that check the page built itself on the cancelled context and logged store errors with a 500 (audit round 2, medium runtime).
 - Apply when: Adding to internal/server or internal/view of gh-pipeline a read of GitHub that a page waits for, such as a find, a read on demand or a lookup; decide context.WithoutCancel by whether the board keeps the answer
+
+## In internal/view and internal/server, box, viewer and page read are taken words
+- Type: convention
+- Recorded: 2026-12-04
+- Observed: task 1 — us-022-commit-box
+- Learning: box names a box of the graph (layout.RunBox, layout.JobBox, a box of jobs), so the control that opens a commit is a form (commitForm, as comparison-form), although the story US-022 says box; viewer names the signed-in person and github.Viewer, so the type for the calls that pages make is onDemandCalls; page read means a page load in the docs and a page of a GitHub list in internal/github. The audit and two design checks raised these after the plan's word list chose box and pageReadStop, and the renames touched every commit of the run.
+- Apply when: Writing the words list of a design.yaml of gh-pipeline, or naming a type, a field, an HTML id, a CSS class or a docs word for a control of a page, for the calls that pages make, or for anything that a story names with box, viewer or page
