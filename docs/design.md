@@ -586,6 +586,7 @@ decisions, so an event log is then a good record for them.
 | `deliveries` | delivery ID | The event, the payload, the time of receipt and of the work |
 | `branches` | repository, name | Whether it is the default branch, the time of its newest run of a push or a manual run, and the time of the newest mark of the branch to backfill and the time that its newest backfill finished |
 | `branch_commits` | repository, branch, SHA | Nothing more: the commit is a commit of the branch, which the backfill of the branch kept |
+| `opened_commits` | repository, SHA | The time that a find of the form kept the commit as an opened commit, and the time that the backfill of the commit kept its runs. The store keeps at most 100 for each repository, and the removals of commits leave them |
 
 The database is SQLite in WAL mode, through `modernc.org/sqlite`. That driver needs no cgo, so the release
 binaries stay static. The server deletes runs older than 90 days. A flag changes that number.
@@ -706,7 +707,7 @@ repository. Open the file in a browser to try the views.
 
 | View | Contents |
 | --- | --- |
-| Commits | The commits of a branch and the open pull requests. A branch selector lists the default branch first, then each branch with a run in the last 30 days. A form above the selector opens a commit by its full SHA, a short SHA, a pull request number such as `#482`, or a tag, which the board finds with the reads and the rule of `gh pipeline`. For one commit: the graph, the timeline, and the details of a run or a job. |
+| Commits | The commits of a branch and the open pull requests. A branch selector lists the default branch first, then each branch with a run in the last 30 days. A form above the selector opens a commit by its full SHA, a short SHA, a pull request number such as `#482`, or a tag, which the board finds with the reads and the rule of `gh pipeline`. A commit that the store does not hold opens too: the board keeps it as an opened commit, the backfiller reads its runs from GitHub, and its page shows a note until the read ends. For one commit: the graph, the timeline, and the details of a run or a job. |
 | Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. The count of a row opens the list of those commits, newest first, with the pull request that merged each. The name of a row opens its deploy history: each deploy of the row that the store holds, newest first, with its time, its commit, its result and the run that made it, the chip Live on the live deploy and the chip Live before on the deploy that was live before it, which is the commit to roll back to. A form of two rows opens the comparison of their live commits: the commits that the live commit of each row has and the other does not have, which the board reads from GitHub when a page asks for them. |
 | Setup | The manifest flow of the GitHub App, and the repositories of the installation. The local mode has no setup page. |
 

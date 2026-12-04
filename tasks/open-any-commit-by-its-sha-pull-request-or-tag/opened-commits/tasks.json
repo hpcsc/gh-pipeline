@@ -93,7 +93,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md and docs/design.md how the board keeps and reads an opened commit",
       "language": "Markdown",
       "testable": false,

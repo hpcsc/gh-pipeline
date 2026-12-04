@@ -262,20 +262,20 @@ page shows until its backfill ends, what the backfill reads and costs, how the s
 version 15 of the tables.
 
 **Acceptance Criteria:**
-- [ ] The sentence of the form in "The Page of a Repository" of `docs/server.md` that says that a commit that the store
+- [x] The sentence of the form in "The Page of a Repository" of `docs/server.md` that says that a commit that the store
   does not hold opens a page that says that the board holds no commit with this SHA tells the opened commit instead.
-- [ ] "The Page of a Commit" names an opened commit among the commits whose page opens, and "The Header" tells the note.
-- [ ] "The Store" tells the table of the opened commits, the bound of 100 for each repository, version 15 in the
+- [x] "The Page of a Commit" names an opened commit among the commits whose page opens, and "The Header" tells the note.
+- [x] "The Store" tells the table of the opened commits, the bound of 100 for each repository, version 15 in the
   sentence of the versions, and that a repository that leaves takes its opened commits.
-- [ ] A section after "The Backfill of a Branch" tells the backfill of an opened commit, and "The Backfill", "The Calls
+- [x] A section after "The Backfill of a Branch" tells the backfill of an opened commit, and "The Backfill", "The Calls
   to GitHub" and "A Backfill That Stops" name it.
-- [ ] "Updates With No Reload" names the update at the end of the backfill of an opened commit, and "The Work of a
+- [x] "Updates With No Reload" names the update at the end of the backfill of an opened commit, and "The Work of a
   Delivery" names the find among the ways that a commit comes into the store.
-- [ ] "The Store" of `docs/design.md` has a row for the table of the opened commits, and "The Board" names the opened
+- [x] "The Store" of `docs/design.md` has a row for the table of the opened commits, and "The Board" names the opened
   commit in the row of the view Commits.
-- [ ] The sentence of "The Store" that lists the ways that the store holds the commit of a deployment, for the subject of
+- [x] The sentence of "The Store" that lists the ways that the store holds the commit of a deployment, for the subject of
   the deployment, names an opened commit.
-- [ ] A search of `docs/server.md` for "takes its commits", "keeps no commits", "comes into the store only", "holds for
+- [x] A search of `docs/server.md` for "takes its commits", "keeps no commits", "comes into the store only", "holds for
   its SHA", "sends no update" and "the page of each" finds no list that the opened commits make false.
 
 **Affected Files/Modules:**

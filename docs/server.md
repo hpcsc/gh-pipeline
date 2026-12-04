@@ -513,7 +513,7 @@ these tables:
 | `installations` | `id`, the installation ID | `account`, the login of the account of the installation |
 | `repositories` | `id`, the repository ID | `installation_id`, `owner` and `name` |
 | `deliveries` | `id`, the delivery ID | `sequence`, the order of receipt; `event`; `payload`; and in UTC the time of receipt `received_at` and the time of the work `worked_at`, which is empty until the worker works the delivery |
-| `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request or as the commit of a deployment |
+| `commits` | `repository_id` and `sha` | `subject`, the first line of the message of the commit; `author`, the name of the author in the commit; `committed_at`, the time of the committer in UTC; `parents`, the SHAs of the parents of the commit in their order, as a JSON list; and `on_default_branch`, 1 for a commit of the default branch and 0 for a commit that the store keeps only as the head commit of a pull request, as the commit of a deployment or as an opened commit |
 | `runs` | `id`, the run ID, and `attempt` | `repository_id` and `head_sha`, the commit of the run; `run_name`, the run name that GitHub gives as `display_title`; `workflow_name`; `workflow_path`, the path of the workflow file of the run; `workflow_blob_sha`, the blob SHA of the workflow file at the commit of the run, which the backfill or the worker read, empty when the server got no file; `event`; `head_branch`, the head branch that GitHub gives the run, which is the tag for a run of a tag push; `actor`, `status`, `conclusion` and `url`; and in UTC `created_at`, `started_at` and `ended_at` |
 | `jobs` | `id`, the job ID | `run_id` and `run_attempt`, the run of the job; `position`, the order of the job in its run; `name`, `status` and `conclusion`; in UTC `created_at`, the time that GitHub created the job, `started_at` and `ended_at`; `failed_step_number` and `failed_step_name`, the number and the name that GitHub gives the failed step of a completed job, which is the first step, in the order of GitHub, whose conclusion is `failure`, or 0 and empty when no step failed; and `step_count`, the count of the steps that GitHub gives a completed job, 0 for a job that has not completed. The number of a step is not always its place in the list of the steps |
 | `job_annotations` | `job_id`, the job ID | `annotations`, the first 10 error annotations that the board read for the job, in the order of GitHub, as a JSON list of objects with `message`, `path`, `line` and `url`, the address of the line on GitHub, where an annotation that names no file has an empty `path` and `url` and the `line` 0; and `more`, the count of the other error annotations of the read. A row says that the board read the error annotations of the job, also when the read gave none. A row goes with its job |
@@ -525,6 +525,7 @@ these tables:
 | `backfills` | `repository_id` | `finished_at`, the time in UTC when the backfill of the repository finished |
 | `branches` | `repository_id` and `name`, the name of the branch with its case | `default_branch`, 1 for the default branch of the repository and 0 for another branch; `newest_run_at`, the time in UTC that GitHub created the newest run of a push or of a manual run of the branch, empty for a default branch with no such run; and `backfill_asked_at` and `backfill_finished_at`, the times in UTC of the newest mark of the branch to backfill and of the end of its newest backfill. `backfill_asked_at` is empty when the branch does not wait for a backfill, and `backfill_finished_at` is empty until the first backfill of the branch finishes |
 | `branch_commits` | `repository_id`, `branch` and `sha` | No other column: a row says that the commit `sha` is a commit of the branch `branch`, which the backfill of the branch or a push to the backfilled branch kept. A row goes with its commit and with its branch |
+| `opened_commits` | `repository_id` and `sha` | `opened_at`, the time in UTC when a find of the form kept the commit as an opened commit; and `backfill_finished_at`, the time in UTC when the backfill of the opened commit kept its runs, empty while the opened commit waits for its backfill. A row goes with its commit |
 
 A time that GitHub did not give, for example the end of a run in progress, is `0001-01-01T00:00:00.000000000Z`. The
 store gives the commits of the default branch of a repository newest first by `committed_at`, and commits with the same
@@ -537,7 +538,8 @@ a branch keeps follows the same rule. The store gives the pull requests of a rep
 store keeps each workflow file once for its repository, path and blob SHA: the runs of many commits and the deploy jobs
 with the same file share one row. A repository that leaves the store takes its commits, their runs, the jobs, the error
 annotations of the jobs and the approvals of those runs, its workflow files, its pull requests, its deployments with
-their newest commits behind, its branches, the commits of its branches and its backfill with it. The store keeps a
+their newest commits behind, its branches, the commits of its branches, its opened commits and its backfill with it.
+The store keeps a
 delivery for 14 days, and a run for the days to keep runs, except a run of a commit that a deployment names, as
 [Old Runs and Deliveries](#old-runs-and-deliveries) tells.
 
@@ -555,6 +557,22 @@ commit is a commit of a backfilled branch when a branch whose backfill finished 
 of a push to a branch only when the branch is backfilled, does not wait for a backfill and is not the default branch,
 and it checks that in the same write as the keep. It gives the backfilled branches of a repository that do not wait for a backfill, with no
 default branch, the newest run first, two of the same time in the order of their names.
+
+The store keeps a commit that a find of the form gives and that it does not hold as an opened commit, with the time of
+the open, as [The Form That Opens a Commit](#the-form-that-opens-a-commit) tells. It keeps the commit off the default
+branch, with the subject, the author, the time and the parents that the find read. A keep of a commit that the store
+holds keeps nothing: the commit keeps its flags, its runs and its jobs, and does not become an opened commit. The store
+checks that in the same write as the keep, so a commit that comes into the store between the find and the keep stays
+as it is. A keep of an opened commit keeps its time of open and the end of its backfill. An opened commit waits for its
+backfill until the backfill keeps its runs, as
+[The Backfill of an Opened Commit](#the-backfill-of-an-opened-commit) tells. The store gives the opened commits that
+wait, of every repository, the one opened first first, each with its repository. It keeps the runs that the backfill
+read, each at the newer state, their jobs, the workflow files and the end of the backfill in one step, and keeps
+nothing for an opened commit that it no longer holds when it writes them. The store keeps at most 100 opened commits
+for each repository. The keep of the 101st removes the opened commit that a viewer opened first, and also its commit,
+with its runs, their jobs and their approvals, when no push, branch, pull request or deployment holds the commit: when
+it is not a commit of the default branch, a commit of a branch, the head commit of a pull request or the commit of a
+deployment. The opened commits of another repository stay.
 
 The store keeps each commit that a deployment of the store names, with its runs. The removal of the old head commit of
 a pull request, the removal of the head commits that no open pull request needs, the trim of old deployments and the
@@ -589,13 +607,15 @@ the keep of a run, the store gives the failed jobs of the attempt whose error an
 order of the jobs, at most as many as bring the jobs of the attempt with error annotations to 20.
 
 The removal of the old head commit of a pull request, the removal of the head commits that no open pull request needs
-and the removal of the commits of the trimmed deployments also leave each commit of a branch, with its runs. The store
+and the removal of the commits of the trimmed deployments also leave each commit of a branch and each opened commit,
+with its runs. The store
 removes no commit of a branch: not by its age, not after a force push, and not after GitHub deletes the branch. The
 deletion of old runs deletes the old runs of such a commit, as it does for a commit of the default branch.
 
 The store gives the deployments of a repository newest first by ID, each with the subject of the commit that the store
-holds for its SHA in that repository, as a commit of the default branch, as the head commit of a pull request or as the
-commit of a deployment, and with its commits behind when the board read them. A deployment that the store holds takes
+holds for its SHA in that repository, as a commit of the default branch, as the head commit of a pull request, as the
+commit of a deployment or as an opened commit, and with its commits behind when the board read them. A deployment that
+the store holds takes
 the status of a keep only when the ID of that status is greater than the ID of the status that it holds, or when it
 holds no status, so an older status never replaces a newer one. A keep of a newer status keeps the commits behind of the
 deployment. With the count and whether the branch holds the commit, the store keeps the newest commits behind that the
@@ -657,7 +677,7 @@ the version of the tables that the server makes:
 - A store of the same version keeps all of its rows.
 - A store that an earlier version of the server made drops and creates again the tables that the backfill fills:
   `commits`, `runs`, `jobs`, `job_annotations`, `approvals`, `workflow_files`, `pull_requests`, `deployments`,
-  `newest_commits_behind`, `backfills`, `branches` and `branch_commits`. The store keeps its
+  `newest_commits_behind`, `backfills`, `branches`, `branch_commits` and `opened_commits`. The store keeps its
   installations, repositories and deliveries, and the backfill reads each repository again, as
   [The Backfill](#the-backfill) tells. The server makes this change in one step, so an error during the change leaves the
   store as it was, and the start stops with a message that names the file. The tables of version 4 are the first with
@@ -667,16 +687,18 @@ the version of the tables that the server makes:
   branch, the tables of version 9 are the first with the creation time of a job, the tables of version 10 are the
   first with the approvals of a run, the tables of version 11 are the first with the newest commits behind of a
   deployment, the tables of version 12 are the first with the failed step and the count of steps of a job, the
-  tables of version 13 are the first with the head branch of a run, and the tables of version 14 are the first with
-  the error annotations of a job. So the first start of a server with version 14 on a store of version 13 or older
-  backfills each repository again, and the backfill reads the head branch of each run, which comes with the runs, the
+  tables of version 13 are the first with the head branch of a run, the tables of version 14 are the first with the
+  error annotations of a job, and the tables of version 15 are the first with the opened commits. So the first start
+  of a server with version 15 on a store of version 14 or older backfills each repository again, and the backfill reads
+  the head branch of each run, which comes with the runs, the
   failed step and the count of steps of each job, which come with the jobs, the creation time of each job, the default
   branch and the branches of the runs of each repository, the run name of each run, the deploy job of each deployment
   and the commit, the runs and the commits behind of each live deployment with their newest commits, at the cost that
   [The Calls to GitHub](#the-calls-to-github) gives. The backfill reads no approval, as
   [The Details of a Run or a Job](#the-details-of-a-run-or-a-job) tells, and no error annotation, as
-  [The Work of a Delivery](#the-work-of-a-delivery) tells. A server of version 13 then refuses the store, as the next
-  item tells.
+  [The Work of a Delivery](#the-work-of-a-delivery) tells. The rebuild drops the opened commits too, so the page of a
+  commit that a viewer opened before the rebuild answers 404 until a find opens it again. A server of version 14 then
+  refuses the store, as the next item tells.
 - A store that a newer version of the server made stops the start with a message that names the file, and the server
   changes nothing in it. Start that newer version of the server again.
 
@@ -1098,9 +1120,32 @@ The board does not search its store for a short SHA: GitHub decides which commit
 address of a pull request, and a number with no `#` is a ref, as for `gh pipeline 482`.
 
 A find that gives a commit answers 303 to the page of that commit, with the query value `branch` of the address, so the
-history of the browser holds the page of the commit and not the address of the find. A find keeps nothing in the store.
-So a commit that GitHub finds and that the store does not hold opens its page, which answers 404 with "The board holds
-no commit with this SHA in this repository.", as [The Page of a Commit](#the-page-of-a-commit) tells.
+history of the browser holds the page of the commit and not the address of the find. Before the answer, the store
+keeps the commit that the find gave as an opened commit when it does not hold it, with the subject, the author, the
+time and the parents that the find read, as [The Store](#the-store) tells. So a
+commit that the store does not hold opens too: for example a commit older than the 50 newest commits of its branch, or a
+commit of a branch that the board does not list. Its page shows a note until the board reads its runs from GitHub, as
+[The Header](#the-header) and [The Backfill of an Opened Commit](#the-backfill-of-an-opened-commit) tell. A find of a
+commit that the store holds keeps nothing, also for an opened commit, whose time of open stays. When the viewer leaves
+the page after the find ends, the board still keeps the opened commit.
+
+The board keeps an opened commit only for a find that comes from a page of the board, from an address that the viewer
+typed or from a bookmark. The browser tells where a request comes from in the header `Sec-Fetch-Site`, and the board
+keeps an opened commit when the header is `same-origin` or `none`, or when the request has no such header. A find from
+another site, for example a link on another site or a page that sends the browser of a viewer to the board, of a commit
+that the store does not hold keeps nothing. It shows the page that the address names, with the input in the form and a
+message that asks the viewer to select Open, and the page answers 200. Open sends the find from the page of the board,
+which keeps the commit. A find from another site of a commit that the store holds opens its page. So a page on another
+site cannot make the browser of a viewer keep commits in the store, which would remove the opened commits that viewers
+opened.
+
+A keep that the store refuses shows "The board
+cannot keep this commit in its store." in place of the data of the page, which answers 500, and the log names the
+repository, the SHA and the cause:
+
+```
+level=ERROR msg="the board cannot keep an opened commit" repository=octo-org/payments sha=0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b error="the server cannot keep the opened commit 0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b of the repository 718302541: database is locked"
+```
 
 A find that fails shows the page that the address names, as the page shows with no `commit` value, and the page answers
 200. When that page answers with a message in place of its data, for example 404 for a job that a run of GitHub run
@@ -1122,6 +1167,7 @@ it names the input and the cause:
 | GitHub gives no answer within 10 seconds | `The board cannot open "v1.2.3": GitHub gave no answer within 10s.` |
 | Any other refusal of GitHub | `The board cannot open "v1.2.3":` and the cause, for example `github.com answered 502: Bad Gateway.` |
 | The store cannot read the commit of a full SHA or of a pull request | `The board cannot open "…": the board cannot read the commits of this repository from its store.` |
+| A find from another site of a commit that the store does not hold | `The board cannot open "v1.1.0": a request from another site cannot keep a commit in the store. Select Open to keep it and read its runs from GitHub.` |
 
 The message is not the red note of the board. The address that the updates fetch holds no `commit` value, so an update
 makes no find, and the message stays until the next load of the page. When the store cannot read the commit of a full
@@ -1147,16 +1193,18 @@ Server with no rate limit answers the read of the rate limit with 404, and the f
 limit that GitHub refuses ends the find with its message.
 
 All reads of one find share a timeout of 10 seconds, below the 20 seconds that a stop of the board gives the pages in
-progress. A read whose page the viewer leaves ends at once, because the board keeps no answer of a find, so the stop
-at one half of the rate limit counts its call no longer.
+progress. A read whose page the viewer leaves ends at once, and the find keeps nothing, so the stop at one half of the
+rate limit counts its call no longer.
 
 The reads of a find do not count in the note of failed reads: a read that fails does not show the note, a read that
 succeeds does not end it, and neither moves the time of the data that the note gives. A find that fails marks no
-repository to backfill, and a find sends no update, because it keeps nothing in the store.
+repository to backfill. A find sends no update, also when it keeps an opened commit, as
+[Updates With No Reload](#updates-with-no-reload) tells.
 
 The find is a GET, as the link of a branch in the selector is, so a link can carry a find. Each find reads GitHub
 again, because the board keeps no answer of a find in memory, and the stop at one half bounds the calls that finds can
-cause.
+cause. A link from another site that carries a find keeps no commit, and the store keeps at most 100 opened commits for
+each repository.
 
 ### The Pushes
 
@@ -1258,7 +1306,12 @@ update. The environments page fetches its own address and changes its own parts,
   backfill that starts or ends the note of failed reads sends the update of the note.
 - A read of a comparison of two rows sends no update, because the store keeps no comparison. The page that waits for it
   shows it, and an update of another open page of the pair fetches it from the memory of the board.
-- A find of the form sends no update, because it keeps nothing in the store.
+- A find of the form sends no update, also when it keeps an opened commit: no page of the repository shows an opened
+  commit but the page of that commit, which the answer 303 opens.
+- The backfill of an opened commit sends an update to each open page of its repository when it finishes. So the page of
+  the commit shows its runs with no reload. A backfill of an opened commit that stops or ends sends no update of its
+  own. When the read that stops it is a failed read that starts the note of failed reads, that read sends the update of
+  the note.
 - The backfill of a branch sends an update to each open page of its repository when it finishes, also when GitHub held
   no branch with its name. So the page of the branch shows its pushes, or its note, with no reload. A backfill of a
   branch that stops sends no update of its own. When the read that stops it is a failed read that starts the note of
@@ -1422,20 +1475,23 @@ of a commit by its full SHA, a short SHA, a pull request number or a tag, as
 
 Each row of the pushes and of the open pull requests links to the page of its commit, and the row of the selected
 commit is marked. An older commit of a push has no row of its own, and neither has a commit older than the 50 newest
-commits of the shown branch, and neither has a commit that the store keeps only for a deployment, so their pages mark
-no row.
+commits of the shown branch, and neither has a commit that the store keeps only for a deployment or an opened commit,
+so their pages mark no row.
 
 The same viewers can open the page of a commit as the page of its repository: in the local mode, each request to the
 loopback address for a repository that the start names. With a public address, a viewer whose list from GitHub does not
 hold the repository gets the answer 404 with no data of the commit. The SHA in the path must be the full SHA of a commit
 that the store holds for that repository: a commit of the default branch, a commit of a backfilled branch, as
 [The Branch Selector](#the-branch-selector) tells, the head commit of an open pull request, the head commit of a merged
-pull request that the store still holds, as [A Pull Request](#a-pull-request) tells, or the
-commit of a deployment, as [The Environments Page](#the-environments-page) tells. The page of a commit that the store
+pull request that the store still holds, as [A Pull Request](#a-pull-request) tells, the
+commit of a deployment, as [The Environments Page](#the-environments-page) tells, or an opened commit, which a find of
+the form kept, as [The Form That Opens a Commit](#the-form-that-opens-a-commit) tells. The page of a commit that the
+store
 keeps only for a deployment, for example a commit of a release branch, shows each run that the store keeps of it, also a
 run that GitHub created before the days to keep runs.
-Any other SHA gets the answer 404, also a SHA that the store holds for another repository, and the page of a commit
-that a find of the form opens when GitHub finds the commit and the store does not hold it. With a public address, a
+Any other SHA gets the answer 404, also a SHA that the store holds for another repository. Only a find keeps an opened
+commit, after GitHub found the commit, so the address of the page of a commit that the store does not hold answers 404.
+With a public address, a
 browser with no sign-in goes to /signin, which keeps the path of the page. In each mode, the page asks the browser to
 keep no copy of it.
 
@@ -1477,6 +1533,13 @@ The selected commit shows:
     `${{ matrix.environment }}`, gets the environment of its deployment on the board, and none in `gh pipeline`.
 
 A commit with no run shows that GitHub has no workflow run for it, no graph, no timeline and no details.
+
+An opened commit that waits for its backfill shows its SHA, its subject, its author and its pull request, and in place
+of the state, the times, the counts, the line "Live after" and the text of a commit with no run, the note "The board
+reads the runs of this commit from GitHub, and shows them when the read ends.", also when a delivery kept a run of it.
+Its page shows no graph, no timeline and no details while the note shows. The end of its backfill sends an update, and
+the page then shows the header, the graph and the timeline of its runs, or that GitHub has no workflow run for it, as
+[The Backfill of an Opened Commit](#the-backfill-of-an-opened-commit) tells.
 
 The pipeline of a commit holds the runs of the commit and their downstream runs at every depth. The page gives each
 `workflow_run` run the upstream workflows of the workflow file that the store keeps for it, and finds its upstream run
@@ -2498,8 +2561,11 @@ the store only from the backfill, from the backfill of a branch, from a push to 
 branch, as the head commit
 of a pull request, as the commit of a live deployment, from the worker with webhooks and from the poll in the poll
 mode and the local mode, as [A Deployment Status](#a-deployment-status) tells, and as the commit of the deployment that
-was live before a live deployment, from the backfill, as [The Backfill](#the-backfill) tells. So the first push to a
-new release branch puts that branch in the selector, and keeps no commit and no run. The delivery of a run that GitHub
+was live before a live deployment, from the backfill, as [The Backfill](#the-backfill) tells, and as an opened commit,
+from a find of the form, as [The Form That Opens a Commit](#the-form-that-opens-a-commit) tells. So the first push to a
+new release branch puts that branch in the selector, and keeps no commit and no run. After a find keeps an opened
+commit, a delivery of a run of that commit keeps the run, as for any commit that the store holds. The delivery of a run
+that GitHub
 created before the days to keep runs keeps no run either. It keeps the branch of the run only when GitHub created the
 run in the 30 days before the keep, so only when the days to keep runs are fewer than 30. A `workflow_job` delivery of
 a run, or of an attempt of a run, that the store does not hold changes nothing. A reload of the page of a commit shows
@@ -2869,8 +2935,8 @@ store keeps the listed set:
 - Each repository that GitHub no longer lists leaves the store, and so does each installation that GitHub no longer
   lists, with its repositories. A repository that leaves takes its commits, runs, jobs with their error annotations,
   approvals, workflow files, pull
-  requests, deployments with their newest commits behind, branches, commits of branches and backfill with it, as after
-  an installation delivery.
+  requests, deployments with their newest commits behind, branches, commits of branches, opened commits and backfill
+  with it, as after an installation delivery.
 - A suspended installation keeps the repositories that the store holds for it, because GitHub lists no repositories of
   a suspended installation.
 
@@ -3189,7 +3255,9 @@ before each live deployment, and of the branches of its runs of the last 30 days
 [The Page of a Repository](#the-page-of-a-repository) shows the commits, the branches
 and the pull requests, and [The Environments Page](#the-environments-page) shows the deployments. No page shows the
 state of the backfill of a repository: the log of the server tells the backfill of each repository. The backfill of a
-branch reads a branch that a viewer selects, as [The Backfill of a Branch](#the-backfill-of-a-branch) tells.
+branch reads a branch that a viewer selects, as [The Backfill of a Branch](#the-backfill-of-a-branch) tells, and the
+backfill of an opened commit reads the runs of a commit that a find of the form kept, as
+[The Backfill of an Opened Commit](#the-backfill-of-an-opened-commit) tells.
 
 With a GitHub App, the server reads a repository through an installation token of the App: a token that GitHub gives
 the App for one installation, and that lasts one hour. The App asks GitHub for the token with a token that its private
@@ -3492,6 +3560,78 @@ within an hour:
 level=ERROR msg="the server cannot read the branches to backfill, and tries again within an hour" error="the server cannot read the branches to backfill: database is locked"
 ```
 
+### The Backfill of an Opened Commit
+
+The backfill of an opened commit is the read of the runs of a commit that a find of the form kept in the store, as
+[The Form That Opens a Commit](#the-form-that-opens-a-commit) tells. An opened commit is a commit that the store holds
+because a viewer opened it with the form, for example a commit older than the 50 newest commits of its branch, or a
+commit of a branch that the board does not list. It is not an open pull request. Until its backfill ends, the opened
+commit waits for its backfill, and its page shows a note in place of its runs, as [The Header](#the-header) tells.
+
+The backfiller backfills each opened commit that waits for its backfill, one at a time, the one that a viewer opened
+first first:
+
+- Before each backfill of a repository, and after the last one, after the branches that wait. So an opened commit waits
+  at most for the backfill of one repository.
+- At start, after each find that keeps an opened commit, and every hour, for an opened commit whose backfill did not
+  finish.
+
+It reads with the token of the backfill of the repository, one request at a time, but it reads the jobs and the
+workflow files of the runs up to 8 at the same time. Each request has a timeout of 30 seconds. In the local mode, the
+stop at one half of the rate limit of the token holds it, as [The Reads of the Local Mode](#the-reads-of-the-local-mode)
+tells. For each opened commit, the backfill reads:
+
+- The rate limit of the token, a read that GitHub counts against no limit. When the token has one half of its limit or
+  less left, the opened commit waits for the next pass, and the backfill reads nothing of it, as for a branch. A GitHub
+  Enterprise Server with no rate limit answers 404, and the backfill goes on.
+- The runs of the commit, with the jobs of the last attempt of each run, and the workflow file of each path of those
+  runs at the commit, once for each path. The backfill keeps no run that GitHub created before the days to keep runs,
+  and reads neither the jobs nor the workflow file of such a run, as each backfill does. So a commit whose runs are all
+  older than the days to keep runs opens with no run. The backfill reads no approval and no error annotation.
+
+The store keeps the runs, their jobs, the workflow files and the end of the backfill in one step, as
+[The Store](#the-store) tells. A run that the store holds at a newer state, for example from a delivery that came during
+the read, keeps its newer state, as [The Work of a Delivery](#the-work-of-a-delivery) tells. After the backfill, the
+runs of the opened commit follow their webhooks, or the passes of the poll, as the runs of any commit that the store
+holds, and the server deletes them after the days to keep runs, as any run, as
+[Old Runs and Deliveries](#old-runs-and-deliveries) tells. The log names each opened commit whose backfill finished,
+with the number of runs that the store kept:
+
+```
+level=INFO msg="the backfill of an opened commit finished" repository=octo-org/payments sha=0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b runs=4
+```
+
+When the backfill of an opened commit finishes, the server sends an update to each open page of its repository, as
+[Updates With No Reload](#updates-with-no-reload) tells, so the page of the commit shows its runs with no reload.
+
+These stop the backfill of an opened commit: a refusal of GitHub, a request with no answer within 30 seconds, one half
+of the rate limit of the token or less left at the start of the commit, and in the local mode the stop at one half of
+the rate limit of the token. The store keeps no run of it, the opened commit keeps waiting, and its page keeps its note.
+A read with no answer, or with an answer of 500 or above, also shows the note of failed reads on each page, as
+[The Note of Failed Reads](#the-note-of-failed-reads) tells. The log names the repository, the SHA and the cause. The
+backfiller does not read the opened commit again in the same pass, and the other opened commits, the branches and the
+repositories go on. A later pass reads the opened commit again, within an hour:
+
+```
+level=WARN msg="the backfill of an opened commit stopped, and starts again within an hour" repository=octo-org/payments sha=0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b error="github.com answered 500: Server Error"
+```
+
+An opened commit that leaves the store during its backfill keeps nothing, and the log tells it. The opened commit
+leaves the store when its repository leaves the store, or when a keep of newer opened commits removes it, as
+[The Store](#the-store) tells. A backfill of an opened commit that stops or ends sends no update of its own:
+
+```
+level=INFO msg="the backfill of an opened commit ended, because the opened commit left the store" repository=octo-org/payments sha=0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b
+```
+
+A store that cannot read the opened commits that wait writes an error to the log, and the backfiller reads them again
+within an hour:
+
+```
+level=ERROR msg="the server cannot read the opened commits to backfill, and tries again within an hour" error="the server cannot read the opened commits to backfill: database is locked"
+```
+
+
 ### The Calls to GitHub
 
 A backfill of one repository costs these calls to the REST API of GitHub:
@@ -3605,6 +3745,23 @@ read. A name of which GitHub holds no branch costs 1 call. Each branch costs its
 open the page of the repository can start the backfill of each branch of its selector. So the first selection of each
 of the 100 branches of a selector can cost about 45,200 calls in all.
 
+The backfill of an opened commit costs these calls, through the same installation token, or the token of `gh` in the
+local mode:
+
+| Read | Calls |
+| --- | --- |
+| The rate limit of the token | None: GitHub counts no call for it |
+| The runs of the commit | 1, and 1 more for each 100 runs after the first 100 |
+| The jobs of each run | 1 for each run that the backfill keeps, and 1 more for each 100 jobs of a run after the first 100 |
+| The workflow files of the commit | 1 for each workflow path of the runs that the backfill keeps |
+
+For example, an opened commit with 4 runs from 4 workflow files costs 1 + 4 + 4 = 9 calls, and a commit with no run
+in the days to keep runs costs 1 call. Each opened commit costs its calls once, and again after a backfill that stops.
+Any viewer who can open the page of a repository can open commits with the form, and the store keeps at most 100
+opened commits for each repository, so the backfills of the 100 opened commits of a repository with 4 runs from 4
+workflow files each cost about 900 calls. The stop at one half of the rate limit holds them, as for the backfill of a
+branch.
+
 A comparison of two rows of the environments page costs these calls for a pair of live commits that the board does not
 hold, through the installation token of the repository, or the token of `gh` in the local mode, as
 [The Reads of a Comparison](#the-reads-of-a-comparison) tells:
@@ -3631,9 +3788,11 @@ the token of `gh` in the local mode, as [The Reads of a Find](#the-reads-of-a-fi
 | `#` and the number of a pull request | 1 for the pull request, and 1 more for its commit when the store does not hold it |
 | The rate limit of the token, before each call | None: GitHub counts no call for it |
 
-The board keeps no answer of a find, so each find of a viewer, and each load of an address that carries a find, costs
-its calls again. The stop at one half of the rate limit bounds the calls that finds can cause, together with the
-comparisons.
+The board keeps no answer of a find in memory, so each find of a viewer, and each load of an address that carries a
+find, costs its calls again. The stop at one half of the rate limit bounds the calls that finds can cause, together with
+the comparisons. A find that keeps an opened commit also starts the backfill of that commit, at the cost of the table
+of the backfill of an opened commit above. A later find of the full SHA of an opened commit costs no call, because the
+store holds the commit.
 
 A push costs these calls, through the same installation token. Only a push to the default branch, or to a backfilled
 branch that does not wait for its backfill, reads its commits and their runs:
@@ -3803,6 +3962,11 @@ poll marks a repository to backfill, or after an hour. That read starts again fr
 request again in place of the first copy, and each run and job at the newer state, as
 [The Work of a Delivery](#the-work-of-a-delivery) tells. A stop of the server during a backfill ends the backfill with no
 warning, and the next start reads the repository again.
+
+A refusal of GitHub stops the backfill of a branch and the backfill of an opened commit in the same way, with a log
+line of its own, and the backfiller goes on with the next branch, opened commit or repository, as
+[The Backfill of a Branch](#the-backfill-of-a-branch) and
+[The Backfill of an Opened Commit](#the-backfill-of-an-opened-commit) tell.
 
 ## Old Runs and Deliveries
 
