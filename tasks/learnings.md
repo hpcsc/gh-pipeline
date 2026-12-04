@@ -1750,3 +1750,24 @@
 - Observed: us-022-commit-box
 - Learning: In commit-box, audit and design-check fixes changed lines that tasks 1 to 4 each added in commit_finder.go, commit_input.go and commit_finder_test.go, and a rename of box to form touched all five commits. A script that, for each commit in order, reads its tree into a temporary index (GIT_INDEX_FILE and git read-tree), writes each file as a transform of that commit's own version (git hash-object -w and update-index --cacheinfo), and makes the commit with git commit-tree, the original message and the original author, folded three sets of fixes with no conflict. Check that git diff <new tip> --stat is empty against the working copy, vet and test each new commit in a scratch worktree, then git reset to the new tip.
 - Apply when: Folding audit or design-check fixes, or a rename, into the task commits of a gh-pipeline run when the fixed lines were added by more than one task commit, or when clerk fixup mark is ambiguous or a replay conflicts
+
+## A GET of a page of the board that writes to the store needs a check of Sec-Fetch-Site, because the cookie of the sign-in is SameSite=Lax
+- Type: recurring-finding
+- Recorded: 2026-12-04
+- Observed: us-022-opened-commits
+- Learning: The plan of opened-commits let a find on a GET keep an opened commit, and argued that the stop at one half of the rate limit and the bound of 100 limit what links can cause; audit round 1 (medium runtime, security) reproduced that a page on another site makes the browser of a signed-in viewer (SameSite=Lax, sign_in.go), or any browser in the local mode, keep commits and trim the opened commits of other viewers. The fix keeps only when Sec-Fetch-Site is same-origin or none, or absent, and shows a request from another site the input with a message to select Open; the mark of a branch to backfill on the GET ?branch= of US-018 has the same weakness and stays open.
+- Apply when: Planning or building a page of internal/view that writes to the store or starts a backfill on a GET, such as a find that keeps a commit, a mark of a branch to backfill or a query value that changes state; write the rule for a request from another site as a criterion
+
+## A keep of store.Store that can keep nothing returns whether it kept, and the backfiller signals only then
+- Type: pattern
+- Recorded: 2026-12-04
+- Observed: us-022-opened-commits
+- Learning: In opened-commits the view read Store.Commit before Store.KeepOpenedCommit to skip a held commit, and the backfiller signalled its loop after each keep; audit round 1 raised the copy of the rule (architecture-principles 8), and round 2 raised that no test pinned the conditional signal (medium). Store.KeepOpenedCommit returns kept, as MarkWaitingBranchToBackfill returns marked; a server test holds a backfill that stopped, makes a keep that keeps nothing, and checks that GitHub got one read; clerk mutants makes no mutant that signals always, so run the proposal if kept -> if true.
+- Apply when: Planning or building a keep or a mark of store.Store whose caller signals the loop of the backfiller or sends an update, such as the keep of an opened commit or the mark of a branch or a repository to backfill
+
+## In internal/store, ToBackfill names a row that waits for its backfill, and ErrLeftTheStore names only a repository that left
+- Type: convention
+- Recorded: 2026-12-04
+- Observed: us-022-opened-commits
+- Learning: The plan of opened-commits named the flag HeldCommit.WaitsForBackfill, named the keep that also ends the backfill KeepOpenedCommitRuns, and wrapped ErrLeftTheStore for an opened commit that a trim removed; audit round 1 raised each as a naming finding. The flag is ToBackfill, the word of HeldBranch.ToBackfill and of each ...ToBackfill read; the keep is KeepOpenedCommitBackfill; the opened commit has its own sentinel ErrOpenedCommitLeftTheStore.
+- Apply when: Naming a flag, a read, a keep or a sentinel error of store.Store for a row that waits for a backfill, that ends one, or that leaves the store during one, or writing those words in a design.yaml
