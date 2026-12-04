@@ -84,6 +84,24 @@ func TestDeployment(t *testing.T) {
 		})
 	})
 
+	t.Run("was live", func(t *testing.T) {
+		t.Run("a deployment with the status success or inactive was live, because GitHub writes inactive only on a deployment that succeeded", func(t *testing.T) {
+			for _, status := range []string{"success", "inactive"} {
+				t.Run(status, func(t *testing.T) {
+					require.True(t, pipeline.Deployment{ID: 1801, Environment: "workers", Status: status}.WasLive())
+				})
+			}
+		})
+
+		t.Run("a deployment that failed, that has not ended, that has no status or that has a status the board does not know was never live", func(t *testing.T) {
+			for _, status := range []string{"failure", "error", "in_progress", "queued", "pending", "waiting", "", "archived"} {
+				t.Run(status, func(t *testing.T) {
+					require.False(t, pipeline.Deployment{ID: 1801, Environment: "workers", Status: status}.WasLive())
+				})
+			}
+		})
+	})
+
 	t.Run("commit", func(t *testing.T) {
 		t.Run("the commit of a deployment has its SHA and the subject that the store gave", func(t *testing.T) {
 			deployment := pipeline.Deployment{
@@ -104,10 +122,20 @@ func TestDeployment(t *testing.T) {
 		createdAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 		statusAt := time.Date(2026, 11, 20, 14, 0, 0, 0, time.UTC)
 
-		t.Run("a deployment with the status success was deployed at the time of that status", func(t *testing.T) {
-			deployment := pipeline.Deployment{ID: 1801, Environment: "production", Status: "success", CreatedAt: createdAt, StatusAt: statusAt}
+		t.Run("a deployment with a status other than inactive was deployed at the time of that status, also with a status that the board does not know", func(t *testing.T) {
+			for _, status := range []string{"success", "failure", "error", "in_progress", "queued", "pending", "waiting", "archived"} {
+				t.Run(status, func(t *testing.T) {
+					deployment := pipeline.Deployment{ID: 1801, Environment: "production", Status: status, CreatedAt: createdAt, StatusAt: statusAt}
 
-			require.Equal(t, statusAt, deployment.DeployedAt())
+					require.Equal(t, statusAt, deployment.DeployedAt())
+				})
+			}
+		})
+
+		t.Run("a deployment with no status was deployed at the time when GitHub created it", func(t *testing.T) {
+			deployment := pipeline.Deployment{ID: 1801, Environment: "production", CreatedAt: createdAt}
+
+			require.Equal(t, createdAt, deployment.DeployedAt())
 		})
 
 		t.Run("a deployment with the status inactive was deployed at the time when GitHub created it, because the board keeps only its newest status, which GitHub wrote when another deployment succeeded", func(t *testing.T) {

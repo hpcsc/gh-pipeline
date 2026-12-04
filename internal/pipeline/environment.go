@@ -11,6 +11,8 @@ type Environment struct {
 	MatrixValues string
 	Live         *Deployment
 	Newer        *Deployment
+	LiveBefore   *Deployment
+	Deployments  []Deployment
 }
 
 func Environments(deployments []Deployment) []Environment {
@@ -60,13 +62,17 @@ func environmentsOf(ofOneEnvironment []Deployment) []Environment {
 }
 
 func environmentOf(name string, newestFirst []Deployment, succeededElsewhere bool) Environment {
-	environment := Environment{Name: name, MatrixValues: newestFirst[0].MatrixValues}
+	environment := Environment{Name: name, MatrixValues: newestFirst[0].MatrixValues, Deployments: newestFirst}
 	live := slices.IndexFunc(newestFirst, func(d Deployment) bool {
 		// GitHub marks a successful deployment inactive when another deployment of its environment succeeds
 		return d.succeeded() || succeededElsewhere && d.inactive()
 	})
 	if live >= 0 {
 		environment.Live = &newestFirst[live]
+		older := newestFirst[live+1:]
+		if before := slices.IndexFunc(older, Deployment.WasLive); before >= 0 {
+			environment.LiveBefore = &older[before]
+		}
 	}
 	if _, hasState := newestFirst[0].State(); hasState && live != 0 {
 		environment.Newer = &newestFirst[0]

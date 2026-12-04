@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Give each row its deployments and the deployment that was live before its live one",
       "language": "Go",
       "testable": true,

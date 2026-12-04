@@ -118,22 +118,22 @@ on a deployment that succeeded. The deployment that was live before is the newes
 live one whose result is success. A deployment with no status was deployed at the time when GitHub created it.
 
 **Acceptance Criteria:**
-- [ ] Each row gives the deployments of the row whose deploy job the board read, newest first by ID, also when the
+- [x] Each row gives the deployments of the row whose deploy job the board read, newest first by ID, also when the
   creation times give another order. A deployment of another row, of another environment, or whose deploy job is to
   read is not among them.
-- [ ] The deployment that was live before is the newest deployment of the row older than the live deployment with the
+- [x] The deployment that was live before is the newest deployment of the row older than the live deployment with the
   status `success` or `inactive`. A failed, an in-progress or a no-status deployment between the two does not count.
-- [ ] In a production environment, where older deployments keep the status `success`, the deployment that was live
+- [x] In a production environment, where older deployments keep the status `success`, the deployment that was live
   before is the newest older one with `success`. In a row of matrix values whose older deployments are `inactive`
   because another row succeeded, it is the newest older `inactive` one of its own row.
-- [ ] A row with no live deployment, or with no older deployment of result success, has no deployment that was live
+- [x] A row with no live deployment, or with no older deployment of result success, has no deployment that was live
   before.
-- [ ] The result of a deployment: success for `success` and `inactive`; failure for `failure` and `error`; in progress
+- [x] The result of a deployment: success for `success` and `inactive`; failure for `failure` and `error`; in progress
   for `in_progress`; queued for `queued`, `pending` and `waiting`; none for no status and for a status that the board
   does not know.
-- [ ] A deployment with no status was deployed at the time when GitHub created it. The time of the other statuses does
+- [x] A deployment with no status was deployed at the time when GitHub created it. The time of the other statuses does
   not change.
-- [ ] The live deployment and the newer deployment of each row do not change. The existing scenarios of the
+- [x] The live deployment and the newer deployment of each row do not change. The existing scenarios of the
   environments assert whole rows, so each gains the deployments of its row.
 
 **Affected Files/Modules:**

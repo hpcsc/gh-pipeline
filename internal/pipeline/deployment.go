@@ -51,10 +51,14 @@ func (d Deployment) Commit() Commit {
 }
 
 func (d Deployment) DeployedAt() time.Time {
-	if d.inactive() {
+	if d.inactive() || d.Status == "" {
 		return d.CreatedAt
 	}
 	return d.StatusAt
+}
+
+func (d Deployment) WasLive() bool {
+	return d.succeeded() || d.inactive()
 }
 
 func (d Deployment) CommitsBehindBranch() (CommitsBehind, bool) {
