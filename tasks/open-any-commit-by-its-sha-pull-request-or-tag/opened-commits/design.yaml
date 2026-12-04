@@ -80,7 +80,7 @@ types:
     methods: [handleViews]
 functions: []
 words:
-  - concept: a commit that the store holds because a viewer opened it with the box
+  - concept: a commit that the store holds because a viewer opened it with the form
     word: opened commit
     not: [found commit, looked-up commit, visited commit, open commit]
   - concept: the read of the runs of an opened commit in the loop of the backfiller

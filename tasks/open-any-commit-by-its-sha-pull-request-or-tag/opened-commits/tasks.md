@@ -49,7 +49,7 @@ Story acceptance criteria that this change covers:
 
 ## Codebase Context
 
-- When this change starts, the box of the page of a repository finds a commit through `view.Config.FindCommit`, which
+- When this change starts, the form of the page of a repository finds a commit through `view.Config.FindCommit`, which
   `internal/server/commit_finder.go` gives, and `commitsView.show` answers 303 to the page of the commit that the find
   gives (`internal/view/commits_view.go`). The page of a commit that the store does not hold answers 404 with "The board
   holds no commit with this SHA in this repository." (`internal/view/commits_view.go:195-199`).
@@ -80,7 +80,7 @@ Story acceptance criteria that this change covers:
   commits of this branch from GitHub, and shows them when the read ends." (`commits.html:37`).
 - The tests of the backfill of a branch run a board with a GitHub App and of the local mode on a fake GitHub
   (`internal/server/backfiller_test.go:2582-3166`, helpers at `:3168-3200`), in `testing/synctest`.
-- Words: an opened commit is a commit that the store holds because a viewer opened it with the box. It is not an open
+- Words: an opened commit is a commit that the store holds because a viewer opened it with the form. It is not an open
   pull request. The backfill of an opened commit reads its runs; an opened commit waits for its backfill until then.
 
 ## Tasks
@@ -93,26 +93,26 @@ and keeps the runs that the backfill of an opened commit read together with the 
 100 opened commits for each repository, and no removal of commits takes an opened commit out.
 
 **Acceptance Criteria:**
-- [ ] The tables are at version 15. A store of version 14 or older opens with no commit, run, job, opened commit or
+- [x] The tables are at version 15. A store of version 14 or older opens with no commit, run, job, opened commit or
   backfill, its installations, repositories and deliveries as they were, and every repository to backfill. A server of
   version 15 refuses a store of a newer version.
-- [ ] `KeepOpenedCommit` of a commit that the store does not hold keeps it off the default branch with its subject,
+- [x] `KeepOpenedCommit` of a commit that the store does not hold keeps it off the default branch with its subject,
   author, time and parents, and `Store.Commit` then gives it with `WaitsForBackfill`.
-- [ ] `KeepOpenedCommit` of a commit that the store holds keeps its flags, its runs and its jobs. A keep of a commit
+- [x] `KeepOpenedCommit` of a commit that the store holds keeps its flags, its runs and its jobs. A keep of a commit
   that is an opened commit already changes nothing: its time of open and its backfill stay.
-- [ ] `OpenedCommitsToBackfill` lists each opened commit that waits for its backfill, of every repository, the commit
+- [x] `OpenedCommitsToBackfill` lists each opened commit that waits for its backfill, of every repository, the commit
   opened first first, each with its repository.
-- [ ] `KeepOpenedCommitRuns` keeps the runs with their jobs and the workflow files, each run at its newer state as
+- [x] `KeepOpenedCommitRuns` keeps the runs with their jobs and the workflow files, each run at its newer state as
   `KeepRun` keeps it, and the end of the backfill, in one write. After it, `Store.Commit` gives the commit with no
   `WaitsForBackfill`, and `OpenedCommitsToBackfill` leaves it out.
-- [ ] `KeepOpenedCommitRuns` for an opened commit that the store no longer holds keeps nothing, and gives an error that
+- [x] `KeepOpenedCommitRuns` for an opened commit that the store no longer holds keeps nothing, and gives an error that
   wraps `ErrLeftTheStore`.
-- [ ] A keep of a 101st opened commit of a repository removes the opened commit that a viewer opened first, and its
+- [x] A keep of a 101st opened commit of a repository removes the opened commit that a viewer opened first, and its
   commit, runs and jobs when no push, branch, pull request or deployment holds the commit. The opened commits of another
   repository stay.
-- [ ] The removal of the old head commit of a pull request, the removal of the unneeded commits and the removal of the
+- [x] The removal of the old head commit of a pull request, the removal of the unneeded commits and the removal of the
   commits of trimmed deployments leave an opened commit with its runs.
-- [ ] A repository that leaves the store takes its opened commits.
+- [x] A repository that leaves the store takes its opened commits.
 
 **Affected Files/Modules:**
 - `internal/store/store.go` — the table, the version, the three new methods, the flag in `Commit`, the trim, and the
@@ -178,7 +178,7 @@ note in its header in place of its runs.
 - `internal/view/view.go` — the field of `Config` that keeps an opened commit
 - `internal/view/commits_view.go` — the keep after a find, the flag of the selected commit
 - `internal/view/templates/commits.html` — the note in the header
-- `internal/view/commits_view_test.go` — tests in the group `commit box` and the group `selected commit`
+- `internal/view/commits_view_test.go` — tests in the group `commit form` and the group `selected commit`
 - `internal/server/backfiller.go` — the keep of an opened commit, which signals the loop
 - `internal/server/backfiller_test.go` — a group `backfill of an opened commit`
 - `internal/server/server.go` — `handleViews` gives the keep of the backfiller to `view.Config`
@@ -262,7 +262,7 @@ page shows until its backfill ends, what the backfill reads and costs, how the s
 version 15 of the tables.
 
 **Acceptance Criteria:**
-- [ ] The sentence of the box in "The Page of a Repository" of `docs/server.md` that says that a commit that the store
+- [ ] The sentence of the form in "The Page of a Repository" of `docs/server.md` that says that a commit that the store
   does not hold opens a page that says that the board holds no commit with this SHA tells the opened commit instead.
 - [ ] "The Page of a Commit" names an opened commit among the commits whose page opens, and "The Header" tells the note.
 - [ ] "The Store" tells the table of the opened commits, the bound of 100 for each repository, version 15 in the
@@ -308,7 +308,7 @@ version 15 of the tables.
   come last.
 - Covered: a commit that the store does not hold opens (task 2), the board reads its runs from GitHub (task 3), and the
   page shows a note until the read ends (tasks 2, 3). The commit itself comes from the read of the find.
-- This change stands alone under five tasks: with the box that finds a commit it holds 9 tasks and 20 weighted files,
+- This change stands alone under five tasks: with the form that finds a commit it holds 9 tasks and 20 weighted files,
   above the band, and it is a table at a new version with a trim and a read in the background, which a reviewer judges
   apart from a page that waits on GitHub.
 - Task 1 is high blast radius: the version step and the removals of commits. Task 1 is medium certainty: the trim that

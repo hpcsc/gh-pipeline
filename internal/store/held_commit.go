@@ -6,4 +6,5 @@ type HeldCommit struct {
 	pipeline.Commit
 	OnDefaultBranch    bool
 	OnBackfilledBranch bool
+	ToBackfill         bool
 }

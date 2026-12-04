@@ -6,7 +6,7 @@
   "tasks": [
     {
       "n": 1,
-      "done": false,
+      "done": true,
       "title": "Keep the commits that viewers open in the store, at most 100 for each repository",
       "language": "Go",
       "testable": true,
@@ -55,7 +55,9 @@
         "internal/view/commits_view_test.go:1114-1413",
         "internal/server/backfiller_test.go:2582-3166"
       ],
-      "depends_on": [1],
+      "depends_on": [
+        1
+      ],
       "affected_files": [
         "internal/view/view.go",
         "internal/view/commits_view.go",
@@ -81,7 +83,9 @@
         "internal/server/backfiller_test.go:2582-3166",
         "internal/server/backfiller_test.go:3168-3200"
       ],
-      "depends_on": [2],
+      "depends_on": [
+        2
+      ],
       "affected_files": [
         "internal/server/backfiller.go",
         "internal/server/backfiller_test.go"
@@ -102,7 +106,9 @@
         "docs/server.md:1097-1195",
         "docs/design.md:553-594"
       ],
-      "depends_on": [3],
+      "depends_on": [
+        3
+      ],
       "affected_files": [
         "docs/server.md",
         "docs/design.md"

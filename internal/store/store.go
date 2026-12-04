@@ -23,7 +23,7 @@ const timeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 const repositoriesByName = `SELECT id, installation_id, owner, name FROM repositories ORDER BY owner, name`
 
-const version = 14
+const version = 15
 
 const maxJobsWithAnnotations = 20
 
@@ -32,6 +32,11 @@ const branchKeepsPushes = `default_branch = 0 AND backfill_finished_at IS NOT NU
 const maxRunsThatCanHoldConcurrencyGroups = 100
 
 const maxRunsCreatedInSpan = 100
+
+const maxOpenedCommits = 100
+
+const trimmedOpenedCommits = `SELECT sha FROM opened_commits WHERE repository_id = ?1
+	AND sha NOT IN (SELECT sha FROM opened_commits WHERE repository_id = ?1 ORDER BY opened_at DESC, rowid DESC LIMIT ?2)`
 
 const runsByStatus = `CREATE INDEX IF NOT EXISTS runs_by_status ON runs (repository_id, status)`
 
@@ -56,6 +61,8 @@ var ErrHoldsInstallation = errors.New("the store holds an installation of a GitH
 
 var ErrLeftTheStore = errors.New("the repository left the store during the backfill")
 
+var ErrOpenedCommitLeftTheStore = errors.New("the opened commit left the store during its backfill")
+
 const waitingJob = `EXISTS (SELECT 1 FROM jobs WHERE run_id = runs.id AND run_attempt = runs.attempt AND status = 'waiting')`
 
 const pendingApproval = `EXISTS (SELECT 1 FROM approvals WHERE run_id = runs.id AND run_attempt = runs.attempt AND pending = 1)`
@@ -69,7 +76,7 @@ const annotationsOfJobHeld = `EXISTS (SELECT 1 FROM job_annotations WHERE job_id
 const jobsWithAnnotationsOfAttempt = `(SELECT count(*) FROM job_annotations JOIN jobs AS annotated ON annotated.id = job_annotations.job_id
 	WHERE annotated.run_id = jobs.run_id AND annotated.run_attempt = jobs.run_attempt)`
 
-var backfillTables = []string{"branch_commits", "branches", "newest_commits_behind", "deployments", "workflow_files", "pull_requests", "approvals", "job_annotations", "jobs", "runs", "commits", "backfills"}
+var backfillTables = []string{"opened_commits", "branch_commits", "branches", "newest_commits_behind", "deployments", "workflow_files", "pull_requests", "approvals", "job_annotations", "jobs", "runs", "commits", "backfills"}
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS installations (
@@ -233,6 +240,14 @@ var schema = []string{
 		FOREIGN KEY (repository_id, sha) REFERENCES commits (repository_id, sha) ON DELETE CASCADE
 	)`,
 	`CREATE INDEX IF NOT EXISTS branch_commits_of_commit ON branch_commits (repository_id, sha)`,
+	`CREATE TABLE IF NOT EXISTS opened_commits (
+		repository_id INTEGER NOT NULL,
+		sha TEXT NOT NULL,
+		opened_at TEXT NOT NULL,
+		backfill_finished_at TEXT,
+		PRIMARY KEY (repository_id, sha),
+		FOREIGN KEY (repository_id, sha) REFERENCES commits (repository_id, sha) ON DELETE CASCADE
+	)`,
 }
 
 type Store struct {
@@ -1005,10 +1020,11 @@ func (s *Store) Commit(ctx context.Context, repositoryID int64, sha string) (Hel
 	err := s.db.QueryRowContext(ctx,
 		`SELECT sha, subject, author, committed_at, parents, on_default_branch,
 				EXISTS (SELECT 1 FROM branch_commits JOIN branches ON branches.repository_id = branch_commits.repository_id AND branches.name = branch_commits.branch
-					WHERE branch_commits.repository_id = commits.repository_id AND branch_commits.sha = commits.sha AND branches.backfill_finished_at IS NOT NULL)
+					WHERE branch_commits.repository_id = commits.repository_id AND branch_commits.sha = commits.sha AND branches.backfill_finished_at IS NOT NULL),
+				EXISTS (SELECT 1 FROM opened_commits WHERE opened_commits.repository_id = commits.repository_id AND opened_commits.sha = commits.sha AND opened_commits.backfill_finished_at IS NULL)
 			FROM commits WHERE repository_id = ? AND sha = ?`,
 		repositoryID, sha,
-	).Scan(&held.SHA, &held.Subject, &held.Author, &committedAt, &parents, &held.OnDefaultBranch, &held.OnBackfilledBranch)
+	).Scan(&held.SHA, &held.Subject, &held.Author, &committedAt, &parents, &held.OnDefaultBranch, &held.OnBackfilledBranch, &held.ToBackfill)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HeldCommit{}, false, nil
 	}
@@ -1987,6 +2003,94 @@ func (s *Store) MarkBranchBackfilled(ctx context.Context, repositoryID int64, br
 	return nil
 }
 
+func (s *Store) KeepOpenedCommit(ctx context.Context, repositoryID int64, commit pipeline.Commit) (kept bool, err error) {
+	err = s.writeLocked(ctx, func(conn *sql.Conn) error {
+		inserted, err := conn.ExecContext(ctx,
+			`INSERT INTO commits (repository_id, sha, subject, author, committed_at, parents, on_default_branch) SELECT id, ?2, ?3, ?4, ?5, ?6, 0 FROM repositories WHERE id = ?1
+				ON CONFLICT (repository_id, sha) DO NOTHING`,
+			s.commitArgs(repositoryID, commit)...,
+		)
+		if err != nil {
+			return err
+		}
+		if count, _ := inserted.RowsAffected(); count == 0 {
+			return nil
+		}
+		_, err = conn.ExecContext(ctx, `INSERT INTO opened_commits (repository_id, sha, opened_at) VALUES (?, ?, ?)`, repositoryID, commit.SHA, s.timeText(time.Now()))
+		if err != nil {
+			return err
+		}
+		for _, statement := range []statement{s.unneededCommitsOfTrimmedOpenedCommitsStatement(repositoryID), s.trimOpenedCommitsStatement(repositoryID)} {
+			if _, err := conn.ExecContext(ctx, statement.sql, statement.args...); err != nil {
+				return err
+			}
+		}
+		kept = true
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("the server cannot keep the opened commit %s of the repository %d: %w", commit.SHA, repositoryID, err)
+	}
+	return kept, nil
+}
+
+func (s *Store) OpenedCommitsToBackfill(ctx context.Context) ([]OpenedCommitToBackfill, error) {
+	commits, err := s.openedCommitsToBackfill(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the opened commits to backfill: %w", err)
+	}
+	return commits, nil
+}
+
+func (s *Store) openedCommitsToBackfill(ctx context.Context) ([]OpenedCommitToBackfill, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT opened_commits.sha, repositories.id, repositories.installation_id, repositories.owner, repositories.name FROM opened_commits
+			JOIN repositories ON repositories.id = opened_commits.repository_id
+			WHERE opened_commits.backfill_finished_at IS NULL ORDER BY opened_commits.opened_at, opened_commits.rowid`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var commits []OpenedCommitToBackfill
+	for rows.Next() {
+		var commit OpenedCommitToBackfill
+		repository := &commit.Repository
+		if err := rows.Scan(&commit.SHA, &repository.ID, &repository.InstallationID, &repository.Owner, &repository.Name); err != nil {
+			return nil, err
+		}
+		commits = append(commits, commit)
+	}
+	return commits, rows.Err()
+}
+
+func (s *Store) KeepOpenedCommitBackfill(ctx context.Context, repositoryID int64, sha string, runs []pipeline.Run, files github.WorkflowFiles) error {
+	var left error
+	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
+		var held bool
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM opened_commits WHERE repository_id = ? AND sha = ?)`, repositoryID, sha).Scan(&held); err != nil {
+			return err
+		}
+		if !held {
+			left = fmt.Errorf("the store holds no opened commit %s of the repository %d: %w", sha, repositoryID, ErrOpenedCommitLeftTheStore)
+			return nil
+		}
+		if err := s.keepRuns(ctx, conn, repositoryID, sha, runs, files); err != nil {
+			return err
+		}
+		_, err := conn.ExecContext(ctx, `UPDATE opened_commits SET backfill_finished_at = ? WHERE repository_id = ? AND sha = ?`, s.timeText(time.Now()), repositoryID, sha)
+		return err
+	})
+	if left != nil {
+		return left
+	}
+	if err != nil {
+		return fmt.Errorf("the server cannot keep the runs of the opened commit %s of the repository %d: %w", sha, repositoryID, err)
+	}
+	return nil
+}
+
 func (s *Store) DeletePullRequest(ctx context.Context, repositoryID int64, number int) error {
 	err := s.write(ctx, []statement{
 		s.oldHeadCommitStatement(repositoryID, number, ""),
@@ -2291,7 +2395,8 @@ func (s *Store) oldHeadCommitStatement(repositoryID int64, number int, newHeadSH
 			AND sha = (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number = ?2)
 			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1 AND number != ?2)
 			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)
-			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)`,
+			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM opened_commits WHERE repository_id = ?1)`,
 		args: []any{repositoryID, number, newHeadSHA},
 	}
 }
@@ -2301,7 +2406,8 @@ func (s *Store) unneededCommitsStatement(repositoryID int64) statement {
 		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0
 			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1)
 			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)
-			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)`,
+			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM opened_commits WHERE repository_id = ?1)`,
 		args: []any{repositoryID},
 	}
 }
@@ -2312,8 +2418,27 @@ func (s *Store) unneededCommitsOfTrimmedDeploymentsStatement(repositoryID int64,
 			AND sha IN (SELECT sha FROM deployments WHERE repository_id = ?1 AND id IN (` + trimmedDeployments + `))
 			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1)
 			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1 AND id NOT IN (` + trimmedDeployments + `))
-			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)`,
+			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM opened_commits WHERE repository_id = ?1)`,
 		args: []any{repositoryID, environment},
+	}
+}
+
+func (s *Store) unneededCommitsOfTrimmedOpenedCommitsStatement(repositoryID int64) statement {
+	return statement{
+		sql: `DELETE FROM commits WHERE repository_id = ?1 AND on_default_branch = 0
+			AND sha IN (` + trimmedOpenedCommits + `)
+			AND sha NOT IN (SELECT head_sha FROM pull_requests WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM deployments WHERE repository_id = ?1)
+			AND sha NOT IN (SELECT sha FROM branch_commits WHERE repository_id = ?1)`,
+		args: []any{repositoryID, maxOpenedCommits},
+	}
+}
+
+func (s *Store) trimOpenedCommitsStatement(repositoryID int64) statement {
+	return statement{
+		sql:  `DELETE FROM opened_commits WHERE repository_id = ?1 AND sha IN (` + trimmedOpenedCommits + `)`,
+		args: []any{repositoryID, maxOpenedCommits},
 	}
 }
 
