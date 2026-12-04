@@ -29,25 +29,25 @@ func TestCommitFinder(t *testing.T) {
 		token     string
 		linksFrom string
 		gitHub    func() *fakeGitHub
-		board     func(t *testing.T, dataFolder string, gitHub http.RoundTripper) comparedBoard
+		board     func(t *testing.T, dataFolder string, gitHub http.RoundTripper) boardOfMode
 	}{
 		{
 			name:      "with a GitHub App",
 			token:     tokenOfOctoOrg,
 			linksFrom: "https://board.example.com",
 			gitHub:    gitHubOfPayments,
-			board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper) comparedBoard {
+			board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper) boardOfMode {
 				board := backfillingBoard(t, dataFolder, &http.Client{Transport: gitHub}, io.Discard, 90)
 				holdCommit(t, dataFolder)
-				return comparedBoard{board: board, viewer: signIn(t, board, "a1b2c3")}
+				return boardOfMode{board: board, viewer: signIn(t, board, "a1b2c3")}
 			},
 		},
 		{
 			name:   "in the local mode",
 			token:  tokenOfTheSession,
 			gitHub: gitHubOfLocalPayments,
-			board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper) comparedBoard {
-				return comparedBoard{board: localBoardOfLogin(t, dataFolder, gitHub, &ghLogin{token: tokenOfTheSession}, io.Discard)}
+			board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper) boardOfMode {
+				return boardOfMode{board: localBoardOfLogin(t, dataFolder, gitHub, &ghLogin{token: tokenOfTheSession}, io.Discard)}
 			},
 		},
 	}

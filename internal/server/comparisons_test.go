@@ -67,24 +67,24 @@ func TestComparisons(t *testing.T) {
 		name   string
 		token  string
 		gitHub func() *fakeGitHub
-		board  func(t *testing.T, dataFolder string, gitHub http.RoundTripper) comparedBoard
+		board  func(t *testing.T, dataFolder string, gitHub http.RoundTripper) boardOfMode
 	}{
 		{
 			name:   "with a GitHub App",
 			token:  tokenOfOctoOrg,
 			gitHub: gitHubOfPayments,
-			board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper) comparedBoard {
+			board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper) boardOfMode {
 				board := backfillingBoard(t, dataFolder, &http.Client{Transport: gitHub}, io.Discard, 90)
 				holdCommit(t, dataFolder)
-				return comparedBoard{board: board, viewer: signIn(t, board, "a1b2c3")}
+				return boardOfMode{board: board, viewer: signIn(t, board, "a1b2c3")}
 			},
 		},
 		{
 			name:   "in the local mode",
 			token:  tokenOfTheSession,
 			gitHub: gitHubOfLocalPayments,
-			board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper) comparedBoard {
-				return comparedBoard{board: localBoardOfLogin(t, dataFolder, gitHub, &ghLogin{token: tokenOfTheSession}, io.Discard)}
+			board: func(t *testing.T, dataFolder string, gitHub http.RoundTripper) boardOfMode {
+				return boardOfMode{board: localBoardOfLogin(t, dataFolder, gitHub, &ghLogin{token: tokenOfTheSession}, io.Discard)}
 			},
 		},
 	}
@@ -595,12 +595,12 @@ func (g gitHubThatHoldsCompares) RoundTrip(r *http.Request) (*http.Response, err
 	return g.gitHub.RoundTrip(r)
 }
 
-type comparedBoard struct {
+type boardOfMode struct {
 	board  *server.Server
 	viewer *http.Cookie
 }
 
-func (b comparedBoard) get(path string) *httptest.ResponseRecorder {
+func (b boardOfMode) get(path string) *httptest.ResponseRecorder {
 	if b.viewer == nil {
 		return get(b.board, atLoopback+path)
 	}
