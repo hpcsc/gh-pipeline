@@ -1,0 +1,112 @@
+{
+  "story": "A commit that the store does not hold opens with the runs that the board reads from GitHub",
+  "story_id": "gh-pipeline/US-022",
+  "tasks_file": "tasks/open-any-commit-by-its-sha-pull-request-or-tag/opened-commits/tasks.md",
+  "design_file": "tasks/open-any-commit-by-its-sha-pull-request-or-tag/opened-commits/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Keep the commits that viewers open in the store, at most 100 for each repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "high",
+      "patterns_to_follow": [
+        "internal/store/store.go:226-235",
+        "internal/store/store.go:503-529",
+        "internal/store/store.go:1002-1022",
+        "internal/store/store.go:1844-1873",
+        "internal/store/store.go:1921-1956",
+        "internal/store/store.go:2256-2286",
+        "internal/store/store.go:2307-2333",
+        "internal/store/branch_to_backfill.go:1-8",
+        "internal/store/store_test.go:519-557",
+        "internal/store/store_test.go:608-624",
+        "internal/store/store_test.go:6856-6972",
+        "internal/store/store_test.go:7458-7510",
+        "internal/store/store_test.go:7703-7829",
+        "internal/store/store_test.go:4987-5116"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/store/store.go",
+        "internal/store/store_test.go",
+        "internal/store/held_commit.go",
+        "internal/store/opened_commit_to_backfill.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Keep a found commit that the store does not hold, and show a note on its page until its runs come",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/view/view.go:24-39",
+        "internal/view/commits_view.go:137-143",
+        "internal/server/backfiller.go:70-76",
+        "internal/server/server.go:329-346",
+        "internal/view/templates/commits.html:37",
+        "internal/view/templates/commits.html:51-61",
+        "internal/view/commits_view_test.go:1114-1413",
+        "internal/server/backfiller_test.go:2582-3166"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/view/view.go",
+        "internal/view/commits_view.go",
+        "internal/view/templates/commits.html",
+        "internal/view/commits_view_test.go",
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Read the runs of each opened commit that waits for its backfill, and show them with no reload",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:2",
+        "internal/server/backfiller.go:98-133",
+        "internal/server/backfiller.go:135-202",
+        "internal/server/backfiller_test.go:2582-3166",
+        "internal/server/backfiller_test.go:3168-3200"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/backfiller.go",
+        "internal/server/backfiller_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the board keeps and reads an opened commit",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:3178-3263",
+        "docs/server.md:503-680",
+        "docs/server.md:1306-1391",
+        "docs/server.md:1097-1195",
+        "docs/design.md:553-594"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ]
+}

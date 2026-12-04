@@ -1,0 +1,112 @@
+design: planned
+# Time: no type of this design waits on a timer. The call timeout of a find is the timeout of the HTTP client of its
+# clients (gitHubCallTimeout) and a context deadline, as for a comparison. pageReadStop reads time.Now for the refusal at
+# one half, as comparisons.startCompare does. The tests of internal/server run the board in testing/synctest on an
+# in-memory listener, so a read that the fake GitHub holds past the timeout ends on the fake clock with no real wait, and
+# time.Now is the fake clock; no type of this design takes a clock.
+types:
+  - name: Config
+    package: internal/view
+    change: changed
+    does: what the pages of the board get from the server
+    owns:
+      - FindCommit gives the commit that the input of the box names in one repository, or an error that names the input and the cause
+    fields: [FindCommit]
+    methods: []
+  - name: commitBox
+    package: internal/view
+    change: new
+    does: the box of the page of a repository that opens a commit by an input, as the template shows it
+    owns:
+      - Address is the path of the shown page, so a find that fails shows the same page
+      - Branch is the shown branch when it is not the default branch, which the form sends again as the query value branch
+      - Input is the text of the box after a find that failed, and is empty otherwise
+      - Message names the input and the cause of a find that failed, and is empty when the address asks for no find
+      - StartsAgainAt is the time when the stop at one half of the rate limit lets a find read again, and is nil for any other failure
+    fields: [Address, Branch, Input, Message, StartsAgainAt]
+    methods: []
+  - name: commitsView
+    package: internal/view
+    change: changed
+    does: serves the page of a repository and the page of a commit
+    owns:
+      - an address with the query value commit calls Config.FindCommit after the check of the viewer and of the shown branch, and before the other reads of the page
+      - a find that gives a commit answers 303 to the page of that commit, with the query value branch of the address
+      - a find that fails shows the page that the address names, with the box and its message, and answers 200
+      - the box stands outside the parts that an update swaps, and the address that the updates fetch holds no commit value
+    fields: []
+    methods: [show]
+  - name: commitInput
+    package: internal/server
+    change: new
+    does: the text of the box with the spaces at its ends taken out, and the kind of commit that it names
+    owns:
+      - text that starts with # names a pull request, and needs a whole number of 1 or more after the #
+      - 40 hexadecimal characters in any case are a full SHA, and 4 to 39 are a short SHA
+      - any other text is a ref, as the argument of gh pipeline, which GitHub finds as a SHA, a tag or a branch
+      - an empty text and a text of more than 255 characters name no commit
+    fields: []
+    methods: [pullRequestNumber, fullSHA, isShortSHA]
+  - name: commitFinder
+    package: internal/server
+    change: new
+    does: finds the commit that the input of the box names in one repository, with the reads and the rule of gh pipeline
+    owns:
+      - the full SHA of a commit that the store holds gives that commit with no read of GitHub
+      - a pull request number gives the commit of pipeline.SelectedPullRequest.PipelineSHA from github.Client.SelectedPullRequest, and reads that commit with github.Client.Commit only when the store does not hold it
+      - any other input is one read of github.Client.Commit
+      - a short SHA that GitHub does not find gives an error that asks for more characters, because GitHub gives one answer for no commit and for more than one
+      - all reads of one find share the call timeout of the board, through clients that record no read in github.Reads
+      - before its first read, it reads the rate limit, and each of its calls goes through the stop of the reads of pages
+      - it is safe for pages that call it at the same time, and holds no lock across a call to GitHub
+    fields: [clients, store, stop, mu]
+    methods: [find]
+  - name: pageReadStop
+    package: internal/server
+    change: new
+    does: stops the reads of GitHub that pages start at one half of the rate limit of each installation
+    owns:
+      - it counts each call that a page sent and GitHub has not answered as a used call of the installation of that call
+      - one stop serves the finds and the comparisons of one board, so their calls count together
+      - it is safe for pages that call it at the same time
+    fields: [mu, unansweredCalls]
+    methods: [start, end]
+  - name: comparisons
+    package: internal/server
+    change: changed
+    does: reads from GitHub the commits that one live commit lacks of another, for the environments page, once for each pair
+    owns:
+      - its stop at one half of the rate limit is the pageReadStop that it shares with the commit finder
+    fields: [stop]
+    methods: []
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board
+    owns:
+      - each mode makes one pageReadStop for the comparisons and the commit finder, and gives the finder to view.Config
+    fields: []
+    methods: [handleViews]
+functions:
+  - newCommitBox(address, branch, input string, failure error) commitBox
+  - commitInputOf(text string) commitInput
+  - newCommitFinder(clients repositoryClients, store *store.Store, stop *pageReadStop) *commitFinder
+  - newPageReadStop() *pageReadStop
+  - newComparisons(clients repositoryClients, stop *pageReadStop) *comparisons
+words:
+  - concept: the form of the page of a repository that opens a commit
+    word: box
+    not: [search, lookup, field, jump box]
+  - concept: the text that a viewer gives the box
+    word: input
+    not: [query, term, ref]
+  - concept: the reads that give the commit of an input
+    word: find
+    not: [resolve, look up, search]
+  - concept: show the page of a commit
+    word: open
+    not: [go to, jump to, navigate]
+  - concept: the refusal of reads at one half of the rate limit
+    word: stop
+    not: [throttle, guard, budget, limit]
+dependencies: []

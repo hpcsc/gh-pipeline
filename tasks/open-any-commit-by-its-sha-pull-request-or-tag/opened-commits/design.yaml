@@ -1,0 +1,92 @@
+design: planned
+# Time: no type of this design adds a wait. The backfill of an opened commit runs in the schedule.Loop of the backfiller
+# (time.Hour and a signal), and reads time.Now for the oldest run to keep, as the backfill of a branch does; the tests of
+# internal/server run the board in testing/synctest, so that time is the fake clock. The store reads time.Now for the
+# time of an open and of the end of a backfill, as MarkBranchToBackfill and MarkBranchBackfilled do. Keeps in one instant
+# have one time, so a store test of the order of the opened commits, or of the trim at 100, runs in testing/synctest and
+# moves the fake clock between two keeps with time.Sleep. No type of this design takes a clock.
+types:
+  - name: HeldCommit
+    package: internal/store
+    change: changed
+    does: a commit that the store holds for a repository, with the flags of why it holds it
+    owns:
+      - WaitsForBackfill is true for an opened commit whose backfill has not kept its runs yet
+    fields: [WaitsForBackfill]
+    methods: []
+  - name: OpenedCommitToBackfill
+    package: internal/store
+    change: new
+    does: an opened commit that waits for its backfill, with its repository
+    owns:
+      - Repository is the repository of the commit as the store holds it, with its installation
+    fields: [Repository, SHA]
+    methods: []
+  - name: Store
+    package: internal/store
+    change: changed
+    does: the SQLite store of the board
+    owns:
+      - the table opened_commits at version 15 holds each opened commit of a repository with the time of its open and the time of the end of its backfill, and the version step drops it with the other tables of the backfill
+      - KeepOpenedCommit keeps a commit off the default branch, or leaves a held commit as it is, and makes it an opened commit that waits for its backfill; a commit that is an opened commit already stays as it is
+      - KeepOpenedCommit keeps at most 100 opened commits for each repository, and removes the one opened first with its commit, runs and jobs when no push, branch, pull request or deployment holds the commit
+      - KeepOpenedCommitRuns keeps the runs, each at its newer state, the workflow files and the end of the backfill in one write, and refuses with ErrLeftTheStore when the store no longer holds the opened commit
+      - the three removals of commits leave an opened commit
+    fields: []
+    methods: [KeepOpenedCommit, OpenedCommitsToBackfill, KeepOpenedCommitRuns, Commit]
+  - name: Config
+    package: internal/view
+    change: changed
+    does: what the pages of the board get from the server
+    owns:
+      - KeepOpenedCommit keeps the commit that a find gave as an opened commit, and starts its backfill
+    fields: [KeepOpenedCommit]
+    methods: []
+  - name: commitsView
+    package: internal/view
+    change: changed
+    does: serves the page of a repository and the page of a commit
+    owns:
+      - a find that gives a commit that the store does not hold calls Config.KeepOpenedCommit before the answer 303
+      - the selected commit says whether it waits for its backfill, from store.HeldCommit
+    fields: []
+    methods: [show]
+  - name: selectedCommit
+    package: internal/view
+    change: changed
+    does: the selected commit of a page, as the template shows it
+    owns:
+      - WaitsForBackfill makes the header show the note of the backfill in place of the stats and of the text of a commit with no run, and the graph, the timeline and the details show no run while it is true
+    fields: [WaitsForBackfill]
+    methods: []
+  - name: backfiller
+    package: internal/server
+    change: changed
+    does: reads from GitHub what the store lacks, in its own loop, for each repository, each marked branch and each opened commit
+    owns:
+      - keepOpenedCommit keeps the commit in the store and signals the loop
+      - the loop backfills the opened commits that wait before each repository and at the end of a pass, each once in a pass, as it backfills the branches
+      - the backfill of an opened commit reads the rate limit and stops at one half, reads the runs created in the days to keep runs and the workflow files of their paths, keeps them, logs, and sends an update to the pages of the repository
+      - a backfill that stops leaves the commit waiting, and the loop tries again within an hour
+    fields: []
+    methods: [keepOpenedCommit, backfillOpenedCommits, backfillOpenedCommit]
+  - name: Server
+    package: internal/server
+    change: changed
+    does: the board
+    owns:
+      - handleViews gives backfiller.keepOpenedCommit to view.Config in both modes
+    fields: []
+    methods: [handleViews]
+functions: []
+words:
+  - concept: a commit that the store holds because a viewer opened it with the box
+    word: opened commit
+    not: [found commit, looked-up commit, visited commit, open commit]
+  - concept: the read of the runs of an opened commit in the loop of the backfiller
+    word: backfill of an opened commit
+    not: [sync, fetch, refresh, load]
+  - concept: the state of an opened commit before its backfill kept its runs
+    word: waits for its backfill
+    not: [pending, loading, in progress]
+dependencies: []

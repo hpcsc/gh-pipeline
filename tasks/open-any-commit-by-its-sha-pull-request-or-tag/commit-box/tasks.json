@@ -1,0 +1,133 @@
+{
+  "story": "A box on the page of a repository opens the commit that an input names",
+  "story_id": "gh-pipeline/US-022",
+  "tasks_file": "tasks/open-any-commit-by-its-sha-pull-request-or-tag/commit-box/tasks.md",
+  "design_file": "tasks/open-any-commit-by-its-sha-pull-request-or-tag/commit-box/design.yaml",
+  "tasks": [
+    {
+      "n": 1,
+      "done": false,
+      "title": "Open the page of a commit that the store holds from a box on the page of a repository",
+      "language": "Go",
+      "testable": true,
+      "certainty": "medium",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "internal/view/view.go:24-39",
+        "internal/server/server.go:329-346",
+        "internal/server/server.go:157-159",
+        "internal/server/server.go:226-228",
+        "internal/server/comparisons.go:25-57",
+        "internal/view/chosen_rows.go:9-76",
+        "internal/view/templates/environments.html:20-26",
+        "internal/view/templates/commits.html:20-28",
+        "internal/view/environments_view.go:228-237",
+        "internal/view/environments_view_test.go:903-1272",
+        "internal/view/commits_view_test.go:843-1113",
+        "internal/server/comparisons_test.go:92-223"
+      ],
+      "depends_on": [],
+      "affected_files": [
+        "internal/view/view.go",
+        "internal/view/commit_box.go",
+        "internal/view/commits_view.go",
+        "internal/view/templates/commits.html",
+        "internal/view/assets/board.css",
+        "internal/view/commits_view_test.go",
+        "internal/server/commit_finder.go",
+        "internal/server/commit_finder_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 2,
+      "done": false,
+      "title": "Find a commit by a short SHA, a full SHA or a tag through GitHub",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:1",
+        "internal/cli/root.go:186-196",
+        "internal/github/client.go:76-88",
+        "internal/server/comparisons.go:37-57",
+        "internal/server/comparisons.go:111-115",
+        "internal/server/comparisons_test.go:92-223",
+        "internal/server/setup_test.go:1042-1048"
+      ],
+      "depends_on": [1],
+      "affected_files": [
+        "internal/server/commit_finder.go",
+        "internal/server/commit_finder_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 3,
+      "done": false,
+      "title": "Open the commit of a pull request by its number",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:2",
+        "internal/cli/pull_request.go:70-82",
+        "internal/pipeline/selected_pull_request.go:36-41",
+        "internal/github/client.go:254-275",
+        "internal/cli/root_test.go:977-990"
+      ],
+      "depends_on": [2],
+      "affected_files": [
+        "internal/server/commit_finder.go",
+        "internal/server/commit_finder_test.go",
+        "internal/server/setup_test.go"
+      ]
+    },
+    {
+      "n": 4,
+      "done": false,
+      "title": "Stop the reads of a find at one half of the rate limit, counted with the reads of the comparisons",
+      "language": "Go",
+      "testable": true,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "task:2",
+        "internal/server/comparisons.go:59-88",
+        "internal/server/comparisons_test.go:398-608"
+      ],
+      "depends_on": [3],
+      "affected_files": [
+        "internal/server/page_read_stop.go",
+        "internal/server/comparisons.go",
+        "internal/server/commit_finder.go",
+        "internal/server/commit_finder_test.go",
+        "internal/server/server.go"
+      ]
+    },
+    {
+      "n": 5,
+      "done": false,
+      "title": "Tell in docs/server.md and docs/design.md how the box opens a commit",
+      "language": "Markdown",
+      "testable": false,
+      "certainty": "high",
+      "blast_radius": "low",
+      "patterns_to_follow": [
+        "docs/server.md:874-968",
+        "docs/server.md:2066-2112",
+        "docs/server.md:184-245",
+        "docs/server.md:3264-3515",
+        "docs/design.md:39-66",
+        "docs/design.md:684-736"
+      ],
+      "depends_on": [4],
+      "affected_files": [
+        "docs/server.md",
+        "docs/design.md"
+      ]
+    }
+  ]
+}
