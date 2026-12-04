@@ -1680,3 +1680,10 @@
 - Observed: us-024-replaced-runs
 - Learning: At the match-request step of replaced-runs, -run 'TestCommitsView/(graph/x|details/y)' matched no test and printed ok with [no tests to run], so the break of the headline criterion passed for the wrong reason. Run one -run pattern for each subtest path, with -v, and check that the --- FAIL lines name the tests that the break must fail.
 - Apply when: Breaking a criterion to prove that its test fails, at the build step or the match-request step of a gh-pipeline run, or any go test -run with alternatives across subtest levels
+
+## A list newest first by deployment ID is not in the order of its shown times
+- Type: recurring-finding
+- Recorded: 2026-12-04
+- Observed: task 2 — us-027-deploy-history
+- Learning: The deploy history of deploy-history took the time of its oldest deploy from the last line of a list newest first by deployment ID. A deployment shows the time of its newest status, so an older ID can show a later time, and audit round 1 reproduced a sentence later than another line of the table (medium, runtime); the sentence now takes the earliest time of the lines.
+- Apply when: Showing an oldest, newest or since time, or a span, of a list of deployments or runs of gh-pipeline that is in the order of the IDs, such as the sentence of the oldest deploy, the header of a list or a range of the timeline
