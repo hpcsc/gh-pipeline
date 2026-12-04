@@ -49,11 +49,14 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 		EnvironmentsAddress     string
 		AddressWithNoList       string
 		AddressWithNoComparison string
+		AddressWithNoHistory    string
 		ListedRowName           string
+		HistoryRowName          string
 		FollowPath              string
 		ShownPath               string
 		Message                 string
 		Environments            []environmentRow
+		DeployHistory           *shownDeployHistory
 		CommitsBehind           *shownCommitsBehind
 		LiveRowNames            []string
 		FirstRowName            string
@@ -87,7 +90,8 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	pageAddress := v.commitsView.addressOf(repository, "environments")
 	chosen := chosenRowsOf(pageAddress, r.URL.Query())
 	data.EnvironmentsAddress = pageAddress
-	data.AddressWithNoList, data.AddressWithNoComparison, data.ListedRowName = chosen.addressWithNoList(), chosen.addressWithNoComparison(), chosen.listedRowName
+	data.AddressWithNoList, data.AddressWithNoComparison, data.AddressWithNoHistory = chosen.addressWithNoList(), chosen.addressWithNoComparison(), chosen.addressWithNoHistory()
+	data.ListedRowName, data.HistoryRowName = chosen.listedRowName, chosen.historyRowName
 
 	deployments, err := v.store.Deployments(r.Context(), repository.ID)
 	environments := pipeline.Environments(deployments)
@@ -98,6 +102,13 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		v.config.Log.Error("the board cannot read the deployments of a repository", "repository", repository.FullName(), "error", err)
 		data.Message = "The board cannot read the deployments of this repository from its store."
+		v.render(w, http.StatusInternalServerError, data)
+		return
+	}
+	deployHistory, err := v.deployHistoryOf(r.Context(), repository, environments, chosen)
+	if err != nil {
+		v.config.Log.Error("the board cannot read the deploy history of a repository", "repository", repository.FullName(), "error", err)
+		data.Message = "The board cannot read the deploy history of this environment from its store."
 		v.render(w, http.StatusInternalServerError, data)
 		return
 	}
@@ -121,6 +132,7 @@ func (v *environmentsView) show(w http.ResponseWriter, r *http.Request) {
 	data.FollowPath = v.commitsView.pathOf(repository, "updates")
 	data.ShownPath = v.commitsView.pathOf(repository, "environments") + chosen.query()
 	data.Environments = rows
+	data.DeployHistory = deployHistory
 	data.CommitsBehind = commitsBehind
 	data.LiveRowNames = v.liveRowNamesOf(rows)
 	data.FirstRowName, data.SecondRowName = chosen.firstRowName, chosen.secondRowName
@@ -132,6 +144,7 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 	var rows []environmentRow
 	for _, environment := range environments {
 		row := environmentRow{Name: environment.NameWithMatrixValues()}
+		row.HistoryAddress = chosen.historyAddressOf(row.Name)
 		if live := environment.Live; live != nil {
 			address, err := v.addressOfCommit(ctx, repository, live.SHA)
 			if err != nil {
@@ -157,6 +170,43 @@ func (v *environmentsView) rowsOf(ctx context.Context, repository github.Reposit
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+func (v *environmentsView) deployHistoryOf(ctx context.Context, repository github.Repository, environments []pipeline.Environment, chosen chosenRows) (*shownDeployHistory, error) {
+	if !chosen.opensHistory() {
+		return nil, nil
+	}
+
+	shown := &shownDeployHistory{RowName: chosen.historyRowName}
+	row, found := chosen.historyRowOf(environments)
+	if !found {
+		shown.Message = fmt.Sprintf("The board holds no deploy history for %s.", chosen.historyRowName)
+		return shown, nil
+	}
+	for _, deployment := range row.Deployments {
+		address, err := v.addressOfCommit(ctx, repository, deployment.SHA)
+		if err != nil {
+			return nil, err
+		}
+		line := shownDeployment{
+			DeployedAt:    newShownTime(deployment.DeployedAt()),
+			ShortSHA:      deployment.Commit().ShortSHA(),
+			CommitAddress: address,
+			Subject:       deployment.Subject,
+			Live:          row.Live != nil && row.Live.ID == deployment.ID,
+			LiveBefore:    row.LiveBefore != nil && row.LiveBefore.ID == deployment.ID,
+		}
+		line.Result, line.ResultClass = v.resultOf(deployment)
+		shown.Deployments = append(shown.Deployments, line)
+	}
+	earliest := row.Deployments[0].DeployedAt()
+	for _, deployment := range row.Deployments {
+		if deployment.DeployedAt().Before(earliest) {
+			earliest = deployment.DeployedAt()
+		}
+	}
+	shown.OldestAt = newShownTime(earliest)
+	return shown, nil
 }
 
 func (v *environmentsView) commitsBehindOf(ctx context.Context, repository github.Repository, environments []pipeline.Environment, chosen chosenRows) (*shownCommitsBehind, error) {
@@ -332,6 +382,20 @@ func (v *environmentsView) addressOfComparison(repository github.Repository, bas
 	return (&url.URL{Scheme: "https", Host: v.config.GitHubHost, Path: "/" + repository.Owner + "/" + repository.Name + "/compare/" + base + "..." + head}).String()
 }
 
+func (v *environmentsView) resultOf(deployment pipeline.Deployment) (words, class string) {
+	state, found := deployment.State()
+	switch {
+	case deployment.WasLive():
+		return "Succeeded", "live"
+	case !found:
+		return "No status", ""
+	case state == pipeline.Failure:
+		return "Failed", "bad"
+	default:
+		return "In progress", "warn"
+	}
+}
+
 func (v *environmentsView) wordsOf(behind pipeline.CommitsBehind) string {
 	switch {
 	case !behind.OnBranch:
@@ -352,9 +416,10 @@ func (v *environmentsView) render(w http.ResponseWriter, status int, data any) {
 }
 
 type environmentRow struct {
-	Name  string
-	Live  *shownLiveCommit
-	Newer *shownNewerDeployment
+	Name           string
+	HistoryAddress string
+	Live           *shownLiveCommit
+	Newer          *shownNewerDeployment
 }
 
 type shownLiveCommit struct {

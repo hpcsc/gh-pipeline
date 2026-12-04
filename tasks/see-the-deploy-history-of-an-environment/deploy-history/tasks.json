@@ -29,7 +29,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Open the deploy history of a row from its name",
       "language": "Go",
       "testable": true,

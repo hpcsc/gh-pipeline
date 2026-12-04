@@ -497,7 +497,9 @@ func TestEnvironmentsView(t *testing.T) {
 			page := get(pages, environmentsPath)
 
 			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/environments?history=production",
 				"https://board.example.com/repositories/octo-org/payments/commits/" + addRetry.SHA,
+				"https://board.example.com/repositories/octo-org/payments/environments?history=staging",
 				"https://board.example.com/repositories/octo-org/payments/commits/" + releaseFix,
 			}, linkAddresses(partOf(t, page.Body.String(), "environments")))
 		})
@@ -515,6 +517,7 @@ func TestEnvironmentsView(t *testing.T) {
 			page := get(pages, environmentsPath)
 
 			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/environments?history=production",
 				"https://github.com/octo-org/payments/commit/" + releaseFix,
 				"https://board.example.com/repositories/octo-org/payments/commits/" + refundRetryHead.SHA,
 			}, linkAddresses(partOf(t, page.Body.String(), "environments")))
@@ -532,6 +535,7 @@ func TestEnvironmentsView(t *testing.T) {
 			page := get(pages, environmentsPath)
 
 			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/environments?history=production",
 				"https://board.example.com/repositories/octo-org/payments/commits/" + addRetry.SHA,
 				"https://github.com/octo-org/payments/commit/" + releaseFix,
 			}, linkAddresses(partOf(t, page.Body.String(), "environments")))
@@ -555,10 +559,10 @@ func TestEnvironmentsView(t *testing.T) {
 
 			liveCommit := "https://github.com/octo-org/payments/commit/" + releaseFix
 			require.Equal(t, []string{
-				liveCommit,
-				liveCommit, "https://board.example.com/repositories/octo-org/payments/environments?behind=qa",
-				liveCommit, "https://board.example.com/repositories/octo-org/payments/environments?behind=staging",
-				liveCommit,
+				"https://board.example.com/repositories/octo-org/payments/environments?history=eu", liveCommit,
+				"https://board.example.com/repositories/octo-org/payments/environments?history=qa", liveCommit, "https://board.example.com/repositories/octo-org/payments/environments?behind=qa",
+				"https://board.example.com/repositories/octo-org/payments/environments?history=staging", liveCommit, "https://board.example.com/repositories/octo-org/payments/environments?behind=staging",
+				"https://board.example.com/repositories/octo-org/payments/environments?history=uat", liveCommit,
 			}, linkAddresses(partOf(t, page.Body.String(), "environments")))
 		})
 
@@ -595,7 +599,7 @@ func TestEnvironmentsView(t *testing.T) {
 			require.Equal(t, http.StatusOK, page.Code)
 			body := page.Body.String()
 			require.Contains(t, textOf(partOf(t, body, "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC main In progress 3f2a1c9")
-			require.Equal(t, []string{"https://github.com/octo-org/payments/commit/" + releaseFix, "/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, body, "environments")))
+			require.Equal(t, []string{"/repositories/octo-org/payments/environments?history=production", "https://github.com/octo-org/payments/commit/" + releaseFix, "/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, body, "environments")))
 			require.Contains(t, linkAddresses(body), "/repositories/octo-org/payments")
 		})
 
@@ -631,6 +635,18 @@ func TestEnvironmentsView(t *testing.T) {
 			page := get(pages, environmentsPath+"?behind=production")
 
 			require.Contains(t, linkAddresses(partOf(t, page.Body.String(), "commits-behind")), "https://ghe.example.com/octo-org/payments/compare/"+releaseFix+"...main")
+		})
+
+		t.Run("the links of the deploy history into the board are paths from the root of the board, and a commit of the history that the store does not hold links to the commit on the host of GitHub that the pages get", func(t *testing.T) {
+			pages := localPagesWithDeployments(t, t.TempDir(), "ghe.example.com")
+
+			page := get(pages, environmentsPath+"?history=production")
+
+			require.Equal(t, []string{
+				"/repositories/octo-org/payments/environments",
+				"/repositories/octo-org/payments/commits/" + addRetry.SHA,
+				"https://ghe.example.com/octo-org/payments/commit/" + releaseFix,
+			}, linkAddresses(partOf(t, page.Body.String(), "deploy-history")))
 		})
 	})
 
@@ -1270,6 +1286,237 @@ func TestEnvironmentsView(t *testing.T) {
 		}
 	})
 
+	t.Run("deploy history", func(t *testing.T) {
+		const historyOfProduction = environmentsPath + "?history=production"
+
+		t.Run("the name of each row links to the environments page with the query value history and the exact name of the row, also for a row of matrix values", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments,
+				byDeployJob(deployed(1802, "workers", releaseFix, "success", morning)),
+				deployed(1801, "production", addRetry.SHA, "success", morning),
+			)
+			keepDeployJob(t, storeIn(t, dataFolder), payments, 1802, "Deploy invoices to workers")
+
+			page := get(pages, environmentsPath)
+
+			links := linkAddresses(partOf(t, page.Body.String(), "environments"))
+			require.Contains(t, links, "https://board.example.com/repositories/octo-org/payments/environments?history=production")
+			require.Contains(t, links, "https://board.example.com/repositories/octo-org/payments/environments?history=workers+%C2%B7+invoices")
+		})
+
+		t.Run("the page whose address names a row shows, in the part of the environments below the table, a heading that names the row and each deploy of the row newest first, with its time, the short SHA of its commit, the subject when the store holds the commit, its result and the chips Live and Live before, and no deploy of another row", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+			keepDeployments(t, dataFolder, payments,
+				deployed(1801, "production", addRetry.SHA, "success", morning),
+				deployed(1802, "production", releaseFix, "failure", morning.Add(3*time.Hour)),
+				deployed(1803, "production", refundRetryHead.SHA, "success", morning.Add(2*time.Hour)),
+				pipeline.Deployment{ID: 1804, Environment: "production", SHA: logDeclined.SHA, Ref: "main", CreatedAt: morning.Add(4 * time.Hour)},
+				deployed(1805, "production", readScheme.SHA, "success", morning.Add(5*time.Hour)),
+				deployed(1806, "production", releaseFix, "in_progress", morning.Add(6*time.Hour)),
+				deployed(1807, "staging", "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", "success", morning),
+			)
+
+			page := get(pages, historyOfProduction)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			environments := partOf(t, page.Body.String(), "environments")
+			requireInOrder(t, textOf(environments), "production b3c4d5e", "staging 5e6f7a8", "Deploy history of production")
+			require.Equal(t, "Deploy history of production Close the history Deployed Commit Result Run "+
+				"2026-11-20 15:36 UTC 9e8d7c6 In progress – "+
+				"2026-11-20 14:36 UTC b3c4d5e Succeeded Live – "+
+				"2026-11-20 13:36 UTC c4d5e6f No status – "+
+				"2026-11-20 11:36 UTC 4a5b6c7 Succeeded Live before – "+
+				"2026-11-20 12:36 UTC 9e8d7c6 Failed – "+
+				"2026-11-20 09:36 UTC 3f2a1c9 Add a retry to the payment client Succeeded – "+
+				"The oldest deploy that the board holds for production is from 2026-11-20 09:36 UTC .", textOf(partOf(t, environments, "deploy-history")))
+		})
+
+		t.Run("each deploy gives the script of the board the time of its deploy in UTC in RFC 3339 form, also for a time that has another zone, with that time in UTC in the layout of the board as its text, and the sentence below the deploys gives the time of the oldest deploy", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments,
+				deployed(1802, "production", releaseFix, "success", morning),
+				deployed(1801, "production", addRetry.SHA, "success", morning.In(time.FixedZone("AEDT", 11*60*60)).Add(-2*time.Hour)),
+			)
+
+			page := get(pages, historyOfProduction)
+
+			require.Equal(t, []shownTime{
+				{datetime: "2026-11-20T09:36:12Z", text: "2026-11-20 09:36 UTC"},
+				{datetime: "2026-11-20T07:36:12Z", text: "2026-11-20 07:36 UTC"},
+				{datetime: "2026-11-20T07:36:12Z", text: "2026-11-20 07:36 UTC"},
+			}, shownTimesOf(partOf(t, page.Body.String(), "deploy-history")))
+		})
+
+		t.Run("the sentence below the deploys gives the earliest time of the deploys of the history, also when an older deploy by ID has a later time", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments,
+				deployed(1802, "production", addRetry.SHA, "success", morning.Add(time.Hour)),
+				deployed(1801, "production", releaseFix, "failure", morning.Add(3*time.Hour)),
+			)
+
+			page := get(pages, historyOfProduction)
+
+			requireInOrder(t, textOf(partOf(t, page.Body.String(), "deploy-history")),
+				"2026-11-20 10:36 UTC 3f2a1c9 Succeeded Live –",
+				"2026-11-20 12:36 UTC 9e8d7c6 Failed –",
+				"The oldest deploy that the board holds for production is from 2026-11-20 10:36 UTC .",
+			)
+		})
+
+		for _, result := range []struct {
+			status string
+			shown  string
+		}{
+			{status: "success", shown: "Succeeded"},
+			{status: "inactive", shown: "Succeeded"},
+			{status: "failure", shown: "Failed"},
+			{status: "error", shown: "Failed"},
+			{status: "in_progress", shown: "In progress"},
+			{status: "queued", shown: "In progress"},
+			{status: "waiting", shown: "In progress"},
+			{status: "", shown: "No status"},
+			{status: "archived", shown: "No status"},
+		} {
+			t.Run("a deploy with the status "+result.status+" shows the result "+result.shown, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				keepDeployments(t, dataFolder, payments, deployed(1802, "production", addRetry.SHA, result.status, morning.Add(time.Hour)), deployed(1801, "production", releaseFix, "failure", morning))
+
+				page := get(pages, historyOfProduction)
+
+				requireInOrder(t, textOf(partOf(t, page.Body.String(), "deploy-history")), "3f2a1c9 "+result.shown, "9e8d7c6 Failed –")
+			})
+		}
+
+		t.Run("a row with no live deployment shows no chip Live and no chip Live before, also with an inactive deploy", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1802, "production", addRetry.SHA, "failure", morning.Add(time.Hour)), deployed(1801, "production", releaseFix, "inactive", morning))
+
+			page := get(pages, historyOfProduction)
+
+			history := textOf(partOf(t, page.Body.String(), "deploy-history"))
+			require.Contains(t, history, "3f2a1c9 Failed – 2026-11-20 09:31 UTC 9e8d7c6 Succeeded –")
+			require.NotContains(t, history, "Live")
+		})
+
+		t.Run("the short SHA of a deploy whose commit the store holds links to the page of that commit on the board, one that the store does not hold links to the commit on github.com, and a link goes to the page with no history", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+			keepDeployments(t, dataFolder, payments, deployed(1802, "production", addRetry.SHA, "success", morning.Add(time.Hour)), deployed(1801, "production", releaseFix, "success", morning))
+
+			page := get(pages, historyOfProduction)
+
+			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/environments",
+				"https://board.example.com/repositories/octo-org/payments/commits/" + addRetry.SHA,
+				"https://github.com/octo-org/payments/commit/" + releaseFix,
+			}, linkAddresses(partOf(t, page.Body.String(), "deploy-history")))
+		})
+
+		t.Run("a row of matrix values has its own history, which the address names by the environment and the matrix values as the row does", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			keepDeployments(t, dataFolder, payments,
+				byDeployJob(deployed(1803, "workers", refundRetryHead.SHA, "failure", morning.Add(2*time.Hour))),
+				byDeployJob(deployed(1802, "workers", releaseFix, "success", morning.Add(time.Hour))),
+				byDeployJob(deployed(1801, "workers", addRetry.SHA, "success", morning)),
+			)
+			keepDeployJob(t, opened, payments, 1803, "Deploy invoices to workers")
+			keepDeployJob(t, opened, payments, 1802, "Deploy emails to workers")
+			keepDeployJob(t, opened, payments, 1801, "Deploy invoices to workers")
+
+			page := get(pages, environmentsPath+"?history=workers+%C2%B7+invoices")
+
+			require.Equal(t, "Deploy history of workers · invoices Close the history Deployed Commit Result Run "+
+				"2026-11-20 11:36 UTC 4a5b6c7 Failed – "+
+				"2026-11-20 09:36 UTC 3f2a1c9 Succeeded Live – "+
+				"The oldest deploy that the board holds for workers · invoices is from 2026-11-20 09:36 UTC .", textOf(partOf(t, page.Body.String(), "deploy-history")))
+		})
+
+		for _, missing := range []struct {
+			name    string
+			history string
+		}{
+			{name: "a name that no row has", history: "uat"},
+			{name: "a name that differs from the name of a row in case", history: "Production"},
+		} {
+			t.Run("an address that names "+missing.name+" says that the board holds no deploy history for it, with the rows and a link to the page with no history", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
+
+				page := get(pages, environmentsPath+"?history="+url.QueryEscape(missing.history))
+
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Equal(t, "The board holds no deploy history for "+missing.history+". Close the history", textOf(partOf(t, page.Body.String(), "deploy-history")))
+				require.Equal(t, []string{"https://board.example.com/repositories/octo-org/payments/environments"}, linkAddresses(partOf(t, page.Body.String(), "deploy-history")))
+				require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC main –")
+			})
+		}
+
+		t.Run("a page whose address names no history shows no history", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
+
+			page := get(pages, environmentsPath)
+
+			require.Equal(t, http.StatusOK, page.Code)
+			require.NotContains(t, page.Body.String(), `id="deploy-history"`)
+			require.NotContains(t, page.Body.String(), "Deploy history of")
+		})
+
+		t.Run("with a history, a list and a comparison open, the link that closes each keeps the other two, the name and the count of a row keep the list and the comparison, and the form keeps the list and the history", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			installRepositories(t, storeIn(t, dataFolder), payments)
+			keepDeployments(t, dataFolder, payments,
+				deployed(1804, "staging", addRetry.SHA, "success", morning.Add(time.Hour)),
+				deployed(1803, "production", releaseFix, "success", morning),
+			)
+			keepCommitsBehind(t, dataFolder, payments, 1803, pipeline.CommitsBehind{Count: 2, OnBranch: true, NewestCommits: []pipeline.Commit{logDeclined, readScheme}})
+			comparisons := comparisonsThatAnswer(map[string]pipeline.CommitsBehind{releaseFix + "..." + addRetry.SHA: {Count: 1, OnBranch: true, NewestCommits: []pipeline.Commit{addRetry}}, addRetry.SHA + "..." + releaseFix: {}})
+			pages := newPages(t, dataFolder, viewersOf(payments), comparisons.inConfig)
+
+			page := get(pages, environmentsPath+"?behind=production&first=staging&history=staging&second=production").Body.String()
+
+			const environments = "https://board.example.com/repositories/octo-org/payments/environments"
+			require.Equal(t, environments+"?behind=production&first=staging&second=production", linkAddresses(partOf(t, page, "deploy-history"))[0])
+			require.Equal(t, environments+"?first=staging&history=staging&second=production", linkAddresses(partOf(t, page, "commits-behind"))[0])
+			require.Equal(t, environments+"?behind=production&history=staging", linkAddresses(partOf(t, page, "comparison"))[0])
+			require.Equal(t, []string{
+				environments + "?behind=production&first=staging&history=production&second=production",
+				"https://github.com/octo-org/payments/commit/" + releaseFix,
+				environments + "?behind=production&first=staging&history=staging&second=production",
+				environments + "?behind=production&first=staging&history=staging&second=production",
+				"https://github.com/octo-org/payments/commit/" + addRetry.SHA,
+			}, linkAddresses(partOf(t, page, "environments"))[:5])
+			require.Equal(t, []string{"behind=production", "history=staging"}, rowFormsOf(page)[0].hidden)
+		})
+
+		t.Run("a store that cannot read the commit of a deploy of the history shows a message, answers 500 and writes the error to the log with the repository", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			require.NoError(t, storeIn(t, dataFolder).KeepCommit(context.Background(), payments.ID, addRetry, nil, nil))
+			keepDeployments(t, dataFolder, payments, deployed(1804, "production", releaseFix, "success", morning.Add(time.Hour)), deployed(1803, "production", addRetry.SHA, "success", morning))
+			execute(t, asOperator(t, dataFolder), `UPDATE commits SET committed_at = 'the morning of the commit'`)
+
+			page := get(pages, historyOfProduction)
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read the deploy history of this environment from its store.")
+			require.NotContains(t, page.Body.String(), "Deploy history of")
+			requireLogged(t, pages.log, `level=ERROR msg="the board cannot read the deploy history of a repository" repository=octo-org/payments error=`)
+		})
+	})
+
 	t.Run("updates", func(t *testing.T) {
 		t.Run("the page follows the updates of its repository, and on each update fetches its own path, in place of a fetch in progress, and swaps the token problem of gh, the note of failed reads from GitHub, the environments and the follow, which the fetched page holds once each", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -1307,6 +1554,39 @@ func TestEnvironmentsView(t *testing.T) {
 			page := get(pages, environmentsPath+"?behind=workers+%C2%B7+invoices").Body.String()
 
 			require.Equal(t, environmentsPath+"?behind=workers+%C2%B7+invoices", followOf(t, page).fetch)
+		})
+
+		t.Run("the address that the updates of a page with a history fetch keeps the query value that names the row", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "workers", releaseFix, "success", morning))
+
+			page := get(pages, environmentsPath+"?history=workers+%C2%B7+invoices").Body.String()
+
+			require.Equal(t, environmentsPath+"?history=workers+%C2%B7+invoices", followOf(t, page).fetch)
+		})
+
+		t.Run("a fetch after a new deployment of the row with the status in_progress shows it first with In progress, and a fetch after its status success shows Succeeded with the chip Live, and the chip Live before on the deploy that was live before it", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, deployed(1803, "production", releaseFix, "success", morning))
+			page := get(pages, environmentsPath+"?history=production").Body.String()
+			keepDeployments(t, dataFolder, payments, deployed(1804, "production", addRetry.SHA, "in_progress", morning.Add(time.Hour)))
+
+			started := get(pages, followOf(t, page).fetch).Body.String()
+			succeeded := deployed(1804, "production", addRetry.SHA, "success", morning.Add(time.Hour+10*time.Minute))
+			succeeded.StatusID = 52009804
+			keepDeployments(t, dataFolder, payments, succeeded)
+			ended := get(pages, followOf(t, page).fetch).Body.String()
+
+			require.Equal(t, "Deploy history of production Close the history Deployed Commit Result Run "+
+				"2026-11-20 10:36 UTC 3f2a1c9 In progress – "+
+				"2026-11-20 09:36 UTC 9e8d7c6 Succeeded Live – "+
+				"The oldest deploy that the board holds for production is from 2026-11-20 09:36 UTC .", textOf(partOf(t, started, "deploy-history")))
+			require.Equal(t, "Deploy history of production Close the history Deployed Commit Result Run "+
+				"2026-11-20 10:46 UTC 3f2a1c9 Succeeded Live – "+
+				"2026-11-20 09:36 UTC 9e8d7c6 Succeeded Live before – "+
+				"The oldest deploy that the board holds for production is from 2026-11-20 09:36 UTC .", textOf(partOf(t, ended, "deploy-history")))
 		})
 
 		t.Run("a fetch after a push to the branch shows the newest commits behind that the store holds after the push", func(t *testing.T) {

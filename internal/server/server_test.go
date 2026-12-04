@@ -1108,7 +1108,7 @@ func TestServer(t *testing.T) {
 			page := get(board, atLoopback+"/repositories/octo-org/payments/environments")
 
 			require.Equal(t, http.StatusOK, page.Code)
-			require.Equal(t, []string{"https://ghe.example.com/octo-org/payments/commit/" + releaseFix, "/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, page.Body.String(), "environments")))
+			require.Equal(t, []string{"/repositories/octo-org/payments/environments?history=production", "https://ghe.example.com/octo-org/payments/commit/" + releaseFix, "/repositories/octo-org/payments/commits/" + addRetry.SHA}, linkAddresses(partOf(t, page.Body.String(), "environments")))
 		})
 		t.Run("the first page of a branch starts its backfill at once, and when the backfill ends the open page gets an update whose fetch shows the pushes with no reload", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

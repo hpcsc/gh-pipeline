@@ -172,36 +172,36 @@ Live before. A sentence below the deploys gives the time of the oldest deploy. T
 `history`, so the history changes with no reload when a deploy of the row starts or ends.
 
 **Acceptance Criteria:**
-- [ ] The name of each row links to the environments page with the query value `history` and the exact name of the
+- [x] The name of each row links to the environments page with the query value `history` and the exact name of the
   row, for example `?history=production` and `?history=workers+%C2%B7+invoices`. The link keeps an open list of the
   commits behind and an open comparison of two rows.
-- [ ] The page with `history` shows, in the part `environments` below the table, the heading "Deploy history of
+- [x] The page with `history` shows, in the part `environments` below the table, the heading "Deploy history of
   production" and a table with the columns Deployed, Commit, Result and Run. Each deploy of the row is one line, newest
   first, and the deploys of another row do not show. The column Run shows "–" in this task.
-- [ ] Each deploy shows the time that the row shows for a live commit: in UTC in the layout of the board, with the time
+- [x] Each deploy shows the time that the row shows for a live commit: in UTC in the layout of the board, with the time
   in RFC 3339 for the script of the board. It shows the short SHA of its commit, and the subject when the store holds
   the commit.
-- [ ] The short SHA links to the page of its commit on the board when the store holds the commit, and to the commit on
+- [x] The short SHA links to the page of its commit on the board when the store holds the commit, and to the commit on
   the host of GitHub of the pages when it does not, through the address rule of the rows (`addressOfCommit`).
-- [ ] The result shows "Succeeded" for the result success, "Failed" for failure, "In progress" for in progress and
+- [x] The result shows "Succeeded" for the result success, "Failed" for failure, "In progress" for in progress and
   queued, and "No status" for none, each as a chip with the classes of the board for those states.
-- [ ] The live deployment of the row has the chip "Live", and the deployment that was live before has the chip "Live
+- [x] The live deployment of the row has the chip "Live", and the deployment that was live before has the chip "Live
   before". A row with no live deployment shows no chip.
-- [ ] Below the deploys, the sentence "The oldest deploy that the board holds for production is from 2026-11-02 09:14
+- [x] Below the deploys, the sentence "The oldest deploy that the board holds for production is from 2026-11-02 09:14
   UTC." gives the time of the oldest deploy of the history, as a time for the script of the board.
-- [ ] The link "Close the history" goes to the page with no history, and keeps an open list and an open comparison. The
+- [x] The link "Close the history" goes to the page with no history, and keeps an open list and an open comparison. The
   count of a row, the link that closes the list, the link that closes the comparison and the form of two rows keep an
   open history.
-- [ ] An address that names a row that the page does not have shows "The board holds no deploy history for uat." with
+- [x] An address that names a row that the page does not have shows "The board holds no deploy history for uat." with
   the link "Close the history", answers 200, and shows its rows.
-- [ ] The address that the updates of the page fetch keeps `history`. A fetch after a new deployment of the row with the
+- [x] The address that the updates of the page fetch keeps `history`. A fetch after a new deployment of the row with the
   status `in_progress` shows it first with "In progress"; a fetch after its status `success` shows "Succeeded" with the
   chip Live, and the chip Live before on the deploy that was live before it.
-- [ ] When the store cannot read a commit of the history, the page shows "The board cannot read the deploy history of
+- [x] When the store cannot read a commit of the history, the page shows "The board cannot read the deploy history of
   this environment from its store.", answers 500, and the log names the repository and the cause.
-- [ ] In the local mode, the links of the history into the board are paths from the root of the board, and a commit
+- [x] In the local mode, the links of the history into the board are paths from the root of the board, and a commit
   that the store does not hold links to the host of GitHub that the pages get.
-- [ ] The link lists of the part `environments` in the existing tests, and in `internal/server/server_test.go:1111`,
+- [x] The link lists of the part `environments` in the existing tests, and in `internal/server/server_test.go:1111`,
   gain the link of each row name.
 
 **Affected Files/Modules:**

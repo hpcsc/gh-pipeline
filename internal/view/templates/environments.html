@@ -19,6 +19,7 @@
 <div id="follow" hidden hx-get="{{.ShownPath}}" hx-trigger="sse:update" hx-sync="this:replace" hx-swap="none" hx-select-oob="#token-problem,#read-problem,#environments,#follow"></div>
 {{if gt (len .LiveRowNames) 1}}<form class="comparison-form" method="get" action="{{.EnvironmentsAddress}}">
 {{with .ListedRowName}}<input type="hidden" name="behind" value="{{.}}">
+{{end}}{{with .HistoryRowName}}<input type="hidden" name="history" value="{{.}}">
 {{end}}<label>First row <select name="first">{{range .LiveRowNames}}<option value="{{.}}"{{if eq . $.FirstRowName}} selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>Second row <select name="second">{{range .LiveRowNames}}<option value="{{.}}"{{if eq . $.SecondRowName}} selected{{end}}>{{.}}</option>{{end}}</select></label>
 <button class="primary" type="submit">Compare</button>
@@ -29,7 +30,7 @@
 <thead><tr><th scope="col">Environment</th><th scope="col">Live commit</th><th scope="col">Deployed</th><th scope="col">Branch</th><th scope="col">Newer deploy</th></tr></thead>
 <tbody>
 {{range .Environments}}<tr>
-  <th scope="row">{{.Name}}</th>
+  <th scope="row"><a href="{{.HistoryAddress}}">{{.Name}}</a></th>
   {{with .Live}}<td><a class="sha" href="{{.Address}}">{{.ShortSHA}}</a>{{with .Subject}}<span class="subject">{{.}}</span>{{end}}</td>
   <td class="when"><time datetime="{{.DeployedAt.Datetime}}">{{.DeployedAt.Text}}</time></td>
   <td><span class="branch">{{.Ref}}</span>{{if .BehindAddress}} <a class="chip warn" href="{{.BehindAddress}}">{{.Behind}}</a>{{else if .Behind}} <span class="chip {{if .UpToDate}}live{{else}}warn{{end}}">{{.Behind}}</span>{{end}}</td>{{else}}<td class="none">No successful deploy found</td>
@@ -40,6 +41,23 @@
 {{end}}</tbody>
 </table></div>
 {{else}}<p class="card">The board holds no deployment of this repository.</p>
+{{end}}{{with .DeployHistory}}<div id="deploy-history" class="environments">
+{{if .Message}}<p class="card">{{.Message}} <a href="{{$.AddressWithNoHistory}}">Close the history</a></p>
+{{else}}<h3>Deploy history of {{.RowName}}</h3>
+<p><a href="{{$.AddressWithNoHistory}}">Close the history</a></p>
+<div class="table-box"><table class="envs">
+<thead><tr><th scope="col">Deployed</th><th scope="col">Commit</th><th scope="col">Result</th><th scope="col">Run</th></tr></thead>
+<tbody>
+{{range .Deployments}}<tr>
+  <td class="when"><time datetime="{{.DeployedAt.Datetime}}">{{.DeployedAt.Text}}</time></td>
+  <td><a class="sha" href="{{.CommitAddress}}">{{.ShortSHA}}</a>{{with .Subject}}<span class="subject">{{.}}</span>{{end}}</td>
+  <td><span class="chip{{with .ResultClass}} {{.}}{{end}}">{{.Result}}</span>{{if .Live}} <span class="chip live">Live</span>{{end}}{{if .LiveBefore}} <span class="chip">Live before</span>{{end}}</td>
+  <td class="none">–</td>
+</tr>
+{{end}}</tbody>
+</table></div>
+<p>The oldest deploy that the board holds for {{.RowName}} is from <time datetime="{{.OldestAt.Datetime}}">{{.OldestAt.Text}}</time>.</p>
+{{end}}</div>
 {{end}}{{with .CommitsBehind}}<div id="commits-behind" class="environments">
 {{if .Message}}<p class="card">{{.Message}} <a href="{{$.AddressWithNoList}}">Close the list</a></p>
 {{else}}<h3>{{.RowName}}: {{.List.Count}} {{if eq .List.Count 1}}commit{{else}}commits{{end}} behind <span class="branch">{{.Branch}}</span></h3>
