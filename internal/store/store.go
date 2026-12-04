@@ -1720,6 +1720,38 @@ func (s *Store) contentsOfFiles(ctx context.Context, repositoryID int64, blobSHA
 	return contents, rows.Err()
 }
 
+func (s *Store) RunsOfDeployments(ctx context.Context, repositoryID int64) ([]RunOfDeployment, error) {
+	runs, err := s.runsOfDeployments(ctx, repositoryID)
+	if err != nil {
+		return nil, fmt.Errorf("the server cannot read the runs of the deployments of the repository %d: %w", repositoryID, err)
+	}
+	return runs, nil
+}
+
+func (s *Store) runsOfDeployments(ctx context.Context, repositoryID int64) ([]RunOfDeployment, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT deployments.id, deployments.run_id, runs.id IS NOT NULL, coalesce(runs.head_sha, ''), coalesce(runs.workflow_name, ''), coalesce(runs.event, ''), coalesce(runs.url, '')
+			FROM deployments LEFT JOIN runs ON runs.id = deployments.run_id AND runs.repository_id = deployments.repository_id
+			WHERE deployments.repository_id = ? AND deployments.run_id != 0 ORDER BY deployments.id DESC`,
+		repositoryID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var runs []RunOfDeployment
+	for rows.Next() {
+		var ofDeployment RunOfDeployment
+		run := &ofDeployment.Run
+		if err := rows.Scan(&ofDeployment.DeploymentID, &run.ID, &ofDeployment.Held, &ofDeployment.HeadSHA, &run.WorkflowName, &run.Event, &run.URL); err != nil {
+			return nil, err
+		}
+		runs = append(runs, ofDeployment)
+	}
+	return runs, rows.Err()
+}
+
 func (s *Store) KeepDefaultBranch(ctx context.Context, repositoryID int64, name string) error {
 	err := s.writeLocked(ctx, func(conn *sql.Conn) error {
 		_, err := conn.ExecContext(ctx, `UPDATE branches SET default_branch = 0 WHERE repository_id = ? AND name != ? AND default_branch = 1`, repositoryID, name)

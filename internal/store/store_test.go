@@ -5911,6 +5911,164 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("runs of deployments", func(t *testing.T) {
+		deployJobOfRun := func(runID, jobID int64) github.JobChange {
+			return github.JobChange{RunID: runID, RunAttempt: 1, Job: pipeline.Job{ID: jobID, Name: "deploy", Status: "completed", Conclusion: "success"}}
+		}
+		deploymentOfJob := func(id int64, sha string, jobID int64) pipeline.Deployment {
+			deployment := workersDeployment(id, jobID)
+			deployment.SHA = sha
+			return deployment
+		}
+
+		t.Run("gives the run of the deploy job of each deployment whose run the store holds, with its workflow name, its event, its URL and the SHA of its commit, also when the run is of another commit than the deployment", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{workersRun()}, github.WorkflowFiles{workersWorkflowPath: workersWorkflowFile}))
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, releaseCommit, []pipeline.Run{releaseRun()}, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{
+				deploymentOfJob(1810, retryCommit.SHA, 86210001),
+				deploymentOfJob(1811, refundRetryHead.SHA, 86200801),
+			}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1811, deployJobOfRun(30433510, 86200801), ".github/workflows/release.yml", github.WorkflowFile{}))
+
+			runs, err := opened.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []store.RunOfDeployment{
+				{DeploymentID: 1811, Held: true, HeadSHA: releaseCommit.SHA, Run: pipeline.Run{ID: 30433510, WorkflowName: "Release", Event: "push", URL: "https://github.com/octo-org/payments/actions/runs/30433510"}},
+				{DeploymentID: 1810, Held: true, HeadSHA: retryCommit.SHA, Run: pipeline.Run{ID: 30435001, WorkflowName: "Workers", Event: "push", URL: "https://github.com/octo-org/payments/actions/runs/30435001"}},
+			}, runs)
+		})
+
+		t.Run("a deployment whose deploy job names a run that the store does not hold gives the run ID only, not held", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{deploymentOfJob(1810, retryCommit.SHA, 86210001)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+
+			runs, err := opened.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []store.RunOfDeployment{{DeploymentID: 1810, Run: pipeline.Run{ID: 30435001}}}, runs)
+		})
+
+		t.Run("gives the deployments newest first by ID, also when their runs and the order in which the store kept them give another order", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{
+				deploymentOfJob(1811, retryCommit.SHA, 86230002),
+				deploymentOfJob(1810, retryCommit.SHA, 86230001),
+				deploymentOfJob(1812, retryCommit.SHA, 86230003),
+			}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, deployJobOfRun(30436002, 86230001), deployWorkflowPath, github.WorkflowFile{}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1811, deployJobOfRun(30436003, 86230002), deployWorkflowPath, github.WorkflowFile{}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1812, deployJobOfRun(30436001, 86230003), deployWorkflowPath, github.WorkflowFile{}))
+
+			runs, err := opened.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []store.RunOfDeployment{
+				{DeploymentID: 1812, Run: pipeline.Run{ID: 30436001}},
+				{DeploymentID: 1811, Run: pipeline.Run{ID: 30436003}},
+				{DeploymentID: 1810, Run: pipeline.Run{ID: 30436002}},
+			}, runs)
+		})
+
+		t.Run("gives nothing for a deployment with no deploy job, a deploy job that GitHub did not give, or a deploy job to read", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{
+				productionDeployment,
+				deploymentOfJob(1810, retryCommit.SHA, 86210001),
+				deploymentOfJob(1811, retryCommit.SHA, 86210002),
+				deploymentOfJob(1812, retryCommit.SHA, 86210003),
+			}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, github.JobChange{}, "", github.WorkflowFile{}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1812, workersJob(86210003), workersWorkflowPath, workersWorkflowFile))
+
+			runs, err := opened.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []store.RunOfDeployment{{DeploymentID: 1812, Run: pipeline.Run{ID: 30435001}}}, runs)
+		})
+
+		t.Run("gives only the deployments of the repository, and no run that the store holds for another repository", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments, ledger)
+			require.NoError(t, opened.KeepCommit(context.Background(), ledger.ID, retryCommit, []pipeline.Run{workersRun()}, github.WorkflowFiles{workersWorkflowPath: workersWorkflowFile}))
+			require.NoError(t, opened.KeepDeployments(context.Background(), ledger.ID, []pipeline.Deployment{deploymentOfJob(1910, retryCommit.SHA, 86210002)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), ledger.ID, 1910, workersJob(86210002), workersWorkflowPath, workersWorkflowFile))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{deploymentOfJob(1810, retryCommit.SHA, 86210001)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+
+			runs, err := opened.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []store.RunOfDeployment{{DeploymentID: 1810, Run: pipeline.Run{ID: 30435001}}}, runs)
+		})
+
+		t.Run("a run that the store holds at a later attempt than the attempt of the deploy job gives the run as the store holds it", func(t *testing.T) {
+			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, retryCommit, []pipeline.Run{deployRun()}, github.WorkflowFiles{deployWorkflowPath: deployWorkflowFile}))
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{deploymentOfJob(1810, retryCommit.SHA, 86201102)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, github.JobChange{RunID: 30433650, RunAttempt: 1, Job: pipeline.Job{ID: 86201102, Name: "staging"}}, deployWorkflowPath, deployWorkflowFile))
+
+			runs, err := opened.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.NoError(t, err)
+			require.Equal(t, []store.RunOfDeployment{
+				{DeploymentID: 1810, Held: true, HeadSHA: retryCommit.SHA, Run: pipeline.Run{ID: 30433650, WorkflowName: "Deploy", Event: "workflow_run", URL: "https://github.com/octo-org/payments/actions/runs/30433650"}},
+			}, runs)
+		})
+
+		t.Run("a store that cannot read gives an error that names the repository, and no runs", func(t *testing.T) {
+			closed, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "board.db"))
+			require.NoError(t, err)
+			require.NoError(t, closed.Close())
+
+			runs, err := closed.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.Nil(t, runs)
+			require.ErrorContains(t, err, "the server cannot read the runs of the deployments of the repository 718302541")
+		})
+
+		t.Run("a deployment whose run ID the store cannot read gives an error that names the repository, and no runs", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{deploymentOfJob(1810, retryCommit.SHA, 86210001)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			_, err := asOperator(t, path).Exec(`UPDATE deployments SET run_id = 'the run of the deploy'`)
+			require.NoError(t, err)
+
+			runs, err := opened.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.Nil(t, runs)
+			require.ErrorContains(t, err, "the server cannot read the runs of the deployments of the repository 718302541")
+		})
+
+		t.Run("a store that fails on a later row gives an error that names the repository, and no runs", func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "board.db")
+			opened := openStore(t, path)
+			installRepositories(t, opened, payments)
+			require.NoError(t, opened.KeepDeployments(context.Background(), payments.ID, []pipeline.Deployment{deploymentOfJob(1810, retryCommit.SHA, 86210001), deploymentOfJob(1811, retryCommit.SHA, 86210002)}))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1810, workersJob(86210001), workersWorkflowPath, workersWorkflowFile))
+			require.NoError(t, opened.KeepDeployJob(context.Background(), payments.ID, 1811, workersJob(86210002), workersWorkflowPath, workersWorkflowFile))
+			_, err := asOperator(t, path).Exec(`ALTER TABLE deployments RENAME TO deployments_aside;
+				CREATE VIEW deployments AS SELECT repository_id, id, environment, sha, ref, created_at, status, status_id, status_at, commits_behind, on_branch, job_id, job_name,
+					CASE WHEN id = 1810 THEN json('the store cannot read this row') ELSE run_id END AS run_id, workflow_path, workflow_blob_sha FROM deployments_aside`)
+			require.NoError(t, err)
+
+			runs, err := opened.RunsOfDeployments(context.Background(), payments.ID)
+
+			require.Nil(t, runs)
+			require.ErrorContains(t, err, "the server cannot read the runs of the deployments of the repository 718302541")
+		})
+	})
+
 	t.Run("keep deploy job", func(t *testing.T) {
 		t.Run("keeps the job name, the run and the workflow file that the board read for a deployment whose deploy job is to read, and the deployment has no deploy job to read and gives the matrix values of the job", func(t *testing.T) {
 			opened := openStore(t, filepath.Join(t.TempDir(), "board.db"))

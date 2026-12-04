@@ -249,17 +249,17 @@ the run ID, and, when the store holds the run, the run with its workflow name, i
 commit of the run. It is a second read beside `Store.Deployments`, so no existing reader of the deployments changes.
 
 **Acceptance Criteria:**
-- [ ] A deployment whose run the store holds gives the run, with its workflow name, its event and its URL, and the SHA
+- [x] A deployment whose run the store holds gives the run, with its workflow name, its event and its URL, and the SHA
   of the commit of the run, marked as held. The run can be of another commit than the deployment.
-- [ ] A deployment whose deploy job names a run that the store does not hold gives the run ID only, marked as not held.
-- [ ] A deployment with no run, of a tool other than GitHub Actions, of a deploy job that GitHub did not give, or whose
+- [x] A deployment whose deploy job names a run that the store does not hold gives the run ID only, marked as not held.
+- [x] A deployment with no run, of a tool other than GitHub Actions, of a deploy job that GitHub did not give, or whose
   deploy job is to read, gives nothing.
-- [ ] The read gives only the deployments of the repository, and no run that the store holds for another repository.
-- [ ] A run that the store holds at a later attempt than the attempt of the deploy job gives the run as the store holds
+- [x] The read gives only the deployments of the repository, and no run that the store holds for another repository.
+- [x] A run that the store holds at a later attempt than the attempt of the deploy job gives the run as the store holds
   it.
-- [ ] The read gives the deployments in the order of their IDs, newest first.
-- [ ] A store that cannot read, or that fails on a later row, gives an error that names the repository, and no runs.
-- [ ] The tables of the store and `const version` do not change.
+- [x] The read gives the deployments in the order of their IDs, newest first.
+- [x] A store that cannot read, or that fails on a later row, gives an error that names the repository, and no runs.
+- [x] The tables of the store and `const version` do not change.
 
 **Affected Files/Modules:**
 - `internal/store/run_of_deployment.go` — new: the run of the deploy job of one deployment, and whether the store holds

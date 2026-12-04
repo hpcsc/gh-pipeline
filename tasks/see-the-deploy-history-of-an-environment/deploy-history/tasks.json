@@ -62,7 +62,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Read the run of the deploy job of each deployment",
       "language": "Go",
       "testable": true,
