@@ -1743,3 +1743,10 @@
 - Observed: task 4 — us-022-commit-box
 - Learning: clerk mutants turns make(channelMutex, 1) into a capacity of 2, and no synctest test can hold a lock whose sections only read and write maps, so such a guard row lives with no honest accept; channel_mutex.go exists because SQLite waits on the fake clock of testing/synctest under the lock of the backfiller. commit-box uses sync.Mutex in the finder, in onDemandCalls and in comparisons, where no section waits on the store, the clock or GitHub, and a -race test of two pages at the same time fails when the lock is gone.
 - Apply when: Adding a lock to a type of internal/server of gh-pipeline, or closing a LIVED INTEGER_INCREMENT row of clerk mutants on make(channelMutex, 1)
+
+## Fold fixes that span several task commits by rebuilding each commit from its own tree
+- Type: pattern
+- Recorded: 2026-12-04
+- Observed: us-022-commit-box
+- Learning: In commit-box, audit and design-check fixes changed lines that tasks 1 to 4 each added in commit_finder.go, commit_input.go and commit_finder_test.go, and a rename of box to form touched all five commits. A script that, for each commit in order, reads its tree into a temporary index (GIT_INDEX_FILE and git read-tree), writes each file as a transform of that commit's own version (git hash-object -w and update-index --cacheinfo), and makes the commit with git commit-tree, the original message and the original author, folded three sets of fixes with no conflict. Check that git diff <new tip> --stat is empty against the working copy, vet and test each new commit in a scratch worktree, then git reset to the new tip.
+- Apply when: Folding audit or design-check fixes, or a rename, into the task commits of a gh-pipeline run when the fixed lines were added by more than one task commit, or when clerk fixup mark is ambiguous or a replay conflicts
