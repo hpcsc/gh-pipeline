@@ -139,17 +139,17 @@ before the live deployment of each row, with its cost, and the sentences that li
 and which runs the store keeps past the days to keep runs name it.
 
 **Acceptance Criteria:**
-- [ ] "The Backfill" names the read in its first paragraph, and tells it after the read of the live commits: which
+- [x] "The Backfill" names the read in its first paragraph, and tells it after the read of the live commits: which
   deployment, when the store holds its commit, no commits behind, the bound of 50 with its log line, and a commit read
   once.
-- [ ] "The Calls to GitHub" gives the calls of the read: the commit, the runs, the jobs of each run and the workflow
+- [x] "The Calls to GitHub" gives the calls of the read: the commit, the runs, the jobs of each run and the workflow
   files, with the bound.
-- [ ] "The Environments Page" and "The Deploy History" say that the backfill reads the commit of the deployment that was
+- [x] "The Environments Page" and "The Deploy History" say that the backfill reads the commit of the deployment that was
   live before, so after a backfill the deploy that was live before shows its subject and links to its page and its run
   on the board.
-- [ ] The sentence of "The Work of a Delivery" that lists where a commit comes into the store, and "Old Runs and
+- [x] The sentence of "The Work of a Delivery" that lists where a commit comes into the store, and "Old Runs and
   Deliveries", name the read.
-- [ ] The log line of the bound in the docs is the log line that the tests of task 1 give.
+- [x] The log line of the bound in the docs is the log line that the tests of task 1 give.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Backfill", "The Calls to GitHub", "The Environments Page", "The Deploy History", "The Work of

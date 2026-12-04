@@ -1926,17 +1926,19 @@ the board read. Each row shows:
   newest deployment with the status `inactive`, or with no status, shows no newer deploy.
 
 Each short SHA links to the page of its commit on the board, as [The Page of a Commit](#the-page-of-a-commit) tells,
-when the store holds the commit. The backfill reads the commit of each live deployment, with its runs, and the store
-keeps it, as [The Backfill](#the-backfill) tells: also a commit of a release branch, a commit older than the days to keep
-runs, and a commit that only a deploy names. The worker with webhooks, and the poll in the poll mode and the local
-mode, read them too, when a deployment status makes a new live commit, as [A Deployment Status](#a-deployment-status)
-and [The Poll of the Repositories](#the-poll-of-the-repositories) tell. So each live commit opens in the commits view
-with its runs. A short SHA links to the commit on GitHub, on github.com with a public address or on the host of the
-local mode, when the store does not hold its commit: a newer deploy whose commit the store holds for no other reason,
-and a live commit that the board did not read, for example after a refused read, or a SHA that GitHub does not know. A live commit that the
-store does not hold shows no subject. The rows and the deploy history read nothing from GitHub. The one read of the data of a repository that
-the page makes from GitHub is the comparison of two rows, as [The Comparison of Two Rows](#the-comparison-of-two-rows)
-tells.
+when the store holds the commit. The backfill reads the commit of each live deployment, and of the deployment that was
+live before it, with its runs, and the store keeps it, as [The Backfill](#the-backfill) tells: also a commit of a
+release branch, a commit older than the days to keep runs, and a commit that only a deploy names. The worker with
+webhooks, and the poll in the poll mode and the local mode, read the commit of a live deployment too, when a deployment
+status makes a new live commit, as [A Deployment Status](#a-deployment-status) and
+[The Poll of the Repositories](#the-poll-of-the-repositories) tell. So each live commit opens in the commits view
+with its runs, and so does the commit of the deploy that was live before it, also right after a backfill, as
+[The Deploy History](#the-deploy-history) tells. A short SHA links to the commit on GitHub, on github.com with a public
+address or on the host of the local mode, when the store does not hold its commit: a newer deploy whose commit the
+store holds for no other reason, and a live commit that the board did not read, for example after a refused read, or a
+SHA that GitHub does not know. A live commit that the store does not hold shows no subject. The rows and the deploy
+history read nothing from GitHub. The one read of the data of a repository that the page makes from GitHub is the
+comparison of two rows, as [The Comparison of Two Rows](#the-comparison-of-two-rows) tells.
 
 A repository with no deployment in the store shows that the board holds no deployment of it. When the store gives an
 error, the page shows a message and answers 500, and the log names the repository and the cause:
@@ -2002,6 +2004,13 @@ times of the deploys give another order. The deployments of another row do not s
   days to keep runs, shows "Run on GitHub", which links to the run on github.com, for example
   `https://github.com/octo-org/payments/actions/runs/30434041`, or on the host of the local mode. A deployment of a tool
   other than GitHub Actions, or whose deploy job GitHub did not give, shows "–".
+
+The board reads the commit of the live deployment of the row and of the deployment that was live before it, with every
+run of its SHA: a running board read each of them when a deployment status made its deployment live, and the backfill
+reads each of them that the store does not hold, as [The Backfill](#the-backfill) tells. So the deploy to roll back to
+shows its subject and its short SHA links to its page on the board, also right after a backfill. Its run links to the
+run on the page of its commit when the run is a run of the commit of the deploy. The backfill reads no commit of an
+older deploy, so an older deploy whose commit the store holds for no other reason shows no subject and links to GitHub.
 
 Below the table, a sentence gives the earliest time of the deploys of the history, in the time zone of the viewer, and
 in UTC in a browser that runs no script, for example
@@ -2384,13 +2393,14 @@ and it keeps nothing for a repository that the store does not hold.
 A `workflow_run` delivery of a commit that the store does not hold keeps only the branch of its run: a commit comes into
 the store only from the backfill, from the backfill of a branch, from a push to the default branch or to a backfilled
 branch, as the head commit
-of a pull request, and as the commit of a live deployment, from the worker with webhooks and from the poll in the poll
-mode and the local mode, as [A Deployment Status](#a-deployment-status) tells. So the first push to a new release branch
-puts that branch in the selector, and keeps no commit and no run. The delivery of a run that GitHub created before the
-days to keep runs keeps no run either. It keeps the branch of the run only when GitHub created the run in the 30 days
-before the keep, so only when the days to keep runs are fewer than 30. A `workflow_job` delivery of a run, or of an
-attempt of a run, that the store does not hold changes nothing. A reload of the page of a commit shows each new run and
-job, and the state of each, within a few seconds after GitHub sends the webhook.
+of a pull request, as the commit of a live deployment, from the worker with webhooks and from the poll in the poll
+mode and the local mode, as [A Deployment Status](#a-deployment-status) tells, and as the commit of the deployment that
+was live before a live deployment, from the backfill, as [The Backfill](#the-backfill) tells. So the first push to a
+new release branch puts that branch in the selector, and keeps no commit and no run. The delivery of a run that GitHub
+created before the days to keep runs keeps no run either. It keeps the branch of the run only when GitHub created the
+run in the 30 days before the keep, so only when the days to keep runs are fewer than 30. A `workflow_job` delivery of
+a run, or of an attempt of a run, that the store does not hold changes nothing. A reload of the page of a commit shows
+each new run and job, and the state of each, within a few seconds after GitHub sends the webhook.
 
 A job that waits for the approval of an environment has the status `waiting`. The keep of a job reads the approvals
 of its run from GitHub, as [The Store](#the-store) keeps them: the environments that the run waits for, each with the
@@ -3070,8 +3080,9 @@ level=WARN msg="the poll cannot read the rate limit of the token from GitHub, an
 
 The backfill of a repository is the read of the last 50 commits of its default branch, of its open and merged pull
 requests, and of the runs of each of those commits and of the head commit of each open pull request, with their jobs and
-their workflow files, of its deployments, with the deploy job of each deployment and the commit, the runs and the
-commits behind of each live deployment with their newest commits, and of the branches of its runs of the last 30 days.
+their workflow files, of its deployments, with the deploy job of each deployment, the commit, the runs and the commits
+behind of each live deployment with their newest commits, and the commit and the runs of the deployment that was live
+before each live deployment, and of the branches of its runs of the last 30 days.
 [The Page of a Repository](#the-page-of-a-repository) shows the commits, the branches
 and the pull requests, and [The Environments Page](#the-environments-page) shows the deployments. No page shows the
 state of the backfill of a repository: the log of the server tells the backfill of each repository. The backfill of a
@@ -3112,8 +3123,8 @@ store keeps each commit, with its author, its time and its parents, its runs and
 the runs in one step. A file that GitHub does not give leaves its runs with no file, and the backfill goes on: a path
 that is not at the commit, a path that names a directory, and a file over 1 MB, whose content the contents endpoint
 does not give. The backfill keeps no run of these commits that GitHub created before the days to keep runs, and it does
-not read the jobs or the workflow file of such a run. Only the reads of the commit of a live deployment keep such runs,
-as the text below tells.
+not read the jobs or the workflow file of such a run. Only the reads of the commit of a live deployment, and of the
+deployment that was live before it, keep such runs, as the text below tells.
 
 After the commits, the backfill reads the 50 open pull requests that GitHub updated last. For each one, it reads the
 head commit and the runs of that commit, with the jobs of each run and the workflow files of the runs, as for a commit
@@ -3227,6 +3238,30 @@ way, the newest first, and the log names the number that it left out:
 level=WARN msg="the board reads the commits of only some live deployments of a repository: the newest first" repository=octo-org/payments read=50 left_out=3
 ```
 
+Then the backfill reads the commit of the deployment that was live before the live deployment of each row: the deploy
+to roll back to, which [The Deploy History](#the-deploy-history) marks with the chip "Live before". It takes these
+deployments from the deployments that the store holds after the live commits, and reads each one whose commit the store
+does not hold, or holds with no run, as it reads a live commit: the commit, and every run of its SHA with the jobs of
+the last attempt of each run, also a run that GitHub created before the days to keep runs, and the workflow file of
+each path of those runs, once for each path. The store keeps the commit with its runs, their jobs and the workflow files
+in one step, with the rules of the commit of a live deployment. So a commit that the backfill read as a live commit, or
+for another deployment that was live before, is read once, and its runs count once. A commit that the store holds with
+runs, for example one of the last 50 commits, costs no read. A commit for which GitHub gives no run, for example the
+merge SHA that a `pull_request` run deploys, costs 1 call more for its runs at each of these reads, because the store
+holds it with no run. The backfill reads no commits behind for these
+deployments, because the page shows commits behind only for a live commit. A commit that GitHub does not know, which it
+answers with 404 or 422, is not kept, and the backfill goes on. A deployment that leaves the store during the reads
+keeps no commit. The backfill reads at most 50 of these deployments, the newest first, and the log names the number
+that it left out:
+
+```
+level=WARN msg="the backfill reads the commits of only some deployments that were live before the live deployments of a repository: the newest first" repository=octo-org/payments read=50 left_out=3
+```
+
+The backfill reads no commit of an older deploy of the history. The worker and the poll read no commit of a deployment
+that was live before: they read the commit of each new live deployment, as [A Deployment Status](#a-deployment-status)
+tells, so a running board holds that commit when the next deploy makes its deployment the one that was live before.
+
 Last, before it marks the repository backfilled, the backfill reads the branches of the runs: the runs of the event
 `push`, and then the runs of the event `workflow_dispatch`, that GitHub created in the 30 days before the read, 100 in
 each call. The 30 days hold also when the days to keep runs are fewer. The store keeps each branch that those runs
@@ -3260,7 +3295,8 @@ level=INFO msg="the backfill of a repository ended, because the repository left 
 
 The log names each repository whose backfill finished, with the number of commits, runs, open pull requests and
 deployments that it kept. The runs include the runs of the head commits of the open pull requests that are not commits
-of the default branch, and the runs that it read for the commits of the live deployments. Each count counts a row once,
+of the default branch, and the runs that it read for the commits of the live deployments and of the deployments that
+were live before them. Each count counts a row once,
 after the store kept it:
 
 ```
@@ -3381,6 +3417,10 @@ A backfill of one repository costs these calls to the REST API of GitHub:
 | The jobs of each run of a live commit | 1 for each run that the backfill reads for a live commit, also a run that GitHub created before the days to keep runs, and 1 more for each 100 jobs of a run after the first 100 |
 | The workflow files of each live commit | 1 for each workflow path of the runs that the backfill reads for a live commit |
 | The commits behind of each live deployment, with their newest commits | 1 for each commit and ref of the live deployments with no commits behind, of at most 50 live deployments. The one compare gives the count and the newest commits behind. It lists up to 250 commits, so its answer is larger for a commit far behind its branch, at the same cost. |
+| The commit of the deployment that was live before each live deployment | 1 for each deployment that was live before whose commit the store does not hold, at most 50 |
+| The runs of the commit of each deployment that was live before | 1 for each deployment that was live before whose commit the store does not hold or holds with no run, at most 50, and 1 more for each 100 runs of its commit after the first 100 |
+| The jobs of each run of the commit of a deployment that was live before | 1 for each run that the backfill reads for such a commit, also a run that GitHub created before the days to keep runs, and 1 more for each 100 jobs of a run after the first 100 |
+| The workflow files of the commit of each deployment that was live before | 1 for each workflow path of the runs that the backfill reads for such a commit |
 | The branches of the runs | 2: 1 for the runs of pushes and 1 for the manual runs of the 30 days, and 1 more for each 100 runs of an event after the first 100, at most 20 |
 
 For example, a repository with 4 runs from 4 workflow files on each of its last 50 commits, with no open pull request
@@ -3416,6 +3456,15 @@ keeps the workflow files and the run name of each run, and the page
 finds the upstream run of each `workflow_run` run from them, as the CLI does from the file that it reads and the run
 name. The run name comes with the runs, so it costs no call.
 
+The commit of the deployment that was live before a live deployment costs the calls of a live commit with no compare.
+When the deployment that was live before in `production` runs a commit of the branch `release/1.1` with 4 runs from 4
+workflow files, it costs 1 + 1 + 4 + 4 = 10 calls: the commit, its runs, the jobs of each run and the workflow files.
+When the deployments that were live before in `staging` and `docs` run commits among the last 50 commits, or the live
+commit of another row, the store holds them with their runs, so they cost no call. The most that these commits of one
+backfill cost is about 500 calls: 50 commits of 10 calls each. So the deployments, their deploy jobs, the live commits
+and the commits of the deployments that were live before of one backfill cost together at most about 2,602 + 500 =
+3,102 calls.
+
 In the local mode, the first backfill of many repositories can reach the stop at one half of the rate limit of the
 token. For example, 5 busy repositories of about 959 calls each cost about 4,795 calls, and 2,500 calls are above one
 half of a limit of 5,000. The backfill reads the repositories one at a time, so it keeps the first two whole and stops
@@ -3427,9 +3476,10 @@ hour after the reset, the backfill reads each repository whose backfill did not 
 So the first backfill of many busy repositories can take more than one hour, and the board still leaves one half of the
 limit to the other `gh` commands of the developer.
 
-One repository can reach the stop alone, because its deployments, its deploy jobs and its live commits can cost about
-2,602 calls. The backfill after the reset reads its commits, its pull requests and the statuses of its deployments
-again, but no deploy job and no live commit that the store kept before the stop. So each try keeps more, and the
+One repository can reach the stop alone, because its deployments, its deploy jobs, its live commits and the commits of
+its deployments that were live before can cost about 3,102 calls. The backfill after the reset reads its commits, its
+pull requests and the statuses of its deployments again, but no deploy job, no live commit and no commit of a deployment
+that was live before that the store kept with its runs before the stop. So each try keeps more, and the
 backfill ends. For example, a repository with no open pull request reads about 1,000 calls again in each try, so a
 backfill of about 3,060 calls stops among its deploy jobs and ends in its second try, after the reset.
 
@@ -3612,8 +3662,10 @@ of the pull requests, of a head commit or of its runs, a refusal of the read of 
 or of a status other than the 403 and the 404 that [The Backfill](#the-backfill) tells, a refusal of the read of a
 deploy job, of its run or of the workflow file of its run, other than the 404 that [The Backfill](#the-backfill) tells,
 and a refusal of the read of the commit of a live deployment, of its runs, of their jobs, of its workflow files or of
-its commits behind, other than the 404 and the 422 that [The Backfill](#the-backfill) tells, and a refusal of the read
-of the branches of the runs, other than the 404 that [The Backfill](#the-backfill) tells. A deploy job that the
+its commits behind, other than the 404 and the 422 that [The Backfill](#the-backfill) tells, a refusal of the read of
+the commit of a deployment that was live before, of its runs, of their jobs or of its workflow files, other than the 404
+and the 422 that [The Backfill](#the-backfill) tells, and a refusal of the read of the branches of the runs, other than
+the 404 that [The Backfill](#the-backfill) tells. A deploy job that the
 backfill did not keep, and a live deployment whose commits behind the backfill did not keep, are read again by the next
 backfill. In the local mode, the stop at one half of the rate limit of the
 token stops it too, as [The Reads of the Local Mode](#the-reads-of-the-local-mode) tells. The commits, runs and pull
@@ -3645,11 +3697,13 @@ In each mode, at start and every hour, the server deletes:
 - Each delivery that the server received more than 14 days before, worked or not.
 
 The commits, the workflow files, the pull requests and the deployments stay. The poll and the worker, for a run, a
-push or a pull request, keep no run that GitHub created before the days to keep runs. The backfill, and the worker and
-the poll for a deployment status, keep such a run only for the commit of a live deployment. So a deleted run does not
-come back, except in one case. When a commit of which the store holds no run any more becomes the commit of a live
-deployment, for example after a rollback, the backfill, the worker with webhooks, or the poll in the poll mode and the
-local mode, reads all of its runs again. The deletion keeps
+push or a pull request, keep no run that GitHub created before the days to keep runs. The backfill keeps such a run only
+for the commit of a live deployment and for the commit of the deployment that was live before it, and the worker and
+the poll for a deployment status only for the commit of a live deployment. So a deleted run does not come back, except
+in two cases. When a commit of which the store holds no run any more becomes the commit of a live deployment, for
+example after a rollback, the backfill, the worker with webhooks, or the poll in the poll mode and the local mode, reads
+all of its runs again. When such a commit is the commit of the deployment that was live before a live deployment, the
+backfill reads all of its runs again. The deletion keeps
 them while a deployment of the store names the commit. A commit that still holds a run gets no read of
 its runs, so its deleted runs do not come back. The log tells the number of runs and of deliveries
 that each deletion removed:

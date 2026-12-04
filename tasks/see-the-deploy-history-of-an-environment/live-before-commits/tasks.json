@@ -28,7 +28,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Tell in docs/server.md that the backfill reads the commit of the deploy that was live before",
       "language": "Markdown",
       "testable": false,
