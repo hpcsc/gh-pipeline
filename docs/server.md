@@ -625,6 +625,14 @@ backfill, the worker and the poll read it from GitHub, as [The Backfill](#the-ba
 file of the run. A job, a run or a file that GitHub does not give leaves the deploy job read with no file. The store
 keeps a deploy job only for a deployment that it holds when it writes it.
 
+The store also gives the run of the deploy job of each deployment of a repository whose deploy job names a run, newest
+first by ID, in a read of its own beside the read of the deployments. It gives the ID of the run, and, when it holds
+the run for that repository, whether it holds the run, the workflow name, the event and the URL of the run, and the SHA
+of the head commit of the run, which can be another commit than the commit of the deployment. The store holds one row
+for each run ID, at the newest attempt that it read, so it gives that attempt also when the deploy job ran in an
+earlier attempt. A deployment with no deploy job, with a deploy job that GitHub did not give or with a deploy job to
+read gives no run. [The Deploy History](#the-deploy-history) shows these runs.
+
 The store keeps no matrix value. At each read of the deployments, it gives each deployment the matrix values that the
 name rule of [The Graph](#the-graph) reads from the name of its deploy job in the workflow file of its run: the same
 rule that finds the YAML key and the matrix values of a job on the page of a commit. A job of no matrix, a job that no
@@ -1881,7 +1889,8 @@ the board read. Each row shows:
 
 - The name of the row: the name of the environment, then ` · ` and the matrix values as the name rule of
   [The Graph](#the-graph) gives them, for example `workers · invoices` or `workers · invoices, eu`. A row with no matrix
-  values shows the name of the environment alone. The page has no column of its own for the matrix values.
+  values shows the name of the environment alone. The page has no column of its own for the matrix values. The name
+  links to the deploy history of the row, as [The Deploy History](#the-deploy-history) tells.
 - The live commit. The live deployment of a row is its newest deployment, by deployment ID, whose newest status is
   `success`. An older deployment does not count, also when GitHub keeps its status `success`, as it does for a
   production environment. A deployment with no status is never the live deployment. A deployment with the status
@@ -1925,7 +1934,7 @@ and [The Poll of the Repositories](#the-poll-of-the-repositories) tell. So each 
 with its runs. A short SHA links to the commit on GitHub, on github.com with a public address or on the host of the
 local mode, when the store does not hold its commit: a newer deploy whose commit the store holds for no other reason,
 and a live commit that the board did not read, for example after a refused read, or a SHA that GitHub does not know. A live commit that the
-store does not hold shows no subject. The rows read nothing from GitHub. The one read of the data of a repository that
+store does not hold shows no subject. The rows and the deploy history read nothing from GitHub. The one read of the data of a repository that
 the page makes from GitHub is the comparison of two rows, as [The Comparison of Two Rows](#the-comparison-of-two-rows)
 tells.
 
@@ -1945,8 +1954,90 @@ live deployment, as [The Poll of the Repositories](#the-poll-of-the-repositories
 its repository, as [Updates With No Reload](#updates-with-no-reload) tells. On each update, it fetches its own address
 and changes four parts: the message of a problem with the token of `gh`, which only the local mode shows, the note of
 failed reads from GitHub, as [The Note of Failed Reads](#the-note-of-failed-reads) tells, the table of the environments
-with the list of the commits behind and the comparison of two rows, and the address that it fetches on the next update. So a push that brings a live
+with the deploy history, the list of the commits behind and the comparison of two rows, and the address that it fetches on the next update. So a push that brings a live
 commit to the store gives its row the subject and the link to the board.
+
+### The Deploy History
+
+The name of each row links to the environments page with the query value `history`, which names the row by the name
+that the page shows for it, as the query value `behind` of
+[The List of the Commits Behind](#the-list-of-the-commits-behind) does. For example,
+`/repositories/octo-org/payments/environments?history=production` names the row `production`, and
+`?history=workers+%C2%B7+invoices` names the row `workers · invoices`. Only that exact name opens the history, so
+`?history=Production` does not open the history of `production`. The name of a row keeps an open list of the commits
+behind and an open comparison of two rows.
+
+That page shows the deploy history of the row in the part of the environments, below the table: the heading
+"Deploy history of production", the link "Close the history", and a table with the columns Deployed, Commit, Result
+and Run.
+Each deployment of the row whose deploy job the board read is one line, newest first by deployment ID, also when the
+times of the deploys give another order. The deployments of another row do not show. Each line shows:
+
+- Deployed: the time of the deploy, as the row shows it for a live commit: the time of the newest status of the
+  deployment, in the time zone of the viewer, and in UTC in a browser that runs no script. The store keeps only the
+  newest status of a deployment. So a deployment with the status `inactive`, whose status GitHub wrote at the deploy of
+  another deployment, and a deployment with no status show the time when GitHub created the deployment. The history
+  shows one result and one time for each deploy, not each status that the deploy went through.
+- Commit: the short SHA of the commit of the deployment, with its subject when the store holds the commit. The short SHA
+  links as the short SHAs of the rows do: to the page of the commit on the board when the store holds the commit, and to
+  the commit on GitHub when it does not, on github.com with a public address or on the host of the local mode. A deploy
+  whose commit the store does not hold shows no subject.
+- Result: "Succeeded" for the statuses `success` and `inactive`, because GitHub writes `inactive` only on a deployment
+  that succeeded. "Failed" for `failure` and `error`, "In progress" for `queued`, `pending`, `waiting` and
+  `in_progress`, and "No status" for a deployment with no status or with a status that the board does not know. Beside
+  the result, the live deployment of the row has the chip "Live", and the deployment that was live before it has the
+  chip "Live before": the commit to roll back to. The deployment that was live before is the newest deployment of the
+  row older than the live deployment whose status is `success` or `inactive`. A failed, an in-progress or a no-status
+  deployment between the two does not count. In a production environment, GitHub keeps `success` on the older
+  deployments, so it is the newest older deployment with `success`. In a row of matrix values whose older deployments
+  are `inactive` because another row succeeded, it is the newest older `inactive` deployment of its own row. A row with
+  no live deployment shows neither chip, and a row with no older deployment whose status is `success` or `inactive`
+  shows no chip "Live before".
+- Run: the run of the deploy job of the deployment, as [The Store](#the-store) tells. A run that the store holds shows
+  its workflow name, which links to the run on the page of the head commit of the run, for example
+  `/repositories/octo-org/payments/commits/3f2a1c9d4e5b6a7f8091a2b3c4d5e6f708192a3b/runs/30434043`. That commit can be
+  another commit than the commit of the deploy. A run with the event of an other run, for example `schedule` or
+  `issue_comment`, has no details on the page of its commit, as [Other Runs on This SHA](#other-runs-on-this-sha)
+  tells, so its name links to the run on GitHub. A run that the store does not hold, for example a run older than the
+  days to keep runs, shows "Run on GitHub", which links to the run on github.com, for example
+  `https://github.com/octo-org/payments/actions/runs/30434041`, or on the host of the local mode. A deployment of a tool
+  other than GitHub Actions, or whose deploy job GitHub did not give, shows "–".
+
+Below the table, a sentence gives the earliest time of the deploys of the history, in the time zone of the viewer, and
+in UTC in a browser that runs no script, for example
+"The oldest deploy that the board holds for production is from 2026-11-02 09:14 UTC.". So a reader knows how far back
+the history goes. The lines are in the order of the deployment IDs, so the earliest time can be on a line above the
+last one: a deployment that GitHub created first can have a newest status later than that of the next deployment. The history shows the deployments that the
+store holds for the row: at most the 100 newest deployments of its environment, and the newest deployment with the
+status `success` or `inactive` of each of the 100 newest deploy job names of the environment, as
+[The Store](#the-store) tells. A backfill reads the 10 newest deployments of each environment, as
+[The Backfill](#the-backfill) tells, so the history of a row goes back to the deploys of the backfill, and holds each
+deploy that the board kept after it. A deployment whose deploy job is to read counts in no row, so it is in no
+history until the board reads its deploy job.
+
+The history reads only the store: it reads no commit, no run and no deployment from GitHub, and it keeps nothing. The
+page reads the runs of the deployments only for an address that names a row that the page has. The link "Close the
+history" goes to the page with no history, which keeps an open list of the commits behind and an open comparison of two
+rows. The count of a row, the link "Close the list", the link "Close the comparison" and the form of two rows keep an
+open history.
+
+An address that names a row that the page does not have, for example `?history=uat`, shows
+"The board holds no deploy history for uat." in place of the history, with the link "Close the history". The page
+answers 200 and shows its rows. When the store cannot read a commit of the history or the runs of the deployments, the
+page shows "The board cannot read the deploy history of this environment from its store.", answers 500, and the log
+names the repository and the cause:
+
+```
+level=ERROR msg="the board cannot read the deploy history of a repository" repository=octo-org/payments error="the server cannot read the runs of the deployments of the repository 718302541: database is locked"
+```
+
+The address that the updates fetch keeps the query value `history`, so the history stays open, and changes with no
+reload when a deploy of the row starts or ends. A new deployment shows first, for example with "In progress". Its
+status `success` moves the chip "Live" to it, and the chip "Live before" to the deployment that was live before it.
+With webhooks, each `deployment_status` delivery sends the update within a few seconds, as
+[A Deployment Status](#a-deployment-status) tells. In the poll mode and in the local mode, the next pass of the poll
+that reads the repository sends it, as [The Poll of the Repositories](#the-poll-of-the-repositories) tells. A new
+deployment whose deploy job is to read shows once the board read its deploy job.
 
 ### The List of the Commits Behind
 
@@ -1954,13 +2045,14 @@ The count "1 commit behind" or "N commits behind" of a row links to the environm
 `behind`, which names the row by the name that the page shows for it. For example,
 `/repositories/octo-org/payments/environments?behind=production` names the row `production`, and
 `?behind=workers+%C2%B7+invoices` names the row `workers · invoices`. Only that exact name opens the list. "Up to
-date" and "Not on the branch" are not links. The count of a row keeps an open comparison of two rows, as
-[The Comparison of Two Rows](#the-comparison-of-two-rows) tells.
+date" and "Not on the branch" are not links. The count of a row keeps an open comparison of two rows and an open deploy
+history, as [The Comparison of Two Rows](#the-comparison-of-two-rows) and [The Deploy History](#the-deploy-history)
+tell.
 
 That page shows the list of the commits that the branch holds after the live commit of the row, newest first, in the
-part of the environments below the table. A heading names the row, the count and the branch, for example
-"production: 3 commits behind release/1.2", and the link "Close the list" goes to the page with no list, which keeps an
-open comparison of two rows. Each commit shows:
+part of the environments below the table and the deploy history. A heading names the row, the count and the branch, for
+example "production: 3 commits behind release/1.2", and the link "Close the list" goes to the page with no list, which
+keeps an open comparison of two rows and an open deploy history. Each commit shows:
 
 - Its short SHA. It links to the page of the commit on the board when the store holds the commit, and to the commit on
   GitHub when it does not: on github.com with a public address, or on the host of the local mode. The board keeps no
@@ -2031,14 +2123,14 @@ two rows, for example `staging` and `production`. Each list names each row with 
 page shows for it. The page shows the form when it has two rows or more with a live commit. The form sends the query
 values `first` and `second` to the environments page with a GET, for example
 `/repositories/octo-org/payments/environments?first=staging&second=production`, and its lists choose the rows that the
-address names. When a list of the commits behind is open, the form also sends its query value `behind`, so the list
-stays open. The form stands outside the parts that an update changes, so an update does not reset a choice that a
+address names. When a list of the commits behind or a deploy history is open, the form also sends its query value
+`behind` or `history`, so the list or the history stays open. The form stands outside the parts that an update changes, so an update does not reset a choice that a
 viewer has not sent yet.
 
-That page shows the comparison of the live commits of the two rows in the part of the environments, below the table
-and the list of the commits behind. A heading names the two rows and a count, for example "staging has 3 commits that
-production does not have", and the link "Close the comparison" goes to the page with no comparison, which keeps an open
-list of the commits behind. Below it, the page
+That page shows the comparison of the live commits of the two rows in the part of the environments, below the table,
+the deploy history and the list of the commits behind. A heading names the two rows and a count, for example "staging
+has 3 commits that production does not have", and the link "Close the comparison" goes to the page with no comparison,
+which keeps an open list of the commits behind and an open deploy history. Below it, the page
 lists the commits that the live commit of the first row has and the live commit of the second row does not have,
 newest first. When the live commit of the second row has commits that the live commit of the first row does not have,
 a second heading lists them too, for example "production has 1 commit that staging does not have":

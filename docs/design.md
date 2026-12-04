@@ -706,7 +706,7 @@ repository. Open the file in a browser to try the views.
 | View | Contents |
 | --- | --- |
 | Commits | The commits of a branch and the open pull requests. A branch selector lists the default branch first, then each branch with a run in the last 30 days. For one commit: the graph, the timeline, and the details of a run or a job. |
-| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. The count of a row opens the list of those commits, newest first, with the pull request that merged each. A form of two rows opens the comparison of their live commits: the commits that the live commit of each row has and the other does not have, which the board reads from GitHub when a page asks for them. |
+| Environments | The live commit in each environment and each matrix value, the time of the deploy, and the commits behind the branch that it was deployed from. The count of a row opens the list of those commits, newest first, with the pull request that merged each. The name of a row opens its deploy history: each deploy of the row that the store holds, newest first, with its time, its commit, its result and the run that made it, the chip Live on the live deploy and the chip Live before on the deploy that was live before it, which is the commit to roll back to. A form of two rows opens the comparison of their live commits: the commits that the live commit of each row has and the other does not have, which the board reads from GitHub when a page asks for them. |
 | Setup | The manifest flow of the GitHub App, and the repositories of the installation. The local mode has no setup page. |
 
 `layout` places the graph:

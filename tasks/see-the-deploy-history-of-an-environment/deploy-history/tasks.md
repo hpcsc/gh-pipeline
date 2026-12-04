@@ -344,21 +344,21 @@ outside it that list the parts and the reads of the page name the history. `docs
 row Environments of the table of views.
 
 **Acceptance Criteria:**
-- [ ] "The Deploy History" tells: the link of the row name and the query value `history`, with examples for a row of
+- [x] "The Deploy History" tells: the link of the row name and the query value `history`, with examples for a row of
   matrix values; the heading, the columns and the order; the time of each deploy and the time of a deploy with no
   status; the subject and the links of a commit; the results and their statuses; the chips Live and Live before and
   their rules, with `inactive`; the run and its links, with the other runs and a run that the store does not hold; the
   sentence of the oldest deploy; how far back the store holds deploys (the 100 newest of the environment, the kept live
   deployments of its deploy job names, and the 10 of a backfill); the messages and the answer 500 with its log line;
   and the updates with webhooks, in the poll mode and in the local mode.
-- [ ] "The Environments Page" says that the name of each row links to its deploy history, and the list of the parts
+- [x] "The Environments Page" says that the name of each row links to its deploy history, and the list of the parts
   that an update changes names the history.
-- [ ] "The Store" says that the store gives the run of the deploy job of each deployment, and whether it holds the run.
-- [ ] Each sentence of `docs/server.md` that lists every part of the environments page, or every read of the
+- [x] "The Store" says that the store gives the run of the deploy job of each deployment, and whether it holds the run.
+- [x] Each sentence of `docs/server.md` that lists every part of the environments page, or every read of the
   deployments, names the history (learnings: "A new page or table of the board makes the lists of docs/server.md
   short").
-- [ ] The row Environments of the table of views in "The Board" of `docs/design.md` names the deploy history of a row.
-- [ ] The examples of the docs give the texts of the page as the tests of tasks 2 and 4 give them.
+- [x] The row Environments of the table of views in "The Board" of `docs/design.md` names the deploy history of a row.
+- [x] The examples of the docs give the texts of the page as the tests of tasks 2 and 4 give them.
 
 **Affected Files/Modules:**
 - `docs/server.md` — "The Deploy History", "The Environments Page", "The Store"
