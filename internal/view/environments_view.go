@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -183,6 +184,14 @@ func (v *environmentsView) deployHistoryOf(ctx context.Context, repository githu
 		shown.Message = fmt.Sprintf("The board holds no deploy history for %s.", chosen.historyRowName)
 		return shown, nil
 	}
+	runs, err := v.store.RunsOfDeployments(ctx, repository.ID)
+	if err != nil {
+		return nil, err
+	}
+	runOfDeployment := map[int64]store.RunOfDeployment{}
+	for _, ofDeployment := range runs {
+		runOfDeployment[ofDeployment.DeploymentID] = ofDeployment
+	}
 	for _, deployment := range row.Deployments {
 		address, err := v.addressOfCommit(ctx, repository, deployment.SHA)
 		if err != nil {
@@ -197,6 +206,9 @@ func (v *environmentsView) deployHistoryOf(ctx context.Context, repository githu
 			LiveBefore:    row.LiveBefore != nil && row.LiveBefore.ID == deployment.ID,
 		}
 		line.Result, line.ResultClass = v.resultOf(deployment)
+		if ofDeployment, found := runOfDeployment[deployment.ID]; found {
+			line.WorkflowName, line.RunAddress = v.runOf(repository, ofDeployment)
+		}
 		shown.Deployments = append(shown.Deployments, line)
 	}
 	earliest := row.Deployments[0].DeployedAt()
@@ -380,6 +392,18 @@ func (v *environmentsView) listsCommitsOf(behind pipeline.CommitsBehind) bool {
 
 func (v *environmentsView) addressOfComparison(repository github.Repository, base, head string) string {
 	return (&url.URL{Scheme: "https", Host: v.config.GitHubHost, Path: "/" + repository.Owner + "/" + repository.Name + "/compare/" + base + "..." + head}).String()
+}
+
+func (v *environmentsView) runOf(repository github.Repository, ofDeployment store.RunOfDeployment) (workflowName, address string) {
+	run := ofDeployment.Run
+	switch {
+	case !ofDeployment.Held:
+		return "", (&url.URL{Scheme: "https", Host: v.config.GitHubHost}).JoinPath(repository.Owner, repository.Name, "actions", "runs", strconv.FormatInt(run.ID, 10)).String()
+	case run.HasOtherRunEvent():
+		return run.WorkflowName, run.URL
+	default:
+		return run.WorkflowName, v.commitsView.detailsAddressesOf(repository, ofDeployment.HeadSHA, "").runDetailsAddressOf(run)
+	}
 }
 
 func (v *environmentsView) resultOf(deployment pipeline.Deployment) (words, class string) {

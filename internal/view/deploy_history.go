@@ -16,4 +16,6 @@ type shownDeployment struct {
 	ResultClass   string
 	Live          bool
 	LiveBefore    bool
+	WorkflowName  string
+	RunAddress    string
 }

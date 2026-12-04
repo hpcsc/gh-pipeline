@@ -86,7 +86,7 @@
     },
     {
       "n": 4,
-      "done": false,
+      "done": true,
       "title": "Show the run that made each deploy, with a link to the run",
       "language": "Go",
       "testable": true,

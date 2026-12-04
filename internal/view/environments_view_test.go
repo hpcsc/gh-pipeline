@@ -637,6 +637,30 @@ func TestEnvironmentsView(t *testing.T) {
 			require.Contains(t, linkAddresses(partOf(t, page.Body.String(), "commits-behind")), "https://ghe.example.com/octo-org/payments/compare/"+releaseFix+"...main")
 		})
 
+		t.Run("the run of a deploy that the store holds links to a path from the root of the board, and a run that the store does not hold links to the run on the host of GitHub that the pages get", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.ReplaceRepositories(context.Background(), []github.Repository{paymentsOfOctoOrg}))
+			require.NoError(t, opened.KeepCommit(context.Background(), paymentsOfOctoOrg.ID, addRetry, []pipeline.Run{{ID: 30434043, Attempt: 1, WorkflowName: "Deploy", Event: "push", Status: "completed", Conclusion: "success", URL: "https://ghe.example.com/octo-org/payments/actions/runs/30434043", CreatedAt: morning}}, nil))
+			require.NoError(t, opened.KeepDeployments(context.Background(), paymentsOfOctoOrg.ID, []pipeline.Deployment{
+				byDeployJob(deployed(1804, "production", releaseFix, "success", morning.Add(time.Hour))),
+				byDeployJob(deployed(1803, "production", releaseFix, "success", morning)),
+			}))
+			keepDeployJobOfRun(t, opened, paymentsOfOctoOrg, 1804, 30434043)
+			keepDeployJobOfRun(t, opened, paymentsOfOctoOrg, 1803, 30434041)
+			pages := newPages(t, dataFolder, viewersOf(paymentsOfOctoOrg), inLocalMode, func(config *view.Config) { config.GitHubHost = "ghe.example.com" })
+
+			page := get(pages, environmentsPath+"?history=production")
+
+			require.Equal(t, []string{
+				"/repositories/octo-org/payments/environments",
+				"https://ghe.example.com/octo-org/payments/commit/" + releaseFix,
+				"/repositories/octo-org/payments/commits/" + addRetry.SHA + "/runs/30434043",
+				"https://ghe.example.com/octo-org/payments/commit/" + releaseFix,
+				"https://ghe.example.com/octo-org/payments/actions/runs/30434041",
+			}, linkAddresses(partOf(t, page.Body.String(), "deploy-history")))
+		})
+
 		t.Run("the links of the deploy history into the board are paths from the root of the board, and a commit of the history that the store does not hold links to the commit on the host of GitHub that the pages get", func(t *testing.T) {
 			pages := localPagesWithDeployments(t, t.TempDir(), "ghe.example.com")
 
@@ -1436,8 +1460,8 @@ func TestEnvironmentsView(t *testing.T) {
 			page := get(pages, environmentsPath+"?history=workers+%C2%B7+invoices")
 
 			require.Equal(t, "Deploy history of workers · invoices Close the history Deployed Commit Result Run "+
-				"2026-11-20 11:36 UTC 4a5b6c7 Failed – "+
-				"2026-11-20 09:36 UTC 3f2a1c9 Succeeded Live – "+
+				"2026-11-20 11:36 UTC 4a5b6c7 Failed Run on GitHub "+
+				"2026-11-20 09:36 UTC 3f2a1c9 Succeeded Live Run on GitHub "+
 				"The oldest deploy that the board holds for workers · invoices is from 2026-11-20 09:36 UTC .", textOf(partOf(t, page.Body.String(), "deploy-history")))
 		})
 
@@ -1500,6 +1524,99 @@ func TestEnvironmentsView(t *testing.T) {
 			}, linkAddresses(partOf(t, page, "environments"))[:5])
 			require.Equal(t, []string{"behind=production", "history=staging"}, rowFormsOf(page)[0].hidden)
 		})
+
+		heldRun := func(id int64, workflowName, event string) pipeline.Run {
+			return pipeline.Run{ID: id, Attempt: 1, WorkflowName: workflowName, Event: event, Status: "completed", Conclusion: "success", URL: fmt.Sprintf("https://github.com/octo-org/payments/actions/runs/%d", id), CreatedAt: morning}
+		}
+
+		t.Run("a deploy whose run the store holds shows the workflow name of the run, which links to the run on the page of the head commit of the run, also a run of another commit than the deploy, and a deploy with no run shows –", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			opened := storeIn(t, dataFolder)
+			require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{heldRun(30434043, "Deploy", "push")}, nil))
+			keepDeployments(t, dataFolder, payments,
+				byDeployJob(deployed(1802, "production", releaseFix, "success", morning.Add(time.Hour))),
+				deployed(1801, "production", releaseFix, "success", morning),
+			)
+			keepDeployJobOfRun(t, opened, payments, 1802, 30434043)
+
+			page := get(pages, historyOfProduction)
+
+			history := partOf(t, page.Body.String(), "deploy-history")
+			requireInOrder(t, textOf(history), "9e8d7c6 Succeeded Live Deploy", "9e8d7c6 Succeeded Live before –")
+			require.Equal(t, []string{
+				"https://board.example.com/repositories/octo-org/payments/environments",
+				"https://github.com/octo-org/payments/commit/" + releaseFix,
+				"https://board.example.com/repositories/octo-org/payments/commits/" + addRetry.SHA + "/runs/30434043",
+				"https://github.com/octo-org/payments/commit/" + releaseFix,
+			}, linkAddresses(history))
+		})
+
+		for _, event := range []string{"schedule", "issue_comment"} {
+			t.Run("a deploy whose run the store holds with the event "+event+" of the other runs shows the workflow name of the run, which links to the run on GitHub", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				opened := storeIn(t, dataFolder)
+				require.NoError(t, opened.KeepCommit(context.Background(), payments.ID, addRetry, []pipeline.Run{heldRun(30434042, "Nightly deploy", event)}, nil))
+				keepDeployments(t, dataFolder, payments, byDeployJob(deployed(1802, "production", addRetry.SHA, "success", morning)))
+				keepDeployJobOfRun(t, opened, payments, 1802, 30434042)
+
+				page := get(pages, historyOfProduction)
+
+				history := partOf(t, page.Body.String(), "deploy-history")
+				require.Contains(t, textOf(history), "3f2a1c9 Add a retry to the payment client Succeeded Live Nightly deploy")
+				require.Equal(t, "https://github.com/octo-org/payments/actions/runs/30434042", linkAddresses(history)[2])
+			})
+		}
+
+		t.Run("a deploy whose deploy job names a run that the store does not hold shows Run on GitHub, which links to the run on github.com", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, byDeployJob(deployed(1802, "production", releaseFix, "success", morning)))
+			keepDeployJobOfRun(t, storeIn(t, dataFolder), payments, 1802, 30434041)
+
+			page := get(pages, historyOfProduction)
+
+			history := partOf(t, page.Body.String(), "deploy-history")
+			require.Contains(t, textOf(history), "9e8d7c6 Succeeded Live Run on GitHub")
+			require.Equal(t, "https://github.com/octo-org/payments/actions/runs/30434041", linkAddresses(history)[2])
+		})
+
+		t.Run("a store that cannot read the runs of the deployments shows a message, answers 500 and writes the error to the log with the repository", func(t *testing.T) {
+			dataFolder := t.TempDir()
+			pages := pagesOfPayments(t, dataFolder)
+			keepDeployments(t, dataFolder, payments, byDeployJob(deployed(1802, "production", releaseFix, "success", morning)))
+			keepDeployJobOfRun(t, storeIn(t, dataFolder), payments, 1802, 30434041)
+			execute(t, asOperator(t, dataFolder), `UPDATE deployments SET run_id = 'the run of the deploy'`)
+
+			page := get(pages, historyOfProduction)
+
+			require.Equal(t, http.StatusInternalServerError, page.Code)
+			require.Contains(t, page.Body.String(), "The board cannot read the deploy history of this environment from its store.")
+			require.NotContains(t, page.Body.String(), "Deploy history of")
+			requireLogged(t, pages.log, `level=ERROR msg="the board cannot read the deploy history of a repository" repository=octo-org/payments error=`)
+		})
+
+		for _, address := range []struct {
+			name  string
+			query string
+		}{
+			{name: "names no history", query: ""},
+			{name: "names a history of a row that the page does not have", query: "?history=uat"},
+		} {
+			t.Run("a page whose address "+address.name+" reads no run of the deployments and answers 200", func(t *testing.T) {
+				dataFolder := t.TempDir()
+				pages := pagesOfPayments(t, dataFolder)
+				keepDeployments(t, dataFolder, payments, byDeployJob(deployed(1802, "production", releaseFix, "success", morning)))
+				keepDeployJobOfRun(t, storeIn(t, dataFolder), payments, 1802, 30434041)
+				execute(t, asOperator(t, dataFolder), `UPDATE deployments SET run_id = 'the run of the deploy'`)
+
+				page := get(pages, environmentsPath+address.query)
+
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Contains(t, textOf(partOf(t, page.Body.String(), "environments")), "production 9e8d7c6 2026-11-20 09:36 UTC main –")
+			})
+		}
 
 		t.Run("a store that cannot read the commit of a deploy of the history shows a message, answers 500 and writes the error to the log with the repository", func(t *testing.T) {
 			dataFolder := t.TempDir()
@@ -1746,6 +1863,12 @@ func rowFormsOf(page string) []rowForm {
 func byDeployJob(deployment pipeline.Deployment) pipeline.Deployment {
 	deployment.JobID = 86201400 + deployment.ID
 	return deployment
+}
+
+func keepDeployJobOfRun(t *testing.T, opened *store.Store, repository github.Repository, deploymentID, runID int64) {
+	t.Helper()
+	job := github.JobChange{RunID: runID, RunAttempt: 1, Job: pipeline.Job{ID: 86201400 + deploymentID, Name: "deploy", Status: "completed", Conclusion: "success"}}
+	require.NoError(t, opened.KeepDeployJob(context.Background(), repository.ID, deploymentID, job, ".github/workflows/deploy.yml", github.WorkflowFile{}))
 }
 
 func keepDeployJob(t *testing.T, opened *store.Store, repository github.Repository, deploymentID int64, jobName string) {

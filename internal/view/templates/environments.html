@@ -52,7 +52,7 @@
   <td class="when"><time datetime="{{.DeployedAt.Datetime}}">{{.DeployedAt.Text}}</time></td>
   <td><a class="sha" href="{{.CommitAddress}}">{{.ShortSHA}}</a>{{with .Subject}}<span class="subject">{{.}}</span>{{end}}</td>
   <td><span class="chip{{with .ResultClass}} {{.}}{{end}}">{{.Result}}</span>{{if .Live}} <span class="chip live">Live</span>{{end}}{{if .LiveBefore}} <span class="chip">Live before</span>{{end}}</td>
-  <td class="none">–</td>
+  <td>{{if .RunAddress}}<a href="{{.RunAddress}}">{{with .WorkflowName}}{{.}}{{else}}Run on GitHub{{end}}</a>{{else}}<span class="none">–</span>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table></div>

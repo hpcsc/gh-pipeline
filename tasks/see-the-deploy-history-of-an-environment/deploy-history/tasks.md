@@ -295,18 +295,18 @@ other run links to the run on GitHub, because the page of its commit has no deta
 not hold shows "Run on GitHub" and links to the run on the host of GitHub of the pages. A deploy with no run shows "–".
 
 **Acceptance Criteria:**
-- [ ] A deploy whose run the store holds shows the workflow name of the run, which links to
+- [x] A deploy whose run the store holds shows the workflow name of the run, which links to
   `/repositories/{owner}/{name}/commits/{head SHA of the run}/runs/{run ID}` on the address of the board.
-- [ ] A deploy whose run the store holds with the event `schedule`, `issue_comment` or another event of the other runs
+- [x] A deploy whose run the store holds with the event `schedule`, `issue_comment` or another event of the other runs
   links to the URL of the run on GitHub.
-- [ ] A deploy whose run the store does not hold shows "Run on GitHub", which links to
+- [x] A deploy whose run the store does not hold shows "Run on GitHub", which links to
   `https://{host of GitHub of the pages}/{owner}/{name}/actions/runs/{run ID}`.
-- [ ] A deploy with no run shows "–".
-- [ ] In the local mode, the link to the run on the page of its commit is a path from the root of the board, and the
+- [x] A deploy with no run shows "–".
+- [x] In the local mode, the link to the run on the page of its commit is a path from the root of the board, and the
   link to a run that the store does not hold goes to the host of GitHub that the pages get.
-- [ ] When the store cannot read the runs of the deployments, the page shows "The board cannot read the deploy history
+- [x] When the store cannot read the runs of the deployments, the page shows "The board cannot read the deploy history
   of this environment from its store.", answers 500, and the log names the repository and the cause.
-- [ ] The page reads the runs of the deployments only for an address that names a row of the history.
+- [x] The page reads the runs of the deployments only for an address that names a row of the history.
 
 **Affected Files/Modules:**
 - `internal/view/environments_view.go` — the run of each deploy of the history
