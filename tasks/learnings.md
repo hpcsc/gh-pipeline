@@ -1687,3 +1687,10 @@
 - Observed: task 2 — us-027-deploy-history
 - Learning: The deploy history of deploy-history took the time of its oldest deploy from the last line of a list newest first by deployment ID. A deployment shows the time of its newest status, so an older ID can show a later time, and audit round 1 reproduced a sentence later than another line of the table (medium, runtime); the sentence now takes the earliest time of the lines.
 - Apply when: Showing an oldest, newest or since time, or a span, of a list of deployments or runs of gh-pipeline that is in the order of the IDs, such as the sentence of the oldest deploy, the header of a list or a range of the timeline
+
+## In gh-pipeline code, Result, RunName and deploy are taken words
+- Type: convention
+- Recorded: 2026-12-04
+- Observed: task 2 — us-027-deploy-history
+- Learning: Pipeline.Result gives the outcome of a pipeline only when every run has ended, RunName is the display title of a run from run-name, and Go names use deploy for the deploy job and Deployment for a shown deployment (shownNewerDeployment). The planned design of deploy-history named Deployment.Result (a state also while in progress), shownDeploy and shownDeploy.RunName (a workflow name); audit round 1 raised all three, and the fixes are Deployment.WasLive, shownDeployment and WorkflowName.
+- Apply when: Naming or planning in a design.yaml a method, a type or a field of internal/pipeline or internal/view for the state or the outcome of a deployment or a run, the name of a run, or one deployment that a page shows
