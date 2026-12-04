@@ -1051,6 +1051,23 @@ func (f *fakeGitHub) answerCommitOfRef(repository github.Repository, token, ref 
 	)
 }
 
+func (f *fakeGitHub) answerSelectedPullRequest(repository github.Repository, token string, pullRequest pipeline.SelectedPullRequest) *fakeGitHub {
+	shaOfTestMerge := "c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0"
+	mergeCommitSHA := shaOfTestMerge
+	if pullRequest.Merged() {
+		mergeCommitSHA = pullRequest.MergeCommitSHA
+	}
+	state := "open"
+	if pullRequest.Closed {
+		state = "closed"
+	}
+	return f.answer(selectedPullRequestRequest(repository, pullRequest.Number)+" Bearer "+token, http.StatusOK, mustJSON(map[string]any{
+		"number": pullRequest.Number, "title": pullRequest.Title, "html_url": pullRequest.URL, "state": state,
+		"head": map[string]any{"sha": pullRequest.HeadSHA}, "base": map[string]any{"ref": pullRequest.BaseBranch},
+		"merged": pullRequest.Merged(), "merge_commit_sha": mergeCommitSHA,
+	}))
+}
+
 func (f *fakeGitHub) answerNoCommitOfRef(repository github.Repository, token, ref string) *fakeGitHub {
 	return f.answer(commitOfRefRequest(repository, ref)+" Bearer "+token, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+ref+`","status":"422"}`)
 }
@@ -1609,4 +1626,8 @@ func closedPullRequestsURL(repository github.Repository) string {
 
 func commitOfRefRequest(repository github.Repository, ref string) string {
 	return fmt.Sprintf("GET https://api.github.com/repos/%s/commits/%s?per_page=1", repository.FullName(), url.PathEscape(ref))
+}
+
+func selectedPullRequestRequest(repository github.Repository, number int) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/pulls/%d", repository.FullName(), number)
 }

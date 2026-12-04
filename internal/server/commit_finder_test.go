@@ -329,6 +329,137 @@ func TestCommitFinder(t *testing.T) {
 			})
 		})
 	})
+
+	t.Run("pull request", func(t *testing.T) {
+		mergeOfRetry := pipeline.Commit{SHA: "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f", Subject: "Merge the retry on a timeout"}
+		pullRequestOfRetry := func(change func(*pipeline.SelectedPullRequest)) pipeline.SelectedPullRequest {
+			pullRequest := pipeline.SelectedPullRequest{Number: 482, Title: "Retry on a timeout", URL: "https://github.com/octo-org/payments/pull/482", BaseBranch: "main", HeadSHA: retryHead.SHA}
+			change(&pullRequest)
+			return pullRequest
+		}
+		for _, mode := range modes {
+			t.Run(mode.name+", #N reads the pull request once and opens the commit that gh pipeline --pr opens, with the shown branch: the newest head commit of an open pull request, the merge commit of a merged one, and the last head commit of one that closed with no merge, each read once from GitHub when the store does not hold it", func(t *testing.T) {
+				cases := []struct {
+					name        string
+					pullRequest pipeline.SelectedPullRequest
+					opened      pipeline.Commit
+				}{
+					{name: "open", pullRequest: pullRequestOfRetry(func(*pipeline.SelectedPullRequest) {}), opened: retryHead},
+					{name: "merged", pullRequest: pullRequestOfRetry(func(p *pipeline.SelectedPullRequest) { p.Closed, p.MergeCommitSHA = true, mergeOfRetry.SHA }), opened: mergeOfRetry},
+					{name: "closed with no merge", pullRequest: pullRequestOfRetry(func(p *pipeline.SelectedPullRequest) { p.Closed = true }), opened: retryHead},
+				}
+				for _, c := range cases {
+					t.Run(c.name, func(t *testing.T) {
+						synctest.Test(t, func(t *testing.T) {
+							dataFolder := t.TempDir()
+							gitHub := mode.gitHub().
+								answerSelectedPullRequest(paymentsOfOctoOrg, mode.token, c.pullRequest).
+								answerCommit(paymentsOfOctoOrg, mode.token, c.opened)
+							board := mode.board(t, dataFolder, gitHub)
+							holdRelease(t, dataFolder)
+
+							page := board.get(findPath("#482") + "&branch=release%2F1.2")
+
+							require.Equal(t, http.StatusSeeOther, page.Code, c.name)
+							require.Equal(t, mode.linksFrom+repositoryPath+"/commits/"+c.opened.SHA+"?branch=release%2F1.2", page.Header().Get("Location"), c.name)
+							require.Equal(t, []string{selectedPullRequestRequest(paymentsOfOctoOrg, 482), commitOfRefRequest(paymentsOfOctoOrg, c.opened.SHA)}, requestsOf(gitHub, "/repos/"), c.name)
+						})
+					})
+				}
+			})
+
+			t.Run(mode.name+", a pull request whose commit the store holds opens it with no read of the commit", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := mode.gitHub().answerSelectedPullRequest(paymentsOfOctoOrg, mode.token, pullRequestOfRetry(func(p *pipeline.SelectedPullRequest) { p.HeadSHA = addRetryToPayments.SHA }))
+					board := mode.board(t, dataFolder, gitHub)
+
+					page := board.get(findPath(" #482 "))
+
+					require.Equal(t, http.StatusSeeOther, page.Code)
+					require.Equal(t, mode.linksFrom+repositoryPath+"/commits/"+addRetryToPayments.SHA, page.Header().Get("Location"))
+					require.Equal(t, []string{selectedPullRequestRequest(paymentsOfOctoOrg, 482)}, requestsOf(gitHub, "/repos/"))
+				})
+			})
+
+			t.Run(mode.name+", #1, the lowest number of a pull request, reads pull request 1", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := mode.gitHub().answerSelectedPullRequest(paymentsOfOctoOrg, mode.token, pullRequestOfRetry(func(p *pipeline.SelectedPullRequest) { p.Number, p.HeadSHA = 1, addRetryToPayments.SHA }))
+					board := mode.board(t, dataFolder, gitHub)
+
+					page := board.get(findPath("#1"))
+
+					require.Equal(t, http.StatusSeeOther, page.Code)
+					require.Equal(t, []string{selectedPullRequestRequest(paymentsOfOctoOrg, 1)}, requestsOf(gitHub, "/repos/"))
+				})
+			})
+
+			t.Run(mode.name+", a pull request that GitHub does not hold shows the page with a message that names the input, and the page answers 200", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					board := mode.board(t, dataFolder, mode.gitHub())
+
+					page := board.get(findPath("#482"))
+
+					require.Equal(t, http.StatusOK, page.Code)
+					require.Equal(t, `The board cannot open "#482": the pull request #482 does not exist in the repository octo-org/payments on github.com, or the token cannot read the repository.`, commitFormMessageOf(t, page.Body.String()))
+					require.Contains(t, textOf(partOf(t, page.Body.String(), "commits")), "Add a retry to the payment client")
+				})
+			})
+
+			t.Run(mode.name+", # with no number, with a number below 1, or with any character before or after the number shows a message and reads nothing from GitHub", func(t *testing.T) {
+				for _, input := range []string{"#", "#0", "#-1", "#+482", "#482a", "#48 2", "#99999999999999999999"} {
+					t.Run(input, func(t *testing.T) {
+						synctest.Test(t, func(t *testing.T) {
+							dataFolder := t.TempDir()
+							gitHub := mode.gitHub()
+							board := mode.board(t, dataFolder, gitHub)
+
+							page := board.get(findPath(input))
+
+							require.Equal(t, http.StatusOK, page.Code, input)
+							require.Equal(t, `The board cannot open "`+input+`": a pull request is # and its number, a whole number of 1 or more, such as #482.`, commitFormMessageOf(t, page.Body.String()), input)
+							require.Empty(t, requestsOf(gitHub, "/repos/"), input)
+						})
+					})
+				}
+			})
+
+			t.Run(mode.name+", the read of a pull request and the read of its commit share the call timeout of 10 seconds", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					dataFolder := t.TempDir()
+					gitHub := mode.gitHub().answerSelectedPullRequest(paymentsOfOctoOrg, mode.token, pullRequestOfRetry(func(*pipeline.SelectedPullRequest) {}))
+					board := mode.board(t, dataFolder, gitHubThatHoldsFinds{gitHub: gitHub, pullRequestTakes: 6 * time.Second})
+					start := time.Now()
+
+					page := board.get(findPath("#482"))
+
+					require.Equal(t, 10*time.Second, time.Since(start))
+					require.Equal(t, `The board cannot open "#482": GitHub gave no answer within 10s.`, commitFormMessageOf(t, page.Body.String()))
+				})
+			})
+		}
+
+		t.Run("with a GitHub App, a store that cannot read the commit of a pull request shows a message in the form, and the find reads no commit from GitHub", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dataFolder := t.TempDir()
+				gitHub := gitHubOfPayments().
+					answerSelectedPullRequest(paymentsOfOctoOrg, tokenOfOctoOrg, pullRequestOfRetry(func(*pipeline.SelectedPullRequest) {})).
+					answerCommit(paymentsOfOctoOrg, tokenOfOctoOrg, retryHead)
+				board := backfillingBoard(t, dataFolder, &http.Client{Transport: gitHub}, io.Discard, 90)
+				installRepositories(t, storeIn(t, dataFolder), paymentsOfOctoOrg)
+				execute(t, asOperator(t, dataFolder), `ALTER TABLE branch_commits RENAME TO branch_commits_aside`)
+				viewer := signIn(t, board, "a1b2c3")
+
+				page := getAs(board, findPath("#482"), viewer)
+
+				require.Equal(t, http.StatusOK, page.Code)
+				require.Equal(t, `The board cannot open "#482": the board cannot read the commits of this repository from its store.`, commitFormMessageOf(t, page.Body.String()))
+				require.Equal(t, []string{selectedPullRequestRequest(paymentsOfOctoOrg, 482)}, requestsOf(gitHub, "/repos/"))
+			})
+		})
+	})
 }
 
 func commitFormMessageOf(t *testing.T, page string) string {
@@ -337,10 +468,14 @@ func commitFormMessageOf(t *testing.T, page string) string {
 }
 
 type gitHubThatHoldsFinds struct {
-	gitHub http.RoundTripper
+	gitHub           http.RoundTripper
+	pullRequestTakes time.Duration
 }
 
 func (g gitHubThatHoldsFinds) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.Contains(r.URL.Path, "/pulls/") {
+		time.Sleep(g.pullRequestTakes)
+	}
 	if strings.Contains(r.URL.Path, "/commits/") {
 		<-r.Context().Done()
 		return nil, r.Context().Err()

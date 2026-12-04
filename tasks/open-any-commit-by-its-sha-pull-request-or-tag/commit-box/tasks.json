@@ -67,7 +67,7 @@
     },
     {
       "n": 3,
-      "done": false,
+      "done": true,
       "title": "Open the commit of a pull request by its number",
       "language": "Go",
       "testable": true,

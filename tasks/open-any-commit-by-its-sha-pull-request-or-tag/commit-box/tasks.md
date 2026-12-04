@@ -213,13 +213,13 @@ finder reads the pull request with `github.Client.SelectedPullRequest`, takes `P
 GitHub only when the store does not hold it.
 
 **Acceptance Criteria:**
-- [ ] `#N` reads `GET /repos/{owner}/{repo}/pulls/{N}` once, and opens the page of the newest head commit of an open
+- [x] `#N` reads `GET /repos/{owner}/{repo}/pulls/{N}` once, and opens the page of the newest head commit of an open
   pull request, of the merge commit of a merged pull request, and of the last head commit of a pull request that closed
   with no merge.
-- [ ] When the store holds that commit, the find reads nothing more from GitHub. When it does not hold it, the find
+- [x] When the store holds that commit, the find reads nothing more from GitHub. When it does not hold it, the find
   reads the commit once.
-- [ ] A pull request that GitHub does not hold shows a message that names the input, for example `#482`.
-- [ ] `#` with no number, with a number below 1, or with any character after the number, shows a message and reads
+- [x] A pull request that GitHub does not hold shows a message that names the input, for example `#482`.
+- [x] `#` with no number, with a number below 1, or with any character after the number, shows a message and reads
   nothing from GitHub.
 
 **Affected Files/Modules:**
