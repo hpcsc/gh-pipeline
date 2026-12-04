@@ -1715,3 +1715,10 @@
 - Observed: task 1 — us-022-commit-box
 - Learning: board.js selects a run or a job with a fetch, swaps the parts and calls history.pushState, so an address that the first render writes into the page, such as a form action, is stale after a selection: the first form of commit-box sent a failed find to the path of the first load and lost the selected run (audit round 1, medium runtime). A form with no action attribute is sent by the browser to the address that the page shows, also after pushState (checked in headless Chrome).
 - Apply when: Adding a form, a link or another control to the page of a repository or of a commit of gh-pipeline that must act on the address that the page shows, above all one outside the parts that an update swaps
+
+## A read of GitHub that a page waits for and whose answer the board keeps nowhere ends with the request
+- Type: recurring-finding
+- Recorded: 2026-12-04
+- Observed: task 2 — us-022-commit-box
+- Learning: context.WithoutCancel with gitHubCallTimeout fits a handler read whose answer the board keeps, such as a comparison of two rows; a find of commit-box keeps nothing, so its detached read held a call of the shared stop at one half for up to 10 s after the viewer left and refused the next find (audit round 1, medium runtime). Such a read uses context.WithTimeout(r.Context(), gitHubCallTimeout), and the page returns at once when r.Context().Err() is set after the failed read, as environments_view.go does; without that check the page built itself on the cancelled context and logged store errors with a 500 (audit round 2, medium runtime).
+- Apply when: Adding to internal/server or internal/view of gh-pipeline a read of GitHub that a page waits for, such as a find, a read on demand or a lookup; decide context.WithoutCancel by whether the board keeps the answer
