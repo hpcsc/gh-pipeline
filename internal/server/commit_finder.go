@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/hpcsc/gh-pipeline/internal/github"
 	"github.com/hpcsc/gh-pipeline/internal/pipeline"
@@ -11,16 +13,23 @@ import (
 )
 
 type commitFinder struct {
-	log   *slog.Logger
-	store *store.Store
+	log     *slog.Logger
+	store   *store.Store
+	mu      sync.Mutex
+	clients repositoryClients
 }
 
-func newCommitFinder(log *slog.Logger, store *store.Store) *commitFinder {
-	return &commitFinder{log: log, store: store}
+func newCommitFinder(log *slog.Logger, clients repositoryClients, store *store.Store) *commitFinder {
+	return &commitFinder{log: log, store: store, clients: clients}
 }
 
 func (f *commitFinder) find(ctx context.Context, repository github.Repository, raw string) (pipeline.Commit, error) {
-	if sha, isFullSHA := commitInputOf(raw).fullSHA(); isFullSHA {
+	input := commitInputOf(raw)
+	if err := input.check(); err != nil {
+		return pipeline.Commit{}, err
+	}
+	ref := string(input)
+	if sha, isFullSHA := input.fullSHA(); isFullSHA {
 		held, found, err := f.store.Commit(ctx, repository.ID, sha)
 		if err != nil {
 			f.log.Error("the board cannot read a commit of a repository", "repository", repository.FullName(), "sha", sha, "error", err)
@@ -29,6 +38,42 @@ func (f *commitFinder) find(ctx context.Context, repository github.Repository, r
 		if found {
 			return held.Commit, nil
 		}
+		ref = sha
 	}
-	return pipeline.Commit{}, errors.New("the board holds no commit with this SHA in this repository")
+
+	client, err := f.clientFor(repository)
+	if err != nil {
+		return pipeline.Commit{}, err
+	}
+	call, cancel := context.WithTimeout(ctx, gitHubCallTimeout)
+	defer cancel()
+	commit, err := client.Commit(call, ref)
+	switch {
+	case errors.Is(err, github.ErrUnknownRef):
+		return pipeline.Commit{}, f.notFound(input)
+	case errors.Is(err, context.DeadlineExceeded):
+		return pipeline.Commit{}, fmt.Errorf("GitHub gave no answer within %s", gitHubCallTimeout)
+	case err != nil:
+		return pipeline.Commit{}, err
+	}
+	return commit, nil
+}
+
+func (f *commitFinder) notFound(input commitInput) error {
+	_, isFullSHA := input.fullSHA()
+	switch {
+	case input.isShortSHA():
+		// GitHub gives the same answer for a short SHA that matches no commit and for one that matches more than one
+		return errors.New("GitHub finds no commit with this SHA in this repository, and a short SHA that matches more than one commit needs more characters")
+	case isFullSHA:
+		return errors.New("GitHub finds no commit with this SHA in this repository")
+	default:
+		return errors.New("GitHub finds no commit, tag or branch with this name in this repository")
+	}
+}
+
+func (f *commitFinder) clientFor(repository github.Repository) (*github.Client, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.clients.ForRepository(repository)
 }

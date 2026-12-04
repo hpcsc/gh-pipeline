@@ -166,19 +166,19 @@ gives opens its page. An input that GitHub does not find gives a message that na
 characters. An empty input and a very long input read nothing.
 
 **Acceptance Criteria:**
-- [ ] With a GitHub App and in the local mode, a short SHA, a full SHA that the store does not hold, a tag and a branch
+- [x] With a GitHub App and in the local mode, a short SHA, a full SHA that the store does not hold, a tag and a branch
   name each read `GET /repos/{owner}/{repo}/commits/{input}?per_page=1` once, with the token of the repository, and the
   page answers 303 to the page of the commit that GitHub gives, with the query value `branch` of the address, also when
   the store does not hold that commit.
-- [ ] An input that GitHub does not find shows a message that names the input. For a short SHA of 4 to 39 hexadecimal
+- [x] An input that GitHub does not find shows a message that names the input. For a short SHA of 4 to 39 hexadecimal
   characters, the message also says that a short SHA that matches more than one commit needs more characters.
-- [ ] An input of spaces only, and an input of more than 255 characters, show a message and read nothing from GitHub.
-- [ ] A read that GitHub refuses, for example a 404 of the repository, a 401 or a 500, or does not answer within the
+- [x] An input of spaces only, and an input of more than 255 characters, show a message and read nothing from GitHub.
+- [x] A read that GitHub refuses, for example a 404 of the repository, a 401 or a 500, or does not answer within the
   call timeout of the board, shows a message with its cause, and the page answers 200 with its data.
-- [ ] All reads of one find share the call timeout of the board, which is below the grace of a stop.
-- [ ] The reads of a find do not move the time or the note of failed reads, and a find that fails marks no repository
+- [x] All reads of one find share the call timeout of the board, which is below the grace of a stop.
+- [x] The reads of a find do not move the time or the note of failed reads, and a find that fails marks no repository
   to backfill.
-- [ ] Two finds at the same time pass under `-race`.
+- [x] Two finds at the same time pass under `-race`.
 
 **Affected Files/Modules:**
 - `internal/server/commit_finder.go` — the read of a ref, the kinds of input, the errors that name the input

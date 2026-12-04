@@ -1040,11 +1040,19 @@ func (f *fakeGitHub) answerCommits(repository github.Repository, token, branch s
 }
 
 func (f *fakeGitHub) answerCommit(repository github.Repository, token string, commit pipeline.Commit) *fakeGitHub {
+	return f.answerCommitOfRef(repository, token, commit.SHA, commit)
+}
+
+func (f *fakeGitHub) answerCommitOfRef(repository github.Repository, token, ref string, commit pipeline.Commit) *fakeGitHub {
 	return f.answer(
-		fmt.Sprintf("GET https://api.github.com/repos/%s/commits/%s?per_page=1 Bearer %s", repository.FullName(), commit.SHA, token),
+		commitOfRefRequest(repository, ref)+" Bearer "+token,
 		http.StatusOK,
 		mustJSON(map[string]any{"sha": commit.SHA, "commit": map[string]any{"message": commit.Subject + "\n\nThe body of the message."}}),
 	)
+}
+
+func (f *fakeGitHub) answerNoCommitOfRef(repository github.Repository, token, ref string) *fakeGitHub {
+	return f.answer(commitOfRefRequest(repository, ref)+" Bearer "+token, http.StatusUnprocessableEntity, `{"message":"No commit found for SHA: `+ref+`","status":"422"}`)
 }
 
 func (f *fakeGitHub) answerCompare(repository github.Repository, token, before, after string, oldestFirst ...pipeline.Commit) *fakeGitHub {
@@ -1597,4 +1605,8 @@ func openPullRequestsURL(repository github.Repository) string {
 
 func closedPullRequestsURL(repository github.Repository) string {
 	return fmt.Sprintf("https://api.github.com/repos/%s/pulls?direction=desc&per_page=100&sort=updated&state=closed", repository.FullName())
+}
+
+func commitOfRefRequest(repository github.Repository, ref string) string {
+	return fmt.Sprintf("GET https://api.github.com/repos/%s/commits/%s?per_page=1", repository.FullName(), url.PathEscape(ref))
 }

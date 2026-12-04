@@ -41,7 +41,7 @@
     },
     {
       "n": 2,
-      "done": false,
+      "done": true,
       "title": "Find a commit by a short SHA, a full SHA or a tag through GitHub",
       "language": "Go",
       "testable": true,
