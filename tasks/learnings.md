@@ -1708,3 +1708,10 @@
 - Observed: task 1 — us-027-live-before-commits
 - Learning: live-before-commits added a backfill read that ends in Store.KeepDeployedCommit and tested each GitHub refusal, but no store refusal of its keep; audit round 1 (medium) showed that backfiller.keep can drop the err of the new read and the suite stays green, so a regression marks the repository backfilled without the commit. clerk mutants made no such mutant, because its operators do not remove err from cmp.Or(err, readErr); a SQLite trigger that refuses the insert of that one SHA kills it.
 - Apply when: Planning or building a new read of the backfill, the poll or the keeper of internal/server whose result a store keep writes, such as the commit of a deployment, an opened commit or a deploy job; name a store refusal of that keep as a criterion beside the GitHub refusals
+
+## A form of the commits page names no action, because the script of the board moves the address with pushState
+- Type: recurring-finding
+- Recorded: 2026-12-04
+- Observed: task 1 — us-022-commit-box
+- Learning: board.js selects a run or a job with a fetch, swaps the parts and calls history.pushState, so an address that the first render writes into the page, such as a form action, is stale after a selection: the first form of commit-box sent a failed find to the path of the first load and lost the selected run (audit round 1, medium runtime). A form with no action attribute is sent by the browser to the address that the page shows, also after pushState (checked in headless Chrome).
+- Apply when: Adding a form, a link or another control to the page of a repository or of a commit of gh-pipeline that must act on the address that the page shows, above all one outside the parts that an update swaps
